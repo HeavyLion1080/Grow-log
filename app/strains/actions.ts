@@ -2,7 +2,9 @@
 
 import { refresh } from "next/cache";
 import { db } from "@/db";
+import { and, eq, inArray } from "drizzle-orm";
 import { phenos, strains } from "@/db/schema";
+import { MAX_PHENOS_PER_ADD, phenoRange } from "./pheno-range";
 
 export type CreateStrainState = { error?: string; ok?: boolean };
 
@@ -46,6 +48,9 @@ export async function createStrain(
     }
     phenoRows.push({ number, isKeeper });
   }
+  if (phenoRows.length > MAX_PHENOS_PER_ADD) {
+    return { error: `You can add up to ${MAX_PHENOS_PER_ADD} phenos at a time.` };
+  }
 
   const strainId = crypto.randomUUID();
 
@@ -67,4 +72,46 @@ export async function createStrain(
 
   refresh();
   return { ok: true };
+}
+
+export type AddPhenosState = { error?: string; added?: string };
+
+/** Adds a run of phenos (e.g. a second seed pack) to an existing strain. */
+export async function addPhenos(
+  _prev: AddPhenosState,
+  formData: FormData,
+): Promise<AddPhenosState> {
+  // TODO: check the logged-in user once logins exist.
+  const strainId = String(formData.get("strainId") ?? "");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(strainId)) {
+    return { error: "Unknown strain." };
+  }
+  const numbers = phenoRange(Number(formData.get("start")), Number(formData.get("count")));
+  if (typeof numbers === "string") return { error: numbers };
+
+  const taken = await db
+    .select({ number: phenos.number })
+    .from(phenos)
+    .where(and(eq(phenos.strainId, strainId), inArray(phenos.number, numbers)))
+    .orderBy(phenos.number);
+  if (taken.length > 0) {
+    const list = taken.map((p) => `#${p.number}`).join(", ");
+    return { error: `${list} already ${taken.length === 1 ? "exists" : "exist"}. Nothing was added.` };
+  }
+
+  try {
+    await db
+      .insert(phenos)
+      .values(numbers.map((number) => ({ id: crypto.randomUUID(), strainId, number })));
+  } catch (err) {
+    if (isUniqueViolation(err, "phenos_strain_id_number_unique")) {
+      return { error: "Some of those pheno numbers already exist. Nothing was added." };
+    }
+    throw err;
+  }
+
+  refresh();
+  const first = numbers[0];
+  const last = numbers[numbers.length - 1];
+  return { added: first === last ? `Added #${first}.` : `Added #${first}–#${last}.` };
 }

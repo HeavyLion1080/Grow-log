@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { asc } from "drizzle-orm";
 import { db } from "@/db";
 import { phenos, strains } from "@/db/schema";
+import { AddPhenosForm } from "./add-phenos-form";
 import { StrainForm } from "./strain-form";
 
 async function StrainList() {
@@ -21,6 +22,7 @@ async function StrainList() {
     <ul className="flex flex-col gap-3">
       {allStrains.map((strain) => {
         const strainPhenos = allPhenos.filter((p) => p.strainId === strain.id);
+        const nextNumber = Math.max(0, ...strainPhenos.map((p) => p.number)) + 1;
         return (
           <li key={strain.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
             <div className="flex items-baseline gap-2">
@@ -35,6 +37,7 @@ async function StrainList() {
                 ? strainPhenos.map((p) => `#${p.number}${p.isKeeper ? " (keeper)" : ""}`).join(", ")
                 : "No phenos"}
             </p>
+            <AddPhenosForm strainId={strain.id} nextNumber={nextNumber} />
           </li>
         );
       })}
