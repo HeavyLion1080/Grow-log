@@ -1,0 +1,88 @@
+# Grow Log ticket backlog
+
+Dec 14, 2026 · @Abdul
+
+## How to work a ticket
+
+Work one ticket at a time, top to bottom: version 1 is done after ticket 11. Every ticket follows the same loop in Claude Code inside VS Code.
+
+1. Pull first: `git pull` so the home computer and the work laptop match.
+2. Make a branch: `git checkout -b t04-create-batch` (ticket number + short name).
+3. Paste the ticket into Claude Code and say: "Plan this ticket. Don't write code until I approve." Your CLAUDE.md already tells it to plan first.
+4. Read the plan. Push back on anything you don't understand, then approve.
+5. Test it yourself in the browser with `npm run dev`. The ticket's "Done when" list is your checklist.
+6. Run `npm run lint` and `npm run build`. Both must pass.
+7. Commit with a clear message, push, merge to main. Vercel deploys it.
+8. Tick the ticket off here and come back for the next one.
+
+If a ticket feels too big once Claude Code plans it, split it into two and add the second one right under it.
+
+## Done so far
+
+The foundation is in: Next.js, Drizzle, Neon Postgres and Vercel are set up, with five migrations applied.
+
+- [x] Users table with one default user
+- [x] Rooms (clone, veg, flower) with zones, labels entered by hand
+- [x] Strains (name, cross, breeder; unique by name + breeder)
+- [x] Phenos numbered per strain, keeper flag, quick ranges like 1-10
+- [x] Add phenos to an existing strain
+
+## Phase 1: finish version 1
+
+These 11 tickets finish the MVP in CLAUDE.md: batches, events, moves, the day counter, and tables. Batches and events come before tables because zones already exist and a batch can live in a zone today.
+
+- [ ] **T1. Batches table** Add a `batches` table: id (UUID from the app), pheno, label, plant count, `is_mother` yes/no, created at. No dates and no location columns; those come from events. Done when: the migration runs on Neon and the table shows up in Drizzle Studio.
+- [ ] **T2. Events table** Add an `events` table: id (UUID from the app), type, when it happened, batch, user, optional zone, notes. Types to start: cloned, rooted, moved, to veg, flipped, harvested, dry done, archived, note. Done when: the migration runs, and the code has no way to edit or delete an event.
+- [ ] **T3. Create a batch** A form on a new Batches page: pick strain, then pheno, then plant count, mother yes/no, starting zone, and the date (defaults to today, can be backdated). Saving writes the batch, a "cloned" event and a "moved" event in one transaction. Done when: a new batch shows on the page, and a failed save leaves nothing half-written.
+- [ ] **T4. Batch list with stage and location** The Batches page lists every batch that isn't archived: strain, pheno number, plant count, current stage, current zone. Stage and zone are worked out from the latest events, never stored. Done when: the list matches what the events say, and nothing new was added to the batches table.
+- [ ] **T5. Log a stage event** Buttons on each batch: rooted, to veg, flip, harvested, dry done, archive. Each takes a date (default today) and optional notes. Warn, don't block, if the order looks wrong (flip before veg). Done when: logging an event changes the batch's stage on the list.
+- [ ] **T6. Move a batch** A move button: pick a room, then a zone. Saves a "moved" event. Current location is the latest move. Done when: moving a batch from a veg shelf to a flower zone shows the new zone on the list.
+- [ ] **T7. Day counter** Small functions that take a batch's events and return: days since clone, days to root, days in veg, flower day. Add unit tests for them. This needs a test library like Vitest, so Claude Code should ask you before adding it. Done when: the tests pass, and flower day shows on the list (e.g. "Flower day 21").
+- [ ] **T8. Batch detail page** Click a batch to open its page: strain and pheno, all its day counts, and a timeline of every event, newest first, with notes. Done when: every event logged in T3 to T6 shows on the timeline.
+- [ ] **T9. Home dashboard** Replace the two links on the home page with what's in the grow right now: batches grouped by stage (clone, veg, flower, drying), each with its zone and day count, flower sorted by flower day. Done when: you can open the app in the grow room and see where everything stands without clicking.
+- [ ] **T10. Tables** Add `tables` under rooms (name, reservoir capacity in gallons) and move zones under tables: room → table → zone. Migrate the existing zones into one default table per room. Auto-label zones (A1, A2, B1...) from rows and columns you enter. Done when: old zones still work, and a new 4x8 flower table gets its zones labeled for you.
+- [ ] **T11. Version 1 wrap-up** Enter your real grow: rooms, tables, strains, current batches. Fix whatever annoys you. Write a README with what the app does, the stack, screenshots, and how to run it, since this repo is part of your portfolio. Done when: you've used it for a full week in the real grow.
+
+## Phase 2: runs, schedules and daily tasks
+
+This phase fixes the biggest pain point: missing windows like the day 21 defoliation. Start it only after a week of real use in T11.
+
+- [ ] **T12. Runs** A run is everything that flips into flower together. Create a run, add batches to it, and flip the whole run in one step (one flip event per batch, in one transaction). Done when: flipping a run moves every batch in it to flower day 1.
+- [ ] **T13. Light schedule events** Log a light change on a room ("switched to 12/12"). Show each room's current schedule from its latest light event. Done when: the room page shows 18/6 or 12/12 correctly after a change.
+- [ ] **T14. Schedule templates** A template is a list of tasks tied to a day number, e.g. "Flower day 21: defoliation window starts." Build a template once and attach it to a run. Done when: you can build your flower template and attach it to a run.
+- [ ] **T15. Today's tasks** A Today page that lists what's due today for every run, worked out from its flower day and template. Tick a task off and it saves as an event. Done when: a run on day 21 shows the defoliation task, and ticking it logs a defoliation event.
+- [ ] **T16. Start, garden time and end-of-day check-ins** Split Today into three check-ins: start of day, garden time, end of day. Anything not ticked by end of day shows as missed. Done when: a missed task shows on tomorrow's list as overdue.
+
+## Phase 3: environment and feeding
+
+This phase tracks rooms and reservoirs, and turns your Athena and IPM rotations into daily tasks.
+
+- [ ] **T17. Readings table** One `readings` table for all sensor data, as in CLAUDE.md: points to a room or a reservoir, time, source (manual for now), and optional temp, humidity, CO2, EC, pH, water temp, runoff EC and pH. Done when: the migration runs and one test reading saves.
+- [ ] **T18. Room readings form + VPD** Enter a room's temp and humidity (daily high and low count as readings). Show VPD worked out from them, never stored. Done when: the room page shows today's readings and VPD.
+- [ ] **T19. Batch environment history** On the batch page, show the readings from whatever room the batch was in on each day, using its move events. Done when: a batch moved from veg to flower shows veg readings, then flower readings.
+- [ ] **T20. Recipes and reservoir fills** Save nutrient recipes (product + amount per gallon). Log a reservoir fill or refill as an event that points to a recipe, plus EC and pH readings. Done when: a table's page shows its last fill, the recipe, and the EC and pH.
+- [ ] **T21. Feeding and IPM programs** A program is a rotation (e.g. switch products every 2 to 3 days, dose per gallon). Attach one to a table and its steps show up in Today's tasks. Done when: Today tells you exactly what to mix and how much, for each table.
+
+## Phase 4: plant data, harvest and pheno profiles
+
+This phase builds the strain memory you keep losing, then sums it up per pheno so you can pick keepers.
+
+- [ ] **T22. Plant height + stretch ratio** Log height any time (at flip, end of stretch, or in between). Stretch ratio = height at end of stretch ÷ height at flip, worked out, never stored. Done when: a flowered batch shows its stretch ratio.
+- [ ] **T23. Ratings** Rate a batch 1 to 10 on vigor, leafiness and training response. Each rating is an event. Done when: ratings show on the batch timeline.
+- [ ] **T24. Training follow-ups** After a training or defoliation event, add a task 2 days later to Today: "How did it respond? 1 to 10." Done when: logging a top on Monday puts a follow-up on Wednesday's list.
+- [ ] **T25. Harvest and dry log** At harvest: wet weight. During dry: room temp and humidity (readings). At dry done: dry weight. Days to dry is worked out from events. Done when: a finished batch shows wet and dry weight, dry days, and dry conditions.
+- [ ] **T26. Smoke review** A prompt after dry done: bud structure, look, smell, smoke, ash, terps, potency, each 1 to 10, plus notes. Done when: a review saves and shows on the batch page.
+- [ ] **T27. Pheno profile page** Worked out from all of a pheno's batches: average days to root, veg speed, stretch ratio, yield, ratings, smoke reviews. Mark keepers from here. Done when: two phenos of the same strain can be compared side by side.
+
+## Phase 5: media, then the later list
+
+These are bigger tickets, so expect to split each one when Claude Code plans it.
+
+- [ ] **T28. Photos and videos on events** Attach photos or videos to any event. Decide on storage first (Google Drive, as you wanted, or a storage service that works with Vercel). A new dependency, so Claude Code should ask first. Done when: a photo shows on the batch timeline.
+- [ ] **T29. Weekly flower photo prompts** Today asks for photos before flip, weeks 1 to 3 of stretch, then weekly to harvest, at plant, batch or zone level. Done when: a run's photos line up by week on its page.
+- [ ] **T30. Trichome videos at harvest** Attach microscope videos to the harvest event. Done when: the harvest event on the batch page plays its trichome video.
+- [ ] **T31. Logins and real users** Replace the default user with real accounts. Do this after your own features are done.
+- [ ] **T32. Offline mode** Save events on the phone when there's no signal and sync later. The device-made UUIDs from T1 and T2 make this possible.
+- [ ] **T33. Push reminders** Send Today's tasks to your phone instead of waiting for you to open the app.
+- [ ] **T34. AC Infinity import** Pull temp and humidity from AC Infinity into readings with source "ac\_infinity".
+- [ ] **T35. PPFD and DLI** Log PPFD readings once you have a meter. DLI is worked out from PPFD and light hours.
