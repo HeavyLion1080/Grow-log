@@ -22,6 +22,13 @@
       "when": 1797220806666,
       "tag": "0002_create_rooms_quadrants",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797221170647,
+      "tag": "0003_rename_quadrants_to_zones",
+      "breakpoints": true
     }
   ]
 }

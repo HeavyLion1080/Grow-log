@@ -38,9 +38,9 @@ export function RoomForm() {
       </label>
 
       <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">Quadrants</span>
+        <span className="text-sm font-medium">Zones</span>
         <input
-          name="quadrants"
+          name="zones"
           placeholder="A1, A2, B1, B2"
           className="rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900"
         />

@@ -25,10 +25,10 @@ export const rooms = pgTable("rooms", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-// For now a quadrant belongs directly to a room. When tables are added,
-// quadrants move under a table (room → table → quadrant).
-export const quadrants = pgTable(
-  "quadrants",
+// For now a zone belongs directly to a room. When tables are added,
+// zones move under a table (room → table → zone).
+export const zones = pgTable(
+  "zones",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     roomId: uuid("room_id")
@@ -37,10 +37,10 @@ export const quadrants = pgTable(
     label: text("label").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique("quadrants_room_id_label_unique").on(t.roomId, t.label)],
+  (t) => [unique("zones_room_id_label_unique").on(t.roomId, t.label)],
 );
 
 export type Room = typeof rooms.$inferSelect;
 export type NewRoom = typeof rooms.$inferInsert;
-export type Quadrant = typeof quadrants.$inferSelect;
-export type NewQuadrant = typeof quadrants.$inferInsert;
+export type Zone = typeof zones.$inferSelect;
+export type NewZone = typeof zones.$inferInsert;

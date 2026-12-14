@@ -2,7 +2,7 @@
 
 import { refresh } from "next/cache";
 import { db } from "@/db";
-import { ROOM_TYPES, quadrants, rooms, type RoomType } from "@/db/schema";
+import { ROOM_TYPES, zones, rooms, type RoomType } from "@/db/schema";
 
 export type CreateRoomState = { error?: string; ok?: boolean };
 
@@ -24,7 +24,7 @@ export async function createRoom(
   const type = String(formData.get("type") ?? "");
   const labels = [
     ...new Set(
-      String(formData.get("quadrants") ?? "")
+      String(formData.get("zones") ?? "")
         .split(",")
         .map((l) => l.trim().toUpperCase())
         .filter(Boolean),
@@ -43,7 +43,7 @@ export async function createRoom(
       await tx.insert(rooms).values({ id: roomId, name, type: type as RoomType });
       if (labels.length > 0) {
         await tx
-          .insert(quadrants)
+          .insert(zones)
           .values(labels.map((label) => ({ id: crypto.randomUUID(), roomId, label })));
       }
     });

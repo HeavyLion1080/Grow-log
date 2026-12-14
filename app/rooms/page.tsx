@@ -2,15 +2,15 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { asc } from "drizzle-orm";
 import { db } from "@/db";
-import { quadrants, rooms } from "@/db/schema";
+import { zones, rooms } from "@/db/schema";
 import { RoomForm } from "./room-form";
 
 async function RoomList() {
   await connection();
 
-  const [allRooms, allQuadrants] = await Promise.all([
+  const [allRooms, allZones] = await Promise.all([
     db.select().from(rooms).orderBy(asc(rooms.createdAt)),
-    db.select().from(quadrants).orderBy(asc(quadrants.label)),
+    db.select().from(zones).orderBy(asc(zones.label)),
   ]);
 
   if (allRooms.length === 0) {
@@ -20,7 +20,7 @@ async function RoomList() {
   return (
     <ul className="flex flex-col gap-3">
       {allRooms.map((room) => {
-        const labels = allQuadrants.filter((q) => q.roomId === room.id).map((q) => q.label);
+        const labels = allZones.filter((z) => z.roomId === room.id).map((z) => z.label);
         return (
           <li key={room.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
             <div className="flex items-baseline gap-2">
@@ -28,7 +28,7 @@ async function RoomList() {
               <span className="text-sm text-zinc-500">{room.type}</span>
             </div>
             <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              {labels.length > 0 ? labels.join(", ") : "No quadrants"}
+              {labels.length > 0 ? labels.join(", ") : "No zones"}
             </p>
           </li>
         );

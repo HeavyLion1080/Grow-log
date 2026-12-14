@@ -27,7 +27,7 @@ Run lint and build before every commit.
 - Every event has a `user_id`. There is a real `users` table from day one with one default user.
 
 ## Data model
-- **Hierarchy:** room → table → quadrant → batch
+- **Hierarchy:** room → table → zone → batch
 - **Strain** → **pheno** → **batch**. A batch has a yes/no `is_mother` flag.
 - **Readings:** one table for all sensor data. Each row points to a room or a reservoir and has a time, a source (`manual`, `ac_infinity`), and optional values: temp, humidity, CO2, EC, pH, water temp, runoff EC/pH. Daily highs and lows are just readings.
 - **Calculated, never stored:** VPD, DLI, stretch ratio (height at end of stretch ÷ height at flip).
@@ -36,7 +36,7 @@ Run lint and build before every commit.
 - A batch picks up environment data from whatever room it was in on those days, based on its move events.
 
 ## Version 1 (MVP) scope
-Rooms, tables, quadrants, strains, phenos, batches, move events, day counter. Nothing else until these work.
+Rooms, tables, zones, strains, phenos, batches, move events, day counter. Nothing else until these work.
 
 ## Later (do not build yet)
 PPFD readings, plant height, 1–10 ratings (vigor, leafiness, training response), follow-up prompts after training/defoliation events, photos and video attached to events or entities, weekly photo reminders, trichome logs at harvest, AC Infinity import, logins and multiple users, offline mode, push notifications.
