@@ -29,6 +29,13 @@
       "when": 1797221170647,
       "tag": "0003_rename_quadrants_to_zones",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797221804636,
+      "tag": "0004_create_strains_phenos",
+      "breakpoints": true
     }
   ]
 }

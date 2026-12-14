@@ -1,4 +1,16 @@
-import { pgEnum, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  integer,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { ROOM_TYPES } from "./room-types";
 
 // Seeded by migration drizzle/0001_default_user.sql. Use until logins exist.
@@ -44,3 +56,42 @@ export type Room = typeof rooms.$inferSelect;
 export type NewRoom = typeof rooms.$inferInsert;
 export type Zone = typeof zones.$inferSelect;
 export type NewZone = typeof zones.$inferInsert;
+
+export const strains = pgTable(
+  "strains",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    // Parent genetics, e.g. "Gelato 41 x Zkittlez".
+    cross: text("cross"),
+    // Where the seeds came from: a breeder, a friend, etc.
+    breeder: text("breeder").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  // Name + breeder is unique, ignoring capitals.
+  (t) => [
+    uniqueIndex("strains_name_breeder_unique").on(sql`lower(${t.name})`, sql`lower(${t.breeder})`),
+  ],
+);
+
+export const phenos = pgTable(
+  "phenos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    strainId: uuid("strain_id")
+      .notNull()
+      .references(() => strains.id),
+    number: integer("number").notNull(),
+    isKeeper: boolean("is_keeper").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("phenos_strain_id_number_unique").on(t.strainId, t.number),
+    check("phenos_number_positive", sql`${t.number} >= 1`),
+  ],
+);
+
+export type Strain = typeof strains.$inferSelect;
+export type NewStrain = typeof strains.$inferInsert;
+export type Pheno = typeof phenos.$inferSelect;
+export type NewPheno = typeof phenos.$inferInsert;
