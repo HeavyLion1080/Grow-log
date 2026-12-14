@@ -15,6 +15,13 @@
       "when": 1797220006972,
       "tag": "0001_default_user",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797220806666,
+      "tag": "0002_create_rooms_quadrants",
+      "breakpoints": true
     }
   ]
 }
