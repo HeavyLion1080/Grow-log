@@ -1,0 +1,50 @@
+# Grow Log
+
+A grow-tracking app for cannabis cultivation. Tracks plants from clone to harvest so a grower can compare strains, phenotypes and techniques run over run. Built for a home grow first, designed so it can grow into a commercial tool.
+
+## Stack
+- TypeScript everywhere
+- Next.js (App Router) + React for screens and backend
+- Postgres, hosted on Neon
+- Drizzle ORM for schema and migrations
+- Hosted on Vercel, auto-deploys from GitHub
+
+## Commands
+- `npm run dev` – start the app locally at localhost:3000
+- `npm run lint` – check the code for problems
+- `npm run build` – make sure the app compiles
+- `npx drizzle-kit generate` – create a migration after changing the schema (once Drizzle is set up)
+- `npx drizzle-kit migrate` – apply migrations (once Drizzle is set up)
+
+Run lint and build before every commit.
+
+## Core design: everything is an event
+- We store events, not dates or durations. An event has: id, type, timestamp, batch, user, optional location, notes.
+- Events are append-only. Never edit or delete them in normal use.
+- Durations (days to root, days in veg, days in flower) are calculated from events, never stored.
+- Current location = the latest move event. No cached location field.
+- Event IDs are UUIDs generated on the device, not by the database. This keeps offline sync possible later.
+- Every event has a `user_id`. There is a real `users` table from day one with one default user.
+
+## Data model
+- **Hierarchy:** room → table → quadrant → batch
+- **Strain** → **pheno** → **batch**. A batch has a yes/no `is_mother` flag.
+- **Readings:** one table for all sensor data. Each row points to a room or a reservoir and has a time, a source (`manual`, `ac_infinity`), and optional values: temp, humidity, CO2, EC, pH, water temp, runoff EC/pH. Daily highs and lows are just readings.
+- **Calculated, never stored:** VPD, DLI, stretch ratio (height at end of stretch ÷ height at flip).
+- **Light schedule** is an event on a room (e.g. "switched to 12/12").
+- **Tables** have a reservoir with a capacity. A reservoir fill is an event that references a **recipe** (saved nutrient mix, e.g. Athena per gallon).
+- A batch picks up environment data from whatever room it was in on those days, based on its move events.
+
+## Version 1 (MVP) scope
+Rooms, tables, quadrants, strains, phenos, batches, move events, day counter. Nothing else until these work.
+
+## Later (do not build yet)
+PPFD readings, plant height, 1–10 ratings (vigor, leafiness, training response), follow-up prompts after training/defoliation events, photos and video attached to events or entities, weekly photo reminders, trichome logs at harvest, AC Infinity import, logins and multiple users, offline mode, push notifications.
+
+## Rules
+- Plan first. Lay out the plan and wait for approval before writing code.
+- One ticket at a time. Keep changes small.
+- Small commits with clear messages.
+- Write inserts that touch more than one table inside a database transaction.
+- Never store a value that can be calculated from events or readings.
+- Ask before adding a new dependency.
