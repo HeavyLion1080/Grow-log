@@ -7,6 +7,9 @@ export default function Home() {
       <Link href="/rooms" className="underline">
         Rooms
       </Link>
+      <Link href="/strains" className="underline">
+        Strains
+      </Link>
     </main>
   );
 }

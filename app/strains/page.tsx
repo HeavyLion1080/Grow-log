@@ -1,0 +1,55 @@
+import { Suspense } from "react";
+import { connection } from "next/server";
+import { asc } from "drizzle-orm";
+import { db } from "@/db";
+import { phenos, strains } from "@/db/schema";
+import { StrainForm } from "./strain-form";
+
+async function StrainList() {
+  await connection();
+
+  const [allStrains, allPhenos] = await Promise.all([
+    db.select().from(strains).orderBy(asc(strains.name), asc(strains.breeder)),
+    db.select().from(phenos).orderBy(asc(phenos.number)),
+  ]);
+
+  if (allStrains.length === 0) {
+    return <p className="text-zinc-500">No strains yet.</p>;
+  }
+
+  return (
+    <ul className="flex flex-col gap-3">
+      {allStrains.map((strain) => {
+        const strainPhenos = allPhenos.filter((p) => p.strainId === strain.id);
+        return (
+          <li key={strain.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+            <div className="flex items-baseline gap-2">
+              <span className="font-medium">{strain.name}</span>
+              <span className="text-sm text-zinc-500">{strain.breeder}</span>
+            </div>
+            {strain.cross && (
+              <p className="text-sm text-zinc-600 dark:text-zinc-400">{strain.cross}</p>
+            )}
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              {strainPhenos.length > 0
+                ? strainPhenos.map((p) => `#${p.number}${p.isKeeper ? " (keeper)" : ""}`).join(", ")
+                : "No phenos"}
+            </p>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export default function StrainsPage() {
+  return (
+    <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
+      <h1 className="text-2xl font-semibold">Strains</h1>
+      <StrainForm />
+      <Suspense fallback={<p className="text-zinc-500">Loading strains…</p>}>
+        <StrainList />
+      </Suspense>
+    </main>
+  );
+}
