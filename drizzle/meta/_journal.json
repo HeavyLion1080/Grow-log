@@ -43,6 +43,20 @@
       "when": 1797288170324,
       "tag": "0005_create_batches",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797309943964,
+      "tag": "0006_create_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797309946199,
+      "tag": "0007_events_append_only",
+      "breakpoints": true
     }
   ]
 }
