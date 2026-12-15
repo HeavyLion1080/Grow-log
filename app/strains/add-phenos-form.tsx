@@ -17,7 +17,7 @@ export function AddPhenosForm({ strainId, nextNumber }: { strainId: string; next
       <summary className="cursor-pointer text-zinc-600 dark:text-zinc-400">Add phenos</summary>
       <form action={action} className="mt-2 flex flex-wrap items-center gap-2">
         <input type="hidden" name="strainId" value={strainId} />
-        <span>Seeds</span>
+        <span>Phenos</span>
         <input
           name="count"
           type="number"
@@ -25,7 +25,7 @@ export function AddPhenosForm({ strainId, nextNumber }: { strainId: string; next
           max={MAX_PHENOS_PER_ADD}
           required
           placeholder="10"
-          aria-label="Number of seeds"
+          aria-label="Number of phenos"
           className={`${inputClass} w-20`}
         />
         <span>starting at #</span>

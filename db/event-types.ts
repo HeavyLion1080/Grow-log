@@ -1,5 +1,6 @@
 // Plain constants, safe to import from client components (no Drizzle imports).
 export const EVENT_TYPES = [
+  "sown",
   "cloned",
   "rooted",
   "moved",

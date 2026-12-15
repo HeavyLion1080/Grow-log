@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useRef, useState } from "react";
+import { ORIGIN_LABELS, ORIGINS } from "@/db/origins";
 import { createStrain, type CreateStrainState } from "./actions";
 import { phenoRange } from "./pheno-range";
 
@@ -70,12 +71,24 @@ export function StrainForm() {
         <input name="cross" placeholder="Sunset Sherbet x Thin Mint GSC" className={inputClass} />
       </label>
 
+      <fieldset>
+        <legend className="mb-1 text-sm font-medium">Came from</legend>
+        <div className="flex gap-4">
+          {ORIGINS.map((o) => (
+            <label key={o} className="flex items-center gap-2 text-sm">
+              <input type="radio" name="origin" value={o} required />
+              {ORIGIN_LABELS[o]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium">Phenos</legend>
 
         {/* Quick add. These inputs have no name, so they aren't submitted. */}
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span>Seeds</span>
+          <span>Phenos</span>
           <input
             type="number"
             min={1}
@@ -88,7 +101,7 @@ export function StrainForm() {
               }
             }}
             placeholder="10"
-            aria-label="Number of seeds"
+            aria-label="Number of phenos"
             className={`${inputClass} w-20`}
           />
           <span>starting at #</span>
