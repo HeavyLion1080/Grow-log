@@ -8,6 +8,7 @@ import { BatchForm, type RoomOption } from "./batch-form";
 import { activeEvents, batchStatus, carriedOver, voidBlocker } from "./batch-status";
 import { LogEvent } from "./log-event-form";
 import { MoveBatch } from "./move-form";
+import { MoveSeveral } from "./move-several-form";
 import { PopSeeds } from "./pop-seeds-form";
 import { SplitBatch } from "./split-form";
 import { Unarchive } from "./unarchive-button";
@@ -186,6 +187,17 @@ async function BatchList() {
 
   return (
     <div className="flex flex-col gap-6">
+      {current.length >= 2 && (
+        <MoveSeveral
+          batches={current.map((b) => ({
+            id: b.id,
+            name: `${b.strainName} #${b.phenoNumber}`,
+            label: b.label,
+            zoneName: (b.zoneId && zoneNames.get(b.zoneId)) || "No zone yet",
+          }))}
+          rooms={roomOptions}
+        />
+      )}
       {current.length === 0 ? (
         <p className="text-zinc-500">No current batches.</p>
       ) : (

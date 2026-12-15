@@ -37,10 +37,6 @@ function MoveForm({
   rooms: RoomOption[];
   onClose: () => void;
 }) {
-  const [roomId, setRoomId] = useState("");
-  const [pickedDate, setPickedDate] = useState<string>();
-  const today = useToday();
-
   const [state, save, pending] = useActionState(
     async (_prev: MoveBatchState, formData: FormData) => {
       const result = await moveBatch(formData);
@@ -64,8 +60,6 @@ function MoveForm({
     );
   }
 
-  const zones = rooms.find((r) => r.id === roomId)?.zones ?? [];
-
   return (
     <form
       // Not action={save}: React clears the form after an action, even a failed one.
@@ -78,6 +72,35 @@ function MoveForm({
       }}
       className="mt-3 flex w-full flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
     >
+      <MoveFields rooms={rooms} />
+
+      {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
+
+      <div className="flex gap-2">
+        <button
+          type="submit"
+          disabled={pending}
+          className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+        >
+          {pending ? "Moving…" : "Move batch"}
+        </button>
+        <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Room, zone, date and notes. Also used by the form that moves several batches. */
+export function MoveFields({ rooms }: { rooms: RoomOption[] }) {
+  const [roomId, setRoomId] = useState("");
+  const [pickedDate, setPickedDate] = useState<string>();
+  const today = useToday();
+  const zones = rooms.find((r) => r.id === roomId)?.zones ?? [];
+
+  return (
+    <>
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Room</span>
         <select
@@ -125,21 +148,6 @@ function MoveForm({
         <span className="text-sm font-medium">Notes (optional)</span>
         <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
       </label>
-
-      {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
-
-      <div className="flex gap-2">
-        <button
-          type="submit"
-          disabled={pending}
-          className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-        >
-          {pending ? "Moving…" : "Move batch"}
-        </button>
-        <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
-          Cancel
-        </button>
-      </div>
-    </form>
+    </>
   );
 }

@@ -26,6 +26,17 @@ export type MoveBatchState = {
   /** The move was backdated to before another move, so the current zone didn't change. */
   hasLaterMove?: boolean;
 };
+export type MoveBatchesState = {
+  error?: string;
+  /** Set once saved. */
+  saved?: {
+    moved: number;
+    /** Already in that zone on that date, so nothing was saved for them. */
+    skipped: number;
+    /** Moved, but backdated to before another move, so their current zone didn't change. */
+    withLaterMove: number;
+  };
+};
 export type LogEventState = {
   error?: string;
   ok?: boolean;
@@ -313,47 +324,68 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
   return result;
 }
 
-/** Saves a "moved" event. The batch's current zone is worked out from its latest move. */
-export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
-  // TODO: check the logged-in user once logins exist.
-  const batchId = String(formData.get("batchId") ?? "");
+/** Reads and checks the fields that moving one batch and moving several have in common. */
+function readMoveFields(formData: FormData) {
   const zoneId = String(formData.get("zoneId") ?? "");
   const day = String(formData.get("date") ?? "");
   const timeZone = String(formData.get("timeZone") ?? "");
   const notes = String(formData.get("notes") ?? "").trim();
   const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
 
-  if (!batchId) return { error: "Pick a batch." };
   if (!zoneId) return { error: "Pick a zone." };
   if (dateError !== undefined) return { error: dateError };
   if (notes.length > MAX_NOTES_LENGTH) {
     return { error: `Notes can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }
+  return { zoneId, day, timeZone, pickedAt, notes: notes || null };
+}
+
+type MoveFields = Exclude<ReturnType<typeof readMoveFields>, { error: string }>;
+
+/** Locks a batch and works out its "moved" event, without saving it. */
+async function prepareMove(tx: Transaction, batchId: string, fields: MoveFields) {
+  const { zoneId, day, timeZone, pickedAt, notes } = fields;
+  const placed = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what: "move" });
+  if (placed.error !== undefined) return { error: placed.error };
+  const { startingPlantCount, occurredAt, before, after } = placed;
+
+  return {
+    isAlreadyThere: batchStatus(startingPlantCount, before).zoneId === zoneId,
+    hasLaterMove: after.some((e) => e.type === "moved"),
+    event: {
+      id: crypto.randomUUID(),
+      type: "moved" as const,
+      occurredAt,
+      batchId,
+      userId: DEFAULT_USER_ID,
+      zoneId,
+      notes,
+      // The real clock, not now(), which is from before any wait for the lock above.
+      createdAt: sql`clock_timestamp()`,
+    },
+  };
+}
+
+/** Saves a "moved" event. The batch's current zone is worked out from its latest move. */
+export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
+  // TODO: check the logged-in user once logins exist.
+  const batchId = String(formData.get("batchId") ?? "");
+  const fields = readMoveFields(formData);
+
+  if (!batchId) return { error: "Pick a batch." };
+  if (fields.error !== undefined) return { error: fields.error };
 
   let result: MoveBatchState;
   try {
     result = await db.transaction(async (tx): Promise<MoveBatchState> => {
-      const placed = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what: "move" });
-      if (placed.error !== undefined) return { error: placed.error };
-      const { startingPlantCount, occurredAt, before, after } = placed;
-
-      if (batchStatus(startingPlantCount, before).zoneId === zoneId) {
+      const move = await prepareMove(tx, batchId, fields);
+      if (move.error !== undefined) return { error: move.error };
+      if (move.isAlreadyThere) {
         return { error: "The batch was already in that zone on that date." };
       }
 
-      await tx.insert(events).values({
-        id: crypto.randomUUID(),
-        type: "moved",
-        occurredAt,
-        batchId,
-        userId: DEFAULT_USER_ID,
-        zoneId,
-        notes: notes || null,
-        // The real clock, not now(), which is from before any wait for the lock above.
-        createdAt: sql`clock_timestamp()`,
-      });
-
-      return { ok: true, hasLaterMove: after.some((e) => e.type === "moved") };
+      await tx.insert(events).values(move.event);
+      return { ok: true, hasLaterMove: move.hasLaterMove };
     });
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
@@ -363,6 +395,68 @@ export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
 
   if (result.ok) refresh();
   return result;
+}
+
+/**
+ * Moves several batches to one zone: a "moved" event for each, all or nothing.
+ * Batches already in that zone on that date are skipped.
+ */
+export async function moveBatches(formData: FormData): Promise<MoveBatchesState> {
+  // TODO: check the logged-in user once logins exist.
+  // Always locked in ID order, so two bulk moves can't each wait for a batch the other has.
+  const batchIds = [
+    ...new Set(formData.getAll("batchId").map((id) => String(id).toLowerCase())),
+  ].sort();
+  const fields = readMoveFields(formData);
+
+  if (batchIds.length === 0) return { error: "Tick at least one batch." };
+  if (fields.error !== undefined) return { error: fields.error };
+
+  let result: MoveBatchesState;
+  try {
+    result = await db.transaction(async (tx): Promise<MoveBatchesState> => {
+      const moves = [];
+      let skipped = 0;
+      for (const batchId of batchIds) {
+        const move = await prepareMove(tx, batchId, fields);
+        if (move.error !== undefined) {
+          return { error: `Nothing was moved. ${await batchName(tx, batchId)}: ${move.error}` };
+        }
+        if (move.isAlreadyThere) skipped++;
+        else moves.push(move);
+      }
+      if (moves.length === 0) {
+        return { error: "Every ticked batch was already in that zone on that date." };
+      }
+
+      await tx.insert(events).values(moves.map((m) => m.event));
+      return {
+        saved: {
+          moved: moves.length,
+          skipped,
+          withLaterMove: moves.filter((m) => m.hasLaterMove).length,
+        },
+      };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("moveBatches failed", err);
+    return { error: "Couldn't save the moves. Nothing was moved. Please try again." };
+  }
+
+  if (result.saved) refresh();
+  return result;
+}
+
+/** A batch's name for error messages, e.g. "Gelato #4 (Jan seeds)". */
+async function batchName(tx: Transaction, batchId: string): Promise<string> {
+  const [batch] = await tx
+    .select({ label: batches.label, number: phenos.number, strain: strains.name })
+    .from(batches)
+    .innerJoin(phenos, eq(batches.phenoId, phenos.id))
+    .innerJoin(strains, eq(phenos.strainId, strains.id))
+    .where(eq(batches.id, batchId));
+  return batch ? `${batch.strain} #${batch.number} (${batch.label})` : "One of the batches";
 }
 
 /** Saves a stage event (rooted, to veg, flip, …) or a loss. Asks first if the order looks wrong. */
