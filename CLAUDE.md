@@ -22,6 +22,7 @@ Run lint and build before every commit.
 - We store events, not dates or durations. An event has: id, type, timestamp, batch, user, optional location, notes.
 - Events are append-only. Never edit or delete them in normal use.
 - Always sort events by `occurred_at`, then `created_at`.
+- Event time: if the picked date is today (in the device's time zone), `occurred_at` is the current time. An earlier date is stored as noon UTC, or at the time of the batch's latest event that day if that is later, so the newest entry still sorts last. Future dates are rejected. Use `pickedTime` in `app/batches/event-time.ts`.
 - Durations (days to root, days in veg, days in flower) are calculated from events, never stored.
 - Current location = the latest move event. No cached location field.
 - Event IDs are UUIDs generated on the device, not by the database. This keeps offline sync possible later.
