@@ -1,9 +1,10 @@
 import type { EventType } from "@/db/event-types";
 
-export type Stage = "Clone" | "Veg" | "Flower" | "Drying" | "Dried" | "Archived";
+export type Stage = "Seedling" | "Clone" | "Veg" | "Flower" | "Drying" | "Dried" | "Archived";
 
 // Events that put a batch in a new stage. The rest (rooted, moved, loss, note) don't.
 const STAGE_AFTER: Partial<Record<EventType, Stage>> = {
+  sown: "Seedling",
   cloned: "Clone",
   to_veg: "Veg",
   flipped: "Flower",

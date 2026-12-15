@@ -1,6 +1,7 @@
 "use client";
 
 import { startTransition, useActionState, useRef, useState } from "react";
+import { ORIGIN_LABELS, ORIGINS, type Origin } from "@/db/origins";
 import { createBatch, type CreateBatchState } from "./actions";
 import { MAX_PLANT_COUNT } from "./limits";
 import { deviceTimeZone, useToday } from "./use-today";
@@ -20,6 +21,7 @@ const inputClass =
 export function BatchForm({ strains, rooms }: { strains: StrainOption[]; rooms: RoomOption[] }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [strainId, setStrainId] = useState("");
+  const [origin, setOrigin] = useState<Origin>();
   const [pickedDate, setPickedDate] = useState<string>();
   const today = useToday();
 
@@ -29,6 +31,7 @@ export function BatchForm({ strains, rooms }: { strains: StrainOption[]; rooms: 
       if (result.ok) {
         formRef.current?.reset();
         setStrainId("");
+        setOrigin(undefined);
         setPickedDate(undefined);
       }
       return result;
@@ -81,6 +84,25 @@ export function BatchForm({ strains, rooms }: { strains: StrainOption[]; rooms: 
         </select>
       </label>
 
+      <fieldset>
+        <legend className="mb-1 text-sm font-medium">Started from</legend>
+        <div className="flex gap-4">
+          {ORIGINS.map((o) => (
+            <label key={o} className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="origin"
+                value={o}
+                required
+                checked={origin === o}
+                onChange={() => setOrigin(o)}
+              />
+              {ORIGIN_LABELS[o]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Label</span>
         <input name="label" required placeholder="Jan clones" className={inputClass} />
@@ -122,7 +144,9 @@ export function BatchForm({ strains, rooms }: { strains: StrainOption[]; rooms: 
       </label>
 
       <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">Date cloned</span>
+        <span className="text-sm font-medium">
+          {origin === "seed" ? "Date sown" : origin === "clone" ? "Date cloned" : "Date started"}
+        </span>
         <input
           name="date"
           type="date"

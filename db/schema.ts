@@ -13,6 +13,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { EVENT_TYPES } from "./event-types";
+import { ORIGINS } from "./origins";
 import { ROOM_TYPES } from "./room-types";
 
 // Seeded by migration drizzle/0001_default_user.sql. Use until logins exist.
@@ -59,6 +60,8 @@ export type NewRoom = typeof rooms.$inferInsert;
 export type Zone = typeof zones.$inferSelect;
 export type NewZone = typeof zones.$inferInsert;
 
+export const strainOrigin = pgEnum("strain_origin", ORIGINS);
+
 export const strains = pgTable(
   "strains",
   {
@@ -68,6 +71,9 @@ export const strains = pgTable(
     cross: text("cross"),
     // Where the seeds came from: a breeder, a friend, etc.
     breeder: text("breeder").notNull(),
+    // How the strain was first acquired. Null for strains saved before this was asked.
+    // How each batch started is its first event: "sown" or "cloned".
+    origin: strainOrigin("origin"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   // Name + breeder is unique, ignoring capitals.

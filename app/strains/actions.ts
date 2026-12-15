@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { and, eq, inArray } from "drizzle-orm";
+import { isOrigin } from "@/db/origins";
 import { phenos, strains } from "@/db/schema";
 import { MAX_PHENOS_PER_ADD, phenoRange } from "./pheno-range";
 
@@ -17,9 +18,11 @@ export async function createStrain(
   const name = String(formData.get("name") ?? "").trim();
   const breeder = String(formData.get("breeder") ?? "").trim();
   const cross = String(formData.get("cross") ?? "").trim() || null;
+  const origin = formData.get("origin");
 
   if (!name) return { error: "Strain name is required." };
   if (!breeder) return { error: "Breeder is required." };
+  if (!isOrigin(origin)) return { error: "Pick seed or clone." };
 
   // One number input per pheno row; checked keeper boxes send their row index.
   const keeperRows = new Set(formData.getAll("pheno_keeper").map(String));
@@ -48,7 +51,7 @@ export async function createStrain(
 
   try {
     await db.transaction(async (tx) => {
-      await tx.insert(strains).values({ id: strainId, name, cross, breeder });
+      await tx.insert(strains).values({ id: strainId, name, cross, breeder, origin });
       if (phenoRows.length > 0) {
         await tx
           .insert(phenos)

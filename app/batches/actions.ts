@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import { asc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
+import { isOrigin } from "@/db/origins";
 import { batches, DEFAULT_USER_ID, events } from "@/db/schema";
 import { batchStatus } from "./batch-status";
 import { dayIn, pickedTime } from "./event-time";
@@ -17,10 +18,11 @@ export type MoveBatchState = {
   hasLaterMove?: boolean;
 };
 
-/** Saves a batch with its "cloned" and first "moved" events, all or nothing. */
+/** Saves a batch with its "sown" or "cloned" event and first "moved" events, all or nothing. */
 export async function createBatch(formData: FormData): Promise<CreateBatchState> {
   // TODO: check the logged-in user once logins exist.
   const phenoId = String(formData.get("phenoId") ?? "");
+  const origin = formData.get("origin");
   const label = String(formData.get("label") ?? "").trim();
   const startingPlantCount = Number(formData.get("plantCount"));
   const isMother = formData.get("isMother") === "on";
@@ -31,6 +33,7 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
   );
 
   if (!phenoId) return { error: "Pick a strain and pheno." };
+  if (!isOrigin(origin)) return { error: "Pick seed or clone." };
   if (!label) return { error: "Label is required." };
   if (
     !Number.isInteger(startingPlantCount) ||
@@ -49,8 +52,8 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
       await tx.insert(batches).values({ id: batchId, phenoId, label, startingPlantCount, isMother });
 
       // Events sort by occurredAt, then createdAt. The column default, now(), is the same
-      // for a whole transaction, so use the real clock and insert "moved" after "cloned".
-      for (const type of ["cloned", "moved"] as const) {
+      // for a whole transaction, so use the real clock and insert "moved" last.
+      for (const type of [origin === "seed" ? "sown" : "cloned", "moved"] as const) {
         await tx.insert(events).values({
           id: crypto.randomUUID(),
           type,
@@ -114,13 +117,13 @@ export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
         .where(eq(events.batchId, batchId))
         .orderBy(asc(events.occurredAt), asc(events.createdAt));
 
-      const cloned = logged.find((e) => e.type === "cloned");
-      if (cloned && day < dayIn(timeZone, cloned.occurredAt)) {
-        return { error: "The move can't be before the batch was cloned." };
+      const start = logged.find((e) => e.type === "sown" || e.type === "cloned");
+      if (start && day < dayIn(timeZone, start.occurredAt)) {
+        return { error: `The move can't be before the batch was ${start.type}.` };
       }
 
       // A backdated move has no real time, so put it after everything already logged that
-      // day. Otherwise noon could land before a clone or move logged that afternoon.
+      // day. Otherwise noon could land before a start or move logged that afternoon.
       let occurredAt = pickedAt;
       for (const e of logged) {
         if (e.occurredAt > occurredAt && dayIn(timeZone, e.occurredAt) === day) {

@@ -57,6 +57,13 @@
       "when": 1797309946199,
       "tag": "0007_events_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797318181329,
+      "tag": "0008_seed_or_clone",
+      "breakpoints": true
     }
   ]
 }

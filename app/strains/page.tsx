@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { asc } from "drizzle-orm";
 import { db } from "@/db";
+import { ORIGIN_LABELS } from "@/db/origins";
 import { phenos, strains } from "@/db/schema";
 import { AddPhenosForm } from "./add-phenos-form";
 import { StrainForm } from "./strain-form";
@@ -29,6 +30,11 @@ async function StrainList() {
               <span className="font-medium">{strain.name}</span>
               <span className="text-sm text-zinc-500">{strain.breeder}</span>
             </div>
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              {strain.origin
+                ? `From ${ORIGIN_LABELS[strain.origin].toLowerCase()}`
+                : "Origin not set"}
+            </p>
             {strain.cross && (
               <p className="text-sm text-zinc-600 dark:text-zinc-400">{strain.cross}</p>
             )}
