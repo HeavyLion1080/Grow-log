@@ -47,7 +47,7 @@ PPFD readings, plant height, 1–10 ratings (vigor, leafiness, training response
 - Plan first. Lay out the plan and wait for approval before writing code.
 - One ticket at a time. Keep changes small.
 - Small commits with clear messages.
-- When a ticket is approved as done: tick it off in `docs/BACKLOG.md`, commit, push its branch and open a pull request into `main`. Don't merge it; Abdul does that.
+- When a ticket is approved as done: tick it off in `docs/BACKLOG.md`, commit, push its branch and open a pull request into `main`. Once its checks pass, merge it with a merge commit, check that the Vercel deploy worked, and give Abdul the pull request link to review. If a check fails, don't merge; say what failed.
 - Write inserts that touch more than one table inside a database transaction.
 - Never store a value that can be calculated from events or readings.
 - Ask before adding a new dependency.
