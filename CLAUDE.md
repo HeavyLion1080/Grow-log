@@ -56,18 +56,20 @@ PPFD readings, plant height, 1–10 ratings (vigor, leafiness, training response
 - **Branch:** ticket number + short name, e.g. `t09-move-batch`. Without a ticket: `docs-` or `fix-` + short name.
 - **Commit message:** one line that starts with a verb, e.g. "Add move batch form". Capital first letter, no period, no ticket number.
 - **Pull request title:** the ticket number and title exactly as in `docs/BACKLOG.md`, e.g. "T9: Move a batch" (not "T09"). Without a ticket: "Docs: ..." or "Fix: ...".
-- **Pull request description:** always these three headings, in this order, in plain words:
+- **Pull request description:** laid out like the T7 pull request (#4), in plain words. Skip the optional paragraph if there's nothing to say.
 
 ```md
-## What
-- What changed, one bullet per change.
-- Migrations: none (or which ones). New dependencies: none (or which ones).
+One or two sentences on what the app does now. No heading above it.
 
-## Why
-One or two sentences on the problem this solves.
+- One bullet per notable change or decision, with the reason if it isn't obvious.
+- Last bullet: what changed in the docs or backlog.
 
-## How tested
-- Lint and build.
+No migration and no new dependencies. (Or say which ones.)
+
+Optional: anything to know or watch out for.
+
+## Testing
+- Lint and build pass.
 - What was tried in the app, and what happened.
-- Anything not tested.
+- What has not been tested yet, and why.
 ```
