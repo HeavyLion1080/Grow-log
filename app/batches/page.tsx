@@ -5,11 +5,13 @@ import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { batches, events, phenos, rooms, strains, zones } from "@/db/schema";
 import { BatchForm, type RoomOption } from "./batch-form";
-import { activeEvents, batchStatus, voidBlocker } from "./batch-status";
+import { activeEvents, batchStatus, carriedOver, voidBlocker } from "./batch-status";
 import { LogEvent } from "./log-event-form";
 import { MoveBatch } from "./move-form";
 import { PopSeeds } from "./pop-seeds-form";
+import { SplitBatch } from "./split-form";
 import { Unarchive } from "./unarchive-button";
+import { UndoSplit } from "./undo-split-button";
 import { VoidEvent } from "./void-event-form";
 
 const tagClass = "rounded-full border border-zinc-300 px-2 text-xs dark:border-zinc-700";
@@ -101,14 +103,16 @@ async function BatchList() {
         label: batches.label,
         startingPlantCount: batches.startingPlantCount,
         isMother: batches.isMother,
+        phenoId: batches.phenoId,
+        splitEventId: batches.splitEventId,
         phenoNumber: phenos.number,
         strainName: strains.name,
       })
       .from(batches)
       .innerJoin(phenos, eq(batches.phenoId, phenos.id))
       .innerJoin(strains, eq(phenos.strainId, strains.id))
-      // Batches from one seed pop share a createdAt, so list those by pheno number.
-      .orderBy(desc(batches.createdAt), asc(phenos.number)),
+      // Batches from one seed pop or split share a createdAt, so list those by pheno number, then label.
+      .orderBy(desc(batches.createdAt), asc(phenos.number), asc(batches.label)),
     db
       .select({
         id: events.id,
@@ -126,7 +130,10 @@ async function BatchList() {
   ]);
 
   const eventsByBatch = new Map<string, typeof allEvents>();
+  // Each split that still counts, and the batch that was split.
+  const splitBatchIds = new Map<string, string>();
   for (const event of activeEvents(allEvents)) {
+    if (event.type === "split") splitBatchIds.set(event.id, event.batchId);
     const list = eventsByBatch.get(event.batchId);
     if (list) list.push(event);
     else eventsByBatch.set(event.batchId, [event]);
@@ -135,12 +142,30 @@ async function BatchList() {
     roomOptions.flatMap((r) => r.zones.map((z) => [z.id, `${r.name} · ${z.label}`] as const)),
   );
 
-  const all = rows.map((b) => {
+  const rowsById = new Map(rows.map((b) => [b.id, b]));
+  const originalOf = (b: (typeof rows)[number]) =>
+    rowsById.get((b.splitEventId && splitBatchIds.get(b.splitEventId)) ?? "");
+  /** A batch's own events, after the history it carries on from the batch it was split from. */
+  const historyOf = (b: (typeof rows)[number]): typeof allEvents => {
+    const own = eventsByBatch.get(b.id) ?? [];
+    const original = originalOf(b);
+    return original ? [...carriedOver(historyOf(original)), ...own] : own;
+  };
+
+  // Batches made by a split that was undone don't count.
+  const counted = rows.filter((b) => !b.splitEventId || splitBatchIds.has(b.splitEventId));
+  const all = counted.map((b) => {
     const batchEvents = eventsByBatch.get(b.id) ?? [];
+    const history = historyOf(b);
+    const split = batchEvents.find((e) => e.type === "split");
     return {
       ...b,
-      ...batchStatus(b.startingPlantCount, batchEvents),
-      isClone: batchEvents.some((e) => e.type === "cloned"),
+      ...batchStatus(b.startingPlantCount, history),
+      isClone: history.some((e) => e.type === "cloned"),
+      splitFrom: originalOf(b)?.label,
+      splitInto: split && counted.filter((other) => other.splitEventId === split.id),
+      // Includes batches from undone splits, since their labels stay taken.
+      takenLabels: rows.filter((other) => other.phenoId === b.phenoId).map((other) => other.label),
       // Newest first, since the latest event is the likeliest mistake.
       voidChoices: batchEvents
         .map((e) => ({
@@ -155,8 +180,9 @@ async function BatchList() {
         .reverse(),
     };
   });
-  const current = all.filter((b) => b.stage !== "Archived");
-  const archived = all.filter((b) => b.stage === "Archived");
+  const split = all.filter((b) => b.splitInto);
+  const current = all.filter((b) => !b.splitInto && b.stage !== "Archived");
+  const archived = all.filter((b) => !b.splitInto && b.stage === "Archived");
 
   return (
     <div className="flex flex-col gap-6">
@@ -181,14 +207,49 @@ async function BatchList() {
                 {b.plantCount} {b.plantCount === 1 ? "plant" : "plants"} ·{" "}
                 {(b.zoneId && zoneNames.get(b.zoneId)) ?? "No zone yet"}
               </p>
+              {b.splitFrom && <p className="text-sm text-zinc-500">Split from {b.splitFrom}</p>}
               <div className="flex flex-wrap items-start gap-x-2">
                 <MoveBatch batchId={b.id} rooms={roomOptions} />
                 <LogEvent batchId={b.id} isClone={b.isClone} plantCount={b.plantCount} />
+                {b.plantCount >= 2 && (
+                  <SplitBatch
+                    batchId={b.id}
+                    label={b.label}
+                    plantCount={b.plantCount}
+                    zoneId={b.zoneId}
+                    takenLabels={b.takenLabels}
+                    rooms={roomOptions}
+                  />
+                )}
                 <VoidEvent batchId={b.id} events={b.voidChoices} />
               </div>
             </li>
           ))}
         </ul>
+      )}
+      {split.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-sm text-zinc-600 dark:text-zinc-400">
+            Split batches ({split.length})
+          </summary>
+          <ul className="mt-3 flex flex-col gap-3">
+            {split.map((b) => (
+              <li key={b.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+                <div className="flex items-baseline gap-2">
+                  <span className="font-medium">
+                    {b.strainName} #{b.phenoNumber}
+                  </span>
+                  <span className="text-sm text-zinc-500">{b.label}</span>
+                </div>
+                <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                  Split into{" "}
+                  {b.splitInto?.map((n) => `${n.label} (${n.startingPlantCount})`).join(", ")}
+                </p>
+                <UndoSplit batchId={b.id} />
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {archived.length > 0 && (
         <details>

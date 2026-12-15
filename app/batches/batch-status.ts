@@ -27,6 +27,15 @@ export function activeEvents<T extends VoidableEvent>(events: T[]): T[] {
 }
 
 /**
+ * The part of an original batch's history that carries on into the batches it was split into.
+ * `active` is every event on the original that still counts. Losses stay behind, because the
+ * new batches' starting counts already leave those plants out.
+ */
+export function carriedOver<T extends { type: EventType }>(active: T[]): T[] {
+  return active.filter((e) => e.type !== "loss" && e.type !== "split");
+}
+
+/**
  * Why an event can't be voided, or undefined if it can.
  * `active` is every event on its batch that still counts.
  */
@@ -51,6 +60,7 @@ export type BatchStatus = {
 /**
  * Works out where a batch stands from its events, which must already be sorted by
  * occurredAt, then createdAt (oldest first), with voided ones dropped by activeEvents.
+ * For a batch made by a split, start with the original's events from carriedOver.
  */
 export function batchStatus(startingPlantCount: number, events: StatusEvent[]): BatchStatus {
   let stage: Stage | undefined;

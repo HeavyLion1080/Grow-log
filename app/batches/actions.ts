@@ -7,7 +7,13 @@ import { isUniqueViolation } from "@/db/errors";
 import { isOrigin } from "@/db/origins";
 import { batches, DEFAULT_USER_ID, events, phenos, strains } from "@/db/schema";
 import { phenoRange } from "../strains/pheno-range";
-import { activeEvents, batchStatus, changesStage, voidBlocker } from "./batch-status";
+import {
+  activeEvents,
+  batchStatus,
+  carriedOver,
+  changesStage,
+  voidBlocker,
+} from "./batch-status";
 import { dayIn, pickedTime } from "./event-time";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
 import { isStep, orderWarning } from "./stage-order";
@@ -29,23 +35,22 @@ export type LogEventState = {
   hasLaterStage?: boolean;
 };
 
+export type SplitPart = { label: string; plantCount: number; isMother: boolean; zoneId: string };
+export type SplitInput = {
+  batchId: string;
+  date: string;
+  timeZone: string;
+  notes: string;
+  parts: SplitPart[];
+};
+export type SplitState = { error?: string; ok?: boolean };
+
 export type VoidState = { error?: string; ok?: boolean };
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-/**
- * Locks a batch and reads the events that still count (not voided), oldest first.
- * Returns undefined if the batch doesn't exist.
- */
-async function lockBatch(tx: Transaction, batchId: string) {
-  // Lock the batch so two events sent at once are checked one after the other.
-  const [batch] = await tx
-    .select({ startingPlantCount: batches.startingPlantCount })
-    .from(batches)
-    .where(eq(batches.id, batchId))
-    .for("update");
-  if (!batch) return undefined;
-
+/** Reads a batch's events that still count (not voided), oldest first. */
+async function readActiveEvents(tx: Transaction, batchId: string) {
   const all = await tx
     .select({
       id: events.id,
@@ -58,8 +63,69 @@ async function lockBatch(tx: Transaction, batchId: string) {
     .from(events)
     .where(eq(events.batchId, batchId))
     .orderBy(asc(events.occurredAt), asc(events.createdAt));
+  return activeEvents(all);
+}
 
-  return { startingPlantCount: batch.startingPlantCount, logged: activeEvents(all) };
+type ActiveEvent = Awaited<ReturnType<typeof readActiveEvents>>[number];
+
+/**
+ * Reads the history a batch carries on from the batch it was split from, and from the one
+ * before that if it was split more than once. Returns undefined if a split was undone.
+ */
+async function readInherited(tx: Transaction, splitEventId: string | null) {
+  let history: ActiveEvent[] = [];
+  let splitAt: Date | undefined;
+
+  for (let splitId = splitEventId; splitId; ) {
+    const [original] = await tx
+      .select({ id: batches.id, splitEventId: batches.splitEventId })
+      .from(events)
+      .innerJoin(batches, eq(events.batchId, batches.id))
+      .where(eq(events.id, splitId));
+    const active = await readActiveEvents(tx, original.id);
+    const split = active.find((e) => e.id === splitId);
+    if (!split) return undefined;
+
+    splitAt ??= split.occurredAt;
+    history = [...carriedOver(active), ...history];
+    splitId = original.splitEventId;
+  }
+
+  return { history, splitAt };
+}
+
+/**
+ * Locks a batch and reads its events that still count, oldest first. `own` are the ones logged
+ * on this batch. `logged` also has the history from before it was split off, if it was.
+ * A batch that was split has no plants left, so it's refused unless `allowSplit` is set.
+ */
+async function lockBatch(tx: Transaction, batchId: string, { allowSplit = false } = {}) {
+  // Lock the batch so two events sent at once are checked one after the other.
+  const [batch] = await tx
+    .select({
+      phenoId: batches.phenoId,
+      startingPlantCount: batches.startingPlantCount,
+      splitEventId: batches.splitEventId,
+    })
+    .from(batches)
+    .where(eq(batches.id, batchId))
+    .for("update");
+  if (!batch) return { error: "That batch doesn't exist." };
+
+  const own = await readActiveEvents(tx, batchId);
+  if (!allowSplit && own.some((e) => e.type === "split")) {
+    return { error: "That batch was split, so it can't be changed. Undo the split first." };
+  }
+  const inherited = await readInherited(tx, batch.splitEventId);
+  if (!inherited) return { error: "The split that made that batch was undone." };
+
+  return {
+    phenoId: batch.phenoId,
+    startingPlantCount: batch.startingPlantCount,
+    splitAt: inherited.splitAt,
+    own,
+    logged: [...inherited.history, ...own],
+  };
 }
 
 /**
@@ -77,24 +143,27 @@ async function placeEvent(
   }: { batchId: string; day: string; timeZone: string; pickedAt: Date; what: string },
 ) {
   const batch = await lockBatch(tx, batchId);
-  if (!batch) return { error: "That batch doesn't exist." };
-  const { logged } = batch;
+  if (batch.error !== undefined) return { error: batch.error };
+  const { logged, splitAt } = batch;
 
   const start = logged.find((e) => e.type === "sown" || e.type === "cloned");
   if (start && day < dayIn(timeZone, start.occurredAt)) {
     return { error: `The ${what} can't be before the batch was ${start.type}.` };
   }
 
+  if (splitAt && day < dayIn(timeZone, splitAt)) {
+    return { error: `The ${what} can't be before the batch was split off.` };
+  }
+
   // A backdated event has no real time, so put it after everything already logged that
   // day. Otherwise noon could land before a start or move logged that afternoon.
   let occurredAt = pickedAt;
-  for (const e of logged) {
-    if (e.occurredAt > occurredAt && dayIn(timeZone, e.occurredAt) === day) {
-      occurredAt = e.occurredAt;
-    }
+  for (const time of [...logged.map((e) => e.occurredAt), ...(splitAt ? [splitAt] : [])]) {
+    if (time > occurredAt && dayIn(timeZone, time) === day) occurredAt = time;
   }
 
   return {
+    phenoId: batch.phenoId,
     startingPlantCount: batch.startingPlantCount,
     occurredAt,
     logged,
@@ -414,11 +483,11 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
   try {
     result = await db.transaction(async (tx): Promise<VoidState> => {
       const batch = await lockBatch(tx, batchId);
-      if (!batch) return { error: "That batch doesn't exist." };
+      if (batch.error !== undefined) return { error: batch.error };
 
-      const event = batch.logged.find((e) => e.id === eventId);
+      const event = batch.own.find((e) => e.id === eventId);
       if (!event) return { error: "That event isn't on this batch, or is already voided." };
-      const blocker = voidBlocker(event.type, batch.logged);
+      const blocker = voidBlocker(event.type, batch.own);
       if (blocker) return { error: blocker };
 
       await insertVoids(tx, batchId, [eventId], notes || null);
@@ -443,13 +512,13 @@ export async function unarchiveBatch(batchId: string): Promise<VoidState> {
   try {
     result = await db.transaction(async (tx): Promise<VoidState> => {
       const batch = await lockBatch(tx, batchId);
-      if (!batch) return { error: "That batch doesn't exist." };
+      if (batch.error !== undefined) return { error: batch.error };
       if (batchStatus(batch.startingPlantCount, batch.logged).stage !== "Archived") {
         return { error: "That batch isn't archived." };
       }
 
       // Every archive event, in case it was archived twice. Voiding one would leave it archived.
-      const archives = batch.logged.filter((e) => e.type === "archived");
+      const archives = batch.own.filter((e) => e.type === "archived");
       await insertVoids(
         tx,
         batchId,
@@ -461,6 +530,165 @@ export async function unarchiveBatch(batchId: string): Promise<VoidState> {
   } catch (err) {
     console.error("unarchiveBatch failed", err);
     return { error: "Couldn't unarchive the batch. Please try again." };
+  }
+
+  if (result.ok) refresh();
+  return result;
+}
+
+/**
+ * Splits a batch into 2 or more new ones that share out all the plants it has left. Saves a
+ * "split" event on the original, then each new batch with its first "moved" event, all or nothing.
+ */
+export async function splitBatch(input: SplitInput): Promise<SplitState> {
+  // TODO: check the logged-in user once logins exist.
+  // The types above aren't checked when the browser calls this, so read every value safely.
+  const batchId = String(input?.batchId ?? "");
+  const day = String(input?.date ?? "");
+  const timeZone = String(input?.timeZone ?? "");
+  const notes = String(input?.notes ?? "").trim();
+  const parts = (Array.isArray(input?.parts) ? input.parts : []).map((p) => ({
+    label: String(p?.label ?? "").trim(),
+    plantCount: Number(p?.plantCount),
+    isMother: p?.isMother === true,
+    zoneId: String(p?.zoneId ?? ""),
+  }));
+  const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
+
+  if (!batchId) return { error: "Pick a batch." };
+  if (parts.length < 2) return { error: "Split the batch into at least 2 new batches." };
+  if (parts.some((p) => !p.label)) return { error: "Every new batch needs a label." };
+  if (parts.some((p) => !Number.isInteger(p.plantCount) || p.plantCount < 1)) {
+    return { error: "Every new batch needs a whole number of plants, 1 or more." };
+  }
+  if (parts.some((p) => !p.zoneId)) return { error: "Pick a zone for every new batch." };
+  if (new Set(parts.map((p) => p.label.toLowerCase())).size < parts.length) {
+    return { error: "Every new batch needs a different label." };
+  }
+  if (dateError !== undefined) return { error: dateError };
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `Notes can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  let result: SplitState;
+  try {
+    result = await db.transaction(async (tx): Promise<SplitState> => {
+      const placed = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what: "split" });
+      if (placed.error !== undefined) return { error: placed.error };
+      const { phenoId, startingPlantCount, occurredAt, logged, after } = placed;
+
+      // The new batches carry on from all of the original's events, so it must come last.
+      if (after.length > 0) {
+        return { error: "The split can't be before the batch's latest event." };
+      }
+      const { stage, plantCount } = batchStatus(startingPlantCount, logged);
+      if (stage === "Archived") return { error: "That batch is archived." };
+      const total = parts.reduce((sum, p) => sum + p.plantCount, 0);
+      if (total !== plantCount) {
+        return {
+          error: `The new batches add up to ${total}, but this batch has ${plantCount} ${plantCount === 1 ? "plant" : "plants"} left.`,
+        };
+      }
+
+      const existing = await tx
+        .select({ label: batches.label })
+        .from(batches)
+        .where(eq(batches.phenoId, phenoId));
+      const taken = new Set(existing.map((b) => b.label.toLowerCase()));
+      const clash = parts.find((p) => taken.has(p.label.toLowerCase()));
+      if (clash) {
+        return {
+          error: `This pheno already has a batch labeled "${clash.label}". Labels from an undone split stay taken.`,
+        };
+      }
+
+      const splitEventId = crypto.randomUUID();
+      const newBatches = parts.map((p) => ({ ...p, id: crypto.randomUUID() }));
+      await tx.insert(events).values({
+        id: splitEventId,
+        type: "split",
+        occurredAt,
+        batchId,
+        userId: DEFAULT_USER_ID,
+        notes: notes || null,
+        // The real clock, not now(), which is from before any wait for the lock above.
+        createdAt: sql`clock_timestamp()`,
+      });
+      await tx.insert(batches).values(
+        newBatches.map((b) => ({
+          id: b.id,
+          phenoId,
+          label: b.label,
+          startingPlantCount: b.plantCount,
+          isMother: b.isMother,
+          splitEventId,
+        })),
+      );
+      await tx.insert(events).values(
+        newBatches.map((b) => ({
+          id: crypto.randomUUID(),
+          type: "moved" as const,
+          occurredAt,
+          batchId: b.id,
+          userId: DEFAULT_USER_ID,
+          zoneId: b.zoneId,
+          createdAt: sql`clock_timestamp()`,
+        })),
+      );
+      return { ok: true };
+    });
+  } catch (err) {
+    // Only if another batch took the label after the check above.
+    if (isUniqueViolation(err, "batches_pheno_id_label_unique")) {
+      return { error: "This pheno already has a batch with one of those labels." };
+    }
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("splitBatch failed", err);
+    return { error: "Couldn't split the batch. Nothing was saved. Please try again." };
+  }
+
+  if (result.ok) refresh();
+  return result;
+}
+
+/**
+ * Undoes a split by voiding its "split" event. The original batch counts again and the new
+ * ones stop counting. Refused once anything else was logged on one of the new batches.
+ */
+export async function undoSplit(batchId: string): Promise<VoidState> {
+  // TODO: check the logged-in user once logins exist.
+  if (!batchId) return { error: "Pick a batch." };
+
+  let result: VoidState;
+  try {
+    result = await db.transaction(async (tx): Promise<VoidState> => {
+      const batch = await lockBatch(tx, batchId, { allowSplit: true });
+      if (batch.error !== undefined) return { error: batch.error };
+      const split = batch.own.find((e) => e.type === "split");
+      if (!split) return { error: "That batch isn't split." };
+
+      // Lock the new batches too, so nothing can be logged on them while this is checked.
+      const newBatches = await tx
+        .select({ id: batches.id, label: batches.label })
+        .from(batches)
+        .where(eq(batches.splitEventId, split.id))
+        .orderBy(asc(batches.id))
+        .for("update");
+      for (const { id, label } of newBatches) {
+        // Every new batch has its first move. Anything more was logged after the split.
+        if ((await readActiveEvents(tx, id)).length > 1) {
+          return {
+            error: `"${label}" has had something logged since the split, so it can't be undone.`,
+          };
+        }
+      }
+
+      await insertVoids(tx, batchId, [split.id], null);
+      return { ok: true };
+    });
+  } catch (err) {
+    console.error("undoSplit failed", err);
+    return { error: "Couldn't undo the split. Please try again." };
   }
 
   if (result.ok) refresh();

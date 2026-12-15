@@ -13,5 +13,7 @@ export const EVENT_TYPES = [
   "note",
   // Marks another event as a mistake. See activeEvents in app/batches/batch-status.ts.
   "voided",
+  // All of this batch's plants went into new batches, which point back here (split_event_id).
+  "split",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
