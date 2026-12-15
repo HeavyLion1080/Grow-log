@@ -1,16 +1,18 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, max, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { isOrigin } from "@/db/origins";
-import { batches, DEFAULT_USER_ID, events } from "@/db/schema";
+import { batches, DEFAULT_USER_ID, events, phenos, strains } from "@/db/schema";
+import { phenoRange } from "../strains/pheno-range";
 import { batchStatus } from "./batch-status";
 import { dayIn, pickedTime } from "./event-time";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
 
 export type CreateBatchState = { error?: string; ok?: boolean };
+export type PopSeedsState = { error?: string; added?: string };
 export type MoveBatchState = {
   error?: string;
   ok?: boolean;
@@ -76,6 +78,87 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
 
   refresh();
   return { ok: true };
+}
+
+/**
+ * Pops seeds of one strain: a new pheno and a batch of 1 plant per seed, each with its
+ * "sown" and first "moved" events, all or nothing.
+ */
+export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
+  // TODO: check the logged-in user once logins exist.
+  const strainId = String(formData.get("strainId") ?? "");
+  const count = Number(formData.get("count"));
+  const label = String(formData.get("label") ?? "").trim();
+  const zoneId = String(formData.get("zoneId") ?? "");
+  const { occurredAt, error: dateError } = pickedTime(
+    String(formData.get("date") ?? ""),
+    String(formData.get("timeZone") ?? ""),
+  );
+
+  if (!strainId) return { error: "Pick a strain." };
+  if (!label) return { error: "Label is required." };
+  if (!zoneId) return { error: "Pick a zone." };
+  if (dateError !== undefined) return { error: dateError };
+
+  let result: PopSeedsState;
+  try {
+    result = await db.transaction(async (tx): Promise<PopSeedsState> => {
+      // Lock the strain so two pops sent at once can't pick the same pheno numbers.
+      const [strain] = await tx
+        .select({ id: strains.id })
+        .from(strains)
+        .where(eq(strains.id, strainId))
+        .for("update");
+      if (!strain) return { error: "That strain doesn't exist." };
+
+      // Carry on after the highest number. Gaps stay empty so old numbers aren't reused.
+      const [{ highest }] = await tx
+        .select({ highest: max(phenos.number) })
+        .from(phenos)
+        .where(eq(phenos.strainId, strainId));
+      const numbers = phenoRange((highest ?? 0) + 1, count);
+      if (typeof numbers === "string") return { error: numbers };
+
+      const seeds = numbers.map((number) => ({
+        number,
+        phenoId: crypto.randomUUID(),
+        batchId: crypto.randomUUID(),
+      }));
+      await tx
+        .insert(phenos)
+        .values(seeds.map((s) => ({ id: s.phenoId, strainId, number: s.number })));
+      await tx.insert(batches).values(
+        seeds.map((s) => ({ id: s.batchId, phenoId: s.phenoId, label, startingPlantCount: 1 })),
+      );
+      // Same as createBatch: use the real clock and insert "moved" last, so it sorts last.
+      for (const type of ["sown", "moved"] as const) {
+        await tx.insert(events).values(
+          seeds.map((s) => ({
+            id: crypto.randomUUID(),
+            type,
+            occurredAt,
+            batchId: s.batchId,
+            userId: DEFAULT_USER_ID,
+            zoneId,
+            createdAt: sql`clock_timestamp()`,
+          })),
+        );
+      }
+
+      const first = numbers[0];
+      const last = numbers[numbers.length - 1];
+      return {
+        added: first === last ? `Added pheno #${first}.` : `Added phenos #${first} to #${last}.`,
+      };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("popSeeds failed", err);
+    return { error: "Couldn't save the seeds. Nothing was added. Please try again." };
+  }
+
+  if (result.added) refresh();
+  return result;
 }
 
 /** Saves a "moved" event. The batch's current zone is worked out from its latest move. */
