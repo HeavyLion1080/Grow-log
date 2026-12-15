@@ -7,7 +7,7 @@ import { isUniqueViolation } from "@/db/errors";
 import { isOrigin } from "@/db/origins";
 import { batches, DEFAULT_USER_ID, events, phenos, strains } from "@/db/schema";
 import { phenoRange } from "../strains/pheno-range";
-import { batchStatus, changesStage } from "./batch-status";
+import { activeEvents, batchStatus, changesStage, voidBlocker } from "./batch-status";
 import { dayIn, pickedTime } from "./event-time";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
 import { isStep, orderWarning } from "./stage-order";
@@ -29,7 +29,38 @@ export type LogEventState = {
   hasLaterStage?: boolean;
 };
 
+export type VoidState = { error?: string; ok?: boolean };
+
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Locks a batch and reads the events that still count (not voided), oldest first.
+ * Returns undefined if the batch doesn't exist.
+ */
+async function lockBatch(tx: Transaction, batchId: string) {
+  // Lock the batch so two events sent at once are checked one after the other.
+  const [batch] = await tx
+    .select({ startingPlantCount: batches.startingPlantCount })
+    .from(batches)
+    .where(eq(batches.id, batchId))
+    .for("update");
+  if (!batch) return undefined;
+
+  const all = await tx
+    .select({
+      id: events.id,
+      type: events.type,
+      zoneId: events.zoneId,
+      lossCount: events.lossCount,
+      voidsEventId: events.voidsEventId,
+      occurredAt: events.occurredAt,
+    })
+    .from(events)
+    .where(eq(events.batchId, batchId))
+    .orderBy(asc(events.occurredAt), asc(events.createdAt));
+
+  return { startingPlantCount: batch.startingPlantCount, logged: activeEvents(all) };
+}
 
 /**
  * Locks a batch and works out where a new event on the picked day fits among its events.
@@ -45,24 +76,9 @@ async function placeEvent(
     what,
   }: { batchId: string; day: string; timeZone: string; pickedAt: Date; what: string },
 ) {
-  // Lock the batch so two events sent at once are checked one after the other.
-  const [batch] = await tx
-    .select({ startingPlantCount: batches.startingPlantCount })
-    .from(batches)
-    .where(eq(batches.id, batchId))
-    .for("update");
+  const batch = await lockBatch(tx, batchId);
   if (!batch) return { error: "That batch doesn't exist." };
-
-  const logged = await tx
-    .select({
-      type: events.type,
-      zoneId: events.zoneId,
-      lossCount: events.lossCount,
-      occurredAt: events.occurredAt,
-    })
-    .from(events)
-    .where(eq(events.batchId, batchId))
-    .orderBy(asc(events.occurredAt), asc(events.createdAt));
+  const { logged } = batch;
 
   const start = logged.find((e) => e.type === "sown" || e.type === "cloned");
   if (start && day < dayIn(timeZone, start.occurredAt)) {
@@ -353,6 +369,98 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("logEvent failed", err);
     return { error: "Couldn't save the event. Please try again." };
+  }
+
+  if (result.ok) refresh();
+  return result;
+}
+
+/** Marks events as mistakes by saving a "voided" event for each. The originals stay as they are. */
+async function insertVoids(
+  tx: Transaction,
+  batchId: string,
+  eventIds: string[],
+  notes: string | null,
+) {
+  await tx.insert(events).values(
+    eventIds.map((voidsEventId) => ({
+      id: crypto.randomUUID(),
+      type: "voided" as const,
+      occurredAt: new Date(),
+      batchId,
+      userId: DEFAULT_USER_ID,
+      voidsEventId,
+      notes,
+      // The real clock, not now(), which is from before any wait for the batch lock.
+      createdAt: sql`clock_timestamp()`,
+    })),
+  );
+}
+
+/** Voids one event, so it no longer counts towards the batch's stage, zone or plant count. */
+export async function voidEvent(formData: FormData): Promise<VoidState> {
+  // TODO: check the logged-in user once logins exist.
+  const batchId = String(formData.get("batchId") ?? "");
+  const eventId = String(formData.get("eventId") ?? "");
+  const notes = String(formData.get("notes") ?? "").trim();
+
+  if (!batchId) return { error: "Pick a batch." };
+  if (!eventId) return { error: "Pick an event." };
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  let result: VoidState;
+  try {
+    result = await db.transaction(async (tx): Promise<VoidState> => {
+      const batch = await lockBatch(tx, batchId);
+      if (!batch) return { error: "That batch doesn't exist." };
+
+      const event = batch.logged.find((e) => e.id === eventId);
+      if (!event) return { error: "That event isn't on this batch, or is already voided." };
+      const blocker = voidBlocker(event.type, batch.logged);
+      if (blocker) return { error: blocker };
+
+      await insertVoids(tx, batchId, [eventId], notes || null);
+      return { ok: true };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("voidEvent failed", err);
+    return { error: "Couldn't void the event. Please try again." };
+  }
+
+  if (result.ok) refresh();
+  return result;
+}
+
+/** Brings an archived batch back by voiding its archive event. */
+export async function unarchiveBatch(batchId: string): Promise<VoidState> {
+  // TODO: check the logged-in user once logins exist.
+  if (!batchId) return { error: "Pick a batch." };
+
+  let result: VoidState;
+  try {
+    result = await db.transaction(async (tx): Promise<VoidState> => {
+      const batch = await lockBatch(tx, batchId);
+      if (!batch) return { error: "That batch doesn't exist." };
+      if (batchStatus(batch.startingPlantCount, batch.logged).stage !== "Archived") {
+        return { error: "That batch isn't archived." };
+      }
+
+      // Every archive event, in case it was archived twice. Voiding one would leave it archived.
+      const archives = batch.logged.filter((e) => e.type === "archived");
+      await insertVoids(
+        tx,
+        batchId,
+        archives.map((e) => e.id),
+        null,
+      );
+      return { ok: true };
+    });
+  } catch (err) {
+    console.error("unarchiveBatch failed", err);
+    return { error: "Couldn't unarchive the batch. Please try again." };
   }
 
   if (result.ok) refresh();

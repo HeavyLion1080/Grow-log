@@ -21,6 +21,7 @@ Run lint and build before every commit.
 ## Core design: everything is an event
 - We store events, not dates or durations. An event has: id, type, timestamp, batch, user, optional location, notes.
 - Events are append-only. Never edit or delete them in normal use.
+- To undo an event, save a `voided` event that points to it (`voids_event_id`). Run a batch's events through `activeEvents` in `app/batches/batch-status.ts` before working anything out from them, so voided ones are ignored. Unarchiving a batch voids its archive event.
 - Always sort events by `occurred_at`, then `created_at`.
 - Event time: if the picked date is today (in the device's time zone), `occurred_at` is the current time. An earlier date is stored as noon UTC, or at the time of the batch's latest event that day if that is later, so the newest entry still sorts last. Future dates are rejected. Use `pickedTime` in `app/batches/event-time.ts`.
 - Durations (days to root, days in veg, days in flower) are calculated from events, never stored.
@@ -42,6 +43,10 @@ Rooms, tables, zones, strains, phenos, batches, move events, day counter. Nothin
 
 ## Later (do not build yet)
 PPFD readings, plant height, 1–10 ratings (vigor, leafiness, training response), follow-up prompts after training/defoliation events, photos and video attached to events or entities, weekly photo reminders, trichome logs at harvest, AC Infinity import, logins and multiple users, offline mode, push notifications.
+
+## Test data and the database
+- Until the T13b wipe, everything in the Neon database is test data. Any testing there is fine, including adding test batches and events, with no need to ask or clean up.
+- At T13b the database gets wiped. Right after, T13c makes a separate Neon `dev` branch. From then on, test only on `dev`, never on the live database.
 
 ## Rules
 - Plan first. Lay out the plan and wait for approval before writing code.

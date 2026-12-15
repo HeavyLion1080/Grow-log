@@ -64,6 +64,13 @@
       "when": 1797318181329,
       "tag": "0008_seed_or_clone",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797375309260,
+      "tag": "0009_void_events",
+      "breakpoints": true
     }
   ]
 }
