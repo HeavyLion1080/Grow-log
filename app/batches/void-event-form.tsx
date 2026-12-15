@@ -2,10 +2,11 @@
 
 import { startTransition, useActionState, useState } from "react";
 import type { EventType } from "@/db/event-types";
-import { voidEvent, type VoidState } from "./actions";
+import { fixEventDate, voidEvent, type FixDateState } from "./actions";
 import { MAX_NOTES_LENGTH } from "./limits";
+import { deviceTimeZone, useToday } from "./use-today";
 
-const initialState: VoidState = {};
+const initialState: FixDateState = {};
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
@@ -36,10 +37,17 @@ export type VoidChoice = {
   blocker?: string;
 };
 
-type Props = { batchId: string; events: VoidChoice[] };
+type Props = {
+  batchId: string;
+  events: VoidChoice[];
+  /** The batch was split, so it can't take new events. Offers to change an event's date instead. */
+  isSplit?: boolean;
+  /** Label of the batch this one was split from, where its earlier events are. */
+  splitFrom?: string;
+};
 
 /** A Fix a mistake button that lists the batch's events and voids the one picked. */
-export function VoidEvent({ batchId, events }: Props) {
+export function VoidEvent(props: Props) {
   const [isOpen, setIsOpen] = useState(false);
 
   if (!isOpen) {
@@ -53,13 +61,21 @@ export function VoidEvent({ batchId, events }: Props) {
       </button>
     );
   }
-  return <VoidForm batchId={batchId} events={events} onClose={() => setIsOpen(false)} />;
+  return <VoidForm {...props} onClose={() => setIsOpen(false)} />;
 }
 
-function VoidForm({ batchId, events, onClose }: Props & { onClose: () => void }) {
+function VoidForm({
+  batchId,
+  events,
+  isSplit = false,
+  splitFrom,
+  onClose,
+}: Props & { onClose: () => void }) {
+  const [isDateFix, setIsDateFix] = useState(isSplit);
+  const today = useToday();
   const [state, save, pending] = useActionState(
-    async (_prev: VoidState, formData: FormData) => {
-      const result = await voidEvent(formData);
+    async (_prev: FixDateState, formData: FormData): Promise<FixDateState> => {
+      const result = await (isDateFix ? fixEventDate(formData) : voidEvent(formData));
       if (result.ok) onClose();
       return result;
     },
@@ -73,6 +89,9 @@ function VoidForm({ batchId, events, onClose }: Props & { onClose: () => void })
         e.preventDefault();
         const formData = new FormData(e.currentTarget);
         formData.set("batchId", batchId);
+        formData.set("timeZone", deviceTimeZone());
+        // Sends back the warning that was on screen, so a different one still gets shown.
+        formData.set("acceptedWarning", state.warning ?? "");
         startTransition(() => save(formData));
       }}
       className="mt-3 flex w-full flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
@@ -108,6 +127,48 @@ function VoidForm({ batchId, events, onClose }: Props & { onClose: () => void })
           </label>
         ))}
       </fieldset>
+      {splitFrom && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          To fix an event from before the split, open {splitFrom} under Split batches.
+        </p>
+      )}
+
+      {isSplit && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 text-sm font-medium">What was wrong?</legend>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="radio"
+              name="fix"
+              checked={isDateFix}
+              onChange={() => setIsDateFix(true)}
+            />
+            Wrong date
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="radio"
+              name="fix"
+              checked={!isDateFix}
+              onChange={() => setIsDateFix(false)}
+            />
+            Didn&apos;t happen
+          </label>
+        </fieldset>
+      )}
+
+      {isDateFix && (
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">Right date</span>
+          <input
+            name="date"
+            type="date"
+            required
+            max={today || undefined}
+            className={`${inputClass} self-start`}
+          />
+        </label>
+      )}
 
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Reason (optional)</span>
@@ -115,10 +176,18 @@ function VoidForm({ batchId, events, onClose }: Props & { onClose: () => void })
       </label>
 
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        The event stays saved but no longer counts. This can&apos;t be undone, but you can log the
-        event again.
+        {isDateFix
+          ? "The old event stays saved but no longer counts. The same event is logged on the right date."
+          : isSplit
+            ? "The event stays saved but no longer counts. This can't be undone. If it happened after the split, log it on the new batches."
+            : "The event stays saved but no longer counts. This can't be undone, but you can log the event again."}
       </p>
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
+      {isDateFix && state.warning && !pending && (
+        <p className="text-sm text-amber-700 dark:text-amber-500">
+          {state.warning} Check the date, or change it anyway.
+        </p>
+      )}
 
       <div className="flex gap-2">
         <button
@@ -126,7 +195,15 @@ function VoidForm({ batchId, events, onClose }: Props & { onClose: () => void })
           disabled={pending}
           className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
         >
-          {pending ? "Voiding…" : "Void event"}
+          {isDateFix
+            ? pending
+              ? "Saving…"
+              : state.warning
+                ? "Change anyway"
+                : "Change date"
+            : pending
+              ? "Voiding…"
+              : "Void event"}
         </button>
         <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
           Cancel
