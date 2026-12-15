@@ -21,6 +21,7 @@ Run lint and build before every commit.
 ## Core design: everything is an event
 - We store events, not dates or durations. An event has: id, type, timestamp, batch, user, optional location, notes.
 - Events are append-only. Never edit or delete them in normal use.
+- Always sort events by `occurred_at`, then `created_at`.
 - Durations (days to root, days in veg, days in flower) are calculated from events, never stored.
 - Current location = the latest move event. No cached location field.
 - Event IDs are UUIDs generated on the device, not by the database. This keeps offline sync possible later.

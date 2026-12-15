@@ -2,18 +2,10 @@
 
 import { refresh } from "next/cache";
 import { db } from "@/db";
+import { isUniqueViolation } from "@/db/errors";
 import { ROOM_TYPES, zones, rooms, type RoomType } from "@/db/schema";
 
 export type CreateRoomState = { error?: string; ok?: boolean };
-
-// Postgres unique_violation, possibly wrapped by Drizzle.
-function isUniqueViolation(err: unknown, constraint: string): boolean {
-  for (let e: unknown = err; e && typeof e === "object"; e = (e as { cause?: unknown }).cause) {
-    const { code, constraint: c } = e as { code?: string; constraint?: string };
-    if (code === "23505" && c === constraint) return true;
-  }
-  return false;
-}
 
 export async function createRoom(
   _prev: CreateRoomState,
