@@ -71,6 +71,13 @@
       "when": 1797375309260,
       "tag": "0009_void_events",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797376417017,
+      "tag": "0010_split_batches",
+      "breakpoints": true
     }
   ]
 }

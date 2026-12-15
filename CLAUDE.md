@@ -32,6 +32,7 @@ Run lint and build before every commit.
 ## Data model
 - **Hierarchy:** room → table → zone → batch
 - **Strain** → **pheno** → **batch**. A batch has a yes/no `is_mother` flag.
+- **Splits:** splitting a batch saves a `split` event on the original, and each new batch points to it (`split_event_id`). All the plants go to the new batches, so the original is done: nothing more can be logged on it, and it leaves the main list. A new batch's history is the original's events (through `carriedOver` in `app/batches/batch-status.ts`, which leaves out losses), then its own. Voiding the `split` event undoes the split, and the new batches stop counting.
 - **Readings:** one table for all sensor data. Each row points to a room or a reservoir and has a time, a source (`manual`, `ac_infinity`), and optional values: temp, humidity, CO2, EC, pH, water temp, runoff EC/pH. Daily highs and lows are just readings.
 - **Calculated, never stored:** VPD, DLI, stretch ratio (height at end of stretch ÷ height at flip).
 - **Light schedule** is an event on a room (e.g. "switched to 12/12").

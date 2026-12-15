@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   foreignKey,
@@ -119,11 +120,15 @@ export const batches = pgTable(
     // The current count is calculated from loss events.
     startingPlantCount: integer("starting_plant_count").notNull(),
     isMother: boolean("is_mother").notNull().default(false),
+    // Only for batches made by a split: the "split" event on the original batch.
+    // The original's history carries on into this batch. Set once and never edited.
+    splitEventId: uuid("split_event_id").references((): AnyPgColumn => events.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     // Label is unique within a pheno, ignoring capitals.
     uniqueIndex("batches_pheno_id_label_unique").on(t.phenoId, sql`lower(${t.label})`),
+    index("batches_split_event_id_index").on(t.splitEventId),
     check("batches_starting_plant_count_positive", sql`${t.startingPlantCount} >= 1`),
   ],
 );

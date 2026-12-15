@@ -22,6 +22,7 @@ const EVENT_NAMES: Record<EventType, string> = {
   loss: "Loss",
   note: "Note",
   voided: "Voided",
+  split: "Split",
 };
 
 export type VoidChoice = {
