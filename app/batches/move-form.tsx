@@ -53,7 +53,7 @@ function MoveForm({
 
   if (state.ok && state.hasLaterMove) {
     return (
-      <div className="mt-3 flex flex-col gap-2 text-sm">
+      <div className="mt-3 flex w-full flex-col gap-2 text-sm">
         <p className="text-green-700">
           Move saved. The current zone didn&apos;t change because this batch has a later move.
         </p>
@@ -76,7 +76,7 @@ function MoveForm({
         formData.set("timeZone", deviceTimeZone());
         startTransition(() => save(formData));
       }}
-      className="mt-3 flex flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
+      className="mt-3 flex w-full flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
     >
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Room</span>

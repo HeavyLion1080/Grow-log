@@ -13,6 +13,11 @@ const STAGE_AFTER: Partial<Record<EventType, Stage>> = {
   archived: "Archived",
 };
 
+/** True if this event puts a batch in a new stage. */
+export function changesStage(type: EventType): boolean {
+  return STAGE_AFTER[type] !== undefined;
+}
+
 export type StatusEvent = { type: EventType; zoneId: string | null; lossCount: number | null };
 
 export type BatchStatus = {

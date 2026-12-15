@@ -7,9 +7,10 @@ import { isUniqueViolation } from "@/db/errors";
 import { isOrigin } from "@/db/origins";
 import { batches, DEFAULT_USER_ID, events, phenos, strains } from "@/db/schema";
 import { phenoRange } from "../strains/pheno-range";
-import { batchStatus } from "./batch-status";
+import { batchStatus, changesStage } from "./batch-status";
 import { dayIn, pickedTime } from "./event-time";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
+import { isStep, orderWarning } from "./stage-order";
 
 export type CreateBatchState = { error?: string; ok?: boolean };
 export type PopSeedsState = { error?: string; added?: string };
@@ -19,6 +20,72 @@ export type MoveBatchState = {
   /** The move was backdated to before another move, so the current zone didn't change. */
   hasLaterMove?: boolean;
 };
+export type LogEventState = {
+  error?: string;
+  ok?: boolean;
+  /** Not saved: the order looks wrong. Send this back as acceptedWarning to save anyway. */
+  warning?: string;
+  /** The event was backdated to before another stage event, so the stage didn't change. */
+  hasLaterStage?: boolean;
+};
+
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Locks a batch and works out where a new event on the picked day fits among its events.
+ * `what` names the new event in the error, e.g. "move".
+ */
+async function placeEvent(
+  tx: Transaction,
+  {
+    batchId,
+    day,
+    timeZone,
+    pickedAt,
+    what,
+  }: { batchId: string; day: string; timeZone: string; pickedAt: Date; what: string },
+) {
+  // Lock the batch so two events sent at once are checked one after the other.
+  const [batch] = await tx
+    .select({ startingPlantCount: batches.startingPlantCount })
+    .from(batches)
+    .where(eq(batches.id, batchId))
+    .for("update");
+  if (!batch) return { error: "That batch doesn't exist." };
+
+  const logged = await tx
+    .select({
+      type: events.type,
+      zoneId: events.zoneId,
+      lossCount: events.lossCount,
+      occurredAt: events.occurredAt,
+    })
+    .from(events)
+    .where(eq(events.batchId, batchId))
+    .orderBy(asc(events.occurredAt), asc(events.createdAt));
+
+  const start = logged.find((e) => e.type === "sown" || e.type === "cloned");
+  if (start && day < dayIn(timeZone, start.occurredAt)) {
+    return { error: `The ${what} can't be before the batch was ${start.type}.` };
+  }
+
+  // A backdated event has no real time, so put it after everything already logged that
+  // day. Otherwise noon could land before a start or move logged that afternoon.
+  let occurredAt = pickedAt;
+  for (const e of logged) {
+    if (e.occurredAt > occurredAt && dayIn(timeZone, e.occurredAt) === day) {
+      occurredAt = e.occurredAt;
+    }
+  }
+
+  return {
+    startingPlantCount: batch.startingPlantCount,
+    occurredAt,
+    logged,
+    before: logged.filter((e) => e.occurredAt <= occurredAt),
+    after: logged.filter((e) => e.occurredAt > occurredAt),
+  };
+}
 
 /** Saves a batch with its "sown" or "cloned" event and first "moved" events, all or nothing. */
 export async function createBatch(formData: FormData): Promise<CreateBatchState> {
@@ -181,41 +248,11 @@ export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
   let result: MoveBatchState;
   try {
     result = await db.transaction(async (tx): Promise<MoveBatchState> => {
-      // Lock the batch so two moves sent at once are checked one after the other.
-      const [batch] = await tx
-        .select({ startingPlantCount: batches.startingPlantCount })
-        .from(batches)
-        .where(eq(batches.id, batchId))
-        .for("update");
-      if (!batch) return { error: "That batch doesn't exist." };
+      const placed = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what: "move" });
+      if (placed.error !== undefined) return { error: placed.error };
+      const { startingPlantCount, occurredAt, before, after } = placed;
 
-      const logged = await tx
-        .select({
-          type: events.type,
-          zoneId: events.zoneId,
-          lossCount: events.lossCount,
-          occurredAt: events.occurredAt,
-        })
-        .from(events)
-        .where(eq(events.batchId, batchId))
-        .orderBy(asc(events.occurredAt), asc(events.createdAt));
-
-      const start = logged.find((e) => e.type === "sown" || e.type === "cloned");
-      if (start && day < dayIn(timeZone, start.occurredAt)) {
-        return { error: `The move can't be before the batch was ${start.type}.` };
-      }
-
-      // A backdated move has no real time, so put it after everything already logged that
-      // day. Otherwise noon could land before a start or move logged that afternoon.
-      let occurredAt = pickedAt;
-      for (const e of logged) {
-        if (e.occurredAt > occurredAt && dayIn(timeZone, e.occurredAt) === day) {
-          occurredAt = e.occurredAt;
-        }
-      }
-
-      const before = logged.filter((e) => e.occurredAt <= occurredAt);
-      if (batchStatus(batch.startingPlantCount, before).zoneId === zoneId) {
+      if (batchStatus(startingPlantCount, before).zoneId === zoneId) {
         return { error: "The batch was already in that zone on that date." };
       }
 
@@ -231,15 +268,91 @@ export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
         createdAt: sql`clock_timestamp()`,
       });
 
-      return {
-        ok: true,
-        hasLaterMove: logged.some((e) => e.type === "moved" && e.occurredAt > occurredAt),
-      };
+      return { ok: true, hasLaterMove: after.some((e) => e.type === "moved") };
     });
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("moveBatch failed", err);
     return { error: "Couldn't save the move. Please try again." };
+  }
+
+  if (result.ok) refresh();
+  return result;
+}
+
+/** Saves a stage event (rooted, to veg, flip, …) or a loss. Asks first if the order looks wrong. */
+export async function logEvent(formData: FormData): Promise<LogEventState> {
+  // TODO: check the logged-in user once logins exist.
+  const batchId = String(formData.get("batchId") ?? "");
+  const type = formData.get("type");
+  const day = String(formData.get("date") ?? "");
+  const timeZone = String(formData.get("timeZone") ?? "");
+  const notes = String(formData.get("notes") ?? "").trim();
+  const acceptedWarning = String(formData.get("acceptedWarning") ?? "");
+  const lossCount = type === "loss" ? Number(formData.get("lossCount")) : null;
+  const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
+
+  if (!batchId) return { error: "Pick a batch." };
+  if (type !== "loss" && !isStep(type)) return { error: "Pick an event." };
+  if (lossCount !== null && (!Number.isInteger(lossCount) || lossCount < 1)) {
+    return { error: "Plants lost must be a whole number of 1 or more." };
+  }
+  if (dateError !== undefined) return { error: dateError };
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `Notes can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  let result: LogEventState;
+  try {
+    result = await db.transaction(async (tx): Promise<LogEventState> => {
+      const placed = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what: "event" });
+      if (placed.error !== undefined) return { error: placed.error };
+      const { startingPlantCount, occurredAt, logged, before, after } = placed;
+
+      if (lossCount !== null) {
+        // Counts every loss, even ones dated after this one, so the total can't go below 0.
+        const { plantCount } = batchStatus(startingPlantCount, logged);
+        if (lossCount > plantCount) {
+          return {
+            error:
+              plantCount === 0
+                ? "This batch has no plants left."
+                : `This batch only has ${plantCount} ${plantCount === 1 ? "plant" : "plants"} left.`,
+          };
+        }
+      }
+
+      if (type !== "loss") {
+        const loggedTypes = logged.map((e) => e.type);
+        if (type === "rooted" && !loggedTypes.includes("cloned")) {
+          return { error: "Only batches that started as clones can be rooted." };
+        }
+        const warning = orderWarning(
+          type,
+          loggedTypes,
+          before.map((e) => e.type),
+        );
+        if (warning && warning !== acceptedWarning) return { warning };
+      }
+
+      await tx.insert(events).values({
+        id: crypto.randomUUID(),
+        type,
+        occurredAt,
+        batchId,
+        userId: DEFAULT_USER_ID,
+        lossCount,
+        notes: notes || null,
+        // The real clock, not now(), which is from before any wait for the lock above.
+        createdAt: sql`clock_timestamp()`,
+      });
+
+      return { ok: true, hasLaterStage: type !== "loss" && after.some((e) => changesStage(e.type)) };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("logEvent failed", err);
+    return { error: "Couldn't save the event. Please try again." };
   }
 
   if (result.ok) refresh();
