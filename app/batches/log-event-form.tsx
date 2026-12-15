@@ -122,7 +122,7 @@ function LogEventForm({
       <p className="font-medium">{LABELS[type]}</p>
       {type === "archived" && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          This takes the batch off the list. It can&apos;t be undone yet.
+          This takes the batch off the list. You can bring it back from Archived batches.
         </p>
       )}
 

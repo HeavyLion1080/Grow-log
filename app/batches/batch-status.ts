@@ -18,6 +18,26 @@ export function changesStage(type: EventType): boolean {
   return STAGE_AFTER[type] !== undefined;
 }
 
+type VoidableEvent = { id: string; type: EventType; voidsEventId: string | null };
+
+/** Drops events marked as mistakes, and the voids that mark them. Keeps the order. */
+export function activeEvents<T extends VoidableEvent>(events: T[]): T[] {
+  const voidedIds = new Set(events.map((e) => e.voidsEventId));
+  return events.filter((e) => e.type !== "voided" && !voidedIds.has(e.id));
+}
+
+/**
+ * Why an event can't be voided, or undefined if it can.
+ * `active` is every event on its batch that still counts.
+ */
+export function voidBlocker(type: EventType, active: { type: EventType }[]): string | undefined {
+  if (type === "sown" || type === "cloned") return "A batch's first event can't be voided.";
+  if (type === "moved" && active.filter((e) => e.type === "moved").length <= 1) {
+    return "This is the batch's only move. Log the right move first, then void this one.";
+  }
+  return undefined;
+}
+
 export type StatusEvent = { type: EventType; zoneId: string | null; lossCount: number | null };
 
 export type BatchStatus = {
@@ -29,8 +49,8 @@ export type BatchStatus = {
 };
 
 /**
- * Works out where a batch stands from its events, which must already be
- * sorted by occurredAt, then createdAt (oldest first).
+ * Works out where a batch stands from its events, which must already be sorted by
+ * occurredAt, then createdAt (oldest first), with voided ones dropped by activeEvents.
  */
 export function batchStatus(startingPlantCount: number, events: StatusEvent[]): BatchStatus {
   let stage: Stage | undefined;

@@ -11,5 +11,7 @@ export const EVENT_TYPES = [
   "archived",
   "loss",
   "note",
+  // Marks another event as a mistake. See activeEvents in app/batches/batch-status.ts.
+  "voided",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

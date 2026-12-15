@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   pgEnum,
@@ -152,6 +153,8 @@ export const events = pgTable(
     zoneId: uuid("zone_id").references(() => zones.id),
     // Losses only: how many plants were lost. The reason goes in notes.
     lossCount: integer("loss_count"),
+    // Voids only: the event this one marks as a mistake.
+    voidsEventId: uuid("voids_event_id"),
     notes: text("notes"),
     // When it was logged. Breaks ties between events with the same occurredAt.
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -161,6 +164,21 @@ export const events = pgTable(
     check("events_moved_has_zone", sql`${t.type} <> 'moved' OR ${t.zoneId} IS NOT NULL`),
     check("events_loss_count_only_on_loss", sql`(${t.type} = 'loss') = (${t.lossCount} IS NOT NULL)`),
     check("events_loss_count_positive", sql`${t.lossCount} >= 1`),
+    // Only here so the foreign key below can point at both columns.
+    unique("events_batch_id_id_unique").on(t.batchId, t.id),
+    // A void must point to an event on its own batch.
+    foreignKey({
+      name: "events_voids_event_same_batch_fk",
+      columns: [t.batchId, t.voidsEventId],
+      foreignColumns: [t.batchId, t.id],
+    }),
+    unique("events_voids_event_id_unique").on(t.voidsEventId),
+    // Compared as text: Postgres can't use a new enum value in the transaction that adds it.
+    check(
+      "events_voids_event_only_on_voided",
+      sql`(${t.type}::text = 'voided') = (${t.voidsEventId} IS NOT NULL)`,
+    ),
+    check("events_not_voiding_itself", sql`${t.voidsEventId} <> ${t.id}`),
   ],
 );
 

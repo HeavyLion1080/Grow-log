@@ -5,10 +5,12 @@ import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { batches, events, phenos, rooms, strains, zones } from "@/db/schema";
 import { BatchForm, type RoomOption } from "./batch-form";
-import { batchStatus, type StatusEvent } from "./batch-status";
+import { activeEvents, batchStatus, voidBlocker } from "./batch-status";
 import { LogEvent } from "./log-event-form";
 import { MoveBatch } from "./move-form";
 import { PopSeeds } from "./pop-seeds-form";
+import { Unarchive } from "./unarchive-button";
+import { VoidEvent } from "./void-event-form";
 
 const tagClass = "rounded-full border border-zinc-300 px-2 text-xs dark:border-zinc-700";
 
@@ -109,18 +111,22 @@ async function BatchList() {
       .orderBy(desc(batches.createdAt), asc(phenos.number)),
     db
       .select({
+        id: events.id,
         batchId: events.batchId,
         type: events.type,
         zoneId: events.zoneId,
         lossCount: events.lossCount,
+        voidsEventId: events.voidsEventId,
+        occurredAt: events.occurredAt,
+        notes: events.notes,
       })
       .from(events)
       .orderBy(asc(events.occurredAt), asc(events.createdAt)),
     getRoomOptions(),
   ]);
 
-  const eventsByBatch = new Map<string, StatusEvent[]>();
-  for (const event of allEvents) {
+  const eventsByBatch = new Map<string, typeof allEvents>();
+  for (const event of activeEvents(allEvents)) {
     const list = eventsByBatch.get(event.batchId);
     if (list) list.push(event);
     else eventsByBatch.set(event.batchId, [event]);
@@ -129,47 +135,82 @@ async function BatchList() {
     roomOptions.flatMap((r) => r.zones.map((z) => [z.id, `${r.name} · ${z.label}`] as const)),
   );
 
-  const current = rows
-    .map((b) => {
-      const batchEvents = eventsByBatch.get(b.id) ?? [];
-      return {
-        ...b,
-        ...batchStatus(b.startingPlantCount, batchEvents),
-        isClone: batchEvents.some((e) => e.type === "cloned"),
-      };
-    })
-    .filter((b) => b.stage !== "Archived");
-
-  if (current.length === 0) {
-    return <p className="text-zinc-500">No current batches.</p>;
-  }
+  const all = rows.map((b) => {
+    const batchEvents = eventsByBatch.get(b.id) ?? [];
+    return {
+      ...b,
+      ...batchStatus(b.startingPlantCount, batchEvents),
+      isClone: batchEvents.some((e) => e.type === "cloned"),
+      // Newest first, since the latest event is the likeliest mistake.
+      voidChoices: batchEvents
+        .map((e) => ({
+          id: e.id,
+          type: e.type,
+          occurredAt: e.occurredAt,
+          zoneName: e.type === "moved" && e.zoneId ? zoneNames.get(e.zoneId) : undefined,
+          lossCount: e.lossCount,
+          notes: e.notes,
+          blocker: voidBlocker(e.type, batchEvents),
+        }))
+        .reverse(),
+    };
+  });
+  const current = all.filter((b) => b.stage !== "Archived");
+  const archived = all.filter((b) => b.stage === "Archived");
 
   return (
-    <ul className="flex flex-col gap-3">
-      {current.map((b) => (
-        <li key={b.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
-          <div className="flex items-baseline gap-2">
-            <span className="font-medium">
-              {b.strainName} #{b.phenoNumber}
-            </span>
-            <span className="text-sm text-zinc-500">{b.label}</span>
-          </div>
-          <div className="flex items-center gap-2 text-sm">
-            <span>{b.stage ?? "No stage yet"}</span>
-            {b.isRooted && <span className={tagClass}>Rooted</span>}
-            {b.isMother && <span className={tagClass}>Mother</span>}
-          </div>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            {b.plantCount} {b.plantCount === 1 ? "plant" : "plants"} ·{" "}
-            {(b.zoneId && zoneNames.get(b.zoneId)) ?? "No zone yet"}
-          </p>
-          <div className="flex flex-wrap items-start gap-x-2">
-            <MoveBatch batchId={b.id} rooms={roomOptions} />
-            <LogEvent batchId={b.id} isClone={b.isClone} plantCount={b.plantCount} />
-          </div>
-        </li>
-      ))}
-    </ul>
+    <div className="flex flex-col gap-6">
+      {current.length === 0 ? (
+        <p className="text-zinc-500">No current batches.</p>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {current.map((b) => (
+            <li key={b.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+              <div className="flex items-baseline gap-2">
+                <span className="font-medium">
+                  {b.strainName} #{b.phenoNumber}
+                </span>
+                <span className="text-sm text-zinc-500">{b.label}</span>
+              </div>
+              <div className="flex items-center gap-2 text-sm">
+                <span>{b.stage ?? "No stage yet"}</span>
+                {b.isRooted && <span className={tagClass}>Rooted</span>}
+                {b.isMother && <span className={tagClass}>Mother</span>}
+              </div>
+              <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                {b.plantCount} {b.plantCount === 1 ? "plant" : "plants"} ·{" "}
+                {(b.zoneId && zoneNames.get(b.zoneId)) ?? "No zone yet"}
+              </p>
+              <div className="flex flex-wrap items-start gap-x-2">
+                <MoveBatch batchId={b.id} rooms={roomOptions} />
+                <LogEvent batchId={b.id} isClone={b.isClone} plantCount={b.plantCount} />
+                <VoidEvent batchId={b.id} events={b.voidChoices} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {archived.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-sm text-zinc-600 dark:text-zinc-400">
+            Archived batches ({archived.length})
+          </summary>
+          <ul className="mt-3 flex flex-col gap-3">
+            {archived.map((b) => (
+              <li key={b.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+                <div className="flex items-baseline gap-2">
+                  <span className="font-medium">
+                    {b.strainName} #{b.phenoNumber}
+                  </span>
+                  <span className="text-sm text-zinc-500">{b.label}</span>
+                </div>
+                <Unarchive batchId={b.id} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
   );
 }
 
