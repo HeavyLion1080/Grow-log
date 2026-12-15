@@ -233,7 +233,7 @@ async function BatchList() {
                     rooms={roomOptions}
                   />
                 )}
-                <VoidEvent batchId={b.id} events={b.voidChoices} />
+                <VoidEvent batchId={b.id} events={b.voidChoices} splitFrom={b.splitFrom} />
               </div>
             </li>
           ))}
@@ -257,7 +257,10 @@ async function BatchList() {
                   Split into{" "}
                   {b.splitInto?.map((n) => `${n.label} (${n.startingPlantCount})`).join(", ")}
                 </p>
-                <UndoSplit batchId={b.id} />
+                <div className="flex flex-wrap items-start gap-x-2">
+                  <UndoSplit batchId={b.id} />
+                  <VoidEvent batchId={b.id} events={b.voidChoices} isSplit splitFrom={b.splitFrom} />
+                </div>
               </li>
             ))}
           </ul>

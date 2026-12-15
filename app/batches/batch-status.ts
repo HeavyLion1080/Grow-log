@@ -35,12 +35,20 @@ export function carriedOver<T extends { type: EventType }>(active: T[]): T[] {
   return active.filter((e) => e.type !== "loss" && e.type !== "split");
 }
 
+// What can still be fixed on a batch after it was split. Moves and losses can't, since that
+// would change where the plants were or how many there were to split.
+const FIXABLE_AFTER_SPLIT: EventType[] = ["rooted", "to_veg", "flipped", "harvested", "dry_done"];
+
 /**
  * Why an event can't be voided, or undefined if it can.
  * `active` is every event on its batch that still counts.
  */
 export function voidBlocker(type: EventType, active: { type: EventType }[]): string | undefined {
   if (type === "sown" || type === "cloned") return "A batch's first event can't be voided.";
+  if (type === "split") return "Use Undo split instead.";
+  if (active.some((e) => e.type === "split") && !FIXABLE_AFTER_SPLIT.includes(type)) {
+    return "This can't be voided after a split. Only stage events can.";
+  }
   if (type === "moved" && active.filter((e) => e.type === "moved").length <= 1) {
     return "This is the batch's only move. Log the right move first, then void this one.";
   }

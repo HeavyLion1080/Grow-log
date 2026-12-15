@@ -57,6 +57,12 @@ export type SplitInput = {
 export type SplitState = { error?: string; ok?: boolean };
 
 export type VoidState = { error?: string; ok?: boolean };
+export type FixDateState = {
+  error?: string;
+  ok?: boolean;
+  /** Not saved: the order looks wrong. Send this back as acceptedWarning to save anyway. */
+  warning?: string;
+};
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -139,24 +145,18 @@ async function lockBatch(tx: Transaction, batchId: string, { allowSplit = false 
   };
 }
 
-/**
- * Locks a batch and works out where a new event on the picked day fits among its events.
- * `what` names the new event in the error, e.g. "move".
- */
-async function placeEvent(
-  tx: Transaction,
-  {
-    batchId,
-    day,
-    timeZone,
-    pickedAt,
-    what,
-  }: { batchId: string; day: string; timeZone: string; pickedAt: Date; what: string },
-) {
-  const batch = await lockBatch(tx, batchId);
-  if (batch.error !== undefined) return { error: batch.error };
-  const { logged, splitAt } = batch;
+/** `what` names the new event in errors, e.g. "move". */
+type Placement = { day: string; timeZone: string; pickedAt: Date; what: string };
 
+/**
+ * Works out where an event on the picked day fits among a batch's events.
+ * `splitAt` is when the batch was split off from another one, if it was.
+ */
+function placeAmong(
+  logged: ActiveEvent[],
+  splitAt: Date | undefined,
+  { day, timeZone, pickedAt, what }: Placement,
+) {
   const start = logged.find((e) => e.type === "sown" || e.type === "cloned");
   if (start && day < dayIn(timeZone, start.occurredAt)) {
     return { error: `The ${what} can't be before the batch was ${start.type}.` };
@@ -174,12 +174,27 @@ async function placeEvent(
   }
 
   return {
-    phenoId: batch.phenoId,
-    startingPlantCount: batch.startingPlantCount,
     occurredAt,
-    logged,
     before: logged.filter((e) => e.occurredAt <= occurredAt),
     after: logged.filter((e) => e.occurredAt > occurredAt),
+  };
+}
+
+/** Locks a batch and works out where a new event on the picked day fits among its events. */
+async function placeEvent(
+  tx: Transaction,
+  { batchId, ...placement }: Placement & { batchId: string },
+) {
+  const batch = await lockBatch(tx, batchId);
+  if (batch.error !== undefined) return { error: batch.error };
+  const placed = placeAmong(batch.logged, batch.splitAt, placement);
+  if (placed.error !== undefined) return { error: placed.error };
+
+  return {
+    phenoId: batch.phenoId,
+    startingPlantCount: batch.startingPlantCount,
+    logged: batch.logged,
+    ...placed,
   };
 }
 
@@ -576,7 +591,8 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
   let result: VoidState;
   try {
     result = await db.transaction(async (tx): Promise<VoidState> => {
-      const batch = await lockBatch(tx, batchId);
+      // Split batches are let in because voidBlocker allows fixing their stage events.
+      const batch = await lockBatch(tx, batchId, { allowSplit: true });
       if (batch.error !== undefined) return { error: batch.error };
 
       const event = batch.own.find((e) => e.id === eventId);
@@ -591,6 +607,85 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("voidEvent failed", err);
     return { error: "Couldn't void the event. Please try again." };
+  }
+
+  if (result.ok) refresh();
+  return result;
+}
+
+/**
+ * Fixes the date of a stage event on a batch that was split: voids it and logs the same event on
+ * the right date, all or nothing. The batches split from it pick up the new date by themselves.
+ */
+export async function fixEventDate(formData: FormData): Promise<FixDateState> {
+  // TODO: check the logged-in user once logins exist.
+  const batchId = String(formData.get("batchId") ?? "");
+  const eventId = String(formData.get("eventId") ?? "");
+  const day = String(formData.get("date") ?? "");
+  const timeZone = String(formData.get("timeZone") ?? "");
+  const notes = String(formData.get("notes") ?? "").trim();
+  const acceptedWarning = String(formData.get("acceptedWarning") ?? "");
+  const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
+
+  if (!batchId) return { error: "Pick a batch." };
+  if (!eventId) return { error: "Pick an event." };
+  if (dateError !== undefined) return { error: dateError };
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  let result: FixDateState;
+  try {
+    result = await db.transaction(async (tx): Promise<FixDateState> => {
+      const batch = await lockBatch(tx, batchId, { allowSplit: true });
+      if (batch.error !== undefined) return { error: batch.error };
+      const split = batch.own.find((e) => e.type === "split");
+      if (!split) return { error: "That batch isn't split. Void the event and log it again." };
+
+      const event = batch.own.find((e) => e.id === eventId);
+      if (!event) return { error: "That event isn't on this batch, or is already voided." };
+      const blocker = voidBlocker(event.type, batch.own);
+      if (blocker) return { error: blocker };
+      if (!isStep(event.type)) return { error: "Only stage events can get a new date." };
+
+      if (day > dayIn(timeZone, split.occurredAt)) {
+        return {
+          error:
+            "That date is after the split. Pick Didn't happen instead, then log the event on the new batches.",
+        };
+      }
+      const others = batch.logged.filter((e) => e.id !== event.id && e.id !== split.id);
+      const placed = placeAmong(others, batch.splitAt, { day, timeZone, pickedAt, what: "event" });
+      if (placed.error !== undefined) return { error: placed.error };
+      const warning = orderWarning(
+        event.type,
+        others.map((e) => e.type),
+        placed.before.map((e) => e.type),
+      );
+      if (warning && warning !== acceptedWarning) return { warning };
+
+      const [original] = await tx
+        .select({ notes: events.notes })
+        .from(events)
+        .where(eq(events.id, event.id));
+      await insertVoids(tx, batchId, [event.id], notes || null);
+      await tx.insert(events).values({
+        id: crypto.randomUUID(),
+        type: event.type,
+        // On the day of the split, never later than the split itself.
+        occurredAt: placed.occurredAt > split.occurredAt ? split.occurredAt : placed.occurredAt,
+        batchId,
+        userId: DEFAULT_USER_ID,
+        notes: original.notes,
+        // The real clock, not now(), which is from before any wait for the lock above.
+        createdAt: sql`clock_timestamp()`,
+      });
+      return { ok: true };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("fixEventDate failed", err);
+    return { error: "Couldn't change the date. Nothing was saved. Please try again." };
   }
 
   if (result.ok) refresh();
