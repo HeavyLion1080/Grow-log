@@ -7,6 +7,7 @@ import { batches, events, phenos, rooms, strains, zones } from "@/db/schema";
 import { BatchForm, type RoomOption } from "./batch-form";
 import { batchStatus, type StatusEvent } from "./batch-status";
 import { MoveBatch } from "./move-form";
+import { PopSeeds } from "./pop-seeds-form";
 
 const tagClass = "rounded-full border border-zinc-300 px-2 text-xs dark:border-zinc-700";
 
@@ -34,9 +35,24 @@ async function NewBatch() {
     getRoomOptions(),
   ]);
 
+  // Popping seeds makes its own phenos, so any strain will do.
+  const popSeeds = allStrains.length > 0 && roomOptions.length > 0 && (
+    <PopSeeds
+      strains={allStrains.map(({ id, name, breeder }) => ({
+        id,
+        name,
+        breeder,
+        nextNumber:
+          Math.max(0, ...allPhenos.filter((p) => p.strainId === id).map((p) => p.number)) + 1,
+      }))}
+      rooms={roomOptions}
+    />
+  );
+
   if (allPhenos.length === 0 || roomOptions.length === 0) {
     return (
       <div className="flex flex-col gap-1 text-zinc-500">
+        {popSeeds}
         <p>Before you can add a batch:</p>
         {allPhenos.length === 0 && (
           <Link href="/strains" className="underline">
@@ -64,7 +80,12 @@ async function NewBatch() {
     }))
     .filter((s) => s.phenos.length > 0);
 
-  return <BatchForm strains={strainOptions} rooms={roomOptions} />;
+  return (
+    <div className="flex flex-col gap-4">
+      {popSeeds}
+      <BatchForm strains={strainOptions} rooms={roomOptions} />
+    </div>
+  );
 }
 
 async function BatchList() {
@@ -83,7 +104,8 @@ async function BatchList() {
       .from(batches)
       .innerJoin(phenos, eq(batches.phenoId, phenos.id))
       .innerJoin(strains, eq(phenos.strainId, strains.id))
-      .orderBy(desc(batches.createdAt)),
+      // Batches from one seed pop share a createdAt, so list those by pheno number.
+      .orderBy(desc(batches.createdAt), asc(phenos.number)),
     db
       .select({
         batchId: events.batchId,
