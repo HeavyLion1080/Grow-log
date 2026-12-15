@@ -1,8 +1,9 @@
 "use client";
 
-import { startTransition, useActionState, useRef, useState, useSyncExternalStore } from "react";
+import { startTransition, useActionState, useRef, useState } from "react";
 import { createBatch, type CreateBatchState } from "./actions";
 import { MAX_PLANT_COUNT } from "./limits";
+import { deviceTimeZone, useToday } from "./use-today";
 
 export type StrainOption = {
   id: string;
@@ -16,20 +17,11 @@ const initialState: CreateBatchState = {};
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
-/** Today on this device, as YYYY-MM-DD. */
-function localToday(): string {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-const noSubscribe = () => () => {};
-
 export function BatchForm({ strains, rooms }: { strains: StrainOption[]; rooms: RoomOption[] }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [strainId, setStrainId] = useState("");
   const [pickedDate, setPickedDate] = useState<string>();
-  // Empty on the server, which doesn't know the device's time zone.
-  const today = useSyncExternalStore(noSubscribe, localToday, () => "");
+  const today = useToday();
 
   const [state, save, pending] = useActionState(
     async (_prev: CreateBatchState, formData: FormData) => {
@@ -53,6 +45,7 @@ export function BatchForm({ strains, rooms }: { strains: StrainOption[]; rooms: 
       onSubmit={(e) => {
         e.preventDefault();
         const formData = new FormData(e.currentTarget);
+        formData.set("timeZone", deviceTimeZone());
         startTransition(() => save(formData));
       }}
       className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"

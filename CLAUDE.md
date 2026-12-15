@@ -22,6 +22,7 @@ Run lint and build before every commit.
 - We store events, not dates or durations. An event has: id, type, timestamp, batch, user, optional location, notes.
 - Events are append-only. Never edit or delete them in normal use.
 - Always sort events by `occurred_at`, then `created_at`.
+- Event time: if the picked date is today (in the device's time zone), `occurred_at` is the current time. An earlier date is stored as noon UTC, or at the time of the batch's latest event that day if that is later, so the newest entry still sorts last. Future dates are rejected. Use `pickedTime` in `app/batches/event-time.ts`.
 - Durations (days to root, days in veg, days in flower) are calculated from events, never stored.
 - Current location = the latest move event. No cached location field.
 - Event IDs are UUIDs generated on the device, not by the database. This keeps offline sync possible later.
@@ -46,6 +47,7 @@ PPFD readings, plant height, 1–10 ratings (vigor, leafiness, training response
 - Plan first. Lay out the plan and wait for approval before writing code.
 - One ticket at a time. Keep changes small.
 - Small commits with clear messages.
+- When a ticket is approved as done: tick it off in `docs/BACKLOG.md`, commit, push its branch and open a pull request into `main`. Once its checks pass, merge it with a merge commit, check that the Vercel deploy worked, and give Abdul the pull request link to review. If a check fails, don't merge; say what failed.
 - Write inserts that touch more than one table inside a database transaction.
 - Never store a value that can be calculated from events or readings.
 - Ask before adding a new dependency.
