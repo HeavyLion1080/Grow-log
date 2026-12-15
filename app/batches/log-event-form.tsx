@@ -1,0 +1,182 @@
+"use client";
+
+import { startTransition, useActionState, useState } from "react";
+import { logEvent, type LogEventState } from "./actions";
+import { MAX_NOTES_LENGTH } from "./limits";
+import { STEPS, type Step } from "./stage-order";
+import { deviceTimeZone, useToday } from "./use-today";
+
+const initialState: LogEventState = {};
+const inputClass =
+  "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
+const smallButtonClass =
+  "rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700";
+const submitClass =
+  "rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900";
+
+type Choice = Step | "loss";
+const LABELS: Record<Choice, string> = {
+  rooted: "Rooted",
+  to_veg: "To veg",
+  flipped: "Flip",
+  harvested: "Harvested",
+  dry_done: "Dry done",
+  archived: "Archive",
+  loss: "Loss",
+};
+
+type BatchProps = { batchId: string; isClone: boolean; plantCount: number };
+
+/** A Log event button that opens the choices, then a form for the one picked. */
+export function LogEvent({ batchId, isClone, plantCount }: BatchProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [choice, setChoice] = useState<Choice>();
+
+  function close() {
+    setIsOpen(false);
+    setChoice(undefined);
+  }
+
+  if (!isOpen) {
+    return (
+      <button type="button" onClick={() => setIsOpen(true)} className={`mt-2 ${smallButtonClass}`}>
+        Log event
+      </button>
+    );
+  }
+
+  if (choice) {
+    return (
+      <LogEventForm batchId={batchId} type={choice} plantCount={plantCount} onClose={close} />
+    );
+  }
+
+  const choices: Choice[] = [...STEPS.filter((step) => step !== "rooted" || isClone), "loss"];
+  return (
+    <div className="mt-3 flex w-full flex-wrap gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+      {choices.map((c) => (
+        <button key={c} type="button" onClick={() => setChoice(c)} className={smallButtonClass}>
+          {LABELS[c]}
+        </button>
+      ))}
+      <button type="button" onClick={close} className="px-3 py-1 text-sm">
+        Cancel
+      </button>
+    </div>
+  );
+}
+
+function LogEventForm({
+  batchId,
+  type,
+  plantCount,
+  onClose,
+}: {
+  batchId: string;
+  type: Choice;
+  plantCount: number;
+  onClose: () => void;
+}) {
+  const [pickedDate, setPickedDate] = useState<string>();
+  const today = useToday();
+
+  const [state, save, pending] = useActionState(
+    async (_prev: LogEventState, formData: FormData) => {
+      const result = await logEvent(formData);
+      // Stay open if a later event still decides the stage, to say why it didn't change.
+      if (result.ok && !result.hasLaterStage) onClose();
+      return result;
+    },
+    initialState,
+  );
+
+  if (state.ok && state.hasLaterStage) {
+    return (
+      <div className="mt-3 flex w-full flex-col gap-2 text-sm">
+        <p className="text-green-700">
+          Event saved. The current stage didn&apos;t change because this batch has a later stage
+          event.
+        </p>
+        <button type="button" onClick={onClose} className="self-start underline">
+          Close
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      // Not action={save}: React clears the form after an action, even a failed one.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const formData = new FormData(e.currentTarget);
+        formData.set("batchId", batchId);
+        formData.set("type", type);
+        formData.set("timeZone", deviceTimeZone());
+        // Sends back the warning that was on screen, so a different one still gets shown.
+        formData.set("acceptedWarning", state.warning ?? "");
+        startTransition(() => save(formData));
+      }}
+      className="mt-3 flex w-full flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
+    >
+      <p className="font-medium">{LABELS[type]}</p>
+      {type === "archived" && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          This takes the batch off the list. It can&apos;t be undone yet.
+        </p>
+      )}
+
+      {type === "loss" && (
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">Plants lost ({plantCount} left)</span>
+          <input
+            name="lossCount"
+            type="number"
+            inputMode="numeric"
+            required
+            min={1}
+            max={plantCount}
+            step={1}
+            className={`${inputClass} w-28`}
+          />
+        </label>
+      )}
+
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Date</span>
+        <input
+          name="date"
+          type="date"
+          required
+          max={today || undefined}
+          value={pickedDate ?? today}
+          onChange={(e) => setPickedDate(e.target.value)}
+          className={`${inputClass} self-start`}
+        />
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">
+          {type === "loss" ? "Reason (optional)" : "Notes (optional)"}
+        </span>
+        <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
+      </label>
+
+      {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.warning && !pending && (
+        <p className="text-sm text-amber-700 dark:text-amber-500">
+          {state.warning} Check the date, or log it anyway.
+        </p>
+      )}
+
+      <div className="flex gap-2">
+        <button type="submit" disabled={pending} className={submitClass}>
+          {pending ? "Saving…" : state.warning ? "Log anyway" : "Save"}
+        </button>
+        <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}

@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { batches, events, phenos, rooms, strains, zones } from "@/db/schema";
 import { BatchForm, type RoomOption } from "./batch-form";
 import { batchStatus, type StatusEvent } from "./batch-status";
+import { LogEvent } from "./log-event-form";
 import { MoveBatch } from "./move-form";
 import { PopSeeds } from "./pop-seeds-form";
 
@@ -129,7 +130,14 @@ async function BatchList() {
   );
 
   const current = rows
-    .map((b) => ({ ...b, ...batchStatus(b.startingPlantCount, eventsByBatch.get(b.id) ?? []) }))
+    .map((b) => {
+      const batchEvents = eventsByBatch.get(b.id) ?? [];
+      return {
+        ...b,
+        ...batchStatus(b.startingPlantCount, batchEvents),
+        isClone: batchEvents.some((e) => e.type === "cloned"),
+      };
+    })
     .filter((b) => b.stage !== "Archived");
 
   if (current.length === 0) {
@@ -155,7 +163,10 @@ async function BatchList() {
             {b.plantCount} {b.plantCount === 1 ? "plant" : "plants"} ·{" "}
             {(b.zoneId && zoneNames.get(b.zoneId)) ?? "No zone yet"}
           </p>
-          <MoveBatch batchId={b.id} rooms={roomOptions} />
+          <div className="flex flex-wrap items-start gap-x-2">
+            <MoveBatch batchId={b.id} rooms={roomOptions} />
+            <LogEvent batchId={b.id} isClone={b.isClone} plantCount={b.plantCount} />
+          </div>
         </li>
       ))}
     </ul>
