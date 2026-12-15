@@ -46,8 +46,30 @@ PPFD readings, plant height, 1–10 ratings (vigor, leafiness, training response
 ## Rules
 - Plan first. Lay out the plan and wait for approval before writing code.
 - One ticket at a time. Keep changes small.
-- Small commits with clear messages.
+- Small commits with clear messages. Follow "Commit and pull request format" below.
 - When a ticket is approved as done: tick it off in `docs/BACKLOG.md`, commit, push its branch and open a pull request into `main`. Once its checks pass, merge it with a merge commit, check that the Vercel deploy worked, and give Abdul the pull request link to review. If a check fails, don't merge; say what failed.
 - Write inserts that touch more than one table inside a database transaction.
 - Never store a value that can be calculated from events or readings.
 - Ask before adding a new dependency.
+
+## Commit and pull request format
+- **Branch:** ticket number + short name, e.g. `t09-move-batch`. Without a ticket: `docs-` or `fix-` + short name.
+- **Commit message:** one line that starts with a verb, e.g. "Add move batch form". Capital first letter, no period, no ticket number.
+- **Pull request title:** the ticket number and title exactly as in `docs/BACKLOG.md`, e.g. "T9: Move a batch" (not "T09"). Without a ticket: "Docs: ..." or "Fix: ...".
+- **Pull request description:** laid out like the T7 pull request (#4), in plain words. Skip the optional paragraph if there's nothing to say.
+
+```md
+One or two sentences on what the app does now. No heading above it.
+
+- One bullet per notable change or decision, with the reason if it isn't obvious.
+- Last bullet: what changed in the docs or backlog.
+
+No migration and no new dependencies. (Or say which ones.)
+
+Optional: anything to know or watch out for.
+
+## Testing
+- Lint and build pass.
+- What was tried in the app, and what happened.
+- What has not been tested yet, and why.
+```
