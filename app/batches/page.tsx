@@ -3,8 +3,11 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { batches, phenos, rooms, strains, zones } from "@/db/schema";
+import { batches, events, phenos, rooms, strains, zones } from "@/db/schema";
 import { BatchForm } from "./batch-form";
+import { batchStatus, type StatusEvent } from "./batch-status";
+
+const tagClass = "rounded-full border border-zinc-300 px-2 text-xs dark:border-zinc-700";
 
 async function NewBatch() {
   await connection();
@@ -59,27 +62,54 @@ async function NewBatch() {
 async function BatchList() {
   await connection();
 
-  const rows = await db
-    .select({
-      id: batches.id,
-      label: batches.label,
-      startingPlantCount: batches.startingPlantCount,
-      isMother: batches.isMother,
-      phenoNumber: phenos.number,
-      strainName: strains.name,
-    })
-    .from(batches)
-    .innerJoin(phenos, eq(batches.phenoId, phenos.id))
-    .innerJoin(strains, eq(phenos.strainId, strains.id))
-    .orderBy(desc(batches.createdAt));
+  const [rows, allEvents, allZones] = await Promise.all([
+    db
+      .select({
+        id: batches.id,
+        label: batches.label,
+        startingPlantCount: batches.startingPlantCount,
+        isMother: batches.isMother,
+        phenoNumber: phenos.number,
+        strainName: strains.name,
+      })
+      .from(batches)
+      .innerJoin(phenos, eq(batches.phenoId, phenos.id))
+      .innerJoin(strains, eq(phenos.strainId, strains.id))
+      .orderBy(desc(batches.createdAt)),
+    db
+      .select({
+        batchId: events.batchId,
+        type: events.type,
+        zoneId: events.zoneId,
+        lossCount: events.lossCount,
+      })
+      .from(events)
+      .orderBy(asc(events.occurredAt), asc(events.createdAt)),
+    db
+      .select({ id: zones.id, label: zones.label, roomName: rooms.name })
+      .from(zones)
+      .innerJoin(rooms, eq(zones.roomId, rooms.id)),
+  ]);
 
-  if (rows.length === 0) {
-    return <p className="text-zinc-500">No batches yet.</p>;
+  const eventsByBatch = new Map<string, StatusEvent[]>();
+  for (const event of allEvents) {
+    const list = eventsByBatch.get(event.batchId);
+    if (list) list.push(event);
+    else eventsByBatch.set(event.batchId, [event]);
+  }
+  const zoneNames = new Map(allZones.map((z) => [z.id, `${z.roomName} · ${z.label}`]));
+
+  const current = rows
+    .map((b) => ({ ...b, ...batchStatus(b.startingPlantCount, eventsByBatch.get(b.id) ?? []) }))
+    .filter((b) => b.stage !== "Archived");
+
+  if (current.length === 0) {
+    return <p className="text-zinc-500">No current batches.</p>;
   }
 
   return (
     <ul className="flex flex-col gap-3">
-      {rows.map((b) => (
+      {current.map((b) => (
         <li key={b.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
           <div className="flex items-baseline gap-2">
             <span className="font-medium">
@@ -87,9 +117,14 @@ async function BatchList() {
             </span>
             <span className="text-sm text-zinc-500">{b.label}</span>
           </div>
+          <div className="flex items-center gap-2 text-sm">
+            <span>{b.stage ?? "No stage yet"}</span>
+            {b.isRooted && <span className={tagClass}>Rooted</span>}
+            {b.isMother && <span className={tagClass}>Mother</span>}
+          </div>
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            Started with {b.startingPlantCount} {b.startingPlantCount === 1 ? "plant" : "plants"}
-            {b.isMother && " · Mother"}
+            {b.plantCount} {b.plantCount === 1 ? "plant" : "plants"} ·{" "}
+            {(b.zoneId && zoneNames.get(b.zoneId)) ?? "No zone yet"}
           </p>
         </li>
       ))}
