@@ -1,0 +1,156 @@
+"use client";
+
+import { startTransition, useActionState, useRef, useState, useSyncExternalStore } from "react";
+import { createBatch, type CreateBatchState } from "./actions";
+import { MAX_PLANT_COUNT } from "./limits";
+
+export type StrainOption = {
+  id: string;
+  name: string;
+  breeder: string;
+  phenos: { id: string; number: number; isKeeper: boolean }[];
+};
+export type RoomOption = { id: string; name: string; zones: { id: string; label: string }[] };
+
+const initialState: CreateBatchState = {};
+const inputClass =
+  "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
+
+/** Today on this device, as YYYY-MM-DD. */
+function localToday(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+const noSubscribe = () => () => {};
+
+export function BatchForm({ strains, rooms }: { strains: StrainOption[]; rooms: RoomOption[] }) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const [strainId, setStrainId] = useState("");
+  const [pickedDate, setPickedDate] = useState<string>();
+  // Empty on the server, which doesn't know the device's time zone.
+  const today = useSyncExternalStore(noSubscribe, localToday, () => "");
+
+  const [state, save, pending] = useActionState(
+    async (_prev: CreateBatchState, formData: FormData) => {
+      const result = await createBatch(formData);
+      if (result.ok) {
+        formRef.current?.reset();
+        setStrainId("");
+        setPickedDate(undefined);
+      }
+      return result;
+    },
+    initialState,
+  );
+
+  const phenos = strains.find((s) => s.id === strainId)?.phenos ?? [];
+
+  return (
+    <form
+      ref={formRef}
+      // Not action={save}: React clears the form after an action, even a failed one.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const formData = new FormData(e.currentTarget);
+        startTransition(() => save(formData));
+      }}
+      className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
+    >
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Strain</span>
+        <select
+          required
+          value={strainId}
+          onChange={(e) => setStrainId(e.target.value)}
+          className={inputClass}
+        >
+          <option value="">Pick a strain</option>
+          {strains.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name} ({s.breeder})
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Pheno</span>
+        {/* Keyed so changing the strain clears the pheno. */}
+        <select key={strainId} name="phenoId" required disabled={!strainId} className={inputClass}>
+          <option value="">{strainId ? "Pick a pheno" : "Pick a strain first"}</option>
+          {phenos.map((p) => (
+            <option key={p.id} value={p.id}>
+              #{p.number}
+              {p.isKeeper ? " (keeper)" : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Label</span>
+        <input name="label" required placeholder="Jan clones" className={inputClass} />
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Plant count</span>
+        <input
+          name="plantCount"
+          type="number"
+          min={1}
+          max={MAX_PLANT_COUNT}
+          step={1}
+          required
+          placeholder="12"
+          className={`${inputClass} w-28`}
+        />
+      </label>
+
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="isMother" />
+        Mother
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Starting zone</span>
+        <select name="zoneId" required className={inputClass}>
+          <option value="">Pick a zone</option>
+          {rooms.map((r) => (
+            <optgroup key={r.id} label={r.name}>
+              {r.zones.map((z) => (
+                <option key={z.id} value={z.id}>
+                  {z.label}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Date cloned</span>
+        <input
+          name="date"
+          type="date"
+          required
+          max={today || undefined}
+          value={pickedDate ?? today}
+          onChange={(e) => setPickedDate(e.target.value)}
+          className={`${inputClass} self-start`}
+        />
+      </label>
+
+      {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.ok && !pending && <p className="text-sm text-green-700">Batch added.</p>}
+
+      <button
+        type="submit"
+        disabled={pending}
+        className="self-start rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+      >
+        {pending ? "Adding…" : "Add batch"}
+      </button>
+    </form>
+  );
+}
