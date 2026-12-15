@@ -1,0 +1,145 @@
+"use client";
+
+import { startTransition, useActionState, useState } from "react";
+import { moveBatch, type MoveBatchState } from "./actions";
+import type { RoomOption } from "./batch-form";
+import { MAX_NOTES_LENGTH } from "./limits";
+import { deviceTimeZone, useToday } from "./use-today";
+
+const initialState: MoveBatchState = {};
+const inputClass =
+  "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
+
+/** A Move button that opens the form. Closing the form clears it. */
+export function MoveBatch({ batchId, rooms }: { batchId: string; rooms: RoomOption[] }) {
+  const [isOpen, setIsOpen] = useState(false);
+
+  if (!isOpen) {
+    return (
+      <button
+        type="button"
+        onClick={() => setIsOpen(true)}
+        className="mt-2 rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700"
+      >
+        Move
+      </button>
+    );
+  }
+  return <MoveForm batchId={batchId} rooms={rooms} onClose={() => setIsOpen(false)} />;
+}
+
+function MoveForm({
+  batchId,
+  rooms,
+  onClose,
+}: {
+  batchId: string;
+  rooms: RoomOption[];
+  onClose: () => void;
+}) {
+  const [roomId, setRoomId] = useState("");
+  const [pickedDate, setPickedDate] = useState<string>();
+  const today = useToday();
+
+  const [state, save, pending] = useActionState(
+    async (_prev: MoveBatchState, formData: FormData) => {
+      const result = await moveBatch(formData);
+      // Stay open if a later move still decides the location, to say why the zone didn't change.
+      if (result.ok && !result.hasLaterMove) onClose();
+      return result;
+    },
+    initialState,
+  );
+
+  if (state.ok && state.hasLaterMove) {
+    return (
+      <div className="mt-3 flex flex-col gap-2 text-sm">
+        <p className="text-green-700">
+          Move saved. The current zone didn&apos;t change because this batch has a later move.
+        </p>
+        <button type="button" onClick={onClose} className="self-start underline">
+          Close
+        </button>
+      </div>
+    );
+  }
+
+  const zones = rooms.find((r) => r.id === roomId)?.zones ?? [];
+
+  return (
+    <form
+      // Not action={save}: React clears the form after an action, even a failed one.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const formData = new FormData(e.currentTarget);
+        formData.set("batchId", batchId);
+        formData.set("timeZone", deviceTimeZone());
+        startTransition(() => save(formData));
+      }}
+      className="mt-3 flex flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
+    >
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Room</span>
+        <select
+          required
+          value={roomId}
+          onChange={(e) => setRoomId(e.target.value)}
+          className={inputClass}
+        >
+          <option value="">Pick a room</option>
+          {rooms.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.name}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Zone</span>
+        {/* Keyed so changing the room clears the zone. */}
+        <select key={roomId} name="zoneId" required disabled={!roomId} className={inputClass}>
+          <option value="">{roomId ? "Pick a zone" : "Pick a room first"}</option>
+          {zones.map((z) => (
+            <option key={z.id} value={z.id}>
+              {z.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Date moved</span>
+        <input
+          name="date"
+          type="date"
+          required
+          max={today || undefined}
+          value={pickedDate ?? today}
+          onChange={(e) => setPickedDate(e.target.value)}
+          className={`${inputClass} self-start`}
+        />
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Notes (optional)</span>
+        <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
+      </label>
+
+      {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
+
+      <div className="flex gap-2">
+        <button
+          type="submit"
+          disabled={pending}
+          className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+        >
+          {pending ? "Moving…" : "Move batch"}
+        </button>
+        <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}

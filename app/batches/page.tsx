@@ -4,22 +4,37 @@ import { connection } from "next/server";
 import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { batches, events, phenos, rooms, strains, zones } from "@/db/schema";
-import { BatchForm } from "./batch-form";
+import { BatchForm, type RoomOption } from "./batch-form";
 import { batchStatus, type StatusEvent } from "./batch-status";
+import { MoveBatch } from "./move-form";
 
 const tagClass = "rounded-full border border-zinc-300 px-2 text-xs dark:border-zinc-700";
+
+/** Rooms with their zones, for the forms to pick from. Skips rooms with no zones. */
+async function getRoomOptions(): Promise<RoomOption[]> {
+  const [allRooms, allZones] = await Promise.all([
+    db.select().from(rooms).orderBy(asc(rooms.createdAt)),
+    db.select().from(zones).orderBy(asc(zones.label)),
+  ]);
+  return allRooms
+    .map(({ id, name }) => ({
+      id,
+      name,
+      zones: allZones.filter((z) => z.roomId === id).map((z) => ({ id: z.id, label: z.label })),
+    }))
+    .filter((r) => r.zones.length > 0);
+}
 
 async function NewBatch() {
   await connection();
 
-  const [allStrains, allPhenos, allRooms, allZones] = await Promise.all([
+  const [allStrains, allPhenos, roomOptions] = await Promise.all([
     db.select().from(strains).orderBy(asc(strains.name), asc(strains.breeder)),
     db.select().from(phenos).orderBy(asc(phenos.number)),
-    db.select().from(rooms).orderBy(asc(rooms.createdAt)),
-    db.select().from(zones).orderBy(asc(zones.label)),
+    getRoomOptions(),
   ]);
 
-  if (allPhenos.length === 0 || allZones.length === 0) {
+  if (allPhenos.length === 0 || roomOptions.length === 0) {
     return (
       <div className="flex flex-col gap-1 text-zinc-500">
         <p>Before you can add a batch:</p>
@@ -28,7 +43,7 @@ async function NewBatch() {
             Add a strain with at least one pheno
           </Link>
         )}
-        {allZones.length === 0 && (
+        {roomOptions.length === 0 && (
           <Link href="/rooms" className="underline">
             Add a room with at least one zone
           </Link>
@@ -37,7 +52,7 @@ async function NewBatch() {
     );
   }
 
-  // Only pass what the form shows, and skip strains and rooms with nothing to pick.
+  // Only pass what the form shows, and skip strains with no phenos.
   const strainOptions = allStrains
     .map(({ id, name, breeder }) => ({
       id,
@@ -48,13 +63,6 @@ async function NewBatch() {
         .map((p) => ({ id: p.id, number: p.number, isKeeper: p.isKeeper })),
     }))
     .filter((s) => s.phenos.length > 0);
-  const roomOptions = allRooms
-    .map(({ id, name }) => ({
-      id,
-      name,
-      zones: allZones.filter((z) => z.roomId === id).map((z) => ({ id: z.id, label: z.label })),
-    }))
-    .filter((r) => r.zones.length > 0);
 
   return <BatchForm strains={strainOptions} rooms={roomOptions} />;
 }
@@ -62,7 +70,7 @@ async function NewBatch() {
 async function BatchList() {
   await connection();
 
-  const [rows, allEvents, allZones] = await Promise.all([
+  const [rows, allEvents, roomOptions] = await Promise.all([
     db
       .select({
         id: batches.id,
@@ -85,10 +93,7 @@ async function BatchList() {
       })
       .from(events)
       .orderBy(asc(events.occurredAt), asc(events.createdAt)),
-    db
-      .select({ id: zones.id, label: zones.label, roomName: rooms.name })
-      .from(zones)
-      .innerJoin(rooms, eq(zones.roomId, rooms.id)),
+    getRoomOptions(),
   ]);
 
   const eventsByBatch = new Map<string, StatusEvent[]>();
@@ -97,7 +102,9 @@ async function BatchList() {
     if (list) list.push(event);
     else eventsByBatch.set(event.batchId, [event]);
   }
-  const zoneNames = new Map(allZones.map((z) => [z.id, `${z.roomName} · ${z.label}`]));
+  const zoneNames = new Map(
+    roomOptions.flatMap((r) => r.zones.map((z) => [z.id, `${r.name} · ${z.label}`] as const)),
+  );
 
   const current = rows
     .map((b) => ({ ...b, ...batchStatus(b.startingPlantCount, eventsByBatch.get(b.id) ?? []) }))
@@ -126,6 +133,7 @@ async function BatchList() {
             {b.plantCount} {b.plantCount === 1 ? "plant" : "plants"} ·{" "}
             {(b.zoneId && zoneNames.get(b.zoneId)) ?? "No zone yet"}
           </p>
+          <MoveBatch batchId={b.id} rooms={roomOptions} />
         </li>
       ))}
     </ul>

@@ -1,30 +1,21 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { batches, DEFAULT_USER_ID, events } from "@/db/schema";
-import { MAX_PLANT_COUNT } from "./limits";
+import { batchStatus } from "./batch-status";
+import { dayIn, pickedTime } from "./event-time";
+import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
 
 export type CreateBatchState = { error?: string; ok?: boolean };
-
-/**
- * Turns a picked day (YYYY-MM-DD) into noon UTC, which is the same calendar day
- * in every US time zone. Returns undefined if it isn't a real date.
- */
-function noonUtc(day: string): Date | undefined {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return undefined;
-  const date = new Date(`${day}T12:00:00Z`);
-  // Rejects days like Feb 30, which would otherwise be invalid or roll over.
-  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== day) return undefined;
-  return date;
-}
-
-/** Today's date in the time zone furthest ahead (UTC+14), since the server can't see the grower's. */
-function latestTodayAnywhere(): string {
-  return new Date(Date.now() + 14 * 60 * 60 * 1000).toISOString().slice(0, 10);
-}
+export type MoveBatchState = {
+  error?: string;
+  ok?: boolean;
+  /** The move was backdated to before another move, so the current zone didn't change. */
+  hasLaterMove?: boolean;
+};
 
 /** Saves a batch with its "cloned" and first "moved" events, all or nothing. */
 export async function createBatch(formData: FormData): Promise<CreateBatchState> {
@@ -34,8 +25,10 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
   const startingPlantCount = Number(formData.get("plantCount"));
   const isMother = formData.get("isMother") === "on";
   const zoneId = String(formData.get("zoneId") ?? "");
-  const day = String(formData.get("date") ?? "");
-  const occurredAt = noonUtc(day);
+  const { occurredAt, error: dateError } = pickedTime(
+    String(formData.get("date") ?? ""),
+    String(formData.get("timeZone") ?? ""),
+  );
 
   if (!phenoId) return { error: "Pick a strain and pheno." };
   if (!label) return { error: "Label is required." };
@@ -47,8 +40,7 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
     return { error: `Plant count must be a whole number from 1 to ${MAX_PLANT_COUNT}.` };
   }
   if (!zoneId) return { error: "Pick a starting zone." };
-  if (!occurredAt) return { error: "Pick a valid date." };
-  if (day > latestTodayAnywhere()) return { error: "The date can't be in the future." };
+  if (dateError !== undefined) return { error: dateError };
 
   const batchId = crypto.randomUUID();
 
@@ -81,4 +73,89 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
 
   refresh();
   return { ok: true };
+}
+
+/** Saves a "moved" event. The batch's current zone is worked out from its latest move. */
+export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
+  // TODO: check the logged-in user once logins exist.
+  const batchId = String(formData.get("batchId") ?? "");
+  const zoneId = String(formData.get("zoneId") ?? "");
+  const day = String(formData.get("date") ?? "");
+  const timeZone = String(formData.get("timeZone") ?? "");
+  const notes = String(formData.get("notes") ?? "").trim();
+  const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
+
+  if (!batchId) return { error: "Pick a batch." };
+  if (!zoneId) return { error: "Pick a zone." };
+  if (dateError !== undefined) return { error: dateError };
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `Notes can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  let result: MoveBatchState;
+  try {
+    result = await db.transaction(async (tx): Promise<MoveBatchState> => {
+      // Lock the batch so two moves sent at once are checked one after the other.
+      const [batch] = await tx
+        .select({ startingPlantCount: batches.startingPlantCount })
+        .from(batches)
+        .where(eq(batches.id, batchId))
+        .for("update");
+      if (!batch) return { error: "That batch doesn't exist." };
+
+      const logged = await tx
+        .select({
+          type: events.type,
+          zoneId: events.zoneId,
+          lossCount: events.lossCount,
+          occurredAt: events.occurredAt,
+        })
+        .from(events)
+        .where(eq(events.batchId, batchId))
+        .orderBy(asc(events.occurredAt), asc(events.createdAt));
+
+      const cloned = logged.find((e) => e.type === "cloned");
+      if (cloned && day < dayIn(timeZone, cloned.occurredAt)) {
+        return { error: "The move can't be before the batch was cloned." };
+      }
+
+      // A backdated move has no real time, so put it after everything already logged that
+      // day. Otherwise noon could land before a clone or move logged that afternoon.
+      let occurredAt = pickedAt;
+      for (const e of logged) {
+        if (e.occurredAt > occurredAt && dayIn(timeZone, e.occurredAt) === day) {
+          occurredAt = e.occurredAt;
+        }
+      }
+
+      const before = logged.filter((e) => e.occurredAt <= occurredAt);
+      if (batchStatus(batch.startingPlantCount, before).zoneId === zoneId) {
+        return { error: "The batch was already in that zone on that date." };
+      }
+
+      await tx.insert(events).values({
+        id: crypto.randomUUID(),
+        type: "moved",
+        occurredAt,
+        batchId,
+        userId: DEFAULT_USER_ID,
+        zoneId,
+        notes: notes || null,
+        // The real clock, not now(), which is from before any wait for the lock above.
+        createdAt: sql`clock_timestamp()`,
+      });
+
+      return {
+        ok: true,
+        hasLaterMove: logged.some((e) => e.type === "moved" && e.occurredAt > occurredAt),
+      };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("moveBatch failed", err);
+    return { error: "Couldn't save the move. Please try again." };
+  }
+
+  if (result.ok) refresh();
+  return result;
 }
