@@ -5,8 +5,14 @@ import { BatchLink, SplitParts } from "../batch-links";
 import { EstimatedTag } from "../estimated-tag";
 import { EVENT_NAMES } from "../event-names";
 import { formatDay } from "../moved-start-note";
-import type { TimelineItem } from "../timeline";
+import type { FixKind, TimelineItem } from "../timeline";
 import { useToday } from "../use-today";
+
+const FIX_NAMES: Record<FixKind, string> = {
+  date: "Date changed",
+  zone: "Zone changed",
+  mistake: "Marked as a mistake",
+};
 
 /** Every event on a batch, newest first. Voided ones are hidden until they're asked for. */
 export function TimelineList({ items }: { items: TimelineItem[] }) {
@@ -48,7 +54,8 @@ export function TimelineList({ items }: { items: TimelineItem[] }) {
               </div>
               {item.voided && (
                 <p className="whitespace-pre-wrap text-zinc-500">
-                  Marked as a mistake{item.voided.reason && `: ${item.voided.reason}`}
+                  {FIX_NAMES[item.voided.fix]}
+                  {item.voided.reason && `: ${item.voided.reason}`}
                 </p>
               )}
               {item.loggedOn && item.type !== "split" && (

@@ -172,6 +172,8 @@ export const events = pgTable(
     lossCount: integer("loss_count"),
     // Voids only: the event this one marks as a mistake.
     voidsEventId: uuid("voids_event_id"),
+    // The voided event this one was logged again for, with another date or zone.
+    replacesEventId: uuid("replaces_event_id"),
     notes: text("notes"),
     // When it was logged. Breaks ties between events with the same occurredAt. To keep its place,
     // a move with a fixed zone can have the old move's createdAt (see zoneFixPlace).
@@ -197,6 +199,20 @@ export const events = pgTable(
       sql`(${t.type}::text = 'voided') = (${t.voidsEventId} IS NOT NULL)`,
     ),
     check("events_not_voiding_itself", sql`${t.voidsEventId} <> ${t.id}`),
+    // Only here so the foreign key below can point at both columns.
+    unique("events_batch_id_voids_event_id_unique").on(t.batchId, t.voidsEventId),
+    // Points at the void, so an event can only replace one on its own batch that was voided.
+    foreignKey({
+      name: "events_replaces_voided_event_fk",
+      columns: [t.batchId, t.replacesEventId],
+      foreignColumns: [t.batchId, t.voidsEventId],
+    }),
+    unique("events_replaces_event_id_unique").on(t.replacesEventId),
+    check("events_not_replacing_itself", sql`${t.replacesEventId} <> ${t.id}`),
+    check(
+      "events_void_replaces_nothing",
+      sql`${t.type}::text <> 'voided' OR ${t.replacesEventId} IS NULL`,
+    ),
   ],
 );
 

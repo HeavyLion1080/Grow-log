@@ -135,6 +135,15 @@ async function readActiveEvents(tx: Transaction, ...batchIds: string[]) {
 
 type ActiveEvent = Awaited<ReturnType<typeof readActiveEvents>>[number];
 
+/** An event to log again. It still has the ID of the one it replaces, and why that was voided. */
+type Replacement = ActiveEvent & { reason: string | null };
+
+// Saved as the reason when the app changes a date by itself. The grower's own reason stays on the
+// event they picked.
+const WENT_WITH_START = "Date went along with the start.";
+const WENT_WITH_STAGE = "Date went along with the stage it was saved on.";
+const MOVED_BACK = "Date moved back to fit an earlier event.";
+
 /**
  * Reads the history a batch carries on from the batch it was split from, and from the one
  * before that if it was split more than once. Returns undefined if a split was undone.
@@ -224,13 +233,16 @@ function placeAmong(
   }
 
   const start = logged.find((e) => isStart(e.type));
-  let movedStart: ActiveEvent[] = [];
+  let movedStart: Replacement[] = [];
   if (start && day < dayIn(timeZone, start.occurredAt)) {
     if (!start.isEstimated) {
       return { error: `The ${what} can't be before the batch was ${start.type}.` };
     }
     const next = logged[logged.indexOf(start) + 1];
-    movedStart = startMovedBack(start, next, pickedAt, timeZone);
+    movedStart = startMovedBack(start, next, pickedAt, timeZone).map((e) => ({
+      ...e,
+      reason: MOVED_BACK,
+    }));
     const movedIds = movedStart.map((e) => e.id);
     logged = [...movedStart, ...logged.filter((e) => !movedIds.includes(e.id))];
   }
@@ -536,7 +548,7 @@ export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
         };
       }
 
-      await replaceEvents(tx, batchId, move.movedStart, null);
+      await replaceEvents(tx, batchId, move.movedStart);
       await tx.insert(events).values(move.event);
       return {
         ok: true,
@@ -597,7 +609,7 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
       }
 
       for (const { event, movedStart } of moves) {
-        await replaceEvents(tx, event.batchId, movedStart, null);
+        await replaceEvents(tx, event.batchId, movedStart);
       }
       await tx.insert(events).values(moves.map((m) => m.event));
       return {
@@ -691,7 +703,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         if (warning && warning !== acceptedWarning) return { warning };
       }
 
-      await replaceEvents(tx, batchId, movedStart, null);
+      await replaceEvents(tx, batchId, movedStart);
       await tx.insert(events).values({
         id: crypto.randomUUID(),
         type,
@@ -723,18 +735,17 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
 /** Marks events as mistakes by saving a "voided" event for each. The originals stay as they are. */
 async function insertVoids(
   tx: Transaction,
-  mistakes: { batchId: string; id: string }[],
-  notes: string | null,
+  mistakes: { batchId: string; id: string; reason: string | null }[],
 ) {
   await tx.insert(events).values(
-    mistakes.map(({ batchId, id: voidsEventId }) => ({
+    mistakes.map(({ batchId, id: voidsEventId, reason }) => ({
       id: crypto.randomUUID(),
       type: "voided" as const,
       occurredAt: new Date(),
       batchId,
       userId: DEFAULT_USER_ID,
       voidsEventId,
-      notes,
+      notes: reason,
       // The real clock, not now(), which is from before any wait for the batch lock.
       createdAt: sql`clock_timestamp()`,
     })),
@@ -743,29 +754,24 @@ async function insertVoids(
 
 /**
  * Voids events and logs them again with their new time, notes and estimated tag, in the order
- * given. Each one still has the ID of the event it replaces. Does nothing if there are none.
+ * given. Each new event links to the one it replaces. Does nothing if there are none.
  */
 async function replaceEvents(
   tx: Transaction,
   batchId: string,
-  replacements: ActiveEvent[],
-  reason: string | null,
+  replacements: Replacement[],
 ) {
-  await replaceInBatches(tx, [replacements.map((e) => ({ ...e, batchId }))], reason);
+  await replaceInBatches(tx, [replacements.map((e) => ({ ...e, batchId }))]);
 }
 
 /**
  * The same for several batches at once: one list of replacements per batch. Takes a few inserts
  * in total, since a seed pop can be 100 batches.
  */
-async function replaceInBatches(
-  tx: Transaction,
-  replacements: ActiveEvent[][],
-  reason: string | null,
-) {
+async function replaceInBatches(tx: Transaction, replacements: Replacement[][]) {
   const all = replacements.flat();
   if (all.length === 0) return;
-  await insertVoids(tx, all, reason);
+  await insertVoids(tx, all);
   // Every batch's first one, then every second one, and so on. Each insert gets a later
   // createdAt, so a batch's events sort in this order.
   const most = Math.max(...replacements.map((r) => r.length));
@@ -773,8 +779,9 @@ async function replaceInBatches(
     await tx.insert(events).values(
       replacements
         .flatMap((r) => r.slice(i, i + 1))
-        .map(({ type, occurredAt, isEstimated, batchId, zoneId, lossCount, notes }) => ({
+        .map(({ id, type, occurredAt, isEstimated, batchId, zoneId, lossCount, notes }) => ({
           id: crypto.randomUUID(),
+          replacesEventId: id,
           type,
           occurredAt,
           isEstimated,
@@ -816,7 +823,7 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
       const blocker = voidBlocker(event.type, batch.own);
       if (blocker) return { error: blocker };
 
-      await insertVoids(tx, [event], notes || null);
+      await insertVoids(tx, [{ ...event, reason: notes || null }]);
       return { ok: true };
     });
   } catch (err) {
@@ -846,13 +853,14 @@ const HAPPENED: Partial<Record<ActiveEvent["type"], string>> = {
 /**
  * Works out a batch's start on its new date. Its first move goes along if it was logged with it:
  * on the same day, with nothing in between. See moveFollowsStart. `own` is every event on the
- * batch that still counts, oldest first.
+ * batch that still counts, oldest first. `reason` is the grower's, for the start only.
  */
 function placeStart(
   own: ActiveEvent[],
   start: ActiveEvent,
   { day, pickedAt, guess }: KnownDate,
   timeZone: string,
+  reason: string | null,
 ) {
   const second = own[own.indexOf(start) + 1];
   const move = moveFollowsStart(start, second, timeZone) ? second : undefined;
@@ -865,7 +873,8 @@ function placeStart(
   // The start always comes first, so on a day with other events it goes just before them.
   const occurredAt =
     next && pickedAt >= next.occurredAt ? new Date(next.occurredAt.getTime() - 1) : pickedAt;
-  const fixed = [withGuess(start, guess), ...(move ? [moveWithStart(move, guess !== null)] : [])];
+  const fixed: Replacement[] = [{ ...withGuess(start, guess), reason }];
+  if (move) fixed.push({ ...moveWithStart(move, guess !== null), reason: WENT_WITH_START });
   return { fixed: fixed.map((e) => ({ ...e, occurredAt })) };
 }
 
@@ -907,13 +916,13 @@ async function fixPopStart(
     return { error: "Only the sown date can be changed for a whole seed pop." };
   }
 
-  const fixed: ActiveEvent[][] = [];
+  const fixed: Replacement[][] = [];
   const blocked: { id: string; name: string; reason: string }[] = [];
   for (const { id, startingPlantCount } of pop) {
     const own = active.filter((e) => e.batchId === id);
     const start = own.find((e) => isStart(e.type));
     if (!start || (start !== pickedStart && !goesAlong(pickedStart, start, timeZone))) continue;
-    const placed = placeStart(own, start, known, timeZone);
+    const placed = placeStart(own, start, known, timeZone, reason);
     if (placed.error === undefined) {
       fixed.push(placed.fixed);
       continue;
@@ -936,7 +945,7 @@ async function fixPopStart(
     };
   }
 
-  await replaceInBatches(tx, fixed, reason);
+  await replaceInBatches(tx, fixed);
   return { ok: true, popChanged: fixed.length };
 }
 
@@ -983,9 +992,9 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
       const { type } = event;
 
       if (isStart(type)) {
-        const placed = placeStart(batch.own, event, known, timeZone);
+        const placed = placeStart(batch.own, event, known, timeZone, notes || null);
         if (placed.error !== undefined) return { error: placed.error };
-        await replaceEvents(tx, batchId, placed.fixed, notes || null);
+        await replaceEvents(tx, batchId, placed.fixed);
         return { ok: true };
       }
       if (!isStep(type) && type !== "moved" && type !== "loss") {
@@ -1045,13 +1054,13 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
         if (warning && warning !== acceptedWarning) return { warning };
       }
 
-      await replaceEvents(tx, batchId, movedStart, null);
-      const fixed = [withGuess(event, guess), ...(move ? [move] : [])];
+      await replaceEvents(tx, batchId, movedStart);
+      const fixed: Replacement[] = [{ ...withGuess(event, guess), reason: notes || null }];
+      if (move) fixed.push({ ...move, reason: WENT_WITH_STAGE });
       await replaceEvents(
         tx,
         batchId,
         fixed.map((e) => ({ ...e, occurredAt })),
-        notes || null,
       );
       return { ok: true, startMovedTo: movedStart.at(0)?.occurredAt };
     });
@@ -1108,9 +1117,10 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
       if (warning && warning !== acceptedWarning) return { warning };
 
       const { occurredAt, keepsCreatedAt } = zoneFixPlace(batch.own, move);
-      await insertVoids(tx, [move], notes || null);
+      await insertVoids(tx, [{ ...move, reason: notes || null }]);
       await tx.insert(events).values({
         id: crypto.randomUUID(),
+        replacesEventId: move.id,
         type: "moved",
         occurredAt,
         isEstimated: move.isEstimated,
@@ -1152,7 +1162,10 @@ export async function unarchiveBatch(batchId: string): Promise<VoidState> {
 
       // Every archive event, in case it was archived twice. Voiding one would leave it archived.
       const archives = batch.own.filter((e) => e.type === "archived");
-      await insertVoids(tx, archives, null);
+      await insertVoids(
+        tx,
+        archives.map((e) => ({ ...e, reason: null })),
+      );
       return { ok: true };
     });
   } catch (err) {
@@ -1312,7 +1325,7 @@ export async function undoSplit(batchId: string): Promise<VoidState> {
         }
       }
 
-      await insertVoids(tx, [split], null);
+      await insertVoids(tx, [{ ...split, reason: null }]);
       return { ok: true };
     });
   } catch (err) {

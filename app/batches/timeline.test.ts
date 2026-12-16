@@ -8,6 +8,7 @@ const event = (id: string, type: EventType, day: number, more = {}) => ({
   zoneId: null,
   lossCount: null,
   voidsEventId: null,
+  replacesEventId: null,
   occurredAt: new Date(Date.UTC(2026, 10, day, 12)),
   isEstimated: false,
   notes: null,
@@ -53,10 +54,40 @@ describe("timelineOf", () => {
     const { items, lossesOn } = timeline(first);
     expect(items.map((i) => i.id)).toEqual(["split-1", "veg", "loss", "wrong-veg", "cloned"]);
     expect(items.filter((i) => i.voided).map((i) => [i.id, i.voided])).toEqual([
-      ["wrong-veg", { reason: "Wrong day" }],
+      ["wrong-veg", { fix: "mistake", reason: "Wrong day" }],
     ]);
     expect(items[0].splitInto).toEqual(first.splitInto);
     expect(lossesOn).toEqual([]);
+  });
+
+  test("says what was fixed about each voided event", () => {
+    const { items } = timeline({
+      id: "fixed",
+      label: "Fixed",
+      logged: [
+        // Has a zone from before T41, which the date fix dropped.
+        event("sown", "sown", 1, { zoneId: "a1" }),
+        event("sown-2", "sown", 2, { replacesEventId: "sown" }),
+        event("move", "moved", 2, { zoneId: "a1" }),
+        event("move-2", "moved", 2, { zoneId: "b1", replacesEventId: "move" }),
+        event("move-3", "moved", 3, { zoneId: "b1", replacesEventId: "move-2" }),
+        // Its date was fixed, and then it turned out it never happened.
+        event("flip", "flipped", 5),
+        event("flip-2", "flipped", 6, { replacesEventId: "flip" }),
+        ...["sown", "move", "move-2", "flip", "flip-2"].map((id) =>
+          event(`void-${id}`, "voided", 9, { voidsEventId: id, notes: `Why ${id}` }),
+        ),
+      ],
+    });
+    expect(items.map((i) => [i.id, i.voided?.fix, i.voided?.reason])).toEqual([
+      ["flip-2", "mistake", "Why flip-2"],
+      ["flip", "date", "Why flip"],
+      ["move-3", undefined, undefined],
+      ["move-2", "date", "Why move-2"],
+      ["move", "zone", "Why move"],
+      ["sown-2", undefined, undefined],
+      ["sown", "date", "Why sown"],
+    ]);
   });
 
   test("a batch split off twice shows where each event was logged", () => {
