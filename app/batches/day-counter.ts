@@ -109,14 +109,15 @@ export function ageLabel(day: number): string {
 }
 
 /**
- * The sown event an autoflower's age counts from. Undefined once it's harvested, if it was grown
- * from a clone, or if the grower didn't know when it was sown, since the age would be wrong.
+ * The sown event an autoflower's age counts from. Undefined for a seedling, whose day count is
+ * already its age, and once it's harvested. Also if it was grown from a clone, or if the grower
+ * didn't know when it was sown, since the age would be wrong.
  */
 export function ageStart<T extends DayEvent & { notes: string | null }>(
   events: T[],
 ): T | undefined {
   const stage = stagePeriods(events).at(-1)?.stage;
-  if (stage !== "Seedling" && stage !== "Veg" && stage !== "Flower") return undefined;
+  if (stage !== "Veg" && stage !== "Flower") return undefined;
   const sown = events.find((e) => e.type === "sown");
   if (!sown || isStartUnknown({ notes: sown.notes, isEstimated: sown.isEstimated ?? false })) {
     return undefined;

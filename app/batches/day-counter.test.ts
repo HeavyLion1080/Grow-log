@@ -236,8 +236,9 @@ describe("an autoflower's age", () => {
     expect(ageLabel(dayNumber(sown.occurredAt, on("2026-12-30")))).toBe("Day 60 since sown (week 9)");
   });
 
-  test("shows from seedling until harvest", () => {
-    expect(ageStart([sown])).toBe(sown);
+  test("shows from veg until harvest", () => {
+    expect(ageStart([sown])).toBeUndefined();
+    expect(ageStart([sown, veg])).toBe(sown);
     expect(ageStart([sown, veg, flowering])).toBe(sown);
     expect(ageStart([sown, veg, flowering, noted("harvested", "2027-01-15")])).toBeUndefined();
   });
