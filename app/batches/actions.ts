@@ -12,6 +12,8 @@ import {
   batchStatus,
   carriedOver,
   changesStage,
+  dateFixBlocker,
+  isStart,
   voidBlocker,
 } from "./batch-status";
 import { dayIn, pickedTime } from "./event-time";
@@ -76,6 +78,7 @@ async function readActiveEvents(tx: Transaction, batchId: string) {
       lossCount: events.lossCount,
       voidsEventId: events.voidsEventId,
       occurredAt: events.occurredAt,
+      notes: events.notes,
     })
     .from(events)
     .where(eq(events.batchId, batchId))
@@ -157,7 +160,7 @@ function placeAmong(
   splitAt: Date | undefined,
   { day, timeZone, pickedAt, what }: Placement,
 ) {
-  const start = logged.find((e) => e.type === "sown" || e.type === "cloned");
+  const start = logged.find((e) => isStart(e.type));
   if (start && day < dayIn(timeZone, start.occurredAt)) {
     return { error: `The ${what} can't be before the batch was ${start.type}.` };
   }
@@ -575,6 +578,37 @@ async function insertVoids(
   );
 }
 
+/** Voids events and logs the same ones again at a new time, in the order given. */
+async function replaceEvents(
+  tx: Transaction,
+  batchId: string,
+  originals: ActiveEvent[],
+  occurredAt: Date,
+  reason: string | null,
+) {
+  await insertVoids(
+    tx,
+    batchId,
+    originals.map((e) => e.id),
+    reason,
+  );
+  // One at a time, so each gets a later createdAt and they sort in this order.
+  for (const { type, zoneId, lossCount, notes } of originals) {
+    await tx.insert(events).values({
+      id: crypto.randomUUID(),
+      type,
+      occurredAt,
+      batchId,
+      userId: DEFAULT_USER_ID,
+      zoneId,
+      lossCount,
+      notes,
+      // The real clock, not now(), which is from before any wait for the batch lock.
+      createdAt: sql`clock_timestamp()`,
+    });
+  }
+}
+
 /** Voids one event, so it no longer counts towards the batch's stage, zone or plant count. */
 export async function voidEvent(formData: FormData): Promise<VoidState> {
   // TODO: check the logged-in user once logins exist.
@@ -613,10 +647,49 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
   return result;
 }
 
+// Reads on from "The start can't be after the batch …".
+const HAPPENED: Partial<Record<ActiveEvent["type"], string>> = {
+  rooted: "was rooted",
+  moved: "was moved",
+  to_veg: "went to veg",
+  flipped: "was flipped",
+  harvested: "was harvested",
+  dry_done: "finished drying",
+  archived: "was archived",
+  loss: "lost plants",
+  split: "was split",
+};
+
 /**
- * Fixes the date of a stage event, move or loss: voids it and logs the same event on the right
- * date, all or nothing. On a batch that was split, only stage events can be fixed, and the batches
- * split from it pick up the new date by themselves.
+ * Works out the new time for a batch's start. Its first move was logged with it, so that goes
+ * along if it's on the same day. `own` is every event on the batch that still counts, oldest first.
+ */
+function placeStart(
+  own: ActiveEvent[],
+  start: ActiveEvent,
+  { day, timeZone, pickedAt }: Omit<Placement, "what">,
+) {
+  const firstMove = own.find((e) => e.type === "moved");
+  const isSameDay =
+    firstMove && dayIn(timeZone, firstMove.occurredAt) === dayIn(timeZone, start.occurredAt);
+  const toFix = isSameDay ? [start, firstMove] : [start];
+
+  const next = own.find((e) => !toFix.includes(e));
+  if (next && day > dayIn(timeZone, next.occurredAt)) {
+    const happened = HAPPENED[next.type] ?? "had its next event";
+    return { error: `The start can't be after the batch ${happened}.` };
+  }
+  // The start always comes first, so on a day with other events it goes just before them.
+  const occurredAt =
+    next && pickedAt >= next.occurredAt ? new Date(next.occurredAt.getTime() - 1) : pickedAt;
+  return { toFix, occurredAt };
+}
+
+/**
+ * Fixes the date of a start, stage event, move or loss: voids it and logs the same event on the
+ * right date, all or nothing. A start takes the batch's first move along. On a batch that was
+ * split, only the start and stage events can be fixed, and the batches split from it pick up the
+ * new date by themselves.
  */
 export async function fixEventDate(formData: FormData): Promise<FixDateState> {
   // TODO: check the logged-in user once logins exist.
@@ -644,11 +717,18 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
 
       const event = batch.own.find((e) => e.id === eventId);
       if (!event) return { error: "That event isn't on this batch, or is already voided." };
-      const blocker = voidBlocker(event.type, batch.own);
+      const blocker = dateFixBlocker(event.type, batch.own);
       if (blocker) return { error: blocker };
       const { type } = event;
+
+      if (isStart(type)) {
+        const placed = placeStart(batch.own, event, { day, timeZone, pickedAt });
+        if (placed.error !== undefined) return { error: placed.error };
+        await replaceEvents(tx, batchId, placed.toFix, placed.occurredAt, notes || null);
+        return { ok: true };
+      }
       if (!isStep(type) && type !== "moved" && type !== "loss") {
-        return { error: "Only stage events, moves and losses can get a new date." };
+        return { error: "Only the start, stage events, moves and losses can get a new date." };
       }
 
       if (split && day > dayIn(timeZone, split.occurredAt)) {
@@ -686,23 +766,7 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
         if (warning && warning !== acceptedWarning) return { warning };
       }
 
-      const [original] = await tx
-        .select({ notes: events.notes })
-        .from(events)
-        .where(eq(events.id, event.id));
-      await insertVoids(tx, batchId, [event.id], notes || null);
-      await tx.insert(events).values({
-        id: crypto.randomUUID(),
-        type,
-        occurredAt,
-        batchId,
-        userId: DEFAULT_USER_ID,
-        zoneId: event.zoneId,
-        lossCount: event.lossCount,
-        notes: original.notes,
-        // The real clock, not now(), which is from before any wait for the lock above.
-        createdAt: sql`clock_timestamp()`,
-      });
+      await replaceEvents(tx, batchId, [event], occurredAt, notes || null);
       return { ok: true };
     });
   } catch (err) {

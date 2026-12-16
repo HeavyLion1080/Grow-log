@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useState } from "react";
 import type { EventType } from "@/db/event-types";
 import { fixEventDate, voidEvent, type FixDateState } from "./actions";
+import { isStart } from "./batch-status";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { deviceTimeZone, useToday } from "./use-today";
 
@@ -34,7 +35,9 @@ export type VoidChoice = {
   lossCount: number | null;
   notes: string | null;
   /** Why this event can't be voided, if it can't. */
-  blocker?: string;
+  voidBlocker?: string;
+  /** Why this event can't get a new date, if it can't. */
+  dateFixBlocker?: string;
 };
 
 type Props = {
@@ -72,6 +75,10 @@ function VoidForm({
   onClose,
 }: Props & { onClose: () => void }) {
   const [isDateFix, setIsDateFix] = useState(true);
+  const [pickedId, setPickedId] = useState("");
+  const blockerOf = (e: VoidChoice) => (isDateFix ? e.dateFixBlocker : e.voidBlocker);
+  // Nothing is picked if switching to "Didn't happen" blocked the event.
+  const picked = events.find((e) => e.id === pickedId && !blockerOf(e));
   const today = useToday();
   const [state, save, pending] = useActionState(
     async (_prev: FixDateState, formData: FormData): Promise<FixDateState> => {
@@ -98,34 +105,39 @@ function VoidForm({
     >
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium">Which event was a mistake?</legend>
-        {events.map((event) => (
-          <label key={event.id} className="flex items-start gap-2 text-sm">
-            <input
-              type="radio"
-              name="eventId"
-              value={event.id}
-              required
-              disabled={event.blocker !== undefined}
-              className="mt-1"
-            />
-            <span className={event.blocker ? "text-zinc-500" : undefined}>
-              {EVENT_NAMES[event.type]}
-              {event.zoneName && ` to ${event.zoneName}`}
-              {event.lossCount !== null &&
-                ` of ${event.lossCount} ${event.lossCount === 1 ? "plant" : "plants"}`}
-              {" · "}
-              {event.occurredAt.toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              })}
-              {event.notes && (
-                <span className="block whitespace-pre-wrap text-zinc-500">{event.notes}</span>
-              )}
-              {event.blocker && <span className="block text-xs">{event.blocker}</span>}
-            </span>
-          </label>
-        ))}
+        {events.map((event) => {
+          const blocker = blockerOf(event);
+          return (
+            <label key={event.id} className="flex items-start gap-2 text-sm">
+              <input
+                type="radio"
+                name="eventId"
+                value={event.id}
+                required
+                checked={picked?.id === event.id}
+                onChange={() => setPickedId(event.id)}
+                disabled={blocker !== undefined}
+                className="mt-1"
+              />
+              <span className={blocker ? "text-zinc-500" : undefined}>
+                {EVENT_NAMES[event.type]}
+                {event.zoneName && ` to ${event.zoneName}`}
+                {event.lossCount !== null &&
+                  ` of ${event.lossCount} ${event.lossCount === 1 ? "plant" : "plants"}`}
+                {" · "}
+                {event.occurredAt.toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                })}
+                {event.notes && (
+                  <span className="block whitespace-pre-wrap text-zinc-500">{event.notes}</span>
+                )}
+                {blocker && <span className="block text-xs">{blocker}</span>}
+              </span>
+            </label>
+          );
+        })}
       </fieldset>
       {splitFrom && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
@@ -175,7 +187,9 @@ function VoidForm({
 
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
         {isDateFix
-          ? "The old event stays saved but no longer counts. The same event is logged on the right date."
+          ? picked && isStart(picked.type)
+            ? "The old event stays saved but no longer counts. The same event is logged on the right date, along with the batch's first move if it was on the same day."
+            : "The old event stays saved but no longer counts. The same event is logged on the right date."
           : isSplit
             ? "The event stays saved but no longer counts. This can't be undone. If it happened after the split, log it on the new batches."
             : "The event stays saved but no longer counts. This can't be undone, but you can log the event again."}

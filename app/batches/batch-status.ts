@@ -18,6 +18,11 @@ export function changesStage(type: EventType): boolean {
   return STAGE_AFTER[type] !== undefined;
 }
 
+/** True if this event started the batch. Every batch has one, or carries it on from a split. */
+export function isStart(type: EventType): type is "sown" | "cloned" {
+  return type === "sown" || type === "cloned";
+}
+
 type VoidableEvent = { id: string; type: EventType; voidsEventId: string | null };
 
 /** Drops events marked as mistakes, and the voids that mark them. Keeps the order. */
@@ -44,7 +49,7 @@ const FIXABLE_AFTER_SPLIT: EventType[] = ["rooted", "to_veg", "flipped", "harves
  * `active` is every event on its batch that still counts.
  */
 export function voidBlocker(type: EventType, active: { type: EventType }[]): string | undefined {
-  if (type === "sown" || type === "cloned") return "A batch's first event can't be voided.";
+  if (isStart(type)) return "A batch's first event can't be voided, but its date can be fixed.";
   if (type === "split") return "Use Undo split instead.";
   if (active.some((e) => e.type === "split") && !FIXABLE_AFTER_SPLIT.includes(type)) {
     return "This can't be voided after a split. Only stage events can.";
@@ -53,6 +58,14 @@ export function voidBlocker(type: EventType, active: { type: EventType }[]): str
     return "This is the batch's only move. Log the right move first, then void this one.";
   }
   return undefined;
+}
+
+/** Why an event can't get a new date, or undefined if it can. Same as voiding, except for the start. */
+export function dateFixBlocker(
+  type: EventType,
+  active: { type: EventType }[],
+): string | undefined {
+  return isStart(type) ? undefined : voidBlocker(type, active);
 }
 
 export type StatusEvent = { type: EventType; zoneId: string | null; lossCount: number | null };
