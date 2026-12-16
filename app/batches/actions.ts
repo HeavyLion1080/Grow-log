@@ -16,7 +16,7 @@ import {
 } from "./batch-status";
 import { dayIn, pickedTime } from "./event-time";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
-import { isStep, orderWarning } from "./stage-order";
+import { isLaterStep, isStep, orderWarning } from "./stage-order";
 
 export type CreateBatchState = { error?: string; ok?: boolean };
 export type PopSeedsState = { error?: string; added?: string };
@@ -614,8 +614,9 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
 }
 
 /**
- * Fixes the date of a stage event on a batch that was split: voids it and logs the same event on
- * the right date, all or nothing. The batches split from it pick up the new date by themselves.
+ * Fixes the date of a stage event, move or loss: voids it and logs the same event on the right
+ * date, all or nothing. On a batch that was split, only stage events can be fixed, and the batches
+ * split from it pick up the new date by themselves.
  */
 export async function fixEventDate(formData: FormData): Promise<FixDateState> {
   // TODO: check the logged-in user once logins exist.
@@ -640,29 +641,50 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
       const batch = await lockBatch(tx, batchId, { allowSplit: true });
       if (batch.error !== undefined) return { error: batch.error };
       const split = batch.own.find((e) => e.type === "split");
-      if (!split) return { error: "That batch isn't split. Void the event and log it again." };
 
       const event = batch.own.find((e) => e.id === eventId);
       if (!event) return { error: "That event isn't on this batch, or is already voided." };
       const blocker = voidBlocker(event.type, batch.own);
       if (blocker) return { error: blocker };
-      if (!isStep(event.type)) return { error: "Only stage events can get a new date." };
+      const { type } = event;
+      if (!isStep(type) && type !== "moved" && type !== "loss") {
+        return { error: "Only stage events, moves and losses can get a new date." };
+      }
 
-      if (day > dayIn(timeZone, split.occurredAt)) {
+      if (split && day > dayIn(timeZone, split.occurredAt)) {
         return {
           error:
             "That date is after the split. Pick Didn't happen instead, then log the event on the new batches.",
         };
       }
-      const others = batch.logged.filter((e) => e.id !== event.id && e.id !== split.id);
+      const others = batch.logged.filter((e) => e.id !== event.id && e.id !== split?.id);
       const placed = placeAmong(others, batch.splitAt, { day, timeZone, pickedAt, what: "event" });
       if (placed.error !== undefined) return { error: placed.error };
-      const warning = orderWarning(
-        event.type,
-        others.map((e) => e.type),
-        placed.before.map((e) => e.type),
-      );
-      if (warning && warning !== acceptedWarning) return { warning };
+
+      // Stage events on the same day go in grow order, so this one goes before any later stages.
+      // Only this batch's own: anything from before a split always comes first.
+      const laterThatDay = isStep(type)
+        ? batch.own.filter(
+            (e) => isLaterStep(e.type, type) && dayIn(timeZone, e.occurredAt) === day,
+          )
+        : [];
+      let { occurredAt } = placed;
+      if (laterThatDay.length > 0) {
+        // Just before the first of them. They stay as they are.
+        occurredAt = new Date(Math.min(...laterThatDay.map((e) => e.occurredAt.getTime())) - 1);
+      } else if (split && occurredAt > split.occurredAt) {
+        // On the day of the split, never later than the split itself.
+        occurredAt = split.occurredAt;
+      }
+
+      if (isStep(type)) {
+        const warning = orderWarning(
+          type,
+          others.map((e) => e.type),
+          placed.before.filter((e) => !laterThatDay.includes(e)).map((e) => e.type),
+        );
+        if (warning && warning !== acceptedWarning) return { warning };
+      }
 
       const [original] = await tx
         .select({ notes: events.notes })
@@ -671,11 +693,12 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
       await insertVoids(tx, batchId, [event.id], notes || null);
       await tx.insert(events).values({
         id: crypto.randomUUID(),
-        type: event.type,
-        // On the day of the split, never later than the split itself.
-        occurredAt: placed.occurredAt > split.occurredAt ? split.occurredAt : placed.occurredAt,
+        type,
+        occurredAt,
         batchId,
         userId: DEFAULT_USER_ID,
+        zoneId: event.zoneId,
+        lossCount: event.lossCount,
         notes: original.notes,
         // The real clock, not now(), which is from before any wait for the lock above.
         createdAt: sql`clock_timestamp()`,

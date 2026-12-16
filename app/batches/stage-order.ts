@@ -25,6 +25,11 @@ export function isStep(value: unknown): value is Step {
   return STEPS.some((step) => step === value);
 }
 
+/** True if `type` is a step that comes after `step` in the grow. */
+export function isLaterStep(type: EventType, step: Step): boolean {
+  return isStep(type) && STEPS.indexOf(type) > STEPS.indexOf(step);
+}
+
 /**
  * Why logging a step looks out of order, or undefined if it looks fine.
  * `logged` is every event type on the batch, `before` only those up to the step's date.
