@@ -34,6 +34,7 @@ Run lint, tests and build before every commit.
 - Durations (days to root, days in veg, days in flower) are calculated from events, never stored.
 - The day a stage starts is day 1, for every stage. Flipped today is flower day 1; flipped 20 days ago is flower day 21.
 - The day the next stage starts belongs to the next stage, so no day counts twice: veg on Dec 1 and flip on Dec 29 is 28 days in veg. Days to root is a length of time, so it doesn't count the first day: cloned Dec 1 and rooted Dec 11 is 10 days.
+- Autoflowers (`is_autoflower` on the strain) flower by age, so they log `flowering` ("Started flowering", the day most plants show their first pistils) instead of `flipped`. Both start the Flower stage at day 1. `flipped` always means a switch to 12/12. The server refuses the wrong one for the strain. Get a batch's steps from `stepsFor` in `app/batches/stage-order.ts`.
 - Days follow the calendar on the grower's device, so work out day counts in the browser, not on the server. Use the functions in `app/batches/day-counter.ts`.
 - Current location = the latest move event. No cached location field.
 - Event IDs are UUIDs generated on the device, not by the database. This keeps offline sync possible later.
@@ -42,9 +43,9 @@ Run lint, tests and build before every commit.
 ## Data model
 - **Hierarchy:** room → table → zone → batch
 - **Strain** → **pheno** → **batch**. A batch has a yes/no `is_mother` flag.
-- **Splits:** splitting a batch saves a `split` event on the original, and each new batch points to it (`split_event_id`). All the plants go to the new batches, so the original is done: nothing more can be logged on it, and it leaves the main list. The one exception is fixing its dates and stages: stage events (rooted, to veg, flip, harvested, dry done) can be voided or given the right date with `fixEventDate`, and so can the start's date, which takes the first move along. Other moves and losses on it stay locked. A new batch's history is the original's events (through `carriedOver` in `app/batches/batch-status.ts`, which leaves out losses), then its own. Voiding the `split` event undoes the split, and the new batches stop counting.
+- **Splits:** splitting a batch saves a `split` event on the original, and each new batch points to it (`split_event_id`). All the plants go to the new batches, so the original is done: nothing more can be logged on it, and it leaves the main list. The one exception is fixing its dates and stages: stage events (rooted, to veg, flip, started flowering, harvested, dry done) can be voided or given the right date with `fixEventDate`, and so can the start's date, which takes the first move along. Other moves and losses on it stay locked. A new batch's history is the original's events (through `carriedOver` in `app/batches/batch-status.ts`, which leaves out losses), then its own. Voiding the `split` event undoes the split, and the new batches stop counting.
 - **Readings:** one table for all sensor data. Each row points to a room or a reservoir and has a time, a source (`manual`, `ac_infinity`), and optional values: temp, humidity, CO2, EC, pH, water temp, runoff EC/pH. Daily highs and lows are just readings.
-- **Calculated, never stored:** VPD, DLI, stretch ratio (height at end of stretch ÷ height at flip).
+- **Calculated, never stored:** VPD, DLI, stretch ratio (height at end of stretch ÷ height at flip, or at the start of flowering for autoflowers).
 - **Light schedule** is an event on a room (e.g. "switched to 12/12").
 - **Tables** have a reservoir with a capacity. A reservoir fill is an event that references a **recipe** (saved nutrient mix, e.g. Athena per gallon).
 - A batch picks up environment data from whatever room it was in on those days, based on its move events.

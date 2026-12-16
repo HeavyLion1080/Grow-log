@@ -4,7 +4,7 @@ import { startTransition, useActionState, useState } from "react";
 import { logEvent, type LogEventState } from "./actions";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { MovedStartNote } from "./moved-start-note";
-import { STEPS, type Step } from "./stage-order";
+import { stepsFor, type Step } from "./stage-order";
 import { deviceTimeZone, useToday } from "./use-today";
 
 const initialState: LogEventState = {};
@@ -20,16 +20,22 @@ const LABELS: Record<Choice, string> = {
   rooted: "Rooted",
   to_veg: "To veg",
   flipped: "Flip",
+  flowering: "Started flowering",
   harvested: "Harvested",
   dry_done: "Dry done",
   archived: "Archive",
   loss: "Loss",
 };
 
-type BatchProps = { batchId: string; isClone: boolean; plantCount: number };
+type BatchProps = {
+  batchId: string;
+  isClone: boolean;
+  isAutoflower: boolean;
+  plantCount: number;
+};
 
 /** A Log event button that opens the choices, then a form for the one picked. */
-export function LogEvent({ batchId, isClone, plantCount }: BatchProps) {
+export function LogEvent({ batchId, isClone, isAutoflower, plantCount }: BatchProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [choice, setChoice] = useState<Choice>();
 
@@ -52,7 +58,10 @@ export function LogEvent({ batchId, isClone, plantCount }: BatchProps) {
     );
   }
 
-  const choices: Choice[] = [...STEPS.filter((step) => step !== "rooted" || isClone), "loss"];
+  const choices: Choice[] = [
+    ...stepsFor(isAutoflower).filter((step) => step !== "rooted" || isClone),
+    "loss",
+  ];
   return (
     <div className="mt-3 flex w-full flex-wrap gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
       {choices.map((c) => (
@@ -124,6 +133,11 @@ function LogEventForm({
       className="mt-3 flex w-full flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
     >
       <p className="font-medium">{LABELS[type]}</p>
+      {type === "flowering" && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          Pick the day most of the plants showed their first pistils. That&apos;s flower day 1.
+        </p>
+      )}
       {type === "archived" && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           This takes the batch off the list. You can bring it back from Archived batches.

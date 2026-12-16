@@ -47,10 +47,11 @@ async function NewBatch() {
   // Popping seeds makes its own phenos, so any strain will do.
   const popSeeds = allStrains.length > 0 && roomOptions.length > 0 && (
     <PopSeeds
-      strains={allStrains.map(({ id, name, breeder }) => ({
+      strains={allStrains.map(({ id, name, breeder, isAutoflower }) => ({
         id,
         name,
         breeder,
+        isAutoflower,
         nextNumber:
           Math.max(0, ...allPhenos.filter((p) => p.strainId === id).map((p) => p.number)) + 1,
       }))}
@@ -79,10 +80,11 @@ async function NewBatch() {
 
   // Only pass what the form shows, and skip strains with no phenos.
   const strainOptions = allStrains
-    .map(({ id, name, breeder }) => ({
+    .map(({ id, name, breeder, isAutoflower }) => ({
       id,
       name,
       breeder,
+      isAutoflower,
       phenos: allPhenos
         .filter((p) => p.strainId === id)
         .map((p) => ({ id: p.id, number: p.number, isKeeper: p.isKeeper })),
@@ -112,6 +114,7 @@ async function BatchList() {
         splitEventId: batches.splitEventId,
         phenoNumber: phenos.number,
         strainName: strains.name,
+        isAutoflower: strains.isAutoflower,
       })
       .from(batches)
       .innerJoin(phenos, eq(batches.phenoId, phenos.id))
@@ -235,7 +238,12 @@ async function BatchList() {
               {b.splitFrom && <p className="text-sm text-zinc-500">Split from {b.splitFrom}</p>}
               <div className="flex flex-wrap items-start gap-x-2">
                 <MoveBatch batchId={b.id} rooms={roomOptions} />
-                <LogEvent batchId={b.id} isClone={b.isClone} plantCount={b.plantCount} />
+                <LogEvent
+                  batchId={b.id}
+                  isClone={b.isClone}
+                  isAutoflower={b.isAutoflower}
+                  plantCount={b.plantCount}
+                />
                 {b.plantCount >= 2 && (
                   <SplitBatch
                     batchId={b.id}

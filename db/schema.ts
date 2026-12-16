@@ -76,6 +76,8 @@ export const strains = pgTable(
     // How the strain was first acquired. Null for strains saved before this was asked.
     // How each batch started is its first event: "sown" or "cloned".
     origin: strainOrigin("origin"),
+    // Autoflowers flower by age, so their batches log "flowering" instead of "flipped".
+    isAutoflower: boolean("is_autoflower").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   // Name + breeder is unique, ignoring capitals.

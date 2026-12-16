@@ -34,7 +34,7 @@ import {
   type KnownDate,
 } from "./existing-steps";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
-import { isLaterStep, isStep, orderWarning } from "./stage-order";
+import { isLaterStep, isStep, orderWarning, stepBlocker, stepsFor } from "./stage-order";
 
 export type CreateBatchState = { error?: string; ok?: boolean };
 export type PopSeedsState = { error?: string; added?: string };
@@ -175,6 +175,16 @@ async function lockBatch(tx: Transaction, batchId: string, { allowSplit = false 
   };
 }
 
+/** True if a pheno's strain is an autoflower, or undefined if there is no such pheno. */
+async function readIsAutoflower(tx: Transaction, phenoId: string) {
+  const [strain] = await tx
+    .select({ isAutoflower: strains.isAutoflower })
+    .from(phenos)
+    .innerJoin(strains, eq(phenos.strainId, strains.id))
+    .where(eq(phenos.id, phenoId));
+  return strain?.isAutoflower;
+}
+
 /** `what` names the new event in errors, e.g. "move". */
 type Placement = { day: string; timeZone: string; pickedAt: Date; what: string };
 
@@ -245,6 +255,7 @@ async function placeEvent(
 function readFirstEvents(
   formData: FormData,
   origin: Origin,
+  isAutoflower: boolean,
 ): { events: ExistingEvent[]; error?: undefined } | { events?: undefined; error: string } {
   const timeZone = String(formData.get("timeZone") ?? "");
 
@@ -254,7 +265,13 @@ function readFirstEvents(
     if ((originOfStage(stage) ?? origin) !== origin) {
       return { error: "That stage doesn't match how the batch started." };
     }
-    return existingEvents({ stage, origin, dates: readStepDates(formData), timeZone });
+    return existingEvents({
+      stage,
+      origin,
+      isAutoflower,
+      dates: readStepDates(formData),
+      timeZone,
+    });
   }
 
   const { occurredAt, error } = pickedTime(String(formData.get("date") ?? ""), timeZone);
@@ -322,15 +339,20 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
     return { error: `Plant count must be a whole number from 1 to ${MAX_PLANT_COUNT}.` };
   }
   if (!zoneId) return { error: "Pick a starting zone." };
-  const first = readFirstEvents(formData, origin);
-  if (first.error !== undefined) return { error: first.error };
 
   const batchId = crypto.randomUUID();
 
+  let result: CreateBatchState;
   try {
-    await db.transaction(async (tx) => {
+    result = await db.transaction(async (tx): Promise<CreateBatchState> => {
+      const isAutoflower = await readIsAutoflower(tx, phenoId);
+      if (isAutoflower === undefined) return { error: "That pheno doesn't exist." };
+      const first = readFirstEvents(formData, origin, isAutoflower);
+      if (first.error !== undefined) return { error: first.error };
+
       await tx.insert(batches).values({ id: batchId, phenoId, label, startingPlantCount, isMother });
       await insertFirstEvents(tx, [batchId], zoneId, first.events);
+      return { ok: true };
     });
   } catch (err) {
     if (isUniqueViolation(err, "batches_pheno_id_label_unique")) {
@@ -341,8 +363,8 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
     return { error: "Couldn't save the batch. Please try again." };
   }
 
-  refresh();
-  return { ok: true };
+  if (result.ok) refresh();
+  return result;
 }
 
 /**
@@ -360,19 +382,19 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
   if (!strainId) return { error: "Pick a strain." };
   if (!label) return { error: "Label is required." };
   if (!zoneId) return { error: "Pick a zone." };
-  const firstEvents = readFirstEvents(formData, "seed");
-  if (firstEvents.error !== undefined) return { error: firstEvents.error };
 
   let result: PopSeedsState;
   try {
     result = await db.transaction(async (tx): Promise<PopSeedsState> => {
       // Lock the strain so two pops sent at once can't pick the same pheno numbers.
       const [strain] = await tx
-        .select({ id: strains.id })
+        .select({ isAutoflower: strains.isAutoflower })
         .from(strains)
         .where(eq(strains.id, strainId))
         .for("update");
       if (!strain) return { error: "That strain doesn't exist." };
+      const firstEvents = readFirstEvents(formData, "seed", strain.isAutoflower);
+      if (firstEvents.error !== undefined) return { error: firstEvents.error };
 
       // Carry on after the highest number. Gaps stay empty so old numbers aren't reused.
       const [{ highest }] = await tx
@@ -589,7 +611,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
     result = await db.transaction(async (tx): Promise<LogEventState> => {
       const placed = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what: "event" });
       if (placed.error !== undefined) return { error: placed.error };
-      const { startingPlantCount, occurredAt, movedStart, logged, before, after } = placed;
+      const { phenoId, startingPlantCount, occurredAt, movedStart, logged, before, after } = placed;
 
       if (lossCount !== null) {
         // Counts every loss, even ones dated after this one, so the total can't go below 0.
@@ -609,8 +631,12 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         if (type === "rooted" && !loggedTypes.includes("cloned")) {
           return { error: "Only batches that started as clones can be rooted." };
         }
+        const isAutoflower = (await readIsAutoflower(tx, phenoId)) ?? false;
+        const blocker = stepBlocker(type, isAutoflower);
+        if (blocker) return { error: blocker };
         const warning = orderWarning(
           type,
+          stepsFor(isAutoflower),
           loggedTypes,
           before.map((e) => e.type),
         );
@@ -747,6 +773,7 @@ const HAPPENED: Partial<Record<ActiveEvent["type"], string>> = {
   moved: "was moved",
   to_veg: "went to veg",
   flipped: "was flipped",
+  flowering: "started flowering",
   harvested: "was harvested",
   dry_done: "finished drying",
   archived: "was archived",
@@ -872,8 +899,10 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
       const { others, before, occurredAt, movedStart } = placed;
 
       if (isStep(type)) {
+        const isAutoflower = (await readIsAutoflower(tx, batch.phenoId)) ?? false;
         const warning = orderWarning(
           type,
+          stepsFor(isAutoflower),
           others.map((e) => e.type),
           before.filter((e) => !laterThatDay.includes(e)).map((e) => e.type),
         );

@@ -1,10 +1,11 @@
 import type { EventType } from "@/db/event-types";
 
-/** The steps a batch goes through after it starts, in order. */
-export const STEPS = [
+/** Every step a batch can go through after it starts, in order. One batch uses stepsFor. */
+const STEPS = [
   "rooted",
   "to_veg",
   "flipped",
+  "flowering",
   "harvested",
   "dry_done",
   "archived",
@@ -16,6 +17,7 @@ const DONE: Record<Step, string> = {
   rooted: "rooted",
   to_veg: "gone to veg",
   flipped: "been flipped",
+  flowering: "started flowering",
   harvested: "been harvested",
   dry_done: "finished drying",
   archived: "been archived",
@@ -25,6 +27,19 @@ export function isStep(value: unknown): value is Step {
   return STEPS.some((step) => step === value);
 }
 
+/** The steps for a strain, in order. Autoflowers start flowering by themselves instead of by a flip. */
+export function stepsFor(isAutoflower: boolean): Step[] {
+  return STEPS.filter((step) => step !== (isAutoflower ? "flipped" : "flowering"));
+}
+
+/** Why a step can't be logged on this kind of strain, or undefined if it can. */
+export function stepBlocker(step: Step, isAutoflower: boolean): string | undefined {
+  if (stepsFor(isAutoflower).includes(step)) return undefined;
+  return isAutoflower
+    ? "Autoflowers aren't flipped. Log Started flowering instead."
+    : "Only autoflowers log Started flowering. Log Flip instead.";
+}
+
 /** True if `type` is a step that comes after `step` in the grow. */
 export function isLaterStep(type: EventType, step: Step): boolean {
   return isStep(type) && STEPS.indexOf(type) > STEPS.indexOf(step);
@@ -32,23 +47,25 @@ export function isLaterStep(type: EventType, step: Step): boolean {
 
 /**
  * Why logging a step looks out of order, or undefined if it looks fine.
+ * `steps` are the ones for the batch's strain, from stepsFor.
  * `logged` is every event type on the batch, `before` only those up to the step's date.
  */
 export function orderWarning(
   step: Step,
+  steps: Step[],
   logged: EventType[],
   before: EventType[],
 ): string | undefined {
   const warnings: string[] = [];
-  const index = STEPS.indexOf(step);
+  const index = steps.indexOf(step);
 
   if (logged.includes(step)) warnings.push(`This batch has already ${DONE[step]}.`);
 
-  const laterStep = STEPS.slice(index + 1).findLast((s) => before.includes(s));
+  const laterStep = steps.slice(index + 1).findLast((s) => before.includes(s));
   if (laterStep) warnings.push(`This batch had already ${DONE[laterStep]} by that date.`);
 
   // A batch can be archived at any point, and only clones root.
-  const previous = step === "archived" ? undefined : STEPS[index - 1];
+  const previous = step === "archived" ? undefined : steps[index - 1];
   const isExpected = previous !== "rooted" || logged.includes("cloned");
   if (previous && isExpected && !before.includes(previous)) {
     warnings.push(`This batch hadn't ${DONE[previous]} by that date.`);

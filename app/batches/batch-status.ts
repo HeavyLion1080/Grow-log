@@ -8,6 +8,7 @@ const STAGE_AFTER: Partial<Record<EventType, Stage>> = {
   cloned: "Clone",
   to_veg: "Veg",
   flipped: "Flower",
+  flowering: "Flower",
   harvested: "Drying",
   dry_done: "Dried",
   archived: "Archived",
@@ -47,7 +48,14 @@ export function carriedOver<T extends { type: EventType }>(active: T[]): T[] {
 
 // What can still be fixed on a batch after it was split. Moves and losses can't, since that
 // would change where the plants were or how many there were to split.
-const FIXABLE_AFTER_SPLIT: EventType[] = ["rooted", "to_veg", "flipped", "harvested", "dry_done"];
+const FIXABLE_AFTER_SPLIT: EventType[] = [
+  "rooted",
+  "to_veg",
+  "flipped",
+  "flowering",
+  "harvested",
+  "dry_done",
+];
 
 /**
  * Why an event can't be voided, or undefined if it can.

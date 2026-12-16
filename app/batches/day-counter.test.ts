@@ -154,6 +154,31 @@ describe("voids and splits", () => {
   });
 });
 
+describe("autoflowers", () => {
+  const auto = [
+    event("sown", "2026-11-01"),
+    event("to_veg", "2026-11-15"),
+    event("flowering", "2026-12-01"),
+  ];
+
+  test("the day it started flowering is flower day 1 and ends veg", () => {
+    expect(daysInStage(auto, "Flower", on("2026-12-01"))).toBe(1);
+    expect(daysInStage(auto, "Flower", on("2026-12-21"))).toBe(21);
+    expect(daysInStage(auto, "Veg", on("2026-12-21"))).toBe(16);
+  });
+
+  test("a split carries it over, and voiding it goes back to veg", () => {
+    const split = carriedOver([...auto, event("split", "2026-12-10")]);
+    expect(daysInStage(split, "Flower", on("2026-12-21"))).toBe(21);
+
+    const stored = auto.map((e) => ({ ...e, id: e.type, voidsEventId: null as string | null }));
+    const voided = { ...event("voided", "2026-12-12"), id: "void", voidsEventId: "flowering" };
+    const active = activeEvents([...stored, voided]);
+    expect(daysInStage(active, "Flower", on("2026-12-21"))).toBeUndefined();
+    expect(stageStartedAt(active)).toEqual(auto[1].occurredAt);
+  });
+});
+
 describe("stageStartedAt", () => {
   test("is when the current stage started", () => {
     expect(stageStartedAt(clone)).toEqual(new Date("2026-12-29T12:00:00Z"));
