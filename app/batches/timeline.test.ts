@@ -1,0 +1,76 @@
+import { describe, expect, test } from "vitest";
+import type { EventType } from "@/db/event-types";
+import { timelineOf, type TimelineBatch } from "./timeline";
+
+const event = (id: string, type: EventType, day: number, more = {}) => ({
+  id,
+  type,
+  zoneId: null,
+  lossCount: null,
+  voidsEventId: null,
+  occurredAt: new Date(Date.UTC(2026, 10, day, 12)),
+  isEstimated: false,
+  notes: null,
+  ...more,
+});
+
+const first: TimelineBatch = {
+  id: "first",
+  label: "First",
+  logged: [
+    event("cloned", "cloned", 1),
+    event("wrong-veg", "to_veg", 3),
+    event("loss", "loss", 4, { lossCount: 2 }),
+    event("veg", "to_veg", 5),
+    event("split-1", "split", 10),
+    event("void", "voided", 12, { voidsEventId: "wrong-veg", notes: "Wrong day" }),
+  ],
+  splitInto: [{ id: "second", label: "Second", startingPlantCount: 8 }],
+};
+const second: TimelineBatch = {
+  id: "second",
+  label: "Second",
+  logged: [event("move-2", "moved", 10, { zoneId: "a1" }), event("split-2", "split", 15)],
+  splitFrom: first,
+  splitInto: [{ id: "third", label: "Third", startingPlantCount: 4 }],
+};
+const third: TimelineBatch = {
+  id: "third",
+  label: "Third",
+  logged: [event("move-3", "moved", 15, { zoneId: "a1" })],
+  splitFrom: second,
+};
+const batches = [first, second, third];
+const timeline = (batch: TimelineBatch) =>
+  timelineOf(
+    batch,
+    (id) => batches.find((b) => b.id === id),
+    (zoneId) => (zoneId === "a1" ? "Flower · A1" : undefined),
+  );
+
+describe("timelineOf", () => {
+  test("newest first, with a voided event in its place and why it was voided", () => {
+    const { items, lossesOn } = timeline(first);
+    expect(items.map((i) => i.id)).toEqual(["split-1", "veg", "loss", "wrong-veg", "cloned"]);
+    expect(items.filter((i) => i.voided).map((i) => [i.id, i.voided])).toEqual([
+      ["wrong-veg", { reason: "Wrong day" }],
+    ]);
+    expect(items[0].splitInto).toEqual(first.splitInto);
+    expect(lossesOn).toEqual([]);
+  });
+
+  test("a batch split off twice shows where each event was logged", () => {
+    const { items, lossesOn } = timeline(third);
+    expect(items.map((i) => [i.id, i.loggedOn?.label])).toEqual([
+      ["move-3", undefined],
+      ["split-2", "Second"],
+      ["move-2", "Second"],
+      ["split-1", "First"],
+      ["veg", "First"],
+      ["cloned", "First"],
+    ]);
+    expect(items[0].zoneName).toBe("Flower · A1");
+    expect(items[1].splitInto).toBeUndefined();
+    expect(lossesOn).toEqual([{ id: "first", label: "First" }]);
+  });
+});

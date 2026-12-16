@@ -11,10 +11,19 @@ export type DayEvent = { type: EventType; occurredAt: Date; isEstimated?: boolea
 /** Which day it is for the grower. Days change at midnight on their device, not on the server. */
 export type Clock = { today: string; timeZone: string };
 
-type StagePeriod = { stage: Stage; startedAt: Date; isEstimated: boolean; endedAt?: Date };
+export type StagePeriod<T extends DayEvent = DayEvent> = {
+  stage: Stage;
+  startedAt: Date;
+  isEstimated: boolean;
+  /** The event that started it. */
+  start: T;
+  endedAt?: Date;
+  /** The event that started the next stage. */
+  end?: T;
+};
 
 /** Whole days from one calendar day (YYYY-MM-DD) to another. Clock changes don't affect it. */
-function daysBetween(from: string, to: string): number {
+export function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 }
 
@@ -22,14 +31,18 @@ function daysBetween(from: string, to: string): number {
  * Each stage the batch has been in, oldest first. Logging the stage it's already in again
  * changes nothing, but going back to an earlier stage starts a new period.
  */
-function stagePeriods(events: DayEvent[]): StagePeriod[] {
-  const periods: StagePeriod[] = [];
-  for (const { type, occurredAt, isEstimated = false } of events) {
+export function stagePeriods<T extends DayEvent>(events: T[]): StagePeriod<T>[] {
+  const periods: StagePeriod<T>[] = [];
+  for (const event of events) {
+    const { type, occurredAt, isEstimated = false } = event;
     const stage = stageAfter(type);
     const current = periods.at(-1);
     if (!stage || stage === current?.stage) continue;
-    if (current) current.endedAt = occurredAt;
-    periods.push({ stage, startedAt: occurredAt, isEstimated });
+    if (current) {
+      current.endedAt = occurredAt;
+      current.end = event;
+    }
+    periods.push({ stage, startedAt: occurredAt, isEstimated, start: event });
   }
   return periods;
 }

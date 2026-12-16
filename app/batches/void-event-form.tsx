@@ -3,9 +3,11 @@
 import { startTransition, useActionState, useState } from "react";
 import type { EventType } from "@/db/event-types";
 import { fixEventDate, voidEvent, type FixDateState } from "./actions";
+import { BatchLink } from "./batch-links";
 import { isStart } from "./batch-status";
 import { stillStartsStage, type StageStart } from "./day-counter";
 import { EstimatedTag } from "./estimated-tag";
+import { EVENT_NAMES } from "./event-names";
 import { StepDateField } from "./existing-fields";
 import { moveSavedOnStage } from "./existing-steps";
 import { MAX_NOTES_LENGTH } from "./limits";
@@ -15,23 +17,6 @@ import { deviceTimeZone } from "./use-today";
 const initialState: FixDateState = {};
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
-
-const EVENT_NAMES: Record<EventType, string> = {
-  sown: "Sown",
-  cloned: "Cloned",
-  rooted: "Rooted",
-  moved: "Moved",
-  to_veg: "To veg",
-  flipped: "Flipped",
-  flowering: "Started flowering",
-  harvested: "Harvested",
-  dry_done: "Dry done",
-  archived: "Archived",
-  loss: "Loss",
-  note: "Note",
-  voided: "Voided",
-  split: "Split",
-};
 
 export type VoidChoice = {
   id: string;
@@ -55,8 +40,8 @@ type Props = {
   stageStart?: StageStart;
   /** The batch was split, so it can't take new events. */
   isSplit?: boolean;
-  /** Label of the batch this one was split from, where its earlier events are. */
-  splitFrom?: string;
+  /** The batch this one was split from, where its earlier events are. */
+  splitFrom?: { id: string; label: string };
 };
 
 /** A Fix a mistake button that lists the batch's events, and voids or re-dates the one picked. */
@@ -164,7 +149,7 @@ function VoidForm({
       </fieldset>
       {splitFrom && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          To fix an event from before the split, open {splitFrom} under Split batches.
+          To fix an event from before the split, open <BatchLink {...splitFrom} />.
         </p>
       )}
 

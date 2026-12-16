@@ -1,0 +1,87 @@
+"use client";
+
+import { useState } from "react";
+import { BatchLink, SplitParts } from "../batch-links";
+import { EstimatedTag } from "../estimated-tag";
+import { EVENT_NAMES } from "../event-names";
+import { formatDay } from "../moved-start-note";
+import type { TimelineItem } from "../timeline";
+import { useToday } from "../use-today";
+
+/** Every event on a batch, newest first. Voided ones are hidden until they're asked for. */
+export function TimelineList({ items }: { items: TimelineItem[] }) {
+  const [showVoided, setShowVoided] = useState(false);
+  // Empty on the server, which doesn't know the device's time zone, so dates are filled in later.
+  const today = useToday();
+  const voidedCount = items.filter((i) => i.voided).length;
+
+  return (
+    <div className="flex flex-col gap-3">
+      {voidedCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowVoided(!showVoided)}
+          className="self-start text-sm underline"
+        >
+          {showVoided ? "Hide" : "Show"} fixed mistakes ({voidedCount})
+        </button>
+      )}
+      <ol className="flex flex-col gap-3">
+        {items
+          .filter((item) => showVoided || !item.voided)
+          .map((item) => (
+            <li
+              key={item.id}
+              className="border-l-2 border-zinc-300 pl-3 text-sm dark:border-zinc-700"
+            >
+              <div className={item.voided && "text-zinc-500 line-through"}>
+                <span className="font-medium">
+                  <ItemName item={item} />
+                </span>
+                {today && ` · ${formatDay(item.occurredAt)}`}
+                {item.isEstimated && <EstimatedTag />}
+                {item.notes && (
+                  <p className="whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">
+                    {item.notes}
+                  </p>
+                )}
+              </div>
+              {item.voided && (
+                <p className="whitespace-pre-wrap text-zinc-500">
+                  Marked as a mistake{item.voided.reason && `: ${item.voided.reason}`}
+                </p>
+              )}
+              {item.loggedOn && item.type !== "split" && (
+                <p className="text-zinc-500">Before the split, on {item.loggedOn.label}</p>
+              )}
+            </li>
+          ))}
+      </ol>
+    </div>
+  );
+}
+
+function ItemName({ item }: { item: TimelineItem }) {
+  if (item.type === "split" && item.loggedOn) {
+    return (
+      <>
+        Split from <BatchLink {...item.loggedOn} />
+      </>
+    );
+  }
+  if (item.splitInto) {
+    return (
+      <>
+        Split into <SplitParts parts={item.splitInto} />
+      </>
+    );
+  }
+  return (
+    <>
+      {EVENT_NAMES[item.type]}
+      {item.zoneName && ` to ${item.zoneName}`}
+      {item.lossCount !== null &&
+        ` of ${item.lossCount} ${item.lossCount === 1 ? "plant" : "plants"}`}
+    </>
+  );
+}

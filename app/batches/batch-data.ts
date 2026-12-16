@@ -1,0 +1,142 @@
+import { asc, desc, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { batches, events, phenos, rooms, strains, zones } from "@/db/schema";
+import type { RoomOption } from "./batch-form";
+import { activeEvents, batchStatus, carriedOver, dateFixBlocker, voidBlocker } from "./batch-status";
+import { ageStart, currentStageStart, isStageStartEstimated, stageStartedAt } from "./day-counter";
+
+// Server-side only. Every page that shows batches loads them here, so their numbers always match.
+
+/** Rooms with their zones, for the forms to pick from. Skips rooms with no zones. */
+export async function getRoomOptions(): Promise<RoomOption[]> {
+  const [allRooms, allZones] = await Promise.all([
+    db.select().from(rooms).orderBy(asc(rooms.createdAt)),
+    db.select().from(zones).orderBy(asc(zones.label)),
+  ]);
+  return allRooms
+    .map(({ id, name }) => ({
+      id,
+      name,
+      zones: allZones.filter((z) => z.roomId === id).map((z) => ({ id: z.id, label: z.label })),
+    }))
+    .filter((r) => r.zones.length > 0);
+}
+
+/**
+ * Every batch, newest first, with what its events say about it. Includes batches made by a split
+ * that was undone (`isSplitUndone`), which don't count and have no history.
+ */
+export async function loadBatches() {
+  const [rows, allEvents, roomOptions] = await Promise.all([
+    db
+      .select({
+        id: batches.id,
+        label: batches.label,
+        startingPlantCount: batches.startingPlantCount,
+        isMother: batches.isMother,
+        phenoId: batches.phenoId,
+        splitEventId: batches.splitEventId,
+        phenoNumber: phenos.number,
+        strainName: strains.name,
+        isAutoflower: strains.isAutoflower,
+      })
+      .from(batches)
+      .innerJoin(phenos, eq(batches.phenoId, phenos.id))
+      .innerJoin(strains, eq(phenos.strainId, strains.id))
+      // Batches from one seed pop or split share a createdAt, so list those by pheno number, then label.
+      .orderBy(desc(batches.createdAt), asc(phenos.number), asc(batches.label)),
+    db
+      .select({
+        id: events.id,
+        batchId: events.batchId,
+        type: events.type,
+        zoneId: events.zoneId,
+        lossCount: events.lossCount,
+        voidsEventId: events.voidsEventId,
+        occurredAt: events.occurredAt,
+        isEstimated: events.isEstimated,
+        notes: events.notes,
+      })
+      .from(events)
+      .orderBy(asc(events.occurredAt), asc(events.createdAt)),
+    getRoomOptions(),
+  ]);
+
+  type Row = (typeof rows)[number];
+  const rowsById = new Map(rows.map((b) => [b.id, b]));
+  const zoneNames = new Map(
+    roomOptions.flatMap((r) => r.zones.map((z) => [z.id, `${r.name} · ${z.label}`] as const)),
+  );
+
+  // Everything logged on each batch, and only what still counts.
+  const loggedByBatch = groupByBatch(allEvents);
+  const activeByBatch = groupByBatch(activeEvents(allEvents));
+  // The batch each split was logged on, also if it was undone.
+  const splitBatchIds = new Map(
+    allEvents.filter((e) => e.type === "split").map((e) => [e.id, e.batchId]),
+  );
+  const voidedIds = new Set(allEvents.map((e) => e.voidsEventId));
+
+  const isSplitUndone = (b: Row) => b.splitEventId !== null && voidedIds.has(b.splitEventId);
+  const originalOf = (b: Row) =>
+    rowsById.get((b.splitEventId && splitBatchIds.get(b.splitEventId)) ?? "");
+  /** A batch's own events, after the history it carries on from the batch it was split from. */
+  const historyOf = (b: Row): typeof allEvents => {
+    const own = activeByBatch.get(b.id) ?? [];
+    const original = isSplitUndone(b) ? undefined : originalOf(b);
+    return original ? [...carriedOver(historyOf(original)), ...own] : own;
+  };
+
+  const counted = rows.filter((b) => !isSplitUndone(b));
+  const all = rows.map((b) => {
+    const own = activeByBatch.get(b.id) ?? [];
+    const history = historyOf(b);
+    const split = own.find((e) => e.type === "split");
+    const original = originalOf(b);
+    return {
+      ...b,
+      ...batchStatus(b.startingPlantCount, history),
+      isSplitUndone: isSplitUndone(b),
+      /** Every event that still counts, with the history from before a split. Oldest first. */
+      history,
+      /** Every event logged on this batch, also voided ones and voids. Oldest first. */
+      logged: loggedByBatch.get(b.id) ?? [],
+      stageStartedAt: stageStartedAt(history),
+      stageStart: currentStageStart(history),
+      isStageStartEstimated: isStageStartEstimated(history),
+      sown: b.isAutoflower ? ageStart(history) : undefined,
+      isClone: history.some((e) => e.type === "cloned"),
+      splitFrom: original && { id: original.id, label: original.label },
+      splitInto: split && counted.filter((other) => other.splitEventId === split.id),
+      // Includes batches from undone splits, since their labels stay taken.
+      takenLabels: rows.filter((other) => other.phenoId === b.phenoId).map((other) => other.label),
+      // Newest first, since the latest event is the likeliest mistake.
+      voidChoices: own
+        .map((e) => ({
+          id: e.id,
+          type: e.type,
+          occurredAt: e.occurredAt,
+          isEstimated: e.isEstimated,
+          zoneName: e.type === "moved" && e.zoneId ? zoneNames.get(e.zoneId) : undefined,
+          lossCount: e.lossCount,
+          notes: e.notes,
+          voidBlocker: voidBlocker(e.type, own),
+          dateFixBlocker: dateFixBlocker(e.type, own),
+        }))
+        .reverse(),
+    };
+  });
+
+  return { batches: all, roomOptions, zoneNames };
+}
+
+/** Each batch's events, in the order given. */
+function groupByBatch<T extends { batchId: string }>(events: T[]): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const event of events) {
+    const group = groups.get(event.batchId);
+    if (group) group.push(event);
+    else groups.set(event.batchId, [event]);
+  }
+  return groups;
+}

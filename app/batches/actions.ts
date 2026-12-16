@@ -48,13 +48,13 @@ export type MoveBatchState = {
 };
 export type MoveBatchesState = {
   error?: string;
+  /** Not moved, because their guessed start is later than the move. */
+  needStartFix?: { id: string; name: string }[];
   /** Set once saved. */
   saved?: {
     moved: number;
     /** Already in that zone on that date, so nothing was saved for them. */
     skipped: number;
-    /** Why some weren't moved: their guessed start is later than the move. Names them. */
-    startFixNote?: string;
     /** Moved, but backdated to before another move, so their current zone didn't change. */
     withLaterMove: number;
     /** Their start was a guess and moved back to fit the move. */
@@ -549,25 +549,23 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
   try {
     result = await db.transaction(async (tx): Promise<MoveBatchesState> => {
       const moves = [];
-      const needStartFix: string[] = [];
+      const needStartFix: { id: string; name: string }[] = [];
       let skipped = 0;
       for (const batchId of batchIds) {
         const move = await prepareMove(tx, batchId, fields);
         if (move.error !== undefined) {
           return { error: `Nothing was moved. ${await batchName(tx, batchId)}: ${move.error}` };
         }
-        if (move.needsStartFix) needStartFix.push(await batchName(tx, batchId));
-        else if (move.isAlreadyThere) skipped++;
+        if (move.needsStartFix) {
+          needStartFix.push({ id: batchId, name: await batchName(tx, batchId) });
+        } else if (move.isAlreadyThere) skipped++;
         else moves.push(move);
       }
-      const startFixNote =
-        needStartFix.length > 0
-          ? `Not moved: ${needStartFix.sort().join(", ")}. The start date is only a guess, and it's later than this move. If a batch was already in that zone by then, change its sown or cloned date with "Fix a mistake".`
-          : undefined;
-      if (moves.length === 0 && startFixNote) {
+      needStartFix.sort((a, b) => a.name.localeCompare(b.name));
+      if (moves.length === 0 && needStartFix.length > 0) {
         const others =
           skipped > 0 ? ` ${skipped} ${skipped === 1 ? "was" : "were"} already there.` : "";
-        return { error: startFixNote + others };
+        return { error: `Nothing was moved.${others}`, needStartFix };
       }
       if (moves.length === 0) {
         return { error: "Every ticked batch was already in that zone on that date." };
@@ -578,10 +576,10 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
       }
       await tx.insert(events).values(moves.map((m) => m.event));
       return {
+        needStartFix,
         saved: {
           moved: moves.length,
           skipped,
-          startFixNote,
           withLaterMove: moves.filter((m) => m.hasLaterMove).length,
           withMovedStart: moves.filter((m) => m.movedStart.length > 0).length,
           startMovedTo: moves.flatMap((m) => m.movedStart).at(0)?.occurredAt,

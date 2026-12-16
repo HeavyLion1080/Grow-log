@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useState } from "react";
 import { moveBatches, type MoveBatchesState } from "./actions";
 import type { RoomOption } from "./batch-form";
+import { BatchLink } from "./batch-links";
 import { MoveFields } from "./move-form";
 import { formatDay } from "./moved-start-note";
 import { deviceTimeZone } from "./use-today";
@@ -32,6 +33,25 @@ export function MoveSeveral(props: Props) {
   return <MoveSeveralForm {...props} onClose={() => setIsOpen(false)} />;
 }
 
+/** Names the batches that weren't moved because of their guessed start, with a link to fix each. */
+function StartFixNote({ batches = [] }: { batches?: MoveBatchesState["needStartFix"] }) {
+  if (batches.length === 0) return null;
+  return (
+    <p className="text-amber-700 dark:text-amber-500">
+      Not moved:{" "}
+      {batches.map(({ id, name }, i) => (
+        <span key={id}>
+          {i > 0 && ", "}
+          <BatchLink id={id} label={name} />
+        </span>
+      ))}
+      . The start date is only a guess, and it&apos;s later than this move. If a batch was already
+      in that zone by then, open it and change its sown or cloned date with &quot;Fix a
+      mistake&quot;.
+    </p>
+  );
+}
+
 function MoveSeveralForm({ batches, rooms, onClose }: Props & { onClose: () => void }) {
   const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(new Set());
   const [state, save, pending] = useActionState(
@@ -40,8 +60,7 @@ function MoveSeveralForm({ batches, rooms, onClose }: Props & { onClose: () => v
   );
 
   if (state.saved) {
-    const { moved, skipped, startFixNote, withLaterMove, withMovedStart, startMovedTo } =
-      state.saved;
+    const { moved, skipped, withLaterMove, withMovedStart, startMovedTo } = state.saved;
     return (
       <div className="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
         <p className="text-green-700">
@@ -50,7 +69,7 @@ function MoveSeveralForm({ batches, rooms, onClose }: Props & { onClose: () => v
           {withLaterMove > 0 &&
             ` The current zone didn't change for ${withLaterMove} of them because of a later move.`}
         </p>
-        {startFixNote && <p className="text-amber-700 dark:text-amber-500">{startFixNote}</p>}
+        <StartFixNote batches={state.needStartFix} />
         {startMovedTo && (
           <p className="text-amber-700 dark:text-amber-500">
             The start date was only a guess for {withMovedStart} of them, so it moved back to{" "}
@@ -126,7 +145,12 @@ function MoveSeveralForm({ batches, rooms, onClose }: Props & { onClose: () => v
 
       <MoveFields rooms={rooms} />
 
-      {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.error && !pending && (
+        <div className="flex flex-col gap-2 text-sm">
+          <p className="text-red-600">{state.error}</p>
+          <StartFixNote batches={state.needStartFix} />
+        </div>
+      )}
 
       <div className="flex gap-2">
         <button
