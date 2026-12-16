@@ -12,11 +12,12 @@ A grow-tracking app for cannabis cultivation. Tracks plants from clone to harves
 ## Commands
 - `npm run dev` – start the app locally at localhost:3000
 - `npm run lint` – check the code for problems
+- `npm test` – run the unit tests (Vitest)
 - `npm run build` – make sure the app compiles
 - `npx drizzle-kit generate` – create a migration after changing the schema (once Drizzle is set up)
 - `npx drizzle-kit migrate` – apply migrations (once Drizzle is set up)
 
-Run lint and build before every commit.
+Run lint, tests and build before every commit.
 
 ## Core design: everything is an event
 - We store events, not dates or durations. An event has: id, type, timestamp, batch, user, optional location, notes.
@@ -27,6 +28,8 @@ Run lint and build before every commit.
 - Event time: if the picked date is today (in the device's time zone), `occurred_at` is the current time. An earlier date is stored as noon UTC, or at the time of the batch's latest event that day if that is later, so the newest entry still sorts last. Future dates are rejected. Use `pickedTime` in `app/batches/event-time.ts`.
 - Durations (days to root, days in veg, days in flower) are calculated from events, never stored.
 - The day a stage starts is day 1, for every stage. Flipped today is flower day 1; flipped 20 days ago is flower day 21.
+- The day the next stage starts belongs to the next stage, so no day counts twice: veg on Dec 1 and flip on Dec 29 is 28 days in veg. Days to root is a length of time, so it doesn't count the first day: cloned Dec 1 and rooted Dec 11 is 10 days.
+- Days follow the calendar on the grower's device, so work out day counts in the browser, not on the server. Use the functions in `app/batches/day-counter.ts`.
 - Current location = the latest move event. No cached location field.
 - Event IDs are UUIDs generated on the device, not by the database. This keeps offline sync possible later.
 - Every event has a `user_id`. There is a real `users` table from day one with one default user.
@@ -77,7 +80,7 @@ No migration and no new dependencies. (Or say which ones.)
 Optional: anything to know or watch out for.
 
 ## Testing
-- Lint and build pass.
+- Lint, tests and build pass.
 - What was tried in the app, and what happened.
 - What has not been tested yet, and why.
 ```
