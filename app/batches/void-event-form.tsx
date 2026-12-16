@@ -22,6 +22,7 @@ const EVENT_NAMES: Record<EventType, string> = {
   moved: "Moved",
   to_veg: "To veg",
   flipped: "Flipped",
+  flowering: "Started flowering",
   harvested: "Harvested",
   dry_done: "Dry done",
   archived: "Archived",

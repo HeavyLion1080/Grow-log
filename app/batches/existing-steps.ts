@@ -28,7 +28,7 @@ export type StepDate =
   | { kind: "ago"; days: number }
   | { kind: "unknown" };
 
-export const STEP_FIELDS = ["start", "rooted", "to_veg", "flipped", "zone"] as const;
+export const STEP_FIELDS = ["start", "rooted", "to_veg", "flower", "zone"] as const;
 export type StepField = (typeof STEP_FIELDS)[number];
 export type StepDates = Record<StepField, StepDate>;
 
@@ -50,7 +50,7 @@ export function readStepDates(formData: FormData): StepDates {
     start: readStepDate(formData, "start"),
     rooted: readStepDate(formData, "rooted"),
     to_veg: readStepDate(formData, "to_veg"),
-    flipped: readStepDate(formData, "flipped"),
+    flower: readStepDate(formData, "flower"),
     zone: readStepDate(formData, "zone"),
   };
 }
@@ -225,11 +225,14 @@ const STEP_GAP_MS = 1000;
 export function existingEvents({
   stage,
   origin,
+  isAutoflower,
   dates,
   timeZone,
 }: {
   stage: CurrentStage;
   origin: Origin;
+  /** Flower starts with "flowering" instead of "flipped". */
+  isAutoflower: boolean;
   dates: StepDates;
   timeZone: string;
 }): { events: ExistingEvent[]; error?: undefined } | { events?: undefined; error: string } {
@@ -242,10 +245,16 @@ export function existingEvents({
   if (stage === "Veg" || stage === "Flower") {
     steps.push({ field: "to_veg", type: "to_veg", name: "veg" });
   }
-  if (stage === "Flower") steps.push({ field: "flipped", type: "flipped", name: "flip" });
+  if (stage === "Flower") {
+    steps.push(
+      isAutoflower
+        ? { field: "flower", type: "flowering", name: "flowering" }
+        : { field: "flower", type: "flipped", name: "flip" },
+    );
+  }
 
   const stageField: StepField =
-    stage === "Flower" ? "flipped" : stage === "Veg" ? "to_veg" : "start";
+    stage === "Flower" ? "flower" : stage === "Veg" ? "to_veg" : "start";
   const stageStep = steps.find((s) => s.field === stageField)!;
   if (dates[stageField].kind === "unknown") {
     return { error: `The ${stageStep.name} date is needed. A rough number of days ago is fine.` };

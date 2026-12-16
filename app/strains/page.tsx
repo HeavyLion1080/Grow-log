@@ -34,6 +34,7 @@ async function StrainList() {
               {strain.origin
                 ? `From ${ORIGIN_LABELS[strain.origin].toLowerCase()}`
                 : "Origin not set"}
+              {strain.isAutoflower && " · Autoflower"}
             </p>
             {strain.cross && (
               <p className="text-sm text-zinc-600 dark:text-zinc-400">{strain.cross}</p>

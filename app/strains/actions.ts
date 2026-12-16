@@ -19,6 +19,7 @@ export async function createStrain(
   const breeder = String(formData.get("breeder") ?? "").trim();
   const cross = String(formData.get("cross") ?? "").trim() || null;
   const origin = formData.get("origin");
+  const isAutoflower = formData.get("isAutoflower") === "on";
 
   if (!name) return { error: "Strain name is required." };
   if (!breeder) return { error: "Breeder is required." };
@@ -51,7 +52,7 @@ export async function createStrain(
 
   try {
     await db.transaction(async (tx) => {
-      await tx.insert(strains).values({ id: strainId, name, cross, breeder, origin });
+      await tx.insert(strains).values({ id: strainId, name, cross, breeder, origin, isAutoflower });
       if (phenoRows.length > 0) {
         await tx
           .insert(phenos)

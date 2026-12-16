@@ -81,10 +81,13 @@ export function StepDateField({
 export function ExistingFields({
   stages,
   origin: fixedOrigin,
+  isAutoflower,
 }: {
   stages: readonly CurrentStage[];
   /** How the plants started, if the form already knows. */
   origin?: Origin;
+  /** The picked strain starts flowering by itself, so there is no flip to ask about. */
+  isAutoflower: boolean;
 }) {
   const [stage, setStage] = useState<CurrentStage>();
   const [pickedOrigin, setPickedOrigin] = useState<Origin>();
@@ -158,7 +161,18 @@ export function ExistingFields({
               unknownLabel={stage === "Flower" ? "Don't know" : undefined}
             />
           )}
-          {stage === "Flower" && <StepDateField field="flipped" label="Flip date" />}
+          {stage === "Flower" && (
+            <StepDateField
+              // Starts over if the strain changes to the other kind, since it's another date.
+              key={isAutoflower ? "flowering" : "flip"}
+              field="flower"
+              label={
+                isAutoflower
+                  ? "Date it started flowering (most plants showing first pistils)"
+                  : "Flip date"
+              }
+            />
+          )}
           <StepDateField
             field="zone"
             label="In this zone since"

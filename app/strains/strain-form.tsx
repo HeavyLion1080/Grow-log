@@ -83,6 +83,11 @@ export function StrainForm() {
         </div>
       </fieldset>
 
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="isAutoflower" />
+        Autoflower (flowers by age, no flip to 12/12)
+      </label>
+
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium">Phenos</legend>
 

@@ -7,7 +7,13 @@ import type { RoomOption } from "./batch-form";
 import { ExistingFields } from "./existing-fields";
 import { deviceTimeZone, useToday } from "./use-today";
 
-export type PopStrainOption = { id: string; name: string; breeder: string; nextNumber: number };
+export type PopStrainOption = {
+  id: string;
+  name: string;
+  breeder: string;
+  isAutoflower: boolean;
+  nextNumber: number;
+};
 
 const SEED_STAGES = ["Seedling", "Veg", "Flower"] as const;
 const initialState: PopSeedsState = {};
@@ -153,7 +159,11 @@ function PopSeedsForm({
       </label>
 
       {isExisting ? (
-        <ExistingFields stages={SEED_STAGES} origin="seed" />
+        <ExistingFields
+          stages={SEED_STAGES}
+          origin="seed"
+          isAutoflower={strain?.isAutoflower ?? false}
+        />
       ) : (
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium">Date sown</span>

@@ -27,13 +27,17 @@ const noDates: StepDates = {
   start: unknown,
   rooted: unknown,
   to_veg: unknown,
-  flipped: unknown,
+  flower: unknown,
   zone: unknown,
 };
 
 type Input = Parameters<typeof existingEvents>[0];
-const run = (stage: Input["stage"], origin: Input["origin"], dates: Partial<StepDates>) =>
-  existingEvents({ stage, origin, dates: { ...noDates, ...dates }, timeZone });
+const run = (
+  stage: Input["stage"],
+  origin: Input["origin"],
+  dates: Partial<StepDates>,
+  isAutoflower = false,
+) => existingEvents({ stage, origin, isAutoflower, dates: { ...noDates, ...dates }, timeZone });
 function eventsFor(...args: Parameters<typeof run>) {
   const { events, error } = run(...args);
   if (error !== undefined) throw new Error(error);
@@ -59,7 +63,7 @@ afterEach(() => {
 
 describe("existingEvents", () => {
   test("flipped about 20 days ago is flower day 21, even late in the evening", () => {
-    const events = eventsFor("Flower", "clone", { flipped: ago(20) });
+    const events = eventsFor("Flower", "clone", { flower: ago(20) });
     expect(dayNumber(stageStartedAt(events)!, clock)).toBe(21);
   });
 
@@ -68,7 +72,7 @@ describe("existingEvents", () => {
       start: date("2026-10-01"),
       rooted: date("2026-10-11"),
       to_veg: date("2026-10-15"),
-      flipped: date("2026-11-25"),
+      flower: date("2026-11-25"),
       zone: date("2026-11-25"),
     });
     expect(summary(events)).toEqual([
@@ -83,7 +87,7 @@ describe("existingEvents", () => {
   });
 
   test("unknown rooted and veg dates are left out, so they have no day counts", () => {
-    const events = eventsFor("Flower", "clone", { flipped: date("2026-11-25") });
+    const events = eventsFor("Flower", "clone", { flower: date("2026-11-25") });
     expect(summary(events)).toEqual([
       ["cloned", "2026-11-25", true],
       ["flipped", "2026-11-25", false],
@@ -110,7 +114,7 @@ describe("existingEvents", () => {
       start: date(day),
       rooted: date(day),
       to_veg: date(day),
-      flipped: date(day),
+      flower: date(day),
     });
     expect(events.map((e) => e.type)).toEqual(["cloned", "rooted", "to_veg", "flipped", "moved"]);
     const times = events.map((e) => e.occurredAt.getTime());
@@ -120,7 +124,7 @@ describe("existingEvents", () => {
 
   test("steps added just after midnight stay on that day", () => {
     vi.setSystemTime(new Date("2026-12-15T05:00:01Z"));
-    const events = eventsFor("Flower", "seed", { flipped: date(today) });
+    const events = eventsFor("Flower", "seed", { flower: date(today) });
     expect(events.map((e) => dayIn(timeZone, e.occurredAt))).toEqual([today, today, today]);
   });
 
@@ -128,7 +132,7 @@ describe("existingEvents", () => {
     const events = eventsFor("Flower", "seed", {
       start: date("2026-11-25"),
       to_veg: date("2026-11-25"),
-      flipped: date("2026-11-25"),
+      flower: date("2026-11-25"),
     }).map((e) => ({ ...e, id: e.type, zoneId: null, lossCount: null, voidsEventId: null }));
     const voided = { ...events[0], id: "void", type: "voided" as const, voidsEventId: "flipped" };
     const active = activeEvents<(typeof events)[number] | typeof voided>([...events, voided]);
@@ -137,7 +141,7 @@ describe("existingEvents", () => {
 
   test.each([
     ["the current stage has no date", "Flower", { start: date("2026-10-01") }],
-    ["the steps are out of order", "Flower", { to_veg: ago(10), flipped: ago(20) }],
+    ["the steps are out of order", "Flower", { to_veg: ago(10), flower: ago(20) }],
     ["the start is after a step", "Veg", { start: ago(5), to_veg: ago(6) }],
     ["the move is before the start", "Veg", { start: ago(9), to_veg: ago(6), zone: ago(10) }],
     ["a date is in the future", "Veg", { to_veg: date("2026-12-16") }],
@@ -149,10 +153,32 @@ describe("existingEvents", () => {
     expect(run(stage, "clone", dates).error).toBeTruthy();
   });
 
+  test("an autoflower in flower gets a flowering event instead of a flip", () => {
+    const dates = { start: date("2026-10-20"), to_veg: date("2026-11-05") };
+    const exact = eventsFor("Flower", "seed", { ...dates, flower: date("2026-11-25") }, true);
+    expect(summary(exact)).toEqual([
+      ["sown", "2026-10-20", false],
+      ["to_veg", "2026-11-05", false],
+      ["flowering", "2026-11-25", false],
+      ["moved", "2026-11-25", true],
+    ]);
+    expect(daysInStage(exact, "Flower", clock)).toBe(21);
+
+    const guessed = eventsFor("Flower", "seed", { ...dates, flower: ago(20) }, true);
+    expect(summary(guessed)[2]).toEqual(["flowering", "2026-11-25", true]);
+    expect(run("Flower", "seed", dates, true).error).toContain("flowering date is needed");
+  });
+
   test("refused if the time zone isn't real", () => {
     const dates = { ...noDates, to_veg: ago(3) };
     expect(
-      existingEvents({ stage: "Veg", origin: "seed", dates, timeZone: "Nowhere/Here" }).error,
+      existingEvents({
+        stage: "Veg",
+        origin: "seed",
+        isAutoflower: false,
+        dates,
+        timeZone: "Nowhere/Here",
+      }).error,
     ).toBeTruthy();
   });
 });
@@ -163,13 +189,13 @@ test("readStepDates reads each kind of answer", () => {
   formData.set("startDate", "2026-10-01");
   formData.set("to_vegKind", "ago");
   formData.set("to_vegAgo", "12");
-  formData.set("flippedKind", "ago");
-  formData.set("flippedAgo", "");
+  formData.set("flowerKind", "ago");
+  formData.set("flowerAgo", "");
   expect(readStepDates(formData)).toEqual({
     start: date("2026-10-01"),
     rooted: unknown,
     to_veg: ago(12),
-    flipped: ago(NaN),
+    flower: ago(NaN),
     zone: unknown,
   });
 });
@@ -238,7 +264,7 @@ describe("startMovedBack", () => {
   const justBefore = new Date("2026-11-20T11:59:59Z");
 
   test("goes just before the event and stays unknown if it was", () => {
-    const [start, next] = eventsFor("Flower", "seed", { flipped: ago(20) });
+    const [start, next] = eventsFor("Flower", "seed", { flower: ago(20) });
     expect(startMovedBack(start, next, before, timeZone)).toEqual([
       { ...start, occurredAt: justBefore },
     ]);
@@ -279,7 +305,7 @@ describe("moveSavedOnStage", () => {
     moveSavedOnStage(events, events.find((e) => e.type === type)!, timeZone)?.type;
 
   test("finds a move with no known date on the current stage's day only", () => {
-    const events = eventsFor("Flower", "clone", { to_veg: ago(20), flipped: ago(20) });
+    const events = eventsFor("Flower", "clone", { to_veg: ago(20), flower: ago(20) });
     expect(find(events, "flipped")).toBe("moved");
     expect(find(events, "to_veg")).toBeUndefined();
   });

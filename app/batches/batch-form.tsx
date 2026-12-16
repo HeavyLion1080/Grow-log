@@ -12,6 +12,7 @@ export type StrainOption = {
   id: string;
   name: string;
   breeder: string;
+  isAutoflower: boolean;
   phenos: { id: string; number: number; isKeeper: boolean }[];
 };
 export type RoomOption = { id: string; name: string; zones: { id: string; label: string }[] };
@@ -52,7 +53,8 @@ export function BatchForm({
     initialState,
   );
 
-  const phenos = strains.find((s) => s.id === strainId)?.phenos ?? [];
+  const strain = strains.find((s) => s.id === strainId);
+  const phenos = strain?.phenos ?? [];
 
   return (
     <form
@@ -161,7 +163,7 @@ export function BatchForm({
       </label>
 
       {existing ? (
-        <ExistingFields stages={CURRENT_STAGES} />
+        <ExistingFields stages={CURRENT_STAGES} isAutoflower={strain?.isAutoflower ?? false} />
       ) : (
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium">

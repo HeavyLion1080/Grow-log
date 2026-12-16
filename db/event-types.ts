@@ -6,6 +6,8 @@ export const EVENT_TYPES = [
   "moved",
   "to_veg",
   "flipped",
+  // Autoflowers only: first pistils seen. Starts flower for them, since they have no flip.
+  "flowering",
   "harvested",
   "dry_done",
   "archived",
