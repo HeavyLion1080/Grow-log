@@ -22,6 +22,7 @@ const today = "2026-12-15";
 const clock = { today, timeZone };
 const date = (day: string): StepDate => ({ kind: "date", day });
 const ago = (days: number): StepDate => ({ kind: "ago", days });
+const weeks = (n: number): StepDate => ({ kind: "weeks", weeks: n });
 const unknown: StepDate = { kind: "unknown" };
 const noDates: StepDates = {
   start: unknown,
@@ -191,12 +192,14 @@ test("readStepDates reads each kind of answer", () => {
   formData.set("to_vegAgo", "12");
   formData.set("flowerKind", "ago");
   formData.set("flowerAgo", "");
+  formData.set("zoneKind", "weeks");
+  formData.set("zoneWeeks", "3");
   expect(readStepDates(formData)).toEqual({
     start: date("2026-10-01"),
     rooted: unknown,
     to_veg: ago(12),
     flower: ago(NaN),
-    zone: unknown,
+    zone: weeks(3),
   });
 });
 
@@ -234,6 +237,22 @@ describe("knownDate", () => {
     expect(knownDate({ kind: "date", day: "2026-11-15" }, timeZone)).toMatchObject({ guess: null });
   });
 
+  test.each([
+    [0, today, "0 weeks"],
+    [1, "2026-12-08", "1 week"],
+    // Goes back past the clock change on Nov 1.
+    [8, "2026-10-20", "8 weeks"],
+  ])("%s weeks ago counts back 7 days each", (n, day, text) => {
+    expect(knownDate({ kind: "weeks", weeks: n }, timeZone)).toMatchObject({
+      day,
+      guess: `Estimated as ${text} before 2026-12-15.`,
+    });
+  });
+
+  test.each([NaN, -1, 1.5, 521])("%s weeks ago is refused", (n) => {
+    expect(knownDate({ kind: "weeks", weeks: n }, timeZone).error).toBeTruthy();
+  });
+
   test.each([NaN, -1, 1.5, 3651])("%s days ago is refused", (days) => {
     expect(knownDate({ kind: "ago", days }, timeZone).error).toBeTruthy();
   });
@@ -258,6 +277,18 @@ describe("withGuess", () => {
     expect(withGuess(again, null)).toEqual({ isEstimated: false, notes: own });
   });
 });
+
+test.each(["1 week", "0 weeks", "4 weeks", "20 days"])(
+  "a guess of %s is replaced, and the grower's notes stay",
+  (amount) => {
+    const guessed = withGuess(
+      { isEstimated: true, notes: `Mine\nEstimated as ${amount} before 2026-12-15.` },
+      "Estimated as 3 weeks before 2026-12-16.",
+    );
+    expect(guessed.notes).toBe("Mine\nEstimated as 3 weeks before 2026-12-16.");
+    expect(withGuess(guessed, null)).toEqual({ isEstimated: false, notes: "Mine" });
+  },
+);
 
 describe("startMovedBack", () => {
   const before = new Date("2026-11-20T12:00:00Z");
