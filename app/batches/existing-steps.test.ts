@@ -4,9 +4,15 @@ import { dayNumber, daysInStage, daysToRoot, stageStartedAt } from "./day-counte
 import { dayIn } from "./event-time";
 import {
   existingEvents,
+  keepsMoveOrder,
+  knownDate,
   moveFollowsStart,
+  moveSavedOnStage,
+  moveWithStart,
   readStepDates,
   startMovedBack,
+  withGuess,
+  type ExistingEvent,
   type StepDate,
   type StepDates,
 } from "./existing-steps";
@@ -33,6 +39,12 @@ function eventsFor(...args: Parameters<typeof run>) {
   if (error !== undefined) throw new Error(error);
   return events;
 }
+const event = (type: ExistingEvent["type"], occurredAt: Date): ExistingEvent => ({
+  type,
+  occurredAt,
+  isEstimated: false,
+  notes: null,
+});
 const summary = (events: ReturnType<typeof eventsFor>) =>
   events.map((e) => [e.type, dayIn(timeZone, e.occurredAt), e.isEstimated]);
 
@@ -183,15 +195,130 @@ describe("moveFollowsStart", () => {
   });
 });
 
-test("startMovedBack goes just before the event, stays estimated, and drops an old guess's note", () => {
-  const before = new Date("2026-11-20T12:00:00Z");
-  const [unknownStart] = eventsFor("Flower", "seed", { flipped: ago(20) });
-  expect(startMovedBack(unknownStart, before)).toEqual({
-    ...unknownStart,
-    occurredAt: new Date("2026-11-20T11:59:59Z"),
+describe("knownDate", () => {
+  test("days ago counts from today on the device, even late in the evening", () => {
+    expect(knownDate({ kind: "ago", days: 30 }, timeZone)).toEqual({
+      day: "2026-11-15",
+      pickedAt: new Date("2026-11-15T12:00:00Z"),
+      guess: "Estimated as 30 days before 2026-12-15.",
+    });
   });
-  const [guessedStart] = eventsFor("Seedling", "seed", { start: ago(20) });
-  const moved = startMovedBack(guessedStart, before);
-  expect(moved.isEstimated).toBe(true);
-  expect(moved.notes).not.toContain("20 days");
+
+  test("an exact date isn't a guess", () => {
+    expect(knownDate({ kind: "date", day: "2026-11-15" }, timeZone)).toMatchObject({ guess: null });
+  });
+
+  test.each([NaN, -1, 1.5, 3651])("%s days ago is refused", (days) => {
+    expect(knownDate({ kind: "ago", days }, timeZone).error).toBeTruthy();
+  });
+});
+
+describe("withGuess", () => {
+  const first = "Estimated as 20 days before 2026-12-15.";
+  const second = "Estimated as 30 days before 2026-12-15.";
+
+  test("a new guess replaces the old one, and an exact date clears it", () => {
+    const guessed = withGuess({ isEstimated: true, notes: first }, second);
+    expect(guessed).toEqual({ isEstimated: true, notes: second });
+    expect(withGuess(guessed, null)).toEqual({ isEstimated: false, notes: null });
+  });
+
+  test("the grower's own notes are kept all the way", () => {
+    const own = "Topped twice.\nLooks good.";
+    const guessed = withGuess({ isEstimated: false, notes: own }, first);
+    expect(guessed.notes).toBe(`${own}\n${first}`);
+    const again = withGuess(guessed, second);
+    expect(again.notes).toBe(`${own}\n${second}`);
+    expect(withGuess(again, null)).toEqual({ isEstimated: false, notes: own });
+  });
+});
+
+describe("startMovedBack", () => {
+  const before = new Date("2026-11-20T12:00:00Z");
+  const justBefore = new Date("2026-11-20T11:59:59Z");
+
+  test("goes just before the event and stays unknown if it was", () => {
+    const [start, next] = eventsFor("Flower", "seed", { flipped: ago(20) });
+    expect(startMovedBack(start, next, before, timeZone)).toEqual([
+      { ...start, occurredAt: justBefore },
+    ]);
+  });
+
+  test("drops an old guess's note but keeps the grower's, and leaves an unknown move", () => {
+    const [start, next] = eventsFor("Seedling", "seed", { start: ago(20) });
+    const noted = { ...start, notes: `From a friend.\n${start.notes}` };
+    const moved = startMovedBack(noted, next, before, timeZone);
+    expect(moved).toHaveLength(1);
+    expect(moved[0].isEstimated).toBe(true);
+    expect(moved[0].notes).toBe("From a friend.\nGuess moved back to fit an earlier event.");
+  });
+
+  test("takes along a first move that only has the start's date", () => {
+    const at = new Date("2026-12-05T12:00:00Z");
+    const start = withGuess(event("cloned", at), "Estimated as 10 days before 2026-12-15.");
+    const move = moveWithStart(event("moved", at), true);
+    const moved = startMovedBack(start, move, before, timeZone);
+    expect(moved.map((e) => [e.type, e.occurredAt, e.isEstimated])).toEqual([
+      ["cloned", justBefore, true],
+      ["moved", justBefore, true],
+    ]);
+    // An exact start date later clears both.
+    expect(moveFollowsStart(moved[0], moved[1], timeZone)).toBe(true);
+    expect(moveWithStart(moved[1], false)).toMatchObject({ isEstimated: false, notes: null });
+  });
+});
+
+test("moveWithStart leaves a move whose date was never known as it is", () => {
+  const [, move] = eventsFor("Clone", "clone", { start: ago(10) });
+  expect(moveWithStart(move, false)).toEqual(move);
+  expect(moveWithStart(move, true)).toEqual(move);
+});
+
+describe("moveSavedOnStage", () => {
+  const find = (events: ReturnType<typeof eventsFor>, type: string) =>
+    moveSavedOnStage(events, events.find((e) => e.type === type)!, timeZone)?.type;
+
+  test("finds a move with no known date on the current stage's day only", () => {
+    const events = eventsFor("Flower", "clone", { to_veg: ago(20), flipped: ago(20) });
+    expect(find(events, "flipped")).toBe("moved");
+    expect(find(events, "to_veg")).toBeUndefined();
+  });
+
+  test("leaves a move the grower dated", () => {
+    expect(find(eventsFor("Veg", "seed", { to_veg: ago(20), zone: ago(20) }), "to_veg")).toBeUndefined();
+  });
+
+  test("rooted on the clone day doesn't take the clone's move", () => {
+    expect(find(eventsFor("Clone", "clone", { start: ago(20), rooted: ago(20) }), "rooted")).toBeUndefined();
+  });
+
+  test("leaves a move that's on another day than the stage", () => {
+    const events = eventsFor("Veg", "seed", { to_veg: ago(20) }).map((e) =>
+      e.type === "moved" ? { ...e, occurredAt: new Date("2026-12-01T12:00:00Z") } : e,
+    );
+    expect(find(events, "to_veg")).toBeUndefined();
+  });
+});
+
+describe("keepsMoveOrder", () => {
+  const at = (day: number) => new Date(Date.UTC(2026, 10, day, 12));
+  const early = event("moved", at(5));
+  const move = event("moved", at(10));
+  const late = event("moved", at(15));
+  const own = [early, event("flipped", at(10)), move, late];
+
+  test.each([
+    [4, false],
+    // Saved again, it sorts after the one already at that time.
+    [5, true],
+    [14, true],
+    [15, false],
+    [16, false],
+  ])("a move to Nov %i: %s", (day, expected) => {
+    expect(keepsMoveOrder(own, move, at(day))).toBe(expected);
+  });
+
+  test("can't go later past a move at the same time as its old one", () => {
+    expect(keepsMoveOrder([move, event("moved", at(10))], move, at(11))).toBe(false);
+  });
 });

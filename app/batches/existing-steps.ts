@@ -1,5 +1,6 @@
 import type { EventType } from "@/db/event-types";
 import type { Origin } from "@/db/origins";
+import { changesStage } from "./batch-status";
 import { dayIn, pickedTime } from "./event-time";
 
 // Shared by the forms (browser) and the server actions. No server-only imports.
@@ -31,25 +32,60 @@ export const STEP_FIELDS = ["start", "rooted", "to_veg", "flipped", "zone"] as c
 export type StepField = (typeof STEP_FIELDS)[number];
 export type StepDates = Record<StepField, StepDate>;
 
-/** Reads what StepDateField in existing-fields.tsx sends. A missing step counts as unknown. */
+/** Reads what one StepDateField in existing-fields.tsx sends. A missing one counts as unknown. */
+export function readStepDate(formData: FormData, field: string): StepDate {
+  const kind = formData.get(`${field}Kind`);
+  if (kind === "date") return { kind, day: String(formData.get(`${field}Date`) ?? "") };
+  if (kind === "ago") {
+    const days = String(formData.get(`${field}Ago`) ?? "").trim();
+    // An empty box would otherwise turn into 0.
+    return { kind, days: days === "" ? NaN : Number(days) };
+  }
+  return { kind: "unknown" };
+}
+
+/** Reads the dates of every step that ExistingFields asks for. */
 export function readStepDates(formData: FormData): StepDates {
-  const read = (field: StepField): StepDate => {
-    const kind = formData.get(`${field}Kind`);
-    if (kind === "date") return { kind, day: String(formData.get(`${field}Date`) ?? "") };
-    if (kind === "ago") {
-      const days = String(formData.get(`${field}Ago`) ?? "").trim();
-      // An empty box would otherwise turn into 0.
-      return { kind, days: days === "" ? NaN : Number(days) };
-    }
-    return { kind: "unknown" };
-  };
   return {
-    start: read("start"),
-    rooted: read("rooted"),
-    to_veg: read("to_veg"),
-    flipped: read("flipped"),
-    zone: read("zone"),
+    start: readStepDate(formData, "start"),
+    rooted: readStepDate(formData, "rooted"),
+    to_veg: readStepDate(formData, "to_veg"),
+    flipped: readStepDate(formData, "flipped"),
+    zone: readStepDate(formData, "zone"),
   };
+}
+
+export type KnownDate = {
+  day: string;
+  pickedAt: Date;
+  /** How the date was guessed, for the event's notes. Null if it's exact. */
+  guess: string | null;
+  error?: undefined;
+};
+
+/** Works out the day from an exact date or a number of days ago, or returns an error message. */
+export function knownDate(
+  date: Exclude<StepDate, { kind: "unknown" }>,
+  timeZone: string,
+): KnownDate | { error: string } {
+  let day: string;
+  let guess: string | null = null;
+  if (date.kind === "ago") {
+    // Any valid day will do: this only checks the time zone, which dayIn would throw on.
+    const { error } = pickedTime("2000-01-01", timeZone);
+    if (error !== undefined) return { error };
+    if (!Number.isInteger(date.days) || date.days < 0 || date.days > MAX_DAYS_AGO) {
+      return { error: `Days ago must be a whole number from 0 to ${MAX_DAYS_AGO}.` };
+    }
+    const today = dayIn(timeZone, new Date());
+    day = new Date(Date.parse(today) - date.days * 86_400_000).toISOString().slice(0, 10);
+    guess = `Estimated as ${date.days} ${date.days === 1 ? "day" : "days"} before ${today}.`;
+  } else {
+    day = date.day;
+  }
+  const { occurredAt, error } = pickedTime(day, timeZone);
+  if (error !== undefined) return { error };
+  return { day, pickedAt: occurredAt, guess };
 }
 
 export type ExistingEvent = {
@@ -62,8 +98,38 @@ export type ExistingEvent = {
 
 const UNKNOWN_START = "Start date unknown.";
 const UNKNOWN_MOVE = "Move date unknown.";
+const MOVE_WITH_START = "Move date goes with the start.";
+const START_MOVED_BACK = "Guess moved back to fit an earlier event.";
+const FIXED_GUESSES = [UNKNOWN_START, UNKNOWN_MOVE, MOVE_WITH_START, START_MOVED_BACK];
+const DAYS_AGO_GUESS = /^Estimated as \d+ days? before \d{4}-\d{2}-\d{2}\.$/;
 
 type DatedEvent = { type: EventType; occurredAt: Date; isEstimated: boolean; notes: string | null };
+type Noted = Pick<DatedEvent, "isEstimated" | "notes">;
+
+/**
+ * Splits an event's notes into the grower's own and how its date was guessed. The guess is always
+ * the last line, and only on an estimated event.
+ */
+function splitNotes({ isEstimated, notes }: Noted): { own: string | null; guess?: string } {
+  if (!isEstimated || notes === null) return { own: notes };
+  const lineBreak = notes.lastIndexOf("\n");
+  const guess = notes.slice(lineBreak + 1);
+  if (!FIXED_GUESSES.includes(guess) && !DAYS_AGO_GUESS.test(guess)) return { own: notes };
+  return { own: lineBreak === -1 ? null : notes.slice(0, lineBreak), guess };
+}
+
+/**
+ * The event with its date guessed as `guess` says, or exact if that's null. Keeps the grower's
+ * own notes and drops how the date was guessed before.
+ */
+export function withGuess<T extends Noted>(event: T, guess: string | null): T {
+  const { own } = splitNotes(event);
+  return {
+    ...event,
+    isEstimated: guess !== null,
+    notes: guess !== null && own !== null ? `${own}\n${guess}` : (guess ?? own),
+  };
+}
 
 /**
  * True if a batch's first move gets the same new date when its start is fixed. `next` is the
@@ -77,19 +143,73 @@ export function moveFollowsStart(
 ): boolean {
   if (next?.type !== "moved") return false;
   if (dayIn(timeZone, next.occurredAt) !== dayIn(timeZone, start.occurredAt)) return false;
-  return next.isEstimated ? next.notes === UNKNOWN_MOVE : !start.isEstimated;
+  if (!next.isEstimated) return !start.isEstimated;
+  const { guess } = splitNotes(next);
+  return guess === UNKNOWN_MOVE || guess === MOVE_WITH_START;
+}
+
+/**
+ * The first move, going along with a start that got a new date. Its date is as good as the
+ * start's, unless it was never known to begin with.
+ */
+export function moveWithStart<T extends DatedEvent>(move: T, isStartGuess: boolean): T {
+  if (splitNotes(move).guess === UNKNOWN_MOVE) return move;
+  return withGuess(move, isStartGuess ? MOVE_WITH_START : null);
 }
 
 /**
  * A guessed start, moved to just before an event that turned out to be earlier. It's still a
- * guess, so it stays estimated.
+ * guess, so it stays estimated. `next` is the event right after the start: a first move that only
+ * has the start's date comes back too, right after it.
  */
-export function startMovedBack<T extends DatedEvent>(start: T, before: Date): T {
-  return {
-    ...start,
-    occurredAt: new Date(before.getTime() - STEP_GAP_MS),
-    notes: start.notes === UNKNOWN_START ? UNKNOWN_START : "Guess moved back to fit an earlier event.",
+export function startMovedBack<T extends DatedEvent>(
+  start: T,
+  next: T | undefined,
+  before: Date,
+  timeZone: string,
+): T[] {
+  const occurredAt = new Date(before.getTime() - STEP_GAP_MS);
+  const isUnknown = splitNotes(start).guess === UNKNOWN_START;
+  const moved = {
+    ...withGuess(start, isUnknown ? UNKNOWN_START : START_MOVED_BACK),
+    occurredAt,
   };
+  const takesMove =
+    next && moveFollowsStart(start, next, timeZone) && splitNotes(next).guess === MOVE_WITH_START;
+  return takesMove ? [moved, { ...next, occurredAt }] : [moved];
+}
+
+/**
+ * The move with no known date that was saved on this stage event's day, if there is one. It goes
+ * along when the stage event gets a new date. `own` is every event on the batch that still
+ * counts, oldest first.
+ */
+export function moveSavedOnStage<T extends DatedEvent>(
+  own: T[],
+  stageEvent: T,
+  timeZone: string,
+): T | undefined {
+  const index = own.findIndex((e) => e.type === "moved" && splitNotes(e).guess === UNKNOWN_MOVE);
+  if (index === -1) return undefined;
+  // Rooted doesn't count: the move was saved on the day the current stage started.
+  if (own.slice(0, index).findLast((e) => changesStage(e.type)) !== stageEvent) return undefined;
+  const isSameDay =
+    dayIn(timeZone, own[index].occurredAt) === dayIn(timeZone, stageEvent.occurredAt);
+  return isSameDay ? own[index] : undefined;
+}
+
+/**
+ * True if a move can be saved again at a new time without passing another move, which could
+ * change the batch's zone. Saved again, it sorts after anything else at that exact time.
+ */
+export function keepsMoveOrder<T extends DatedEvent>(own: T[], move: T, newTime: Date): boolean {
+  const index = own.indexOf(move);
+  return own.every(
+    (e, i) =>
+      e.type !== "moved" ||
+      i === index ||
+      (i < index ? e.occurredAt <= newTime : e.occurredAt > newTime),
+  );
 }
 
 type PlacedStep = Omit<ExistingEvent, "occurredAt"> & { day: string };
@@ -113,11 +233,6 @@ export function existingEvents({
   dates: StepDates;
   timeZone: string;
 }): { events: ExistingEvent[]; error?: undefined } | { events?: undefined; error: string } {
-  // Any valid day will do: this only checks the time zone, which dayIn would throw on.
-  const { error: timeZoneError } = pickedTime("2000-01-01", timeZone);
-  if (timeZoneError) return { error: timeZoneError };
-  const today = dayIn(timeZone, new Date());
-
   const steps: { field: StepField; type: EventType; name: string }[] = [
     origin === "seed"
       ? { field: "start", type: "sown", name: "sown" }
@@ -139,17 +254,9 @@ export function existingEvents({
   /** The step on its day, undefined if the day isn't known, or an error message. */
   const place = (type: EventType, date: StepDate, name: string): PlacedStep | undefined | string => {
     if (date.kind === "unknown") return undefined;
-    if (date.kind === "ago") {
-      if (!Number.isInteger(date.days) || date.days < 0 || date.days > MAX_DAYS_AGO) {
-        return `Days ago for the ${name} date must be a whole number from 0 to ${MAX_DAYS_AGO}.`;
-      }
-      const day = new Date(Date.parse(today) - date.days * 86_400_000).toISOString().slice(0, 10);
-      const ago = `${date.days} ${date.days === 1 ? "day" : "days"}`;
-      return { type, day, isEstimated: true, notes: `Estimated as ${ago} before ${today}.` };
-    }
-    const { error } = pickedTime(date.day, timeZone);
-    if (error) return `The ${name} date: ${error}`;
-    return { type, day: date.day, isEstimated: false, notes: null };
+    const known = knownDate(date, timeZone);
+    if (known.error !== undefined) return `The ${name} date: ${known.error}`;
+    return { type, day: known.day, isEstimated: known.guess !== null, notes: known.guess };
   };
 
   const placed: PlacedStep[] = [];

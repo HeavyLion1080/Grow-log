@@ -20,11 +20,18 @@ import { dayIn, pickedTime } from "./event-time";
 import {
   existingEvents,
   isCurrentStage,
+  keepsMoveOrder,
+  knownDate,
   moveFollowsStart,
+  moveSavedOnStage,
+  moveWithStart,
   originOfStage,
+  readStepDate,
   readStepDates,
   startMovedBack,
+  withGuess,
   type ExistingEvent,
+  type KnownDate,
 } from "./existing-steps";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
 import { isLaterStep, isStep, orderWarning } from "./stage-order";
@@ -175,7 +182,7 @@ type Placement = { day: string; timeZone: string; pickedAt: Date; what: string }
  * Works out where an event on the picked day fits among a batch's events.
  * `splitAt` is when the batch was split off from another one, if it was.
  * If the day is before a start that was only a guess, `movedStart` is that start on an earlier
- * day. Save it with saveMovedStart along with the event.
+ * day, plus the first move if it goes along. Save them with replaceEvents along with the event.
  */
 function placeAmong(
   logged: ActiveEvent[],
@@ -187,13 +194,15 @@ function placeAmong(
   }
 
   const start = logged.find((e) => isStart(e.type));
-  let movedStart: ActiveEvent | undefined;
+  let movedStart: ActiveEvent[] = [];
   if (start && day < dayIn(timeZone, start.occurredAt)) {
     if (!start.isEstimated) {
       return { error: `The ${what} can't be before the batch was ${start.type}.` };
     }
-    movedStart = startMovedBack(start, pickedAt);
-    logged = [movedStart, ...logged.filter((e) => e !== start)];
+    const next = logged[logged.indexOf(start) + 1];
+    movedStart = startMovedBack(start, next, pickedAt, timeZone);
+    const movedIds = movedStart.map((e) => e.id);
+    logged = [...movedStart, ...logged.filter((e) => !movedIds.includes(e.id))];
   }
 
   // A backdated event has no real time, so put it after everything already logged that
@@ -209,18 +218,6 @@ function placeAmong(
     before: logged.filter((e) => e.occurredAt <= occurredAt),
     after: logged.filter((e) => e.occurredAt > occurredAt),
   };
-}
-
-/** Saves a guessed start that placeAmong moved to an earlier day. Does nothing if it didn't. */
-async function saveMovedStart(
-  tx: Transaction,
-  batchId: string,
-  movedStart: ActiveEvent | undefined,
-) {
-  if (!movedStart) return;
-  await replaceEvents(tx, batchId, [movedStart], movedStart.occurredAt, null, {
-    isStillGuess: true,
-  });
 }
 
 /** Locks a batch and works out where a new event on the picked day fits among its events. */
@@ -480,12 +477,12 @@ export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
         return { error: "The batch was already in that zone on that date." };
       }
 
-      await saveMovedStart(tx, batchId, move.movedStart);
+      await replaceEvents(tx, batchId, move.movedStart, null);
       await tx.insert(events).values(move.event);
       return {
         ok: true,
         hasLaterMove: move.hasLaterMove,
-        startMovedTo: move.movedStart?.occurredAt,
+        startMovedTo: move.movedStart.at(0)?.occurredAt,
       };
     });
   } catch (err) {
@@ -531,7 +528,7 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
       }
 
       for (const { event, movedStart } of moves) {
-        await saveMovedStart(tx, event.batchId, movedStart);
+        await replaceEvents(tx, event.batchId, movedStart, null);
       }
       await tx.insert(events).values(moves.map((m) => m.event));
       return {
@@ -539,8 +536,8 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
           moved: moves.length,
           skipped,
           withLaterMove: moves.filter((m) => m.hasLaterMove).length,
-          withMovedStart: moves.filter((m) => m.movedStart).length,
-          startMovedTo: moves.find((m) => m.movedStart)?.movedStart?.occurredAt,
+          withMovedStart: moves.filter((m) => m.movedStart.length > 0).length,
+          startMovedTo: moves.flatMap((m) => m.movedStart).at(0)?.occurredAt,
         },
       };
     });
@@ -620,7 +617,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         if (warning && warning !== acceptedWarning) return { warning };
       }
 
-      await saveMovedStart(tx, batchId, movedStart);
+      await replaceEvents(tx, batchId, movedStart, null);
       await tx.insert(events).values({
         id: crypto.randomUUID(),
         type,
@@ -636,7 +633,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
       return {
         ok: true,
         hasLaterStage: type !== "loss" && after.some((e) => changesStage(e.type)),
-        startMovedTo: movedStart?.occurredAt,
+        startMovedTo: movedStart.at(0)?.occurredAt,
       };
     });
   } catch (err) {
@@ -672,37 +669,34 @@ async function insertVoids(
 }
 
 /**
- * Voids events and logs the same ones again at a new time, in the order given. The first is the
- * one the grower gave the right date for, so it's no longer estimated, unless `isStillGuess`.
+ * Voids events and logs them again with their new time, notes and estimated tag, in the order
+ * given. Each one still has the ID of the event it replaces. Does nothing if there are none.
  */
 async function replaceEvents(
   tx: Transaction,
   batchId: string,
-  originals: ActiveEvent[],
-  occurredAt: Date,
+  replacements: ActiveEvent[],
   reason: string | null,
-  { isStillGuess = false } = {},
 ) {
+  if (replacements.length === 0) return;
   await insertVoids(
     tx,
     batchId,
-    originals.map((e) => e.id),
+    replacements.map((e) => e.id),
     reason,
   );
   // One at a time, so each gets a later createdAt and they sort in this order.
-  for (const [i, { type, zoneId, lossCount, notes, isEstimated }] of originals.entries()) {
-    const isFixed = i === 0 && !isStillGuess;
+  for (const { type, occurredAt, isEstimated, zoneId, lossCount, notes } of replacements) {
     await tx.insert(events).values({
       id: crypto.randomUUID(),
       type,
       occurredAt,
-      isEstimated: isEstimated && !isFixed,
+      isEstimated,
       batchId,
       userId: DEFAULT_USER_ID,
       zoneId,
       lossCount,
-      // An estimated event's notes only say how its date was guessed.
-      notes: isEstimated && isFixed ? null : notes,
+      notes,
       // The real clock, not now(), which is from before any wait for the batch lock.
       createdAt: sql`clock_timestamp()`,
     });
@@ -761,18 +755,20 @@ const HAPPENED: Partial<Record<ActiveEvent["type"], string>> = {
 };
 
 /**
- * Works out the new time for a batch's start. Its first move goes along if it was logged with it:
- * on the same day, with nothing in between. See moveFollowsStart. `own` is every event on the batch that still counts, oldest first.
+ * Works out a batch's start on its new date. Its first move goes along if it was logged with it:
+ * on the same day, with nothing in between. See moveFollowsStart. `own` is every event on the
+ * batch that still counts, oldest first.
  */
 function placeStart(
   own: ActiveEvent[],
   start: ActiveEvent,
-  { day, timeZone, pickedAt }: Omit<Placement, "what">,
+  { day, pickedAt, guess }: KnownDate,
+  timeZone: string,
 ) {
   const second = own[own.indexOf(start) + 1];
-  const toFix = moveFollowsStart(start, second, timeZone) ? [start, second] : [start];
+  const move = moveFollowsStart(start, second, timeZone) ? second : undefined;
 
-  const next = own.find((e) => !toFix.includes(e));
+  const next = own.find((e) => e !== start && e !== move);
   if (next && day > dayIn(timeZone, next.occurredAt)) {
     const happened = HAPPENED[next.type] ?? "had its next event";
     return { error: `The start can't be after the batch ${happened}.` };
@@ -780,28 +776,32 @@ function placeStart(
   // The start always comes first, so on a day with other events it goes just before them.
   const occurredAt =
     next && pickedAt >= next.occurredAt ? new Date(next.occurredAt.getTime() - 1) : pickedAt;
-  return { toFix, occurredAt };
+  const fixed = [withGuess(start, guess), ...(move ? [moveWithStart(move, guess !== null)] : [])];
+  return { fixed: fixed.map((e) => ({ ...e, occurredAt })) };
 }
 
 /**
  * Fixes the date of a start, stage event, move or loss: voids it and logs the same event on the
- * right date, all or nothing. A start takes the batch's first move along. On a batch that was
- * split, only the start and stage events can be fixed, and the batches split from it pick up the
+ * right date, all or nothing. The date can be another guess. A start takes the batch's first move
+ * along, and a stage event the move that was saved on its day for lack of a date. On a batch that
+ * was split, only the start and stage events can be fixed, and the batches split from it pick up the
  * new date by themselves.
  */
 export async function fixEventDate(formData: FormData): Promise<FixDateState> {
   // TODO: check the logged-in user once logins exist.
   const batchId = String(formData.get("batchId") ?? "");
   const eventId = String(formData.get("eventId") ?? "");
-  const day = String(formData.get("date") ?? "");
+  const date = readStepDate(formData, "right");
   const timeZone = String(formData.get("timeZone") ?? "");
   const notes = String(formData.get("notes") ?? "").trim();
   const acceptedWarning = String(formData.get("acceptedWarning") ?? "");
-  const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
 
   if (!batchId) return { error: "Pick a batch." };
   if (!eventId) return { error: "Pick an event." };
-  if (dateError !== undefined) return { error: dateError };
+  if (date.kind === "unknown") return { error: "Pick a valid date." };
+  const known = knownDate(date, timeZone);
+  if (known.error !== undefined) return { error: known.error };
+  const { day, pickedAt, guess } = known;
   if (notes.length > MAX_NOTES_LENGTH) {
     return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }
@@ -820,9 +820,9 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
       const { type } = event;
 
       if (isStart(type)) {
-        const placed = placeStart(batch.own, event, { day, timeZone, pickedAt });
+        const placed = placeStart(batch.own, event, known, timeZone);
         if (placed.error !== undefined) return { error: placed.error };
-        await replaceEvents(tx, batchId, placed.toFix, placed.occurredAt, notes || null);
+        await replaceEvents(tx, batchId, placed.fixed, notes || null);
         return { ok: true };
       }
       if (!isStep(type) && type !== "moved" && type !== "loss") {
@@ -835,10 +835,6 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
             "That date is after the split. Pick Didn't happen instead, then log the event on the new batches.",
         };
       }
-      const others = batch.logged.filter((e) => e.id !== event.id && e.id !== split?.id);
-      const placed = placeAmong(others, batch.splitAt, { day, timeZone, pickedAt, what: "event" });
-      if (placed.error !== undefined) return { error: placed.error };
-
       // Stage events on the same day go in grow order, so this one goes before any later stages.
       // Only this batch's own: anything from before a split always comes first.
       const laterThatDay = isStep(type)
@@ -846,27 +842,53 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
             (e) => isLaterStep(e.type, type) && dayIn(timeZone, e.occurredAt) === day,
           )
         : [];
-      let { occurredAt } = placed;
-      if (laterThatDay.length > 0) {
-        // Just before the first of them. They stay as they are.
-        occurredAt = new Date(Math.min(...laterThatDay.map((e) => e.occurredAt.getTime())) - 1);
-      } else if (split && occurredAt > split.occurredAt) {
-        // On the day of the split, never later than the split itself.
-        occurredAt = split.occurredAt;
+      /** Where the event goes among the batch's others, leaving out a move that goes along. */
+      const place = (move?: ActiveEvent) => {
+        const others = batch.logged.filter((e) => e !== event && e !== split && e !== move);
+        const placed = placeAmong(others, batch.splitAt, { day, timeZone, pickedAt, what: "event" });
+        if (placed.error !== undefined) return { error: placed.error };
+        let { occurredAt } = placed;
+        if (laterThatDay.length > 0) {
+          // Just before the first of them. They stay as they are.
+          occurredAt = new Date(Math.min(...laterThatDay.map((e) => e.occurredAt.getTime())) - 1);
+        } else if (split && occurredAt > split.occurredAt) {
+          // On the day of the split, never later than the split itself.
+          occurredAt = split.occurredAt;
+        }
+        return { ...placed, others, occurredAt };
+      };
+
+      // Moves stay locked after a split.
+      let move =
+        isStep(type) && !split ? moveSavedOnStage(batch.own, event, timeZone) : undefined;
+      let placed = place(move);
+      if (placed.error !== undefined) return { error: placed.error };
+      if (move && !keepsMoveOrder(batch.own, move, placed.occurredAt)) {
+        // It stays where it is, so the event has to fit around it.
+        move = undefined;
+        placed = place();
+        if (placed.error !== undefined) return { error: placed.error };
       }
+      const { others, before, occurredAt, movedStart } = placed;
 
       if (isStep(type)) {
         const warning = orderWarning(
           type,
           others.map((e) => e.type),
-          placed.before.filter((e) => !laterThatDay.includes(e)).map((e) => e.type),
+          before.filter((e) => !laterThatDay.includes(e)).map((e) => e.type),
         );
         if (warning && warning !== acceptedWarning) return { warning };
       }
 
-      await saveMovedStart(tx, batchId, placed.movedStart);
-      await replaceEvents(tx, batchId, [event], occurredAt, notes || null);
-      return { ok: true, startMovedTo: placed.movedStart?.occurredAt };
+      await replaceEvents(tx, batchId, movedStart, null);
+      const fixed = [withGuess(event, guess), ...(move ? [move] : [])];
+      await replaceEvents(
+        tx,
+        batchId,
+        fixed.map((e) => ({ ...e, occurredAt })),
+        notes || null,
+      );
+      return { ok: true, startMovedTo: movedStart.at(0)?.occurredAt };
     });
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
