@@ -26,6 +26,7 @@ const event = (id: string, type: EventType, day: string) => ({
   id,
   type,
   occurredAt: new Date(`${day}T12:00:00Z`),
+  notes: null,
 });
 
 test("weeks start on days 1, 8, 15 and 22", () => {

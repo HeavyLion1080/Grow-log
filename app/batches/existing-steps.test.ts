@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { activeEvents, batchStatus } from "./batch-status";
-import { dayNumber, daysInStage, daysToRoot, stageStartedAt } from "./day-counter";
+import { dayNumber, daysToRoot, stageStartedAt } from "./day-counter";
 import { dayIn } from "./event-time";
 import {
   existingEvents,
@@ -16,6 +16,7 @@ import {
   type StepDate,
   type StepDates,
 } from "./existing-steps";
+import { stageLengths } from "./stage-lengths";
 
 const timeZone = "America/New_York";
 const today = "2026-12-15";
@@ -84,7 +85,7 @@ describe("existingEvents", () => {
       ["moved", "2026-11-25", false],
     ]);
     expect(daysToRoot(events, timeZone)).toBe(10);
-    expect(daysInStage(events, "Veg", clock)).toBe(41);
+    expect(stageLengths(events, clock).find((l) => l.stages[0] === "Veg")?.days).toBe(41);
   });
 
   test("unknown rooted and veg dates are left out, so they have no day counts", () => {
@@ -94,7 +95,7 @@ describe("existingEvents", () => {
       ["flipped", "2026-11-25", false],
       ["moved", "2026-11-25", true],
     ]);
-    expect(daysInStage(events, "Veg", clock)).toBeUndefined();
+    expect(stageLengths(events, clock).find((l) => l.stages[0] === "Veg")?.days).toBeUndefined();
     expect(daysToRoot(events, timeZone)).toBeUndefined();
   });
 
@@ -163,7 +164,7 @@ describe("existingEvents", () => {
       ["flowering", "2026-11-25", false],
       ["moved", "2026-11-25", true],
     ]);
-    expect(daysInStage(exact, "Flower", clock)).toBe(21);
+    expect(stageLengths(exact, clock).find((l) => l.stages[0] === "Flower")?.days).toBe(21);
 
     const guessed = eventsFor("Flower", "seed", { ...dates, flower: ago(20) }, true);
     expect(summary(guessed)[2]).toEqual(["flowering", "2026-11-25", true]);

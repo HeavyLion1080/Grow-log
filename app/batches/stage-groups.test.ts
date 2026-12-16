@@ -46,6 +46,21 @@ describe("stageGroups", () => {
     ).toEqual([["Seedling", "1", "2", "3"]]);
   });
 
+  test("puts unknown start dates after the ones with a day, and mothers after both", () => {
+    const unknown = { stageStartedAt: undefined };
+    const mother = { isMother: true };
+    expect(
+      layout([
+        batch("unknown mom", "Clone", 1, { ...unknown, ...mother }),
+        batch("unknown 1", "Clone", 1, unknown),
+        batch("mom", "Clone", 1, mother),
+        batch("new", "Clone", 20),
+        batch("unknown 2", "Clone", 1, unknown),
+        batch("old", "Clone", 10),
+      ]),
+    ).toEqual([["Clone", "old", "new", "unknown 1", "unknown 2", "mom", "unknown mom"]]);
+  });
+
   test("puts mothers last in clone and veg", () => {
     const mother = { isMother: true };
     expect(
@@ -89,9 +104,15 @@ describe("stageGroups", () => {
   });
 
   test("shows a batch with no stage in a last group", () => {
-    expect(layout([batch("none", undefined, 1), batch("drying", "Drying", 1)])).toEqual([
+    expect(
+      layout([
+        batch("none", undefined, 1),
+        batch("drying", "Drying", 1),
+        batch("none 2", undefined, 1),
+      ]),
+    ).toEqual([
       ["Drying", "drying"],
-      ["No stage yet", "none"],
+      ["No stage yet", "none", "none 2"],
     ]);
   });
 
