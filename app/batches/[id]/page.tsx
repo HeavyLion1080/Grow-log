@@ -16,7 +16,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   await connection();
 
-  const { batches, zoneNames } = await loadBatches();
+  const { batches, roomOptions, zoneNames } = await loadBatches();
   const batchesById = new Map(batches.map((b) => [b.id, b]));
   const batch = batchesById.get(id.toLowerCase());
   if (!batch) notFound();
@@ -99,6 +99,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               events={batch.voidChoices}
               stageStart={batch.splitInto ? undefined : batch.stageStart}
               pop={batch.pop}
+              rooms={roomOptions}
               isSplit={batch.splitInto !== undefined}
               splitFrom={batch.splitFrom}
             />

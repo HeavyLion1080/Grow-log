@@ -158,6 +158,7 @@ async function BatchList() {
                   events={b.voidChoices}
                   stageStart={b.stageStart}
                   pop={b.pop}
+                  rooms={roomOptions}
                   splitFrom={b.splitFrom}
                 />
               </div>
@@ -185,7 +186,13 @@ async function BatchList() {
                 </p>
                 <div className="flex flex-wrap items-start gap-x-2">
                   <UndoSplit batchId={b.id} />
-                  <VoidEvent batchId={b.id} events={b.voidChoices} isSplit splitFrom={b.splitFrom} />
+                  <VoidEvent
+                    batchId={b.id}
+                    events={b.voidChoices}
+                    rooms={roomOptions}
+                    isSplit
+                    splitFrom={b.splitFrom}
+                  />
                 </div>
               </li>
             ))}

@@ -9,6 +9,7 @@ import {
   dateFixBlocker,
   isStart,
   voidBlocker,
+  zoneFixBlocker,
 } from "./batch-status";
 import { ageStart, currentStageStart, isStageStartEstimated, stageStartedAt } from "./day-counter";
 import type { PopStart } from "./seed-pop";
@@ -139,11 +140,13 @@ export async function loadBatches() {
           type: e.type,
           occurredAt: e.occurredAt,
           isEstimated: e.isEstimated,
+          zoneId: e.type === "moved" ? e.zoneId : null,
           zoneName: e.type === "moved" && e.zoneId ? zoneNames.get(e.zoneId) : undefined,
           lossCount: e.lossCount,
           notes: e.notes,
           voidBlocker: voidBlocker(e.type, own),
           dateFixBlocker: dateFixBlocker(e.type, own),
+          zoneFixBlocker: zoneFixBlocker(e.type, own),
         }))
         .reverse(),
     };

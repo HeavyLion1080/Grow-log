@@ -99,42 +99,12 @@ function MoveForm({
 
 /** Room, zone, date and notes. Also used by the form that moves several batches. */
 export function MoveFields({ rooms }: { rooms: RoomOption[] }) {
-  const [roomId, setRoomId] = useState("");
   const [pickedDate, setPickedDate] = useState<string>();
   const today = useToday();
-  const zones = rooms.find((r) => r.id === roomId)?.zones ?? [];
 
   return (
     <>
-      <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">Room</span>
-        <select
-          required
-          value={roomId}
-          onChange={(e) => setRoomId(e.target.value)}
-          className={inputClass}
-        >
-          <option value="">Pick a room</option>
-          {rooms.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">Zone</span>
-        {/* Keyed so changing the room clears the zone. */}
-        <select key={roomId} name="zoneId" required disabled={!roomId} className={inputClass}>
-          <option value="">{roomId ? "Pick a zone" : "Pick a room first"}</option>
-          {zones.map((z) => (
-            <option key={z.id} value={z.id}>
-              {z.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <ZoneFields rooms={rooms} />
 
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Date moved</span>
@@ -152,6 +122,66 @@ export function MoveFields({ rooms }: { rooms: RoomOption[] }) {
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Notes (optional)</span>
         <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
+      </label>
+    </>
+  );
+}
+
+/** Room, then a zone in it. Also used to fix the zone of a move. */
+export function ZoneFields({
+  rooms,
+  startRoomId = "",
+  onZoneChange,
+}: {
+  rooms: RoomOption[];
+  /** The room that's picked at first. */
+  startRoomId?: string;
+  /** Gets the zone's ID, or "" if changing the room cleared it. */
+  onZoneChange?: (zoneId: string) => void;
+}) {
+  const [roomId, setRoomId] = useState(startRoomId);
+  const zones = rooms.find((r) => r.id === roomId)?.zones ?? [];
+
+  return (
+    <>
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Room</span>
+        <select
+          required
+          value={roomId}
+          onChange={(e) => {
+            setRoomId(e.target.value);
+            onZoneChange?.("");
+          }}
+          className={inputClass}
+        >
+          <option value="">Pick a room</option>
+          {rooms.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.name}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Zone</span>
+        {/* Keyed so changing the room clears the zone. */}
+        <select
+          key={roomId}
+          name="zoneId"
+          required
+          disabled={!roomId}
+          onChange={(e) => onZoneChange?.(e.target.value)}
+          className={inputClass}
+        >
+          <option value="">{roomId ? "Pick a zone" : "Pick a room first"}</option>
+          {zones.map((z) => (
+            <option key={z.id} value={z.id}>
+              {z.label}
+            </option>
+          ))}
+        </select>
       </label>
     </>
   );
