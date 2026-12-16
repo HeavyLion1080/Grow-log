@@ -5,7 +5,7 @@ import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { batches, events, phenos, rooms, strains, zones } from "@/db/schema";
 import { BatchForm, type RoomOption } from "./batch-form";
-import { activeEvents, batchStatus, carriedOver, voidBlocker } from "./batch-status";
+import { activeEvents, batchStatus, carriedOver, dateFixBlocker, voidBlocker } from "./batch-status";
 import { LogEvent } from "./log-event-form";
 import { MoveBatch } from "./move-form";
 import { MoveSeveral } from "./move-several-form";
@@ -176,7 +176,8 @@ async function BatchList() {
           zoneName: e.type === "moved" && e.zoneId ? zoneNames.get(e.zoneId) : undefined,
           lossCount: e.lossCount,
           notes: e.notes,
-          blocker: voidBlocker(e.type, batchEvents),
+          voidBlocker: voidBlocker(e.type, batchEvents),
+          dateFixBlocker: dateFixBlocker(e.type, batchEvents),
         }))
         .reverse(),
     };
