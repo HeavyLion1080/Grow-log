@@ -98,6 +98,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               batchId={batch.id}
               events={batch.voidChoices}
               stageStart={batch.splitInto ? undefined : batch.stageStart}
+              pop={batch.pop}
               isSplit={batch.splitInto !== undefined}
               splitFrom={batch.splitFrom}
             />

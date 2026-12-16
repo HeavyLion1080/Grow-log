@@ -3,7 +3,7 @@
 import { startTransition, useActionState, useState } from "react";
 import { moveBatches, type MoveBatchesState } from "./actions";
 import type { RoomOption } from "./batch-form";
-import { BatchLink } from "./batch-links";
+import { BatchNames } from "./batch-names";
 import { MoveFields } from "./move-form";
 import { formatDay } from "./moved-start-note";
 import { deviceTimeZone } from "./use-today";
@@ -39,13 +39,8 @@ function StartFixNote({ batches = [] }: { batches?: MoveBatchesState["needStartF
   return (
     <p className="text-amber-700 dark:text-amber-500">
       Not moved:{" "}
-      {batches.map(({ id, name }, i) => (
-        <span key={id}>
-          {i > 0 && ", "}
-          <BatchLink id={id} label={name} />
-        </span>
-      ))}
-      . The start date is only a guess, and it&apos;s later than this move. If a batch was already
+      <BatchNames batches={batches} />. The start date is only a guess, and it&apos;s later than
+      this move. If a batch was already
       in that zone by then, open it and change its sown or cloned date with &quot;Fix a
       mistake&quot;.
     </p>

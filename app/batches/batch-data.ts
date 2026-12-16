@@ -2,8 +2,16 @@ import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { batches, events, phenos, rooms, strains, zones } from "@/db/schema";
 import type { RoomOption } from "./batch-form";
-import { activeEvents, batchStatus, carriedOver, dateFixBlocker, voidBlocker } from "./batch-status";
+import {
+  activeEvents,
+  batchStatus,
+  carriedOver,
+  dateFixBlocker,
+  isStart,
+  voidBlocker,
+} from "./batch-status";
 import { ageStart, currentStageStart, isStageStartEstimated, stageStartedAt } from "./day-counter";
+import type { PopStart } from "./seed-pop";
 
 // Server-side only. Every page that shows batches loads them here, so their numbers always match.
 
@@ -36,6 +44,7 @@ export async function loadBatches() {
         isMother: batches.isMother,
         phenoId: batches.phenoId,
         splitEventId: batches.splitEventId,
+        seedPopId: batches.seedPopId,
         phenoNumber: phenos.number,
         strainName: strains.name,
         isAutoflower: strains.isAutoflower,
@@ -87,6 +96,17 @@ export async function loadBatches() {
     return original ? [...carriedOver(historyOf(original)), ...own] : own;
   };
 
+  // One list per seed pop, shared by its batches, so the page doesn't send a copy for each.
+  const popStarts = new Map<string, PopStart[]>();
+  for (const b of rows) {
+    const start = (activeByBatch.get(b.id) ?? []).find((e) => isStart(e.type));
+    if (!b.seedPopId || !start) continue;
+    const { occurredAt, isEstimated } = start;
+    const pop = popStarts.get(b.seedPopId) ?? [];
+    pop.push({ batchId: b.id, phenoNumber: b.phenoNumber, occurredAt, isEstimated });
+    popStarts.set(b.seedPopId, pop);
+  }
+
   const counted = rows.filter((b) => !isSplitUndone(b));
   const all = rows.map((b) => {
     const own = activeByBatch.get(b.id) ?? [];
@@ -105,6 +125,8 @@ export async function loadBatches() {
       stageStart: currentStageStart(history),
       isStageStartEstimated: isStageStartEstimated(history),
       sown: b.isAutoflower ? ageStart(history) : undefined,
+      /** When each batch of its seed pop was sown, if it came from one. */
+      pop: b.seedPopId ? popStarts.get(b.seedPopId) : undefined,
       isClone: history.some((e) => e.type === "cloned"),
       splitFrom: original && { id: original.id, label: original.label },
       splitInto: split && counted.filter((other) => other.splitEventId === split.id),

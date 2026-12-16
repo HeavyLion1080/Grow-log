@@ -157,6 +157,7 @@ async function BatchList() {
                   batchId={b.id}
                   events={b.voidChoices}
                   stageStart={b.stageStart}
+                  pop={b.pop}
                   splitFrom={b.splitFrom}
                 />
               </div>
