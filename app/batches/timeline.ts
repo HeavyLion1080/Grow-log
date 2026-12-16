@@ -6,6 +6,7 @@ type LoggedEvent = {
   zoneId: string | null;
   lossCount: number | null;
   voidsEventId: string | null;
+  replacesEventId: string | null;
   occurredAt: Date;
   isEstimated: boolean;
   notes: string | null;
@@ -21,6 +22,9 @@ export type TimelineBatch = BatchLink & {
   splitInto?: SplitPartLink[];
 };
 
+/** What was fixed about a voided event: its date, its zone, or that it never happened. */
+export type FixKind = "date" | "zone" | "mistake";
+
 export type TimelineItem = {
   id: string;
   type: EventType;
@@ -31,11 +35,21 @@ export type TimelineItem = {
   notes: string | null;
   /** Set if it was logged on another batch, before this one was split off. */
   loggedOn?: BatchLink;
-  /** Set if it was marked as a mistake. */
-  voided?: { reason: string | null };
+  /** Set if it was voided, also when it was logged again with another date or zone. */
+  voided?: { fix: FixKind; reason: string | null };
   /** The batches a split made, if it was this batch that was split. */
   splitInto?: SplitPartLink[];
 };
+
+/**
+ * What was fixed about a voided event. `replacement` is the event logged in its place, if any.
+ * Fixes from before T44 have no link to it, so those count as a mistake.
+ */
+function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixKind {
+  if (!replacement) return "mistake";
+  // Only moves have a zone. Some events from before T41 have one too, which a date fix drops.
+  return event.type === "moved" && event.zoneId !== replacement.zoneId ? "zone" : "date";
+}
 
 /**
  * Every event on a batch's timeline, newest first. A batch made by a split starts with the events
@@ -61,6 +75,7 @@ export function timelineOf(
     const { id, label, logged, splitInto } = source;
     const isOwn = source === batch;
     const voids = new Map(logged.map((e) => [e.voidsEventId, e]));
+    const replacements = new Map(logged.map((e) => [e.replacesEventId, e]));
     for (const event of logged) {
       const voidedBy = voids.get(event.id);
       // A void shows on the event it voids.
@@ -79,7 +94,10 @@ export function timelineOf(
         lossCount: event.lossCount,
         notes: event.notes,
         loggedOn: isOwn ? undefined : { id, label },
-        voided: voidedBy && { reason: voidedBy.notes },
+        voided: voidedBy && {
+          fix: fixKind(event, replacements.get(event.id)),
+          reason: voidedBy.notes,
+        },
         splitInto: event.type === "split" && isOwn && !voidedBy ? splitInto : undefined,
       });
     }
