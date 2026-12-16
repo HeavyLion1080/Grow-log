@@ -21,6 +21,7 @@ Run lint and build before every commit.
 ## Core design: everything is an event
 - We store events, not dates or durations. An event has: id, type, timestamp, batch, user, optional location, notes.
 - Events are append-only. Never edit or delete them in normal use.
+- To fix an event's date, void it and log the same event on the right date in one transaction (`fixEventDate` in `app/batches/actions.ts`). This covers stage events, moves and losses. If a fixed stage event lands on a day that already has later stages, its `occurred_at` is 1 ms before the first of them, so the day stays in grow order.
 - To undo an event, save a `voided` event that points to it (`voids_event_id`). Run a batch's events through `activeEvents` in `app/batches/batch-status.ts` before working anything out from them, so voided ones are ignored. Unarchiving a batch voids its archive event.
 - Always sort events by `occurred_at`, then `created_at`.
 - Event time: if the picked date is today (in the device's time zone), `occurred_at` is the current time. An earlier date is stored as noon UTC, or at the time of the batch's latest event that day if that is later, so the newest entry still sorts last. Future dates are rejected. Use `pickedTime` in `app/batches/event-time.ts`.
@@ -33,7 +34,7 @@ Run lint and build before every commit.
 ## Data model
 - **Hierarchy:** room → table → zone → batch
 - **Strain** → **pheno** → **batch**. A batch has a yes/no `is_mother` flag.
-- **Splits:** splitting a batch saves a `split` event on the original, and each new batch points to it (`split_event_id`). All the plants go to the new batches, so the original is done: nothing more can be logged on it, and it leaves the main list. The one exception is fixing its stage events (rooted, to veg, flip, harvested, dry done): they can be voided, or voided and logged again on the right date in one step (`fixEventDate` in `app/batches/actions.ts`). Moves and losses on it stay locked. A new batch's history is the original's events (through `carriedOver` in `app/batches/batch-status.ts`, which leaves out losses), then its own. Voiding the `split` event undoes the split, and the new batches stop counting.
+- **Splits:** splitting a batch saves a `split` event on the original, and each new batch points to it (`split_event_id`). All the plants go to the new batches, so the original is done: nothing more can be logged on it, and it leaves the main list. The one exception is fixing its stage events (rooted, to veg, flip, harvested, dry done): they can be voided, or given the right date with `fixEventDate`. Moves and losses on it stay locked. A new batch's history is the original's events (through `carriedOver` in `app/batches/batch-status.ts`, which leaves out losses), then its own. Voiding the `split` event undoes the split, and the new batches stop counting.
 - **Readings:** one table for all sensor data. Each row points to a room or a reservoir and has a time, a source (`manual`, `ac_infinity`), and optional values: temp, humidity, CO2, EC, pH, water temp, runoff EC/pH. Daily highs and lows are just readings.
 - **Calculated, never stored:** VPD, DLI, stretch ratio (height at end of stretch ÷ height at flip).
 - **Light schedule** is an event on a room (e.g. "switched to 12/12").

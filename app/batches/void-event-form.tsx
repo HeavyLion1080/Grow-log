@@ -40,13 +40,13 @@ export type VoidChoice = {
 type Props = {
   batchId: string;
   events: VoidChoice[];
-  /** The batch was split, so it can't take new events. Offers to change an event's date instead. */
+  /** The batch was split, so it can't take new events. */
   isSplit?: boolean;
   /** Label of the batch this one was split from, where its earlier events are. */
   splitFrom?: string;
 };
 
-/** A Fix a mistake button that lists the batch's events and voids the one picked. */
+/** A Fix a mistake button that lists the batch's events, and voids or re-dates the one picked. */
 export function VoidEvent(props: Props) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -71,7 +71,7 @@ function VoidForm({
   splitFrom,
   onClose,
 }: Props & { onClose: () => void }) {
-  const [isDateFix, setIsDateFix] = useState(isSplit);
+  const [isDateFix, setIsDateFix] = useState(true);
   const today = useToday();
   const [state, save, pending] = useActionState(
     async (_prev: FixDateState, formData: FormData): Promise<FixDateState> => {
@@ -133,29 +133,27 @@ function VoidForm({
         </p>
       )}
 
-      {isSplit && (
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-2 text-sm font-medium">What was wrong?</legend>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="radio"
-              name="fix"
-              checked={isDateFix}
-              onChange={() => setIsDateFix(true)}
-            />
-            Wrong date
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="radio"
-              name="fix"
-              checked={!isDateFix}
-              onChange={() => setIsDateFix(false)}
-            />
-            Didn&apos;t happen
-          </label>
-        </fieldset>
-      )}
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-2 text-sm font-medium">What was wrong?</legend>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="radio"
+            name="fix"
+            checked={isDateFix}
+            onChange={() => setIsDateFix(true)}
+          />
+          Wrong date
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="radio"
+            name="fix"
+            checked={!isDateFix}
+            onChange={() => setIsDateFix(false)}
+          />
+          Didn&apos;t happen
+        </label>
+      </fieldset>
 
       {isDateFix && (
         <label className="flex flex-col gap-1">
