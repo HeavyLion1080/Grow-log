@@ -13,9 +13,14 @@ const STAGE_AFTER: Partial<Record<EventType, Stage>> = {
   archived: "Archived",
 };
 
+/** The stage this event puts a batch in, or undefined if it doesn't change the stage. */
+export function stageAfter(type: EventType): Stage | undefined {
+  return STAGE_AFTER[type];
+}
+
 /** True if this event puts a batch in a new stage. */
 export function changesStage(type: EventType): boolean {
-  return STAGE_AFTER[type] !== undefined;
+  return stageAfter(type) !== undefined;
 }
 
 /** True if this event started the batch. Every batch has one, or carries it on from a split. */

@@ -1,0 +1,161 @@
+import { describe, expect, test } from "vitest";
+import type { EventType } from "@/db/event-types";
+import { activeEvents, carriedOver } from "./batch-status";
+import {
+  dayNumber,
+  daysInStage,
+  daysSinceStart,
+  daysToRoot,
+  stageStartedAt,
+  type DayEvent,
+} from "./day-counter";
+
+const timeZone = "America/New_York";
+const on = (today: string) => ({ today, timeZone });
+
+/** An event at a full time, or on a past day, which the app saves as noon UTC. */
+function event(type: EventType, when: string): DayEvent {
+  return { type, occurredAt: new Date(when.includes("T") ? when : `${when}T12:00:00Z`) };
+}
+
+const clone = [
+  event("cloned", "2026-11-01"),
+  event("moved", "2026-11-01"),
+  event("rooted", "2026-11-11"),
+  event("to_veg", "2026-12-01"),
+  event("flipped", "2026-12-29"),
+];
+
+describe("daysInStage", () => {
+  test("the day a stage starts is day 1", () => {
+    expect(daysInStage(clone, "Flower", on("2026-12-29"))).toBe(1);
+  });
+
+  test("flipped 20 days ago is flower day 21", () => {
+    expect(daysInStage(clone, "Flower", on("2027-01-18"))).toBe(21);
+  });
+
+  test("the day the next stage starts isn't counted in the finished one", () => {
+    expect(daysInStage(clone, "Veg", on("2027-01-18"))).toBe(28);
+    expect(daysInStage(clone.slice(0, -1), "Veg", on("2026-12-28"))).toBe(28);
+  });
+
+  test("a finished stage stops counting", () => {
+    const harvested = [...clone, event("harvested", "2027-03-01")];
+    expect(daysInStage(harvested, "Flower", on("2027-03-05"))).toBe(62);
+    expect(daysInStage(harvested, "Flower", on("2027-06-05"))).toBe(62);
+    expect(daysInStage(harvested, "Drying", on("2027-03-05"))).toBe(5);
+  });
+
+  test("a stage that was never logged has no days", () => {
+    const skippedVeg = [event("cloned", "2026-11-01"), event("flipped", "2026-12-01")];
+    expect(daysInStage(skippedVeg, "Veg", on("2026-12-05"))).toBeUndefined();
+    expect(daysInStage([], "Veg", on("2026-12-05"))).toBeUndefined();
+  });
+
+  test("a stage logged twice counts from the first time", () => {
+    const flippedTwice = [...clone, event("flipped", "2027-01-05")];
+    expect(daysInStage(flippedTwice, "Flower", on("2027-01-18"))).toBe(21);
+  });
+
+  test("going back to veg after flower starts veg again at day 1", () => {
+    const revegged = [...clone, event("to_veg", "2027-01-10")];
+    expect(daysInStage(revegged, "Veg", on("2027-01-10"))).toBe(1);
+    expect(daysInStage(revegged, "Flower", on("2027-01-10"))).toBe(12);
+  });
+
+  test("events that don't change the stage don't affect the count", () => {
+    const busy = [
+      ...clone,
+      event("moved", "2027-01-02"),
+      event("loss", "2027-01-03"),
+      event("note", "2027-01-04"),
+    ];
+    expect(daysInStage(busy, "Flower", on("2027-01-18"))).toBe(21);
+  });
+});
+
+describe("daysToRoot", () => {
+  test("doesn't count the first day", () => {
+    expect(daysToRoot(clone, timeZone)).toBe(10);
+  });
+
+  test("seed batches and unrooted clones have none", () => {
+    expect(
+      daysToRoot([event("sown", "2026-11-01"), event("rooted", "2026-11-11")], timeZone),
+    ).toBeUndefined();
+    expect(daysToRoot([event("cloned", "2026-11-01")], timeZone)).toBeUndefined();
+  });
+});
+
+describe("daysSinceStart", () => {
+  test("the day it was cloned or sown is day 1", () => {
+    expect(daysSinceStart(clone, on("2026-11-01"))).toBe(1);
+    expect(daysSinceStart([event("sown", "2026-11-01")], on("2026-11-30"))).toBe(30);
+  });
+
+  test("keeps counting through every stage", () => {
+    expect(daysSinceStart(clone, on("2027-01-18"))).toBe(79);
+  });
+
+  test("is undefined without a start", () => {
+    expect(daysSinceStart([], on("2026-11-01"))).toBeUndefined();
+  });
+});
+
+describe("calendar days", () => {
+  // 9:30 pm on Dec 15 in New York, when it's already Dec 16 in UTC.
+  const lateFlip = new Date("2026-12-16T02:30:00Z");
+
+  test("a flip late in the evening counts from that day, not the UTC one", () => {
+    expect(dayNumber(lateFlip, on("2026-12-15"))).toBe(1);
+    expect(dayNumber(lateFlip, on("2026-12-16"))).toBe(2);
+  });
+
+  test("follows the device's time zone", () => {
+    expect(dayNumber(lateFlip, { today: "2026-12-16", timeZone: "UTC" })).toBe(1);
+  });
+
+  test("daylight saving changes don't add or drop a day", () => {
+    // The clocks go forward on Mar 14, 2027 and back on Nov 1, 2026.
+    expect(dayNumber(new Date("2027-03-14T04:30:00Z"), on("2027-03-15"))).toBe(3);
+    expect(dayNumber(new Date("2026-11-01T03:30:00Z"), on("2026-11-02"))).toBe(3);
+  });
+});
+
+describe("voids and splits", () => {
+  const stored = (id: string, e: DayEvent, voidsEventId: string | null = null) => ({
+    ...e,
+    id,
+    voidsEventId,
+  });
+
+  test("a voided flip is ignored", () => {
+    const events = activeEvents([
+      stored("a", event("cloned", "2026-11-01")),
+      stored("b", event("to_veg", "2026-12-01")),
+      stored("c", event("flipped", "2026-12-10")),
+      stored("d", event("voided", "2026-12-11"), "c"),
+    ]);
+    expect(daysInStage(events, "Flower", on("2026-12-12"))).toBeUndefined();
+    expect(daysInStage(events, "Veg", on("2026-12-12"))).toBe(12);
+    expect(stageStartedAt(events)).toEqual(new Date("2026-12-01T12:00:00Z"));
+  });
+
+  test("a split batch carries on its original's count", () => {
+    const history = [
+      ...carriedOver([...clone, event("split", "2027-01-05")]),
+      event("moved", "2027-01-05"),
+    ];
+    expect(daysInStage(history, "Flower", on("2027-01-18"))).toBe(21);
+    expect(daysToRoot(history, timeZone)).toBe(10);
+    expect(daysSinceStart(history, on("2027-01-18"))).toBe(79);
+  });
+});
+
+describe("stageStartedAt", () => {
+  test("is when the current stage started", () => {
+    expect(stageStartedAt(clone)).toEqual(new Date("2026-12-29T12:00:00Z"));
+    expect(stageStartedAt([])).toBeUndefined();
+  });
+});
