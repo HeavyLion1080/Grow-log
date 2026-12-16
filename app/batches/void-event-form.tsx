@@ -2,7 +2,14 @@
 
 import { startTransition, useActionState, useState } from "react";
 import type { EventType } from "@/db/event-types";
-import { fixEventDate, voidEvent, type FixDateState } from "./actions";
+import {
+  fixEventDate,
+  fixMoveZone,
+  voidEvent,
+  type FixDateState,
+  type FixZoneState,
+} from "./actions";
+import type { RoomOption } from "./batch-form";
 import { BatchLink } from "./batch-links";
 import { BatchNames } from "./batch-names";
 import { isStart } from "./batch-status";
@@ -12,11 +19,22 @@ import { EVENT_NAMES } from "./event-names";
 import { StepDateField } from "./existing-fields";
 import { moveSavedOnStage } from "./existing-steps";
 import { MAX_NOTES_LENGTH } from "./limits";
+import { ZoneFields } from "./move-form";
 import { formatDay, MovedStartNote } from "./moved-start-note";
 import { popFix, type PopStart } from "./seed-pop";
 import { deviceTimeZone } from "./use-today";
 
-const initialState: FixDateState = {};
+/** What was wrong with the event. */
+type Fix = "date" | "zone" | "void";
+const FIXES = [
+  ["date", "Wrong date"],
+  ["zone", "Wrong zone"],
+  ["void", "Didn't happen"],
+] as const;
+
+/** `pickedFor` is what was picked in the form when it was sent, from pickedKey. */
+type FixState = FixDateState & FixZoneState & { pickedFor?: string };
+const initialState: FixState = {};
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
@@ -26,6 +44,8 @@ export type VoidChoice = {
   occurredAt: Date;
   /** The date is a guess. */
   isEstimated: boolean;
+  /** Moves only: where it went. */
+  zoneId: string | null;
   zoneName?: string;
   lossCount: number | null;
   notes: string | null;
@@ -33,11 +53,14 @@ export type VoidChoice = {
   voidBlocker?: string;
   /** Why this event can't get a new date, if it can't. */
   dateFixBlocker?: string;
+  /** Why this event can't get another zone, if it can't. */
+  zoneFixBlocker?: string;
 };
 
 type Props = {
   batchId: string;
   events: VoidChoice[];
+  rooms: RoomOption[];
   /** The event that started the current stage. Left out if the list shows no day count for it. */
   stageStart?: StageStart;
   /** When each batch of its seed pop was sown, if it came from one. */
@@ -48,7 +71,7 @@ type Props = {
   splitFrom?: { id: string; label: string };
 };
 
-/** A Fix a mistake button that lists the batch's events, and voids or re-dates the one picked. */
+/** A Fix a mistake button that lists the batch's events, and fixes or voids the one picked. */
 export function VoidEvent(props: Props) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -69,17 +92,21 @@ export function VoidEvent(props: Props) {
 function VoidForm({
   batchId,
   events,
+  rooms,
   stageStart,
   pop = [],
   isSplit = false,
   splitFrom,
   onClose,
 }: Props & { onClose: () => void }) {
-  const [isDateFix, setIsDateFix] = useState(true);
+  const [fix, setFix] = useState<Fix>("date");
+  const isDateFix = fix === "date";
   const [pickedId, setPickedId] = useState("");
   const [isPopTicked, setIsPopTicked] = useState(true);
-  const blockerOf = (e: VoidChoice) => (isDateFix ? e.dateFixBlocker : e.voidBlocker);
-  // Nothing is picked if switching to "Didn't happen" blocked the event.
+  const [pickedZoneId, setPickedZoneId] = useState("");
+  const blockerOf = (e: VoidChoice) =>
+    ({ date: e.dateFixBlocker, zone: e.zoneFixBlocker, void: e.voidBlocker })[fix];
+  // Nothing is picked if switching to another fix blocked the event.
   const picked = events.find((e) => e.id === pickedId && !blockerOf(e));
   // Listed newest first. Moves stay locked after a split.
   const takesMove =
@@ -87,16 +114,32 @@ function VoidForm({
   const wholePop =
     isDateFix && picked?.type === "sown" ? popFix(pop, batchId, deviceTimeZone()) : undefined;
   const isPopFix = wholePop !== undefined && isPopTicked;
-  const [state, save, pending] = useActionState(
-    async (_prev: FixDateState, formData: FormData): Promise<FixDateState> => {
-      const result: FixDateState = await (isDateFix ? fixEventDate(formData) : voidEvent(formData));
-      // Stay open if the start moved back or a whole seed pop changed, to say so.
-      if (result.ok && !result.startMovedTo && !result.popChanged) onClose();
-      return result;
+  const pickedKey = [fix, picked?.id, fix === "zone" && pickedZoneId].join(" ");
+  const [latest, save, pending] = useActionState(
+    async (_prev: FixState, formData: FormData): Promise<FixState> => {
+      const action = { date: fixEventDate, zone: fixMoveZone, void: voidEvent }[fix];
+      const result: FixState = await action(formData);
+      // Stay open if there's more to say than that it worked.
+      if (result.ok && !result.startMovedTo && !result.popChanged && !result.hasLaterMove) onClose();
+      return { ...result, pickedFor: pickedKey };
     },
     initialState,
   );
+  // An error or warning is only about what was picked then.
+  const state = latest.ok || latest.pickedFor === pickedKey ? latest : initialState;
 
+  if (state.ok && state.hasLaterMove) {
+    return (
+      <div className="mt-3 flex w-full flex-col gap-2 text-sm">
+        <p className="text-green-700">
+          Zone changed. The current zone didn&apos;t change because this batch has a later move.
+        </p>
+        <button type="button" onClick={onClose} className="self-start underline">
+          Close
+        </button>
+      </div>
+    );
+  }
   if (state.ok && (state.startMovedTo || state.popChanged)) {
     return (
       <div className="mt-3 flex w-full flex-col gap-2 text-sm">
@@ -111,6 +154,40 @@ function VoidForm({
         </button>
       </div>
     );
+  }
+
+  const zoneNameOf = (zoneId: string) => {
+    const room = rooms.find((r) => r.zones.some((z) => z.id === zoneId));
+    return room && `${room.name} · ${room.zones.find((z) => z.id === zoneId)?.label}`;
+  };
+
+  function explanation() {
+    if (fix === "zone") {
+      return "The old move stays saved but no longer counts. The same move is logged with the right zone, and keeps its date and notes.";
+    }
+    if (fix === "void") {
+      return isSplit
+        ? "The event stays saved but no longer counts. This can't be undone. If it happened after the split, log it on the new batches."
+        : "The event stays saved but no longer counts. This can't be undone, but you can log the event again.";
+    }
+    if (isPopFix) {
+      return "The old events stay saved but no longer count. Each batch gets its sown event on the right date, along with its first move if that came right after it on the same day.";
+    }
+    if (picked && isStart(picked.type)) {
+      return "The old event stays saved but no longer counts. The same event is logged on the right date, along with the batch's first move if that came right after it on the same day.";
+    }
+    const withMove = takesMove
+      ? " The batch's move has no date of its own, so it goes along, unless that would put it on the other side of another move."
+      : "";
+    return `The old event stays saved but no longer counts. The same event is logged on the right date.${withMove}`;
+  }
+
+  function buttonText() {
+    if (fix === "void") return pending ? "Voiding…" : "Void event";
+    if (pending) return "Saving…";
+    if (state.warning) return "Change anyway";
+    if (fix === "zone") return "Change zone";
+    return isPopFix ? `Change date for ${wholePop.count} batches` : "Change date";
   }
 
   return (
@@ -139,7 +216,10 @@ function VoidForm({
                 value={event.id}
                 required
                 checked={picked?.id === event.id}
-                onChange={() => setPickedId(event.id)}
+                onChange={() => {
+                  setPickedId(event.id);
+                  setPickedZoneId("");
+                }}
                 disabled={blocker !== undefined}
                 className="mt-1"
               />
@@ -168,24 +248,21 @@ function VoidForm({
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium">What was wrong?</legend>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="radio"
-            name="fix"
-            checked={isDateFix}
-            onChange={() => setIsDateFix(true)}
-          />
-          Wrong date
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="radio"
-            name="fix"
-            checked={!isDateFix}
-            onChange={() => setIsDateFix(false)}
-          />
-          Didn&apos;t happen
-        </label>
+        {FIXES.map(([value, label]) => (
+          <label key={value} className="flex items-center gap-2 text-sm">
+            <input
+              type="radio"
+              name="fix"
+              checked={fix === value}
+              onChange={() => {
+                setFix(value);
+                // The zone picker starts over too.
+                setPickedZoneId("");
+              }}
+            />
+            {label}
+          </label>
+        ))}
       </fieldset>
 
       {isDateFix && (
@@ -203,6 +280,23 @@ function VoidForm({
               : undefined
           }
         />
+      )}
+
+      {fix === "zone" && picked && (
+        <>
+          <ZoneFields
+            // Starts over in the room of the move that's picked.
+            key={picked.id}
+            rooms={rooms}
+            startRoomId={rooms.find((r) => r.zones.some((z) => z.id === picked.zoneId))?.id}
+            onZoneChange={setPickedZoneId}
+          />
+          {pickedZoneId && (
+            <p className="text-sm">
+              {picked.zoneName} to {zoneNameOf(pickedZoneId)}
+            </p>
+          )}
+        </>
       )}
 
       {wholePop && (
@@ -240,21 +334,7 @@ function VoidForm({
         <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
       </label>
 
-      <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        {isDateFix
-          ? isPopFix
-            ? "The old events stay saved but no longer count. Each batch gets its sown event on the right date, along with its first move if that came right after it on the same day."
-            : picked && isStart(picked.type)
-              ? "The old event stays saved but no longer counts. The same event is logged on the right date, along with the batch's first move if that came right after it on the same day."
-              : `The old event stays saved but no longer counts. The same event is logged on the right date.${
-                  takesMove
-                    ? " The batch's move has no date of its own, so it goes along, unless that would put it on the other side of another move."
-                    : ""
-                }`
-          : isSplit
-            ? "The event stays saved but no longer counts. This can't be undone. If it happened after the split, log it on the new batches."
-            : "The event stays saved but no longer counts. This can't be undone, but you can log the event again."}
-      </p>
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">{explanation()}</p>
       {state.error && !pending && (isPopFix || !state.blocked) && (
         <div className="flex flex-col gap-1 text-sm text-red-600">
           <p>{state.error}</p>
@@ -274,9 +354,9 @@ function VoidForm({
           )}
         </div>
       )}
-      {isDateFix && state.warning && !pending && (
+      {state.warning && !pending && (
         <p className="text-sm text-amber-700 dark:text-amber-500">
-          {state.warning} Check the date, or change it anyway.
+          {state.warning} Check the {isDateFix ? "date" : "zone"}, or change it anyway.
         </p>
       )}
 
@@ -286,17 +366,7 @@ function VoidForm({
           disabled={pending}
           className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
         >
-          {isDateFix
-            ? pending
-              ? "Saving…"
-              : state.warning
-                ? "Change anyway"
-                : isPopFix
-                  ? `Change date for ${wholePop.count} batches`
-                  : "Change date"
-            : pending
-              ? "Voiding…"
-              : "Void event"}
+          {buttonText()}
         </button>
         <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
           Cancel

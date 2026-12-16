@@ -5,7 +5,7 @@ import { asc, eq, inArray, max, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { isOrigin, type Origin } from "@/db/origins";
-import { batches, DEFAULT_USER_ID, events, phenos, strains } from "@/db/schema";
+import { batches, DEFAULT_USER_ID, events, phenos, rooms, strains, zones } from "@/db/schema";
 import { phenoRange } from "../strains/pheno-range";
 import {
   activeEvents,
@@ -15,6 +15,7 @@ import {
   dateFixBlocker,
   isStart,
   voidBlocker,
+  zoneFixBlocker,
 } from "./batch-status";
 import { dayIn, pickedTime } from "./event-time";
 import {
@@ -37,6 +38,7 @@ import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
 import { goesAlong } from "./seed-pop";
 import { byName } from "./short-list";
 import { isLaterStep, isStep, orderWarning, stepBlocker, stepsFor } from "./stage-order";
+import { sameZoneWarning, zoneFixPlace } from "./zone-fix";
 
 export type CreateBatchState = { error?: string; ok?: boolean };
 export type PopSeedsState = { error?: string; added?: string };
@@ -98,6 +100,15 @@ export type FixDateState = {
   blocked?: { id: string; name: string; reason: string }[];
   /** How many batches got the new date, if it was changed for a whole seed pop. */
   popChanged?: number;
+};
+
+export type FixZoneState = {
+  error?: string;
+  ok?: boolean;
+  /** Not saved: the zone looks wrong. Send this back as acceptedWarning to save anyway. */
+  warning?: string;
+  /** The batch has a later move, so its current zone didn't change. */
+  hasLaterMove?: boolean;
 };
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -303,7 +314,6 @@ async function insertFirstEvents(
   zoneId: string,
   firstEvents: ExistingEvent[],
 ) {
-  const movedAt = firstEvents.find((e) => e.type === "moved")?.occurredAt;
   // Events sort by occurredAt, then createdAt. The column default, now(), is the same
   // for a whole transaction, so use the real clock and insert one type at a time.
   for (const { type, occurredAt, isEstimated, notes } of firstEvents) {
@@ -315,8 +325,8 @@ async function insertFirstEvents(
         isEstimated,
         batchId,
         userId: DEFAULT_USER_ID,
-        // Where the plants were before the move isn't known.
-        zoneId: movedAt && occurredAt >= movedAt ? zoneId : null,
+        // Only moves have a zone, so fixing one can't leave the wrong zone on another event.
+        zoneId: type === "moved" ? zoneId : null,
         notes,
         createdAt: sql`clock_timestamp()`,
       })),
@@ -770,7 +780,8 @@ async function replaceInBatches(
           isEstimated,
           batchId,
           userId: DEFAULT_USER_ID,
-          zoneId,
+          // Only moves have a zone. Some events from before T41 have one too.
+          zoneId: type === "moved" ? zoneId : null,
           lossCount,
           notes,
           // The real clock, not now(), which is from before any wait for the batch lock.
@@ -1048,6 +1059,77 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("fixEventDate failed", err);
     return { error: "Couldn't change the date. Nothing was saved. Please try again." };
+  }
+
+  if (result.ok) refresh();
+  return result;
+}
+
+/**
+ * Changes the zone of a move: voids it and logs the same move with the right zone, all or nothing.
+ * It keeps its notes, its "estimated" tag and its place among the batch's other events, which
+ * stay as they are.
+ */
+export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
+  // TODO: check the logged-in user once logins exist.
+  const batchId = String(formData.get("batchId") ?? "");
+  const eventId = String(formData.get("eventId") ?? "");
+  const zoneId = String(formData.get("zoneId") ?? "");
+  const notes = String(formData.get("notes") ?? "").trim();
+  const acceptedWarning = String(formData.get("acceptedWarning") ?? "");
+
+  if (!batchId) return { error: "Pick a batch." };
+  if (!eventId) return { error: "Pick a move." };
+  if (!zoneId) return { error: "Pick a zone." };
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  let result: FixZoneState;
+  try {
+    result = await db.transaction(async (tx): Promise<FixZoneState> => {
+      // Split batches are let in so zoneFixBlocker can say why their moves are locked.
+      const batch = await lockBatch(tx, batchId, { allowSplit: true });
+      if (batch.error !== undefined) return { error: batch.error };
+
+      const move = batch.own.find((e) => e.id === eventId);
+      if (!move) return { error: "That event isn't on this batch, or is already voided." };
+      const blocker = zoneFixBlocker(move.type, batch.own);
+      if (blocker) return { error: blocker };
+      if (move.zoneId === zoneId) return { error: "The move already goes to that zone." };
+
+      const [zone] = await tx
+        .select({ label: zones.label, room: rooms.name })
+        .from(zones)
+        .innerJoin(rooms, eq(zones.roomId, rooms.id))
+        .where(eq(zones.id, zoneId));
+      if (!zone) return { error: "That zone doesn't exist." };
+      const warning = sameZoneWarning(batch.own, move, zoneId, `${zone.room} · ${zone.label}`);
+      if (warning && warning !== acceptedWarning) return { warning };
+
+      const { occurredAt, keepsCreatedAt } = zoneFixPlace(batch.own, move);
+      await insertVoids(tx, [move], notes || null);
+      await tx.insert(events).values({
+        id: crypto.randomUUID(),
+        type: "moved",
+        occurredAt,
+        isEstimated: move.isEstimated,
+        batchId,
+        userId: DEFAULT_USER_ID,
+        zoneId,
+        notes: move.notes,
+        // Copied inside the database, because a JavaScript date would round it.
+        createdAt: keepsCreatedAt
+          ? sql`(select created_at from events where id = ${move.id})`
+          : sql`clock_timestamp()`,
+      });
+      const after = batch.own.slice(batch.own.indexOf(move) + 1);
+      return { ok: true, hasLaterMove: after.some((e) => e.type === "moved") };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("fixMoveZone failed", err);
+    return { error: "Couldn't change the zone. Nothing was saved. Please try again." };
   }
 
   if (result.ok) refresh();

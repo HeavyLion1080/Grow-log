@@ -68,7 +68,7 @@ export function voidBlocker(type: EventType, active: { type: EventType }[]): str
     return "This can't be voided after a split. Only stage events can.";
   }
   if (type === "moved" && active.filter((e) => e.type === "moved").length <= 1) {
-    return "This is the batch's only move. Log the right move first, then void this one.";
+    return "This is the batch's only move, so it has to stay. If the zone is wrong, pick Wrong zone.";
   }
   return undefined;
 }
@@ -79,6 +79,16 @@ export function dateFixBlocker(
   active: { type: EventType }[],
 ): string | undefined {
   return isStart(type) ? undefined : voidBlocker(type, active);
+}
+
+/** Why an event can't get another zone, or undefined if it can. A batch's only move can. */
+export function zoneFixBlocker(
+  type: EventType,
+  active: { type: EventType }[],
+): string | undefined {
+  if (type !== "moved") return "Only moves have a zone.";
+  if (active.some((e) => e.type === "split")) return "A move's zone can't be changed after a split.";
+  return undefined;
 }
 
 export type StatusEvent = { type: EventType; zoneId: string | null; lossCount: number | null };

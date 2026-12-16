@@ -173,7 +173,8 @@ export const events = pgTable(
     // Voids only: the event this one marks as a mistake.
     voidsEventId: uuid("voids_event_id"),
     notes: text("notes"),
-    // When it was logged. Breaks ties between events with the same occurredAt.
+    // When it was logged. Breaks ties between events with the same occurredAt. To keep its place,
+    // a move with a fixed zone can have the old move's createdAt (see zoneFixPlace).
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
