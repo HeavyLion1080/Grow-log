@@ -53,6 +53,8 @@ export type MoveBatchesState = {
     moved: number;
     /** Already in that zone on that date, so nothing was saved for them. */
     skipped: number;
+    /** Why some weren't moved: their guessed start is later than the move. Names them. */
+    startFixNote?: string;
     /** Moved, but backdated to before another move, so their current zone didn't change. */
     withLaterMove: number;
     /** Their start was a guess and moved back to fit the move. */
@@ -462,10 +464,14 @@ async function prepareMove(tx: Transaction, batchId: string, fields: MoveFields)
   const placed = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what: "move" });
   if (placed.error !== undefined) return { error: placed.error };
   const { startingPlantCount, occurredAt, movedStart, before, after } = placed;
+  const isInZone = batchStatus(startingPlantCount, before).zoneId === zoneId;
 
   return {
     movedStart,
-    isAlreadyThere: batchStatus(startingPlantCount, before).zoneId === zoneId,
+    isAlreadyThere: isInZone && movedStart.length === 0,
+    // Only in that zone because the first move went back along with a guessed start, so it's the
+    // start date that's wrong.
+    needsStartFix: isInZone && movedStart.length > 0,
     hasLaterMove: after.some((e) => e.type === "moved"),
     event: {
       id: crypto.randomUUID(),
@@ -498,6 +504,12 @@ export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
       if (move.isAlreadyThere) {
         return { error: "The batch was already in that zone on that date." };
       }
+      if (move.needsStartFix) {
+        return {
+          error:
+            "This batch's start date is only a guess, and it's later than this move. If the batch was already in that zone by then, change its sown or cloned date with \"Fix a mistake\".",
+        };
+      }
 
       await replaceEvents(tx, batchId, move.movedStart, null);
       await tx.insert(events).values(move.event);
@@ -519,7 +531,8 @@ export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
 
 /**
  * Moves several batches to one zone: a "moved" event for each, all or nothing.
- * Batches already in that zone on that date are skipped.
+ * Batches already in that zone on that date are skipped, and so are those that need their guessed
+ * start date fixed first.
  */
 export async function moveBatches(formData: FormData): Promise<MoveBatchesState> {
   // TODO: check the logged-in user once logins exist.
@@ -536,14 +549,25 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
   try {
     result = await db.transaction(async (tx): Promise<MoveBatchesState> => {
       const moves = [];
+      const needStartFix: string[] = [];
       let skipped = 0;
       for (const batchId of batchIds) {
         const move = await prepareMove(tx, batchId, fields);
         if (move.error !== undefined) {
           return { error: `Nothing was moved. ${await batchName(tx, batchId)}: ${move.error}` };
         }
-        if (move.isAlreadyThere) skipped++;
+        if (move.needsStartFix) needStartFix.push(await batchName(tx, batchId));
+        else if (move.isAlreadyThere) skipped++;
         else moves.push(move);
+      }
+      const startFixNote =
+        needStartFix.length > 0
+          ? `Not moved: ${needStartFix.sort().join(", ")}. The start date is only a guess, and it's later than this move. If a batch was already in that zone by then, change its sown or cloned date with "Fix a mistake".`
+          : undefined;
+      if (moves.length === 0 && startFixNote) {
+        const others =
+          skipped > 0 ? ` ${skipped} ${skipped === 1 ? "was" : "were"} already there.` : "";
+        return { error: startFixNote + others };
       }
       if (moves.length === 0) {
         return { error: "Every ticked batch was already in that zone on that date." };
@@ -557,6 +581,7 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
         saved: {
           moved: moves.length,
           skipped,
+          startFixNote,
           withLaterMove: moves.filter((m) => m.hasLaterMove).length,
           withMovedStart: moves.filter((m) => m.movedStart.length > 0).length,
           startMovedTo: moves.flatMap((m) => m.movedStart).at(0)?.occurredAt,

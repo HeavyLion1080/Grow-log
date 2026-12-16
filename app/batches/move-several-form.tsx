@@ -40,7 +40,8 @@ function MoveSeveralForm({ batches, rooms, onClose }: Props & { onClose: () => v
   );
 
   if (state.saved) {
-    const { moved, skipped, withLaterMove, withMovedStart, startMovedTo } = state.saved;
+    const { moved, skipped, startFixNote, withLaterMove, withMovedStart, startMovedTo } =
+      state.saved;
     return (
       <div className="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
         <p className="text-green-700">
@@ -49,6 +50,7 @@ function MoveSeveralForm({ batches, rooms, onClose }: Props & { onClose: () => v
           {withLaterMove > 0 &&
             ` The current zone didn't change for ${withLaterMove} of them because of a later move.`}
         </p>
+        {startFixNote && <p className="text-amber-700 dark:text-amber-500">{startFixNote}</p>}
         {startMovedTo && (
           <p className="text-amber-700 dark:text-amber-500">
             The start date was only a guess for {withMovedStart} of them, so it moved back to{" "}
