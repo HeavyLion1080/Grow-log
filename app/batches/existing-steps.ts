@@ -21,26 +21,33 @@ export function originOfStage(stage: CurrentStage): Origin | undefined {
 }
 
 export const MAX_DAYS_AGO = 3650;
+export const MAX_WEEKS_AGO = 520;
 
 /** What the grower knows about when a step happened. */
 export type StepDate =
   | { kind: "date"; day: string }
   | { kind: "ago"; days: number }
+  | { kind: "weeks"; weeks: number }
   | { kind: "unknown" };
 
 export const STEP_FIELDS = ["start", "rooted", "to_veg", "flower", "zone"] as const;
 export type StepField = (typeof STEP_FIELDS)[number];
 export type StepDates = Record<StepField, StepDate>;
 
+/** A typed number, or NaN for an empty box, which Number would turn into 0. */
+export function readNumber(value: FormDataEntryValue | null): number {
+  const text = String(value ?? "").trim();
+  return text === "" ? NaN : Number(text);
+}
+
 /** Reads what one StepDateField in existing-fields.tsx sends. A missing one counts as unknown. */
 export function readStepDate(formData: FormData, field: string): StepDate {
   const kind = formData.get(`${field}Kind`);
   if (kind === "date") return { kind, day: String(formData.get(`${field}Date`) ?? "") };
   if (kind === "ago") {
-    const days = String(formData.get(`${field}Ago`) ?? "").trim();
-    // An empty box would otherwise turn into 0.
-    return { kind, days: days === "" ? NaN : Number(days) };
+    return { kind, days: readNumber(formData.get(`${field}Ago`)) };
   }
+  if (kind === "weeks") return { kind, weeks: readNumber(formData.get(`${field}Weeks`)) };
   return { kind: "unknown" };
 }
 
@@ -63,23 +70,29 @@ export type KnownDate = {
   error?: undefined;
 };
 
-/** Works out the day from an exact date or a number of days ago, or returns an error message. */
+/** Works out the day from an exact date or a number of days or weeks ago, or returns an error message. */
 export function knownDate(
   date: Exclude<StepDate, { kind: "unknown" }>,
   timeZone: string,
 ): KnownDate | { error: string } {
   let day: string;
   let guess: string | null = null;
-  if (date.kind === "ago") {
+  if (date.kind !== "date") {
     // Any valid day will do: this only checks the time zone, which dayIn would throw on.
     const { error } = pickedTime("2000-01-01", timeZone);
     if (error !== undefined) return { error };
-    if (!Number.isInteger(date.days) || date.days < 0 || date.days > MAX_DAYS_AGO) {
-      return { error: `Days ago must be a whole number from 0 to ${MAX_DAYS_AGO}.` };
+    const [amount, unit, most] =
+      date.kind === "weeks"
+        ? ([date.weeks, "week", MAX_WEEKS_AGO] as const)
+        : ([date.days, "day", MAX_DAYS_AGO] as const);
+    if (!Number.isInteger(amount) || amount < 0 || amount > most) {
+      const name = unit === "week" ? "Weeks" : "Days";
+      return { error: `${name} ago must be a whole number from 0 to ${most}.` };
     }
+    const days = unit === "week" ? amount * 7 : amount;
     const today = dayIn(timeZone, new Date());
-    day = new Date(Date.parse(today) - date.days * 86_400_000).toISOString().slice(0, 10);
-    guess = `Estimated as ${date.days} ${date.days === 1 ? "day" : "days"} before ${today}.`;
+    day = new Date(Date.parse(today) - days * 86_400_000).toISOString().slice(0, 10);
+    guess = `Estimated as ${amount} ${unit}${amount === 1 ? "" : "s"} before ${today}.`;
   } else {
     day = date.day;
   }
@@ -101,7 +114,7 @@ const UNKNOWN_MOVE = "Move date unknown.";
 const MOVE_WITH_START = "Move date goes with the start.";
 const START_MOVED_BACK = "Guess moved back to fit an earlier event.";
 const FIXED_GUESSES = [UNKNOWN_START, UNKNOWN_MOVE, MOVE_WITH_START, START_MOVED_BACK];
-const DAYS_AGO_GUESS = /^Estimated as \d+ days? before \d{4}-\d{2}-\d{2}\.$/;
+const AGO_GUESS = /^Estimated as \d+ (?:day|week)s? before \d{4}-\d{2}-\d{2}\.$/;
 
 type DatedEvent = { type: EventType; occurredAt: Date; isEstimated: boolean; notes: string | null };
 type Noted = Pick<DatedEvent, "isEstimated" | "notes">;
@@ -114,7 +127,7 @@ function splitNotes({ isEstimated, notes }: Noted): { own: string | null; guess?
   if (!isEstimated || notes === null) return { own: notes };
   const lineBreak = notes.lastIndexOf("\n");
   const guess = notes.slice(lineBreak + 1);
-  if (!FIXED_GUESSES.includes(guess) && !DAYS_AGO_GUESS.test(guess)) return { own: notes };
+  if (!FIXED_GUESSES.includes(guess) && !AGO_GUESS.test(guess)) return { own: notes };
   return { own: lineBreak === -1 ? null : notes.slice(0, lineBreak), guess };
 }
 
@@ -257,7 +270,7 @@ export function existingEvents({
     stage === "Flower" ? "flower" : stage === "Veg" ? "to_veg" : "start";
   const stageStep = steps.find((s) => s.field === stageField)!;
   if (dates[stageField].kind === "unknown") {
-    return { error: `The ${stageStep.name} date is needed. A rough number of days ago is fine.` };
+    return { error: `The ${stageStep.name} date is needed. A rough number of days or weeks ago is fine.` };
   }
 
   /** The step on its day, undefined if the day isn't known, or an error message. */

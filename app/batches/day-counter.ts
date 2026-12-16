@@ -1,6 +1,7 @@
 import type { EventType } from "@/db/event-types";
 import { stageAfter, type Stage } from "./batch-status";
 import { dayIn } from "./event-time";
+import { isLaterStep, isStep } from "./stage-order";
 
 // Every function here takes a batch's events the way batchStatus does: oldest first, voided ones
 // dropped by activeEvents, and for a batch made by a split, starting with the original's events.
@@ -35,6 +36,60 @@ function stagePeriods(events: DayEvent[]): StagePeriod[] {
 /** When the batch's current stage started. */
 export function stageStartedAt(events: DayEvent[]): Date | undefined {
   return stagePeriods(events).at(-1)?.startedAt;
+}
+
+/**
+ * True if days are counted in this stage. Dried and Archived are where a batch ends up, not
+ * stages to count days in.
+ */
+export function hasDayCount(stage: Stage): boolean {
+  return stage !== "Dried" && stage !== "Archived";
+}
+
+/** The event that started a batch's current stage, and the stage events next to it. */
+export type StageStart = {
+  eventId: string;
+  type: EventType;
+  previous?: { type: EventType; occurredAt: Date };
+  /** The same stage logged again, which would start it if this event went later. */
+  next?: { occurredAt: Date };
+};
+
+/** Finds the event that started the batch's current stage. */
+export function currentStageStart(events: (DayEvent & { id: string })[]): StageStart | undefined {
+  const stageEvents = events.filter((e) => stageAfter(e.type));
+  const stage = stageEvents.length > 0 && stageAfter(stageEvents.at(-1)!.type);
+  if (!stage) return undefined;
+  const index = stageEvents.findLastIndex((e) => stageAfter(e.type) !== stage) + 1;
+  const pick = (e?: DayEvent) => e && { type: e.type, occurredAt: e.occurredAt };
+  return {
+    eventId: stageEvents[index].id,
+    type: stageEvents[index].type,
+    previous: pick(stageEvents[index - 1]),
+    next: pick(stageEvents[index + 1]),
+  };
+}
+
+/**
+ * True if the event would still start the current stage with its date changed to `day`
+ * (YYYY-MM-DD). Follows how fixEventDate places it: in grow order among that day's stages.
+ */
+export function stillStartsStage(
+  { type, previous, next }: StageStart,
+  day: string,
+  timeZone: string,
+): boolean {
+  if (next && day > dayIn(timeZone, next.occurredAt)) return false;
+  // Nothing can go before the batch's start: it's refused, or a guessed start moves back.
+  if (!previous || !isStep(previous.type)) return true;
+  const previousDay = dayIn(timeZone, previous.occurredAt);
+  if (day !== previousDay) return day > previousDay;
+  return !(isStep(type) && isLaterStep(previous.type, type));
+}
+
+/** Which week a day number is in. Days 1 to 7 are week 1, so days 22 to 28 are week 4. */
+export function weekNumber(day: number): number {
+  return Math.floor((day - 1) / 7) + 1;
 }
 
 /** True if the date the batch's current stage started is a guess, so its day number is too. */

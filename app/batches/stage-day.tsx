@@ -1,7 +1,7 @@
 "use client";
 
 import type { Stage } from "./batch-status";
-import { dayNumber } from "./day-counter";
+import { dayNumber, hasDayCount } from "./day-counter";
 import { EstimatedTag } from "./estimated-tag";
 import { deviceTimeZone, useToday } from "./use-today";
 
@@ -20,9 +20,7 @@ export function StageDay({
   const today = useToday();
 
   if (!stage) return <span>No stage yet</span>;
-  // Dried and Archived are where a batch ends up, not stages to count days in.
-  const hasDays = stage !== "Dried" && stage !== "Archived";
-  if (!hasDays || !startedAt || !today) return <span>{stage}</span>;
+  if (!hasDayCount(stage) || !startedAt || !today) return <span>{stage}</span>;
   return (
     <span>
       {stage} day {dayNumber(startedAt, { today, timeZone: deviceTimeZone() })}

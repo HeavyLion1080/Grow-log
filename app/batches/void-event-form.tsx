@@ -4,6 +4,7 @@ import { startTransition, useActionState, useState } from "react";
 import type { EventType } from "@/db/event-types";
 import { fixEventDate, voidEvent, type FixDateState } from "./actions";
 import { isStart } from "./batch-status";
+import { stillStartsStage, type StageStart } from "./day-counter";
 import { EstimatedTag } from "./estimated-tag";
 import { StepDateField } from "./existing-fields";
 import { moveSavedOnStage } from "./existing-steps";
@@ -50,6 +51,8 @@ export type VoidChoice = {
 type Props = {
   batchId: string;
   events: VoidChoice[];
+  /** The event that started the current stage. Left out if the list shows no day count for it. */
+  stageStart?: StageStart;
   /** The batch was split, so it can't take new events. */
   isSplit?: boolean;
   /** Label of the batch this one was split from, where its earlier events are. */
@@ -77,6 +80,7 @@ export function VoidEvent(props: Props) {
 function VoidForm({
   batchId,
   events,
+  stageStart,
   isSplit = false,
   splitFrom,
   onClose,
@@ -193,6 +197,13 @@ function VoidForm({
           field="right"
           label="Right date"
           startsAs={picked?.isEstimated ? "ago" : "date"}
+          startsStage={(day) =>
+            stageStart &&
+            picked?.id === stageStart.eventId &&
+            stillStartsStage(stageStart, day, deviceTimeZone())
+              ? picked.type
+              : undefined
+          }
         />
       )}
 

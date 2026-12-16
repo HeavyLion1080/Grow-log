@@ -1,22 +1,31 @@
 import { useState } from "react";
+import type { EventType } from "@/db/event-types";
 import { ORIGIN_LABELS, ORIGINS, type Origin } from "@/db/origins";
+import { stageAfter } from "./batch-status";
 import {
   MAX_DAYS_AGO,
+  MAX_WEEKS_AGO,
   originOfStage,
+  readNumber,
   type CurrentStage,
   type StepDate,
 } from "./existing-steps";
-import { useToday } from "./use-today";
+import { guessPreview } from "./guess-preview";
+import { deviceTimeZone, useToday } from "./use-today";
 
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
-/** Asks for one step's date: the day, about how many days ago, or unknown if that's allowed. */
+/**
+ * Asks for one step's date: the day, about how many days or weeks ago, or unknown if that's allowed.
+ * Shows what a guess comes out to.
+ */
 export function StepDateField({
   field,
   label,
   unknownLabel,
   startsAs = "date",
+  startsStage,
 }: {
   /** Names the inputs, for readStepDate. */
   field: string;
@@ -25,11 +34,25 @@ export function StepDateField({
   unknownLabel?: string;
   /** The choice that's picked at first. */
   startsAs?: StepDate["kind"];
+  /** The event this date is for, if it starts the batch's current stage on that day. */
+  startsStage?: (day: string) => EventType | undefined;
 }) {
   const [picked, setPicked] = useState<StepDate["kind"]>(startsAs);
+  const [amount, setAmount] = useState("");
   const today = useToday();
   // A date can become needed when the stage changes.
   const kind = picked === "unknown" && !unknownLabel ? "date" : picked;
+  const typed = readNumber(amount);
+  const guess: StepDate | undefined =
+    kind === "ago"
+      ? { kind, days: typed }
+      : kind === "weeks"
+        ? { kind, weeks: typed }
+        : undefined;
+  const preview =
+    guess && guessPreview(guess, { today, timeZone: deviceTimeZone() }, startsStage);
+  const startedStage = startsStage?.(today);
+  const isFlower = startedStage && stageAfter(startedStage) === "Flower";
 
   return (
     <fieldset>
@@ -39,11 +62,16 @@ export function StepDateField({
           name={`${field}Kind`}
           aria-label={`${label}: how well you know it`}
           value={kind}
-          onChange={(e) => setPicked(e.target.value as StepDate["kind"])}
+          onChange={(e) => {
+            setPicked(e.target.value as StepDate["kind"]);
+            // So 20 days can't turn into 20 weeks.
+            setAmount("");
+          }}
           className={inputClass}
         >
           <option value="date">On this date</option>
           <option value="ago">About this many days ago</option>
+          <option value="weeks">About this many weeks ago</option>
           {unknownLabel && <option value="unknown">{unknownLabel}</option>}
         </select>
         {kind === "date" && (
@@ -56,20 +84,28 @@ export function StepDateField({
             className={inputClass}
           />
         )}
-        {kind === "ago" && (
+        {guess && (
           <input
-            name={`${field}Ago`}
+            name={kind === "weeks" ? `${field}Weeks` : `${field}Ago`}
             type="number"
-            aria-label={`${label}, days ago`}
+            aria-label={`${label}, ${kind === "weeks" ? "weeks" : "days"} ago`}
             min={0}
-            max={MAX_DAYS_AGO}
+            max={kind === "weeks" ? MAX_WEEKS_AGO : MAX_DAYS_AGO}
             step={1}
             required
-            placeholder="20"
+            placeholder={kind === "weeks" ? "3" : "20"}
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
             className={`${inputClass} w-24`}
           />
         )}
       </div>
+      {kind === "weeks" && isFlower && (
+        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+          In week 4 now? That&apos;s about 3 weeks ago.
+        </p>
+      )}
+      {preview && <p className="mt-1 text-sm">{preview}</p>}
     </fieldset>
   );
 }
@@ -145,6 +181,7 @@ export function ExistingFields({
             field="start"
             label={origin === "seed" ? "Date sown" : "Date cloned"}
             unknownLabel={isPastStart ? "Don't know" : undefined}
+            startsStage={isPastStart ? undefined : () => (origin === "seed" ? "sown" : "cloned")}
           />
           {origin === "clone" && (
             <StepDateField
@@ -159,6 +196,7 @@ export function ExistingFields({
               field="to_veg"
               label="Date it went to veg"
               unknownLabel={stage === "Flower" ? "Don't know" : undefined}
+              startsStage={stage === "Veg" ? () => "to_veg" : undefined}
             />
           )}
           {stage === "Flower" && (
@@ -166,6 +204,7 @@ export function ExistingFields({
               // Starts over if the strain changes to the other kind, since it's another date.
               key={isAutoflower ? "flowering" : "flip"}
               field="flower"
+              startsStage={() => (isAutoflower ? "flowering" : "flipped")}
               label={
                 isAutoflower
                   ? "Date it started flowering (most plants showing first pistils)"

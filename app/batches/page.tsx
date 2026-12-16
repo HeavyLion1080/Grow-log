@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { batches, events, phenos, rooms, strains, zones } from "@/db/schema";
 import { BatchForm, type RoomOption } from "./batch-form";
 import { activeEvents, batchStatus, carriedOver, dateFixBlocker, voidBlocker } from "./batch-status";
-import { isStageStartEstimated, stageStartedAt } from "./day-counter";
+import { currentStageStart, isStageStartEstimated, stageStartedAt } from "./day-counter";
 import { AddExistingBatch } from "./existing-batch";
 import { LogEvent } from "./log-event-form";
 import { MoveBatch } from "./move-form";
@@ -171,6 +171,7 @@ async function BatchList() {
       ...b,
       ...batchStatus(b.startingPlantCount, history),
       stageStartedAt: stageStartedAt(history),
+      stageStart: currentStageStart(history),
       isStageStartEstimated: isStageStartEstimated(history),
       isClone: history.some((e) => e.type === "cloned"),
       splitFrom: originalOf(b)?.label,
@@ -254,7 +255,12 @@ async function BatchList() {
                     rooms={roomOptions}
                   />
                 )}
-                <VoidEvent batchId={b.id} events={b.voidChoices} splitFrom={b.splitFrom} />
+                <VoidEvent
+                  batchId={b.id}
+                  events={b.voidChoices}
+                  stageStart={b.stageStart}
+                  splitFrom={b.splitFrom}
+                />
               </div>
             </li>
           ))}
