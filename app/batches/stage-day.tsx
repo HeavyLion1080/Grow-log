@@ -1,11 +1,11 @@
 "use client";
 
 import type { Stage } from "./batch-status";
-import { dayNumber, hasDayCount } from "./day-counter";
+import { ageLabel, dayNumber, hasDayCount, stageDayLabel } from "./day-counter";
 import { EstimatedTag } from "./estimated-tag";
 import { deviceTimeZone, useToday } from "./use-today";
 
-/** A batch's stage and what day of it today is, e.g. "Flower day 21". */
+/** A batch's stage and what day of it today is, e.g. "Flower day 22 (week 4)". */
 export function StageDay({
   stage,
   startedAt,
@@ -23,8 +23,22 @@ export function StageDay({
   if (!hasDayCount(stage) || !startedAt || !today) return <span>{stage}</span>;
   return (
     <span>
-      {stage} day {dayNumber(startedAt, { today, timeZone: deviceTimeZone() })}
+      {stageDayLabel(stage, dayNumber(startedAt, { today, timeZone: deviceTimeZone() }))}
       {isEstimated && <EstimatedTag />}
     </span>
+  );
+}
+
+/** An autoflower's total age, e.g. "Day 60 since sown (week 9)". */
+export function AutoflowerAge({ sownAt, isEstimated }: { sownAt: Date; isEstimated: boolean }) {
+  // Empty on the server, like in StageDay.
+  const today = useToday();
+
+  if (!today) return null;
+  return (
+    <p className="text-sm text-zinc-600 dark:text-zinc-400">
+      {ageLabel(dayNumber(sownAt, { today, timeZone: deviceTimeZone() }))}
+      {isEstimated && <EstimatedTag />}
+    </p>
   );
 }

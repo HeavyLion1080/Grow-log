@@ -6,14 +6,14 @@ import { db } from "@/db";
 import { batches, events, phenos, rooms, strains, zones } from "@/db/schema";
 import { BatchForm, type RoomOption } from "./batch-form";
 import { activeEvents, batchStatus, carriedOver, dateFixBlocker, voidBlocker } from "./batch-status";
-import { currentStageStart, isStageStartEstimated, stageStartedAt } from "./day-counter";
+import { ageStart, currentStageStart, isStageStartEstimated, stageStartedAt } from "./day-counter";
 import { AddExistingBatch } from "./existing-batch";
 import { LogEvent } from "./log-event-form";
 import { MoveBatch } from "./move-form";
 import { MoveSeveral } from "./move-several-form";
 import { PopSeeds } from "./pop-seeds-form";
 import { SplitBatch } from "./split-form";
-import { StageDay } from "./stage-day";
+import { AutoflowerAge, StageDay } from "./stage-day";
 import { Unarchive } from "./unarchive-button";
 import { UndoSplit } from "./undo-split-button";
 import { VoidEvent } from "./void-event-form";
@@ -173,6 +173,7 @@ async function BatchList() {
       stageStartedAt: stageStartedAt(history),
       stageStart: currentStageStart(history),
       isStageStartEstimated: isStageStartEstimated(history),
+      sown: b.isAutoflower ? ageStart(history) : undefined,
       isClone: history.some((e) => e.type === "cloned"),
       splitFrom: originalOf(b)?.label,
       splitInto: split && counted.filter((other) => other.splitEventId === split.id),
@@ -232,6 +233,9 @@ async function BatchList() {
                 {b.isRooted && <span className={tagClass}>Rooted</span>}
                 {b.isMother && <span className={tagClass}>Mother</span>}
               </div>
+              {b.sown && (
+                <AutoflowerAge sownAt={b.sown.occurredAt} isEstimated={b.sown.isEstimated} />
+              )}
               <p className="text-sm text-zinc-600 dark:text-zinc-400">
                 {b.plantCount} {b.plantCount === 1 ? "plant" : "plants"} ·{" "}
                 {(b.zoneId && zoneNames.get(b.zoneId)) ?? "No zone yet"}

@@ -2,11 +2,14 @@ import { describe, expect, test } from "vitest";
 import type { EventType } from "@/db/event-types";
 import { activeEvents, carriedOver } from "./batch-status";
 import {
+  ageLabel,
+  ageStart,
   dayNumber,
   daysInStage,
   daysSinceStart,
   daysToRoot,
   isStageStartEstimated,
+  stageDayLabel,
   stageStartedAt,
   type DayEvent,
 } from "./day-counter";
@@ -193,5 +196,60 @@ describe("isStageStartEstimated", () => {
     expect(isStageStartEstimated([...clone.slice(0, -1), guessed])).toBe(true);
     expect(isStageStartEstimated([...clone.slice(0, -1), guessed, event("harvested", "2027-03-01")])).toBe(false);
     expect(isStageStartEstimated(clone)).toBe(false);
+  });
+});
+
+describe("stageDayLabel", () => {
+  test.each([
+    [1, 1],
+    [7, 1],
+    [8, 2],
+    [21, 3],
+    [22, 4],
+    [28, 4],
+    [29, 5],
+  ])("day %i of veg and flower is in week %i", (day, week) => {
+    expect(stageDayLabel("Veg", day)).toBe(`Veg day ${day} (week ${week})`);
+    expect(stageDayLabel("Flower", day)).toBe(`Flower day ${day} (week ${week})`);
+  });
+
+  test("other stages only show the day, or nothing if days aren't counted", () => {
+    expect(stageDayLabel("Seedling", 22)).toBe("Seedling day 22");
+    expect(stageDayLabel("Clone", 10)).toBe("Clone day 10");
+    expect(stageDayLabel("Drying", 9)).toBe("Drying day 9");
+    expect(stageDayLabel("Dried", 9)).toBe("Dried");
+    expect(stageDayLabel("Archived", 9)).toBe("Archived");
+  });
+});
+
+describe("an autoflower's age", () => {
+  const noted = (type: EventType, when: string, notes: string | null = null) => ({
+    ...event(type, when),
+    notes,
+    isEstimated: notes !== null,
+  });
+  const sown = noted("sown", "2026-11-01");
+  const veg = noted("to_veg", "2026-11-15");
+  const flowering = noted("flowering", "2026-12-01");
+
+  test("counts from the day it was sown, with its week", () => {
+    expect(ageLabel(dayNumber(sown.occurredAt, on("2026-12-30")))).toBe("Day 60 since sown (week 9)");
+  });
+
+  test("shows from seedling until harvest", () => {
+    expect(ageStart([sown])).toBe(sown);
+    expect(ageStart([sown, veg, flowering])).toBe(sown);
+    expect(ageStart([sown, veg, flowering, noted("harvested", "2027-01-15")])).toBeUndefined();
+  });
+
+  test("carries on after a split", () => {
+    expect(ageStart(carriedOver([sown, veg, noted("split", "2026-11-20")]))).toBe(sown);
+  });
+
+  test("a guessed sown date counts, but not an unknown one or a clone", () => {
+    const guessed = noted("sown", "2026-11-01", "Estimated as 5 weeks before 2026-12-06.");
+    expect(ageStart([guessed, veg])).toBe(guessed);
+    expect(ageStart([noted("sown", "2026-11-15", "Start date unknown."), veg])).toBeUndefined();
+    expect(ageStart([noted("cloned", "2026-11-01"), veg])).toBeUndefined();
   });
 });

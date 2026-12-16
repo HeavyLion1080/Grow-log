@@ -45,6 +45,13 @@ describe("guessPreview", () => {
     );
   });
 
+  test("no week for stages counted in days", () => {
+    const date = { kind: "ago", days: 9 } as const;
+    expect(guessPreview(date, clock, () => "sown")).toBe("About Dec 6, seedling day 10");
+    expect(guessPreview(date, clock, () => "cloned")).toBe("About Dec 6, clone day 10");
+    expect(guessPreview(date, clock, () => "harvested")).toBe("About Dec 6, drying day 10");
+  });
+
   test("only the date for other steps and for dried batches, with the year if it's another one", () => {
     expect(guessPreview({ kind: "weeks", weeks: 3 }, clock)).toBe("About Nov 24");
     expect(guessPreview({ kind: "ago", days: 7 }, clock, () => "dry_done")).toBe("About Dec 8");

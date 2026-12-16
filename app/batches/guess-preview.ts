@@ -1,6 +1,6 @@
 import type { EventType } from "@/db/event-types";
 import { stageAfter } from "./batch-status";
-import { dayNumber, hasDayCount, weekNumber, type Clock } from "./day-counter";
+import { dayNumber, hasDayCount, stageDayLabel, type Clock } from "./day-counter";
 import { knownDate, type StepDate } from "./existing-steps";
 
 // Which day flower is counted from, since growers don't all use the same one.
@@ -39,5 +39,5 @@ export function guessPreview(
   if (!stage || !hasDayCount(stage)) return about;
   const day = dayNumber(known.pickedAt, clock);
   const from = COUNTED_FROM[type];
-  return `${about}, ${stage.toLowerCase()} day ${day} (week ${weekNumber(day)})${from ? `, counted from ${from}` : ""}`;
+  return `${about}, ${stageDayLabel(stage, day).toLowerCase()}${from ? `, counted from ${from}` : ""}`;
 }
