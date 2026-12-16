@@ -1,26 +1,38 @@
 import { describe, expect, test } from "vitest";
 import type { EventType } from "@/db/event-types";
-import { activeEvents, carriedOver } from "./batch-status";
+import { activeEvents, carriedOver, type Stage } from "./batch-status";
 import {
   ageLabel,
   ageStart,
   dayNumber,
-  daysInStage,
-  daysSinceStart,
   daysToRoot,
   isStageStartEstimated,
   stageDayLabel,
   stageStartedAt,
-  type DayEvent,
+  type Clock,
+  type NotedEvent,
 } from "./day-counter";
+import { stageLengths, totalDays } from "./stage-lengths";
 
 const timeZone = "America/New_York";
 const on = (today: string) => ({ today, timeZone });
 
+/** Days in the latest time a batch was in a stage, like its page shows. */
+const stageDays = (events: NotedEvent[], stage: Stage, clock: Clock) =>
+  stageLengths(events, clock).findLast((l) => l.stages[0] === stage)?.days;
+
 /** An event at a full time, or on a past day, which the app saves as noon UTC. */
-function event(type: EventType, when: string): DayEvent {
-  return { type, occurredAt: new Date(when.includes("T") ? when : `${when}T12:00:00Z`) };
+function event(type: EventType, when: string): NotedEvent {
+  const occurredAt = new Date(when.includes("T") ? when : `${when}T12:00:00Z`);
+  return { type, occurredAt, notes: null };
 }
+
+/** An event whose date was guessed as `notes` says, or exact without them. */
+const noted = (type: EventType, when: string, notes: string | null = null) => ({
+  ...event(type, when),
+  notes,
+  isEstimated: notes !== null,
+});
 
 const clone = [
   event("cloned", "2026-11-01"),
@@ -30,42 +42,42 @@ const clone = [
   event("flipped", "2026-12-29"),
 ];
 
-describe("daysInStage", () => {
+describe("days in a stage", () => {
   test("the day a stage starts is day 1", () => {
-    expect(daysInStage(clone, "Flower", on("2026-12-29"))).toBe(1);
+    expect(stageDays(clone, "Flower", on("2026-12-29"))).toBe(1);
   });
 
   test("flipped 20 days ago is flower day 21", () => {
-    expect(daysInStage(clone, "Flower", on("2027-01-18"))).toBe(21);
+    expect(stageDays(clone, "Flower", on("2027-01-18"))).toBe(21);
   });
 
   test("the day the next stage starts isn't counted in the finished one", () => {
-    expect(daysInStage(clone, "Veg", on("2027-01-18"))).toBe(28);
-    expect(daysInStage(clone.slice(0, -1), "Veg", on("2026-12-28"))).toBe(28);
+    expect(stageDays(clone, "Veg", on("2027-01-18"))).toBe(28);
+    expect(stageDays(clone.slice(0, -1), "Veg", on("2026-12-28"))).toBe(28);
   });
 
   test("a finished stage stops counting", () => {
     const harvested = [...clone, event("harvested", "2027-03-01")];
-    expect(daysInStage(harvested, "Flower", on("2027-03-05"))).toBe(62);
-    expect(daysInStage(harvested, "Flower", on("2027-06-05"))).toBe(62);
-    expect(daysInStage(harvested, "Drying", on("2027-03-05"))).toBe(5);
+    expect(stageDays(harvested, "Flower", on("2027-03-05"))).toBe(62);
+    expect(stageDays(harvested, "Flower", on("2027-06-05"))).toBe(62);
+    expect(stageDays(harvested, "Drying", on("2027-03-05"))).toBe(5);
   });
 
   test("a stage that was never logged has no days", () => {
     const skippedVeg = [event("cloned", "2026-11-01"), event("flipped", "2026-12-01")];
-    expect(daysInStage(skippedVeg, "Veg", on("2026-12-05"))).toBeUndefined();
-    expect(daysInStage([], "Veg", on("2026-12-05"))).toBeUndefined();
+    expect(stageDays(skippedVeg, "Veg", on("2026-12-05"))).toBeUndefined();
+    expect(stageDays([], "Veg", on("2026-12-05"))).toBeUndefined();
   });
 
   test("a stage logged twice counts from the first time", () => {
     const flippedTwice = [...clone, event("flipped", "2027-01-05")];
-    expect(daysInStage(flippedTwice, "Flower", on("2027-01-18"))).toBe(21);
+    expect(stageDays(flippedTwice, "Flower", on("2027-01-18"))).toBe(21);
   });
 
   test("going back to veg after flower starts veg again at day 1", () => {
     const revegged = [...clone, event("to_veg", "2027-01-10")];
-    expect(daysInStage(revegged, "Veg", on("2027-01-10"))).toBe(1);
-    expect(daysInStage(revegged, "Flower", on("2027-01-10"))).toBe(12);
+    expect(stageDays(revegged, "Veg", on("2027-01-10"))).toBe(1);
+    expect(stageDays(revegged, "Flower", on("2027-01-10"))).toBe(12);
   });
 
   test("events that don't change the stage don't affect the count", () => {
@@ -75,7 +87,7 @@ describe("daysInStage", () => {
       event("loss", "2027-01-03"),
       event("note", "2027-01-04"),
     ];
-    expect(daysInStage(busy, "Flower", on("2027-01-18"))).toBe(21);
+    expect(stageDays(busy, "Flower", on("2027-01-18"))).toBe(21);
   });
 });
 
@@ -92,18 +104,18 @@ describe("daysToRoot", () => {
   });
 });
 
-describe("daysSinceStart", () => {
+describe("days since the start", () => {
   test("the day it was cloned or sown is day 1", () => {
-    expect(daysSinceStart(clone, on("2026-11-01"))).toBe(1);
-    expect(daysSinceStart([event("sown", "2026-11-01")], on("2026-11-30"))).toBe(30);
+    expect(totalDays(clone, on("2026-11-01"))?.days).toBe(1);
+    expect(totalDays([event("sown", "2026-11-01")], on("2026-11-30"))?.days).toBe(30);
   });
 
   test("keeps counting through every stage", () => {
-    expect(daysSinceStart(clone, on("2027-01-18"))).toBe(79);
+    expect(totalDays(clone, on("2027-01-18"))?.days).toBe(79);
   });
 
   test("is undefined without a start", () => {
-    expect(daysSinceStart([], on("2026-11-01"))).toBeUndefined();
+    expect(totalDays([], on("2026-11-01"))?.days).toBeUndefined();
   });
 });
 
@@ -128,7 +140,7 @@ describe("calendar days", () => {
 });
 
 describe("voids and splits", () => {
-  const stored = (id: string, e: DayEvent, voidsEventId: string | null = null) => ({
+  const stored = (id: string, e: NotedEvent, voidsEventId: string | null = null) => ({
     ...e,
     id,
     voidsEventId,
@@ -141,8 +153,8 @@ describe("voids and splits", () => {
       stored("c", event("flipped", "2026-12-10")),
       stored("d", event("voided", "2026-12-11"), "c"),
     ]);
-    expect(daysInStage(events, "Flower", on("2026-12-12"))).toBeUndefined();
-    expect(daysInStage(events, "Veg", on("2026-12-12"))).toBe(12);
+    expect(stageDays(events, "Flower", on("2026-12-12"))).toBeUndefined();
+    expect(stageDays(events, "Veg", on("2026-12-12"))).toBe(12);
     expect(stageStartedAt(events)).toEqual(new Date("2026-12-01T12:00:00Z"));
   });
 
@@ -151,9 +163,9 @@ describe("voids and splits", () => {
       ...carriedOver([...clone, event("split", "2027-01-05")]),
       event("moved", "2027-01-05"),
     ];
-    expect(daysInStage(history, "Flower", on("2027-01-18"))).toBe(21);
+    expect(stageDays(history, "Flower", on("2027-01-18"))).toBe(21);
     expect(daysToRoot(history, timeZone)).toBe(10);
-    expect(daysSinceStart(history, on("2027-01-18"))).toBe(79);
+    expect(totalDays(history, on("2027-01-18"))?.days).toBe(79);
   });
 });
 
@@ -165,19 +177,19 @@ describe("autoflowers", () => {
   ];
 
   test("the day it started flowering is flower day 1 and ends veg", () => {
-    expect(daysInStage(auto, "Flower", on("2026-12-01"))).toBe(1);
-    expect(daysInStage(auto, "Flower", on("2026-12-21"))).toBe(21);
-    expect(daysInStage(auto, "Veg", on("2026-12-21"))).toBe(16);
+    expect(stageDays(auto, "Flower", on("2026-12-01"))).toBe(1);
+    expect(stageDays(auto, "Flower", on("2026-12-21"))).toBe(21);
+    expect(stageDays(auto, "Veg", on("2026-12-21"))).toBe(16);
   });
 
   test("a split carries it over, and voiding it goes back to veg", () => {
     const split = carriedOver([...auto, event("split", "2026-12-10")]);
-    expect(daysInStage(split, "Flower", on("2026-12-21"))).toBe(21);
+    expect(stageDays(split, "Flower", on("2026-12-21"))).toBe(21);
 
     const stored = auto.map((e) => ({ ...e, id: e.type, voidsEventId: null as string | null }));
     const voided = { ...event("voided", "2026-12-12"), id: "void", voidsEventId: "flowering" };
     const active = activeEvents([...stored, voided]);
-    expect(daysInStage(active, "Flower", on("2026-12-21"))).toBeUndefined();
+    expect(stageDays(active, "Flower", on("2026-12-21"))).toBeUndefined();
     expect(stageStartedAt(active)).toEqual(auto[1].occurredAt);
   });
 });
@@ -186,6 +198,27 @@ describe("stageStartedAt", () => {
   test("is when the current stage started", () => {
     expect(stageStartedAt(clone)).toEqual(new Date("2026-12-29T12:00:00Z"));
     expect(stageStartedAt([])).toBeUndefined();
+  });
+
+  test("is undefined in the first stage if the start date is unknown", () => {
+    const unknown = noted("cloned", "2026-11-26", "Start date unknown.");
+    const withNotes = noted("cloned", "2026-11-26", "From a friend\nStart date unknown.");
+    const veg = event("to_veg", "2026-12-06");
+    expect(stageStartedAt([unknown, event("rooted", "2026-11-28")])).toBeUndefined();
+    expect(stageStartedAt([withNotes])).toBeUndefined();
+    expect(stageStartedAt([noted("sown", "2026-11-26", "Start date unknown.")])).toBeUndefined();
+    expect(stageStartedAt(carriedOver([unknown, event("split", "2026-12-01")]))).toBeUndefined();
+    expect(stageStartedAt([unknown, veg])).toEqual(veg.occurredAt);
+  });
+
+  test("counts from a guessed start, also one that moved back", () => {
+    for (const guess of [
+      "Estimated as 20 days before 2026-12-16.",
+      "Guess moved back to fit an earlier event.",
+    ]) {
+      const guessed = noted("cloned", "2026-11-26", guess);
+      expect(stageStartedAt([guessed])).toEqual(guessed.occurredAt);
+    }
   });
 });
 
@@ -223,11 +256,6 @@ describe("stageDayLabel", () => {
 });
 
 describe("an autoflower's age", () => {
-  const noted = (type: EventType, when: string, notes: string | null = null) => ({
-    ...event(type, when),
-    notes,
-    isEstimated: notes !== null,
-  });
   const sown = noted("sown", "2026-11-01");
   const veg = noted("to_veg", "2026-11-15");
   const flowering = noted("flowering", "2026-12-01");

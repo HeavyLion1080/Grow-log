@@ -118,7 +118,7 @@ async function BatchList() {
                 </Link>
                 <span className="text-sm text-zinc-500">{b.label}</span>
               </div>
-              <div className="flex items-center gap-2 text-sm">
+              <div className="flex flex-wrap items-center gap-x-2 text-sm">
                 <StageDay
                   stage={b.stage}
                   startedAt={b.stageStartedAt}

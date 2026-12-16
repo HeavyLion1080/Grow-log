@@ -5,7 +5,10 @@ import { ageLabel, dayNumber, hasDayCount, stageDayLabel } from "./day-counter";
 import { EstimatedTag } from "./estimated-tag";
 import { deviceTimeZone, useToday } from "./use-today";
 
-/** A batch's stage and what day of it today is, e.g. "Flower day 22 (week 4)". */
+/**
+ * A batch's stage and what day of it today is, e.g. "Flower day 22 (week 4)". Without `startedAt`
+ * its start date is unknown, so it says that instead of a day.
+ */
 export function StageDay({
   stage,
   startedAt,
@@ -20,7 +23,9 @@ export function StageDay({
   const today = useToday();
 
   if (!stage) return <span>No stage yet</span>;
-  if (!hasDayCount(stage) || !startedAt || !today) return <span>{stage}</span>;
+  if (!hasDayCount(stage)) return <span>{stage}</span>;
+  if (!startedAt) return <span>{stage} (start date unknown)</span>;
+  if (!today) return <span>{stage}</span>;
   return (
     <span>
       {stageDayLabel(stage, dayNumber(startedAt, { today, timeZone: deviceTimeZone() }))}

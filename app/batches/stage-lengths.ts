@@ -4,17 +4,17 @@ import {
   daysBetween,
   daysToRoot,
   hasDayCount,
+  isUnknownStart,
   stagePeriods,
   type Clock,
   type DayEvent,
+  type NotedEvent,
 } from "./day-counter";
 import { dayIn } from "./event-time";
-import { isStartUnknown } from "./existing-steps";
 
 // The day counts on a batch's own page. Like in day-counter.ts, every function takes the batch's
 // events oldest first, without voided ones, and with its history from before a split. A batch that
 // was split keeps its own "split" event, since that's where its days stop.
-type NotedEvent = DayEvent & { notes: string | null };
 
 /** A number of days, or why there isn't one. */
 type Days = {
@@ -51,13 +51,9 @@ function skippedStages(from: Stage, to: Stage | undefined): Stage[] {
   return LATER_STAGES.filter((s) => ORDER[s]! > start && ORDER[s]! < end);
 }
 
-const isUnknown = (event: NotedEvent) =>
-  isStart(event.type) &&
-  isStartUnknown({ notes: event.notes, isEstimated: event.isEstimated ?? false });
-
 /** Days from one event up to another, or today's day number if there's no end yet. */
 function daysFrom(start: NotedEvent, end: DayEvent | undefined, clock: Clock): Days {
-  if (isUnknown(start)) return { isEstimated: end?.isEstimated ?? false };
+  if (isUnknownStart(start)) return { isEstimated: end?.isEstimated ?? false };
   const isEstimated = Boolean(start.isEstimated || end?.isEstimated);
   const days = end
     ? daysBetween(dayIn(clock.timeZone, start.occurredAt), dayIn(clock.timeZone, end.occurredAt))
@@ -111,7 +107,7 @@ export function rooting(events: NotedEvent[], timeZone: string): Rooting | undef
   if (rooted) {
     return {
       status: "rooted",
-      days: isUnknown(cloned) ? undefined : daysToRoot(events, timeZone),
+      days: isUnknownStart(cloned) ? undefined : daysToRoot(events, timeZone),
       isEstimated: Boolean(cloned.isEstimated || rooted.isEstimated),
     };
   }

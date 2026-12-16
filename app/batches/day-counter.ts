@@ -1,5 +1,5 @@
 import type { EventType } from "@/db/event-types";
-import { stageAfter, type Stage } from "./batch-status";
+import { isStart, stageAfter, type Stage } from "./batch-status";
 import { dayIn } from "./event-time";
 import { isStartUnknown } from "./existing-steps";
 import { isLaterStep, isStep } from "./stage-order";
@@ -7,6 +7,14 @@ import { isLaterStep, isStep } from "./stage-order";
 // Every function here takes a batch's events the way batchStatus does: oldest first, voided ones
 // dropped by activeEvents, and for a batch made by a split, starting with the original's events.
 export type DayEvent = { type: EventType; occurredAt: Date; isEstimated?: boolean };
+
+/** Needed where an unknown start matters, since only its notes say that it's unknown. */
+export type NotedEvent = DayEvent & { notes: string | null };
+
+/** True if this event started the batch on a date that only stands in for an unknown one. */
+export function isUnknownStart({ type, notes, isEstimated = false }: NotedEvent): boolean {
+  return isStart(type) && isStartUnknown({ notes, isEstimated });
+}
 
 /** Which day it is for the grower. Days change at midnight on their device, not on the server. */
 export type Clock = { today: string; timeZone: string };
@@ -47,9 +55,13 @@ export function stagePeriods<T extends DayEvent>(events: T[]): StagePeriod<T>[] 
   return periods;
 }
 
-/** When the batch's current stage started. */
-export function stageStartedAt(events: DayEvent[]): Date | undefined {
-  return stagePeriods(events).at(-1)?.startedAt;
+/**
+ * When the batch's current stage started. Undefined if it has no stage yet, or if it's still in its
+ * first one and the start date is unknown, since a day number from the saved date would be wrong.
+ */
+export function stageStartedAt(events: NotedEvent[]): Date | undefined {
+  const current = stagePeriods(events).at(-1);
+  return current && !isUnknownStart(current.start) ? current.startedAt : undefined;
 }
 
 /**
@@ -126,16 +138,11 @@ export function ageLabel(day: number): string {
  * already its age, and once it's harvested. Also if it was grown from a clone, or if the grower
  * didn't know when it was sown, since the age would be wrong.
  */
-export function ageStart<T extends DayEvent & { notes: string | null }>(
-  events: T[],
-): T | undefined {
+export function ageStart<T extends NotedEvent>(events: T[]): T | undefined {
   const stage = stagePeriods(events).at(-1)?.stage;
   if (stage !== "Veg" && stage !== "Flower") return undefined;
   const sown = events.find((e) => e.type === "sown");
-  if (!sown || isStartUnknown({ notes: sown.notes, isEstimated: sown.isEstimated ?? false })) {
-    return undefined;
-  }
-  return sown;
+  return sown && !isUnknownStart(sown) ? sown : undefined;
 }
 
 /** True if the date the batch's current stage started is a guess, so its day number is too. */
@@ -148,12 +155,6 @@ export function dayNumber(startedAt: Date, { today, timeZone }: Clock): number {
   return daysBetween(dayIn(timeZone, startedAt), today) + 1;
 }
 
-/** Today's day number since the batch was sown or cloned. That day is day 1. */
-export function daysSinceStart(events: DayEvent[], clock: Clock): number | undefined {
-  const start = events.find((e) => e.type === "sown" || e.type === "cloned");
-  return start && dayNumber(start.occurredAt, clock);
-}
-
 /**
  * Days from cloned to rooted, or undefined for seed batches and clones that haven't rooted.
  * It's a length of time, so the first day isn't counted: cloned on the 1st, rooted on the 11th is 10.
@@ -163,19 +164,4 @@ export function daysToRoot(events: DayEvent[], timeZone: string): number | undef
   const rooted = events.find((e) => e.type === "rooted");
   if (!cloned || !rooted) return undefined;
   return daysBetween(dayIn(timeZone, cloned.occurredAt), dayIn(timeZone, rooted.occurredAt));
-}
-
-/**
- * Days in a stage, or undefined if the batch was never logged in it. While the batch is in the
- * stage, this is today's day number. Once it's over, the day the next stage started belongs to
- * that next stage, so no day counts twice. If the batch was in it more than once, the latest counts.
- */
-export function daysInStage(events: DayEvent[], stage: Stage, clock: Clock): number | undefined {
-  const period = stagePeriods(events).findLast((p) => p.stage === stage);
-  if (!period) return undefined;
-  if (!period.endedAt) return dayNumber(period.startedAt, clock);
-  return daysBetween(
-    dayIn(clock.timeZone, period.startedAt),
-    dayIn(clock.timeZone, period.endedAt),
-  );
 }
