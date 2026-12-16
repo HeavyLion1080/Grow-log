@@ -5,9 +5,11 @@ import type { EventType } from "@/db/event-types";
 import { fixEventDate, voidEvent, type FixDateState } from "./actions";
 import { isStart } from "./batch-status";
 import { EstimatedTag } from "./estimated-tag";
+import { StepDateField } from "./existing-fields";
+import { moveSavedOnStage } from "./existing-steps";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { formatDay, MovedStartNote } from "./moved-start-note";
-import { deviceTimeZone, useToday } from "./use-today";
+import { deviceTimeZone } from "./use-today";
 
 const initialState: FixDateState = {};
 const inputClass =
@@ -83,7 +85,9 @@ function VoidForm({
   const blockerOf = (e: VoidChoice) => (isDateFix ? e.dateFixBlocker : e.voidBlocker);
   // Nothing is picked if switching to "Didn't happen" blocked the event.
   const picked = events.find((e) => e.id === pickedId && !blockerOf(e));
-  const today = useToday();
+  // Listed newest first. Moves stay locked after a split.
+  const takesMove =
+    picked && !isSplit && moveSavedOnStage(events.toReversed(), picked, deviceTimeZone());
   const [state, save, pending] = useActionState(
     async (_prev: FixDateState, formData: FormData): Promise<FixDateState> => {
       const result: FixDateState = await (isDateFix ? fixEventDate(formData) : voidEvent(formData));
@@ -182,16 +186,13 @@ function VoidForm({
       </fieldset>
 
       {isDateFix && (
-        <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Right date</span>
-          <input
-            name="date"
-            type="date"
-            required
-            max={today || undefined}
-            className={`${inputClass} self-start`}
-          />
-        </label>
+        <StepDateField
+          // Starts over on a guess, so a guess isn't saved as an exact date by accident.
+          key={picked?.isEstimated ? "guess" : "exact"}
+          field="right"
+          label="Right date"
+          startsAs={picked?.isEstimated ? "ago" : "date"}
+        />
       )}
 
       <label className="flex flex-col gap-1">
@@ -203,7 +204,11 @@ function VoidForm({
         {isDateFix
           ? picked && isStart(picked.type)
             ? "The old event stays saved but no longer counts. The same event is logged on the right date, along with the batch's first move if that came right after it on the same day."
-            : "The old event stays saved but no longer counts. The same event is logged on the right date."
+            : `The old event stays saved but no longer counts. The same event is logged on the right date.${
+                takesMove
+                  ? " The batch's move has no date of its own, so it goes along, unless that would put it on the other side of another move."
+                  : ""
+              }`
           : isSplit
             ? "The event stays saved but no longer counts. This can't be undone. If it happened after the split, log it on the new batches."
             : "The event stays saved but no longer counts. This can't be undone, but you can log the event again."}

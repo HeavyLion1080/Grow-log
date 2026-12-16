@@ -5,7 +5,6 @@ import {
   originOfStage,
   type CurrentStage,
   type StepDate,
-  type StepField,
 } from "./existing-steps";
 import { useToday } from "./use-today";
 
@@ -13,19 +12,21 @@ const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
 /** Asks for one step's date: the day, about how many days ago, or unknown if that's allowed. */
-function StepDateField({
+export function StepDateField({
   field,
   label,
   unknownLabel,
-  startsUnknown = false,
+  startsAs = "date",
 }: {
-  field: StepField;
+  /** Names the inputs, for readStepDate. */
+  field: string;
   label: string;
   /** What to call not having a date. Left out if a date is needed. */
   unknownLabel?: string;
-  startsUnknown?: boolean;
+  /** The choice that's picked at first. */
+  startsAs?: StepDate["kind"];
 }) {
-  const [picked, setPicked] = useState<StepDate["kind"]>(startsUnknown ? "unknown" : "date");
+  const [picked, setPicked] = useState<StepDate["kind"]>(startsAs);
   const today = useToday();
   // A date can become needed when the stage changes.
   const kind = picked === "unknown" && !unknownLabel ? "date" : picked;
@@ -147,7 +148,7 @@ export function ExistingFields({
               field="rooted"
               label="Date rooted"
               unknownLabel={isPastStart ? "Don't know" : "Not rooted yet, or don't know"}
-              startsUnknown
+              startsAs="unknown"
             />
           )}
           {isPastStart && (
@@ -162,7 +163,7 @@ export function ExistingFields({
             field="zone"
             label="In this zone since"
             unknownLabel="Don't know"
-            startsUnknown
+            startsAs="unknown"
           />
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
             Guessed dates are tagged as estimated. A rooted or veg date you don&apos;t know is left
