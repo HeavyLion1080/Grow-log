@@ -6,6 +6,7 @@ import {
   daysInStage,
   daysSinceStart,
   daysToRoot,
+  isStageStartEstimated,
   stageStartedAt,
   type DayEvent,
 } from "./day-counter";
@@ -157,5 +158,15 @@ describe("stageStartedAt", () => {
   test("is when the current stage started", () => {
     expect(stageStartedAt(clone)).toEqual(new Date("2026-12-29T12:00:00Z"));
     expect(stageStartedAt([])).toBeUndefined();
+  });
+});
+
+describe("isStageStartEstimated", () => {
+  const guessed = { ...event("flipped", "2026-12-29"), isEstimated: true };
+
+  test("true only if the current stage's own start is a guess", () => {
+    expect(isStageStartEstimated([...clone.slice(0, -1), guessed])).toBe(true);
+    expect(isStageStartEstimated([...clone.slice(0, -1), guessed, event("harvested", "2027-03-01")])).toBe(false);
+    expect(isStageStartEstimated(clone)).toBe(false);
   });
 });

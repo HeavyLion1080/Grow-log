@@ -4,7 +4,9 @@ import { startTransition, useActionState, useState } from "react";
 import type { EventType } from "@/db/event-types";
 import { fixEventDate, voidEvent, type FixDateState } from "./actions";
 import { isStart } from "./batch-status";
+import { EstimatedTag } from "./estimated-tag";
 import { MAX_NOTES_LENGTH } from "./limits";
+import { formatDay, MovedStartNote } from "./moved-start-note";
 import { deviceTimeZone, useToday } from "./use-today";
 
 const initialState: FixDateState = {};
@@ -31,6 +33,8 @@ export type VoidChoice = {
   id: string;
   type: EventType;
   occurredAt: Date;
+  /** The date is a guess. */
+  isEstimated: boolean;
   zoneName?: string;
   lossCount: number | null;
   notes: string | null;
@@ -82,12 +86,25 @@ function VoidForm({
   const today = useToday();
   const [state, save, pending] = useActionState(
     async (_prev: FixDateState, formData: FormData): Promise<FixDateState> => {
-      const result = await (isDateFix ? fixEventDate(formData) : voidEvent(formData));
-      if (result.ok) onClose();
+      const result: FixDateState = await (isDateFix ? fixEventDate(formData) : voidEvent(formData));
+      // Stay open if the start moved back, to say so.
+      if (result.ok && !result.startMovedTo) onClose();
       return result;
     },
     initialState,
   );
+
+  if (state.ok && state.startMovedTo) {
+    return (
+      <div className="mt-3 flex w-full flex-col gap-2 text-sm">
+        <p className="text-green-700">Date changed.</p>
+        <MovedStartNote movedTo={state.startMovedTo} />
+        <button type="button" onClick={onClose} className="self-start underline">
+          Close
+        </button>
+      </div>
+    );
+  }
 
   return (
     <form
@@ -125,11 +142,8 @@ function VoidForm({
                 {event.lossCount !== null &&
                   ` of ${event.lossCount} ${event.lossCount === 1 ? "plant" : "plants"}`}
                 {" · "}
-                {event.occurredAt.toLocaleDateString("en-US", {
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                })}
+                {formatDay(event.occurredAt)}
+                {event.isEstimated && <EstimatedTag />}
                 {event.notes && (
                   <span className="block whitespace-pre-wrap text-zinc-500">{event.notes}</span>
                 )}
@@ -188,7 +202,7 @@ function VoidForm({
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
         {isDateFix
           ? picked && isStart(picked.type)
-            ? "The old event stays saved but no longer counts. The same event is logged on the right date, along with the batch's first move if it was on the same day."
+            ? "The old event stays saved but no longer counts. The same event is logged on the right date, along with the batch's first move if that came right after it on the same day."
             : "The old event stays saved but no longer counts. The same event is logged on the right date."
           : isSplit
             ? "The event stays saved but no longer counts. This can't be undone. If it happened after the split, log it on the new batches."

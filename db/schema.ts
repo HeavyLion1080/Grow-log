@@ -148,6 +148,8 @@ export const events = pgTable(
     type: eventType("type").notNull(),
     // When it happened in the grow. Can be backdated, so there is no default.
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    // True if occurredAt is the grower's guess, so days counted from it are guesses too.
+    isEstimated: boolean("is_estimated").notNull().default(false),
     batchId: uuid("batch_id")
       .notNull()
       .references(() => batches.id),

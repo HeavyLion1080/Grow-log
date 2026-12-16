@@ -6,7 +6,8 @@ import { db } from "@/db";
 import { batches, events, phenos, rooms, strains, zones } from "@/db/schema";
 import { BatchForm, type RoomOption } from "./batch-form";
 import { activeEvents, batchStatus, carriedOver, dateFixBlocker, voidBlocker } from "./batch-status";
-import { stageStartedAt } from "./day-counter";
+import { isStageStartEstimated, stageStartedAt } from "./day-counter";
+import { AddExistingBatch } from "./existing-batch";
 import { LogEvent } from "./log-event-form";
 import { MoveBatch } from "./move-form";
 import { MoveSeveral } from "./move-several-form";
@@ -91,6 +92,7 @@ async function NewBatch() {
   return (
     <div className="flex flex-col gap-4">
       {popSeeds}
+      <AddExistingBatch strains={strainOptions} rooms={roomOptions} />
       <BatchForm strains={strainOptions} rooms={roomOptions} />
     </div>
   );
@@ -125,6 +127,7 @@ async function BatchList() {
         lossCount: events.lossCount,
         voidsEventId: events.voidsEventId,
         occurredAt: events.occurredAt,
+        isEstimated: events.isEstimated,
         notes: events.notes,
       })
       .from(events)
@@ -165,6 +168,7 @@ async function BatchList() {
       ...b,
       ...batchStatus(b.startingPlantCount, history),
       stageStartedAt: stageStartedAt(history),
+      isStageStartEstimated: isStageStartEstimated(history),
       isClone: history.some((e) => e.type === "cloned"),
       splitFrom: originalOf(b)?.label,
       splitInto: split && counted.filter((other) => other.splitEventId === split.id),
@@ -176,6 +180,7 @@ async function BatchList() {
           id: e.id,
           type: e.type,
           occurredAt: e.occurredAt,
+          isEstimated: e.isEstimated,
           zoneName: e.type === "moved" && e.zoneId ? zoneNames.get(e.zoneId) : undefined,
           lossCount: e.lossCount,
           notes: e.notes,
@@ -215,7 +220,11 @@ async function BatchList() {
                 <span className="text-sm text-zinc-500">{b.label}</span>
               </div>
               <div className="flex items-center gap-2 text-sm">
-                <StageDay stage={b.stage} startedAt={b.stageStartedAt} />
+                <StageDay
+                  stage={b.stage}
+                  startedAt={b.stageStartedAt}
+                  isEstimated={b.isStageStartEstimated}
+                />
                 {b.isRooted && <span className={tagClass}>Rooted</span>}
                 {b.isMother && <span className={tagClass}>Mother</span>}
               </div>

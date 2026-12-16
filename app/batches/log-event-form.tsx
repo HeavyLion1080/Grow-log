@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useState } from "react";
 import { logEvent, type LogEventState } from "./actions";
 import { MAX_NOTES_LENGTH } from "./limits";
+import { MovedStartNote } from "./moved-start-note";
 import { STEPS, type Step } from "./stage-order";
 import { deviceTimeZone, useToday } from "./use-today";
 
@@ -83,20 +84,23 @@ function LogEventForm({
   const [state, save, pending] = useActionState(
     async (_prev: LogEventState, formData: FormData) => {
       const result = await logEvent(formData);
-      // Stay open if a later event still decides the stage, to say why it didn't change.
-      if (result.ok && !result.hasLaterStage) onClose();
+      // Stay open if a later event still decides the stage, to say why it didn't change, or if
+      // the start moved back, to say so.
+      if (result.ok && !result.hasLaterStage && !result.startMovedTo) onClose();
       return result;
     },
     initialState,
   );
 
-  if (state.ok && state.hasLaterStage) {
+  if (state.ok && (state.hasLaterStage || state.startMovedTo)) {
     return (
       <div className="mt-3 flex w-full flex-col gap-2 text-sm">
         <p className="text-green-700">
-          Event saved. The current stage didn&apos;t change because this batch has a later stage
-          event.
+          Event saved.
+          {state.hasLaterStage &&
+            " The current stage didn't change because this batch has a later stage event."}
         </p>
+        {state.startMovedTo && <MovedStartNote movedTo={state.startMovedTo} />}
         <button type="button" onClick={onClose} className="self-start underline">
           Close
         </button>

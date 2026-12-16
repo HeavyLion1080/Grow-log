@@ -4,10 +4,12 @@ import { startTransition, useActionState, useState } from "react";
 import { MAX_PHENOS_PER_ADD, phenoRange } from "../strains/pheno-range";
 import { popSeeds, type PopSeedsState } from "./actions";
 import type { RoomOption } from "./batch-form";
+import { ExistingFields } from "./existing-fields";
 import { deviceTimeZone, useToday } from "./use-today";
 
 export type PopStrainOption = { id: string; name: string; breeder: string; nextNumber: number };
 
+const SEED_STAGES = ["Seedling", "Veg", "Flower"] as const;
 const initialState: PopSeedsState = {};
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
@@ -57,6 +59,7 @@ function PopSeedsForm({
 }) {
   const [strainId, setStrainId] = useState("");
   const [count, setCount] = useState("");
+  const [isExisting, setIsExisting] = useState(false);
   const [pickedDate, setPickedDate] = useState<string>();
   const today = useToday();
 
@@ -140,18 +143,31 @@ function PopSeedsForm({
         </select>
       </label>
 
-      <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">Date sown</span>
+      <label className="flex items-center gap-2 text-sm">
         <input
-          name="date"
-          type="date"
-          required
-          max={today || undefined}
-          value={pickedDate ?? today}
-          onChange={(e) => setPickedDate(e.target.value)}
-          className={`${inputClass} self-start`}
+          type="checkbox"
+          checked={isExisting}
+          onChange={(e) => setIsExisting(e.target.checked)}
         />
+        Already growing
       </label>
+
+      {isExisting ? (
+        <ExistingFields stages={SEED_STAGES} origin="seed" />
+      ) : (
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">Date sown</span>
+          <input
+            name="date"
+            type="date"
+            required
+            max={today || undefined}
+            value={pickedDate ?? today}
+            onChange={(e) => setPickedDate(e.target.value)}
+            className={`${inputClass} self-start`}
+          />
+        </label>
+      )}
 
       {Array.isArray(numbers) && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">

@@ -4,12 +4,12 @@ import { dayIn } from "./event-time";
 
 // Every function here takes a batch's events the way batchStatus does: oldest first, voided ones
 // dropped by activeEvents, and for a batch made by a split, starting with the original's events.
-export type DayEvent = { type: EventType; occurredAt: Date };
+export type DayEvent = { type: EventType; occurredAt: Date; isEstimated?: boolean };
 
 /** Which day it is for the grower. Days change at midnight on their device, not on the server. */
 export type Clock = { today: string; timeZone: string };
 
-type StagePeriod = { stage: Stage; startedAt: Date; endedAt?: Date };
+type StagePeriod = { stage: Stage; startedAt: Date; isEstimated: boolean; endedAt?: Date };
 
 /** Whole days from one calendar day (YYYY-MM-DD) to another. Clock changes don't affect it. */
 function daysBetween(from: string, to: string): number {
@@ -22,12 +22,12 @@ function daysBetween(from: string, to: string): number {
  */
 function stagePeriods(events: DayEvent[]): StagePeriod[] {
   const periods: StagePeriod[] = [];
-  for (const { type, occurredAt } of events) {
+  for (const { type, occurredAt, isEstimated = false } of events) {
     const stage = stageAfter(type);
     const current = periods.at(-1);
     if (!stage || stage === current?.stage) continue;
     if (current) current.endedAt = occurredAt;
-    periods.push({ stage, startedAt: occurredAt });
+    periods.push({ stage, startedAt: occurredAt, isEstimated });
   }
   return periods;
 }
@@ -35,6 +35,11 @@ function stagePeriods(events: DayEvent[]): StagePeriod[] {
 /** When the batch's current stage started. */
 export function stageStartedAt(events: DayEvent[]): Date | undefined {
   return stagePeriods(events).at(-1)?.startedAt;
+}
+
+/** True if the date the batch's current stage started is a guess, so its day number is too. */
+export function isStageStartEstimated(events: DayEvent[]): boolean {
+  return stagePeriods(events).at(-1)?.isEstimated ?? false;
 }
 
 /** Today's day number, counting the day of `startedAt` as day 1. */

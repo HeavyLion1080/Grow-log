@@ -4,6 +4,7 @@ import { startTransition, useActionState, useState } from "react";
 import { moveBatch, type MoveBatchState } from "./actions";
 import type { RoomOption } from "./batch-form";
 import { MAX_NOTES_LENGTH } from "./limits";
+import { MovedStartNote } from "./moved-start-note";
 import { deviceTimeZone, useToday } from "./use-today";
 
 const initialState: MoveBatchState = {};
@@ -40,19 +41,23 @@ function MoveForm({
   const [state, save, pending] = useActionState(
     async (_prev: MoveBatchState, formData: FormData) => {
       const result = await moveBatch(formData);
-      // Stay open if a later move still decides the location, to say why the zone didn't change.
-      if (result.ok && !result.hasLaterMove) onClose();
+      // Stay open if a later move still decides the location, to say why the zone didn't change,
+      // or if the start moved back, to say so.
+      if (result.ok && !result.hasLaterMove && !result.startMovedTo) onClose();
       return result;
     },
     initialState,
   );
 
-  if (state.ok && state.hasLaterMove) {
+  if (state.ok && (state.hasLaterMove || state.startMovedTo)) {
     return (
       <div className="mt-3 flex w-full flex-col gap-2 text-sm">
         <p className="text-green-700">
-          Move saved. The current zone didn&apos;t change because this batch has a later move.
+          Move saved.
+          {state.hasLaterMove &&
+            " The current zone didn't change because this batch has a later move."}
         </p>
+        {state.startMovedTo && <MovedStartNote movedTo={state.startMovedTo} />}
         <button type="button" onClick={onClose} className="self-start underline">
           Close
         </button>
