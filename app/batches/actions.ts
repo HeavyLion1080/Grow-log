@@ -972,10 +972,11 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
     result = await db.transaction(async (tx): Promise<SplitState> => {
       const placed = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what: "split" });
       if (placed.error !== undefined) return { error: placed.error };
-      const { phenoId, startingPlantCount, occurredAt, logged, after } = placed;
+      const { phenoId, startingPlantCount, occurredAt, movedStart, logged, after } = placed;
 
       // The new batches carry on from all of the original's events, so it must come last.
-      if (after.length > 0) {
+      // A guessed start that had to move back was later than the split too.
+      if (after.length > 0 || movedStart.length > 0) {
         return { error: "The split can't be before the batch's latest event." };
       }
       const { stage, plantCount } = batchStatus(startingPlantCount, logged);
