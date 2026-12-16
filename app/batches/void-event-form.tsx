@@ -4,6 +4,7 @@ import { startTransition, useActionState, useState } from "react";
 import type { EventType } from "@/db/event-types";
 import { fixEventDate, voidEvent, type FixDateState } from "./actions";
 import { BatchLink } from "./batch-links";
+import { BatchNames } from "./batch-names";
 import { isStart } from "./batch-status";
 import { stillStartsStage, type StageStart } from "./day-counter";
 import { EstimatedTag } from "./estimated-tag";
@@ -12,6 +13,7 @@ import { StepDateField } from "./existing-fields";
 import { moveSavedOnStage } from "./existing-steps";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { formatDay, MovedStartNote } from "./moved-start-note";
+import { popFix, type PopStart } from "./seed-pop";
 import { deviceTimeZone } from "./use-today";
 
 const initialState: FixDateState = {};
@@ -38,6 +40,8 @@ type Props = {
   events: VoidChoice[];
   /** The event that started the current stage. Left out if the list shows no day count for it. */
   stageStart?: StageStart;
+  /** When each batch of its seed pop was sown, if it came from one. */
+  pop?: PopStart[];
   /** The batch was split, so it can't take new events. */
   isSplit?: boolean;
   /** The batch this one was split from, where its earlier events are. */
@@ -66,33 +70,42 @@ function VoidForm({
   batchId,
   events,
   stageStart,
+  pop = [],
   isSplit = false,
   splitFrom,
   onClose,
 }: Props & { onClose: () => void }) {
   const [isDateFix, setIsDateFix] = useState(true);
   const [pickedId, setPickedId] = useState("");
+  const [isPopTicked, setIsPopTicked] = useState(true);
   const blockerOf = (e: VoidChoice) => (isDateFix ? e.dateFixBlocker : e.voidBlocker);
   // Nothing is picked if switching to "Didn't happen" blocked the event.
   const picked = events.find((e) => e.id === pickedId && !blockerOf(e));
   // Listed newest first. Moves stay locked after a split.
   const takesMove =
     picked && !isSplit && moveSavedOnStage(events.toReversed(), picked, deviceTimeZone());
+  const wholePop =
+    isDateFix && picked?.type === "sown" ? popFix(pop, batchId, deviceTimeZone()) : undefined;
+  const isPopFix = wholePop !== undefined && isPopTicked;
   const [state, save, pending] = useActionState(
     async (_prev: FixDateState, formData: FormData): Promise<FixDateState> => {
       const result: FixDateState = await (isDateFix ? fixEventDate(formData) : voidEvent(formData));
-      // Stay open if the start moved back, to say so.
-      if (result.ok && !result.startMovedTo) onClose();
+      // Stay open if the start moved back or a whole seed pop changed, to say so.
+      if (result.ok && !result.startMovedTo && !result.popChanged) onClose();
       return result;
     },
     initialState,
   );
 
-  if (state.ok && state.startMovedTo) {
+  if (state.ok && (state.startMovedTo || state.popChanged)) {
     return (
       <div className="mt-3 flex w-full flex-col gap-2 text-sm">
-        <p className="text-green-700">Date changed.</p>
-        <MovedStartNote movedTo={state.startMovedTo} />
+        <p className="text-green-700">
+          {state.popChanged
+            ? `Sown date changed for ${state.popChanged} ${state.popChanged === 1 ? "batch" : "batches"}.`
+            : "Date changed."}
+        </p>
+        {state.startMovedTo && <MovedStartNote movedTo={state.startMovedTo} />}
         <button type="button" onClick={onClose} className="self-start underline">
           Close
         </button>
@@ -192,6 +205,36 @@ function VoidForm({
         />
       )}
 
+      {wholePop && (
+        <div className="flex flex-col gap-1 text-sm">
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              name="wholePop"
+              checked={isPopTicked}
+              onChange={(e) => setIsPopTicked(e.target.checked)}
+              className="mt-1"
+            />
+            <span>
+              Change {wholePop.staying > 0 ? `${wholePop.count} of the` : "all"} {wholePop.total}{" "}
+              batches from this seed pop (#{wholePop.firstNumber} to #{wholePop.lastNumber})
+            </span>
+          </label>
+          {isPopFix && wholePop.staying > 0 && (
+            <p className="text-zinc-600 dark:text-zinc-400">
+              {wholePop.staying === 1
+                ? "1 batch has an exact sown date of its own and stays as it is."
+                : `${wholePop.staying} batches have an exact sown date of their own and stay as they are.`}
+            </p>
+          )}
+          {isPopFix && wholePop.otherGuesses > 0 && (
+            <p className="text-zinc-600 dark:text-zinc-400">
+              Includes {wholePop.otherGuesses} with a guessed sown date on another day.
+            </p>
+          )}
+        </div>
+      )}
+
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Reason (optional)</span>
         <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
@@ -199,18 +242,38 @@ function VoidForm({
 
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
         {isDateFix
-          ? picked && isStart(picked.type)
-            ? "The old event stays saved but no longer counts. The same event is logged on the right date, along with the batch's first move if that came right after it on the same day."
-            : `The old event stays saved but no longer counts. The same event is logged on the right date.${
-                takesMove
-                  ? " The batch's move has no date of its own, so it goes along, unless that would put it on the other side of another move."
-                  : ""
-              }`
+          ? isPopFix
+            ? "The old events stay saved but no longer count. Each batch gets its sown event on the right date, along with its first move if that came right after it on the same day."
+            : picked && isStart(picked.type)
+              ? "The old event stays saved but no longer counts. The same event is logged on the right date, along with the batch's first move if that came right after it on the same day."
+              : `The old event stays saved but no longer counts. The same event is logged on the right date.${
+                  takesMove
+                    ? " The batch's move has no date of its own, so it goes along, unless that would put it on the other side of another move."
+                    : ""
+                }`
           : isSplit
             ? "The event stays saved but no longer counts. This can't be undone. If it happened after the split, log it on the new batches."
             : "The event stays saved but no longer counts. This can't be undone, but you can log the event again."}
       </p>
-      {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.error && !pending && (isPopFix || !state.blocked) && (
+        <div className="flex flex-col gap-1 text-sm text-red-600">
+          <p>{state.error}</p>
+          {[...new Set(state.blocked?.map((b) => b.reason))].map((reason) => (
+            <p key={reason}>
+              {reason}{" "}
+              <BatchNames batches={(state.blocked ?? []).filter((b) => b.reason === reason)} />
+            </p>
+          ))}
+          {state.blocked && (
+            <p>
+              Fix the dates on those first
+              {state.blocked.some((b) => b.id === batchId)
+                ? "."
+                : ", or untick the seed pop to change only this batch."}
+            </p>
+          )}
+        </div>
+      )}
       {isDateFix && state.warning && !pending && (
         <p className="text-sm text-amber-700 dark:text-amber-500">
           {state.warning} Check the date, or change it anyway.
@@ -228,7 +291,9 @@ function VoidForm({
               ? "Saving…"
               : state.warning
                 ? "Change anyway"
-                : "Change date"
+                : isPopFix
+                  ? `Change date for ${wholePop.count} batches`
+                  : "Change date"
             : pending
               ? "Voiding…"
               : "Void event"}

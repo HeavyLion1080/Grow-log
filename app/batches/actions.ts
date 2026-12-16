@@ -1,7 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { asc, eq, max, sql } from "drizzle-orm";
+import { asc, eq, inArray, max, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { isOrigin, type Origin } from "@/db/origins";
@@ -34,6 +34,8 @@ import {
   type KnownDate,
 } from "./existing-steps";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
+import { goesAlong } from "./seed-pop";
+import { byName } from "./short-list";
 import { isLaterStep, isStep, orderWarning, stepBlocker, stepsFor } from "./stage-order";
 
 export type CreateBatchState = { error?: string; ok?: boolean };
@@ -92,15 +94,20 @@ export type FixDateState = {
   startMovedTo?: Date;
   /** Not saved: the order looks wrong. Send this back as acceptedWarning to save anyway. */
   warning?: string;
+  /** Not saved: the batches from the seed pop that the new date doesn't work for, and why. */
+  blocked?: { id: string; name: string; reason: string }[];
+  /** How many batches got the new date, if it was changed for a whole seed pop. */
+  popChanged?: number;
 };
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-/** Reads a batch's events that still count (not voided), oldest first. */
-async function readActiveEvents(tx: Transaction, batchId: string) {
+/** Reads the events of one or more batches that still count (not voided), oldest first. */
+async function readActiveEvents(tx: Transaction, ...batchIds: string[]) {
   const all = await tx
     .select({
       id: events.id,
+      batchId: events.batchId,
       type: events.type,
       zoneId: events.zoneId,
       lossCount: events.lossCount,
@@ -110,7 +117,7 @@ async function readActiveEvents(tx: Transaction, batchId: string) {
       notes: events.notes,
     })
     .from(events)
-    .where(eq(events.batchId, batchId))
+    .where(inArray(events.batchId, batchIds))
     .orderBy(asc(events.occurredAt), asc(events.createdAt));
   return activeEvents(all);
 }
@@ -414,8 +421,16 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
       await tx
         .insert(phenos)
         .values(seeds.map((s) => ({ id: s.phenoId, strainId, number: s.number })));
+      // Links the batches, so their sown date can be fixed in one go.
+      const seedPopId = crypto.randomUUID();
       await tx.insert(batches).values(
-        seeds.map((s) => ({ id: s.batchId, phenoId: s.phenoId, label, startingPlantCount: 1 })),
+        seeds.map((s) => ({
+          id: s.batchId,
+          phenoId: s.phenoId,
+          label,
+          startingPlantCount: 1,
+          seedPopId,
+        })),
       );
       await insertFirstEvents(
         tx,
@@ -561,7 +576,7 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
         } else if (move.isAlreadyThere) skipped++;
         else moves.push(move);
       }
-      needStartFix.sort((a, b) => a.name.localeCompare(b.name));
+      needStartFix.sort(byName);
       if (moves.length === 0 && needStartFix.length > 0) {
         const others =
           skipped > 0 ? ` ${skipped} ${skipped === 1 ? "was" : "were"} already there.` : "";
@@ -698,12 +713,11 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
 /** Marks events as mistakes by saving a "voided" event for each. The originals stay as they are. */
 async function insertVoids(
   tx: Transaction,
-  batchId: string,
-  eventIds: string[],
+  mistakes: { batchId: string; id: string }[],
   notes: string | null,
 ) {
   await tx.insert(events).values(
-    eventIds.map((voidsEventId) => ({
+    mistakes.map(({ batchId, id: voidsEventId }) => ({
       id: crypto.randomUUID(),
       type: "voided" as const,
       occurredAt: new Date(),
@@ -727,28 +741,42 @@ async function replaceEvents(
   replacements: ActiveEvent[],
   reason: string | null,
 ) {
-  if (replacements.length === 0) return;
-  await insertVoids(
-    tx,
-    batchId,
-    replacements.map((e) => e.id),
-    reason,
-  );
-  // One at a time, so each gets a later createdAt and they sort in this order.
-  for (const { type, occurredAt, isEstimated, zoneId, lossCount, notes } of replacements) {
-    await tx.insert(events).values({
-      id: crypto.randomUUID(),
-      type,
-      occurredAt,
-      isEstimated,
-      batchId,
-      userId: DEFAULT_USER_ID,
-      zoneId,
-      lossCount,
-      notes,
-      // The real clock, not now(), which is from before any wait for the batch lock.
-      createdAt: sql`clock_timestamp()`,
-    });
+  await replaceInBatches(tx, [replacements.map((e) => ({ ...e, batchId }))], reason);
+}
+
+/**
+ * The same for several batches at once: one list of replacements per batch. Takes a few inserts
+ * in total, since a seed pop can be 100 batches.
+ */
+async function replaceInBatches(
+  tx: Transaction,
+  replacements: ActiveEvent[][],
+  reason: string | null,
+) {
+  const all = replacements.flat();
+  if (all.length === 0) return;
+  await insertVoids(tx, all, reason);
+  // Every batch's first one, then every second one, and so on. Each insert gets a later
+  // createdAt, so a batch's events sort in this order.
+  const most = Math.max(...replacements.map((r) => r.length));
+  for (let i = 0; i < most; i++) {
+    await tx.insert(events).values(
+      replacements
+        .flatMap((r) => r.slice(i, i + 1))
+        .map(({ type, occurredAt, isEstimated, batchId, zoneId, lossCount, notes }) => ({
+          id: crypto.randomUUID(),
+          type,
+          occurredAt,
+          isEstimated,
+          batchId,
+          userId: DEFAULT_USER_ID,
+          zoneId,
+          lossCount,
+          notes,
+          // The real clock, not now(), which is from before any wait for the batch lock.
+          createdAt: sql`clock_timestamp()`,
+        })),
+    );
   }
 }
 
@@ -777,7 +805,7 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
       const blocker = voidBlocker(event.type, batch.own);
       if (blocker) return { error: blocker };
 
-      await insertVoids(tx, batchId, [eventId], notes || null);
+      await insertVoids(tx, [event], notes || null);
       return { ok: true };
     });
   } catch (err) {
@@ -831,11 +859,82 @@ function placeStart(
 }
 
 /**
+ * Changes the sown date of a seed pop: the picked batch and every other one that goesAlong. Each
+ * batch's notes and first move are handled like when it's fixed by itself. If the new date doesn't
+ * work for one of them, none change.
+ */
+async function fixPopStart(
+  tx: Transaction,
+  { batchId, eventId, known, timeZone, reason }: {
+    batchId: string;
+    eventId: string;
+    known: KnownDate;
+    timeZone: string;
+    reason: string | null;
+  },
+): Promise<FixDateState> {
+  // Read without a lock, which is fine because it never changes. Locking this batch first could
+  // leave two saves waiting for each other.
+  const [picked] = await tx
+    .select({ seedPopId: batches.seedPopId })
+    .from(batches)
+    .where(eq(batches.id, batchId));
+  if (!picked) return { error: "That batch doesn't exist." };
+  if (!picked.seedPopId) return { error: "That batch isn't linked to a seed pop." };
+
+  const pop = await tx
+    .select({ id: batches.id, startingPlantCount: batches.startingPlantCount })
+    .from(batches)
+    .where(eq(batches.seedPopId, picked.seedPopId))
+    .orderBy(asc(batches.id))
+    .for("update");
+  // Read after the lock, so a save this one waited for is counted.
+  const active = await readActiveEvents(tx, ...pop.map((b) => b.id));
+  const pickedStart = active.find((e) => e.id === eventId);
+  if (!pickedStart) return { error: "That event isn't on this batch, or is already voided." };
+  if (pickedStart.batchId !== batchId || pickedStart.type !== "sown") {
+    return { error: "Only the sown date can be changed for a whole seed pop." };
+  }
+
+  const fixed: ActiveEvent[][] = [];
+  const blocked: { id: string; name: string; reason: string }[] = [];
+  for (const { id, startingPlantCount } of pop) {
+    const own = active.filter((e) => e.batchId === id);
+    const start = own.find((e) => isStart(e.type));
+    if (!start || (start !== pickedStart && !goesAlong(pickedStart, start, timeZone))) continue;
+    const placed = placeStart(own, start, known, timeZone);
+    if (placed.error === undefined) {
+      fixed.push(placed.fixed);
+      continue;
+    }
+    // An archived batch has no Fix a mistake button.
+    const isArchived = batchStatus(startingPlantCount, own).stage === "Archived";
+    blocked.push({
+      id,
+      name: await batchName(tx, id),
+      reason: isArchived
+        ? `${placed.error} Unarchive it first, under Archived batches on the Batches page:`
+        : placed.error,
+    });
+  }
+  if (blocked.length > 0) {
+    blocked.sort(byName);
+    return {
+      error: `Nothing was changed. The new date doesn't work for ${blocked.length} of the ${blocked.length + fixed.length} batches.`,
+      blocked,
+    };
+  }
+
+  await replaceInBatches(tx, fixed, reason);
+  return { ok: true, popChanged: fixed.length };
+}
+
+/**
  * Fixes the date of a start, stage event, move or loss: voids it and logs the same event on the
  * right date, all or nothing. The date can be another guess. A start takes the batch's first move
  * along, and a stage event the move that was saved on its day for lack of a date. On a batch that
  * was split, only the start and stage events can be fixed, and the batches split from it pick up the
- * new date by themselves.
+ * new date by themselves. With `wholePop` on, a sown date changes for the whole seed pop.
  */
 export async function fixEventDate(formData: FormData): Promise<FixDateState> {
   // TODO: check the logged-in user once logins exist.
@@ -859,6 +958,9 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
   let result: FixDateState;
   try {
     result = await db.transaction(async (tx): Promise<FixDateState> => {
+      if (formData.get("wholePop") === "on") {
+        return fixPopStart(tx, { batchId, eventId, known, timeZone, reason: notes || null });
+      }
       const batch = await lockBatch(tx, batchId, { allowSplit: true });
       if (batch.error !== undefined) return { error: batch.error };
       const split = batch.own.find((e) => e.type === "split");
@@ -968,12 +1070,7 @@ export async function unarchiveBatch(batchId: string): Promise<VoidState> {
 
       // Every archive event, in case it was archived twice. Voiding one would leave it archived.
       const archives = batch.own.filter((e) => e.type === "archived");
-      await insertVoids(
-        tx,
-        batchId,
-        archives.map((e) => e.id),
-        null,
-      );
+      await insertVoids(tx, archives, null);
       return { ok: true };
     });
   } catch (err) {
@@ -1133,7 +1230,7 @@ export async function undoSplit(batchId: string): Promise<VoidState> {
         }
       }
 
-      await insertVoids(tx, batchId, [split.id], null);
+      await insertVoids(tx, [split], null);
       return { ok: true };
     });
   } catch (err) {
