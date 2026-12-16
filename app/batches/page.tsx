@@ -13,11 +13,10 @@ import { MoveSeveral } from "./move-several-form";
 import { PopSeeds } from "./pop-seeds-form";
 import { SplitBatch } from "./split-form";
 import { AutoflowerAge, StageDay } from "./stage-day";
+import { tagClass } from "./tag-class";
 import { Unarchive } from "./unarchive-button";
 import { UndoSplit } from "./undo-split-button";
 import { VoidEvent } from "./void-event-form";
-
-const tagClass = "rounded-full border border-zinc-300 px-2 text-xs dark:border-zinc-700";
 
 async function NewBatch() {
   await connection();

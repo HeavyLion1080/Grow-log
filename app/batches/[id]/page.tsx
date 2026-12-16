@@ -6,12 +6,11 @@ import { loadBatches } from "../batch-data";
 import { BatchLink, SplitParts } from "../batch-links";
 import { countedFrom } from "../guess-preview";
 import { AutoflowerAge, StageDay } from "../stage-day";
+import { tagClass } from "../tag-class";
 import { timelineOf } from "../timeline";
 import { VoidEvent } from "../void-event-form";
 import { DayCounts } from "./day-counts";
 import { TimelineList } from "./timeline-list";
-
-const tagClass = "rounded-full border border-zinc-300 px-2 text-xs dark:border-zinc-700";
 
 async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
