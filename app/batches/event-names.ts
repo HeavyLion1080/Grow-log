@@ -1,0 +1,19 @@
+import type { EventType } from "@/db/event-types";
+
+/** What each event is called in the app. */
+export const EVENT_NAMES: Record<EventType, string> = {
+  sown: "Sown",
+  cloned: "Cloned",
+  rooted: "Rooted",
+  moved: "Moved",
+  to_veg: "To veg",
+  flipped: "Flipped",
+  flowering: "Started flowering",
+  harvested: "Harvested",
+  dry_done: "Dry done",
+  archived: "Archived",
+  loss: "Loss",
+  note: "Note",
+  voided: "Voided",
+  split: "Split",
+};

@@ -1,0 +1,153 @@
+import { Suspense } from "react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
+import { loadBatches } from "../batch-data";
+import { BatchLink, SplitParts } from "../batch-links";
+import { countedFrom } from "../guess-preview";
+import { AutoflowerAge, StageDay } from "../stage-day";
+import { timelineOf } from "../timeline";
+import { VoidEvent } from "../void-event-form";
+import { DayCounts } from "./day-counts";
+import { TimelineList } from "./timeline-list";
+
+const tagClass = "rounded-full border border-zinc-300 px-2 text-xs dark:border-zinc-700";
+
+async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  await connection();
+
+  const { batches, zoneNames } = await loadBatches();
+  const batchesById = new Map(batches.map((b) => [b.id, b]));
+  const batch = batchesById.get(id.toLowerCase());
+  if (!batch) notFound();
+
+  const title = (
+    <div>
+      <h1 className="text-2xl font-semibold">
+        {batch.strainName} #{batch.phenoNumber}
+      </h1>
+      <p className="text-zinc-500">{batch.label}</p>
+    </div>
+  );
+
+  if (batch.isSplitUndone) {
+    return (
+      <>
+        {title}
+        <p>
+          The split that made this batch was undone, so it no longer counts.
+          {batch.splitFrom && (
+            <>
+              {" "}
+              Its plants are back on <BatchLink {...batch.splitFrom} />.
+            </>
+          )}
+        </p>
+      </>
+    );
+  }
+
+  const { items, lossesOn } = timelineOf(
+    batch,
+    (otherId) => batchesById.get(otherId),
+    (zoneId) => zoneNames.get(zoneId),
+  );
+  const flowerFrom = batch.stageStart && countedFrom(batch.stageStart.type);
+
+  return (
+    <>
+      <section className="flex flex-col gap-1">
+        {title}
+        {batch.splitInto ? (
+          <p>
+            Split into <SplitParts parts={batch.splitInto} />
+          </p>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <StageDay
+                stage={batch.stage}
+                startedAt={batch.stageStartedAt}
+                isEstimated={batch.isStageStartEstimated}
+              />
+              {batch.isRooted && <span className={tagClass}>Rooted</span>}
+              {batch.isMother && <span className={tagClass}>Mother</span>}
+            </div>
+            {flowerFrom && (
+              <p className="text-sm text-zinc-600 first-letter:uppercase dark:text-zinc-400">
+                {flowerFrom}
+              </p>
+            )}
+            {batch.sown && (
+              <AutoflowerAge sownAt={batch.sown.occurredAt} isEstimated={batch.sown.isEstimated} />
+            )}
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              {batch.plantCount} {batch.plantCount === 1 ? "plant" : "plants"} ·{" "}
+              {(batch.zoneId && zoneNames.get(batch.zoneId)) ?? "No zone yet"}
+            </p>
+          </>
+        )}
+        {batch.splitFrom && (
+          <p className="text-sm text-zinc-500">
+            Split from <BatchLink {...batch.splitFrom} />
+          </p>
+        )}
+        {batch.stage !== "Archived" && (
+          <div>
+            <VoidEvent
+              batchId={batch.id}
+              events={batch.voidChoices}
+              stageStart={batch.splitInto ? undefined : batch.stageStart}
+              isSplit={batch.splitInto !== undefined}
+              splitFrom={batch.splitFrom}
+            />
+          </div>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-lg font-medium">Day counts</h2>
+        <DayCounts
+          events={batch.history.map(({ type, occurredAt, isEstimated, notes }) => ({
+            type,
+            occurredAt,
+            isEstimated,
+            notes,
+          }))}
+          isAutoflower={batch.isAutoflower}
+        />
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-lg font-medium">Timeline</h2>
+        <TimelineList items={items} />
+        {lossesOn.length > 0 && (
+          <p className="text-sm text-zinc-500">
+            Losses before the split are on{" "}
+            {lossesOn.map((b, i) => (
+              <span key={b.id}>
+                {i > 0 && " and "}
+                <BatchLink {...b} />
+              </span>
+            ))}
+            .
+          </p>
+        )}
+      </section>
+    </>
+  );
+}
+
+export default function BatchPage({ params }: PageProps<"/batches/[id]">) {
+  return (
+    <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
+      <Link href="/batches" className="self-start text-sm underline">
+        Back to Batches
+      </Link>
+      <Suspense fallback={<p className="text-zinc-500">Loading batch…</p>}>
+        <BatchDetail params={params} />
+      </Suspense>
+    </main>
+  );
+}

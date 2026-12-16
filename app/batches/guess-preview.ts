@@ -9,6 +9,12 @@ const COUNTED_FROM: Partial<Record<EventType, string>> = {
   flowering: "first pistils",
 };
 
+/** What flower days are counted from, e.g. "counted from the flip". Undefined for other stages. */
+export function countedFrom(type: EventType): string | undefined {
+  const from = COUNTED_FROM[type];
+  return from && `counted from ${from}`;
+}
+
 /**
  * What a guess comes out to, e.g. "About Nov 25, flower day 22 (week 4), counted from the flip".
  * Undefined for an exact or unknown date, and while the number isn't valid.
@@ -38,6 +44,6 @@ export function guessPreview(
   const stage = type && stageAfter(type);
   if (!stage || !hasDayCount(stage)) return about;
   const day = dayNumber(known.pickedAt, clock);
-  const from = COUNTED_FROM[type];
-  return `${about}, ${stageDayLabel(stage, day).toLowerCase()}${from ? `, counted from ${from}` : ""}`;
+  const from = countedFrom(type);
+  return `${about}, ${stageDayLabel(stage, day).toLowerCase()}${from ? `, ${from}` : ""}`;
 }
