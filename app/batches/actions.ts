@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import { asc, eq, max, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
-import { isOrigin } from "@/db/origins";
+import { isOrigin, type Origin } from "@/db/origins";
 import { batches, DEFAULT_USER_ID, events, phenos, strains } from "@/db/schema";
 import { phenoRange } from "../strains/pheno-range";
 import {
@@ -17,6 +17,15 @@ import {
   voidBlocker,
 } from "./batch-status";
 import { dayIn, pickedTime } from "./event-time";
+import {
+  existingEvents,
+  isCurrentStage,
+  moveFollowsStart,
+  originOfStage,
+  readStepDates,
+  startMovedBack,
+  type ExistingEvent,
+} from "./existing-steps";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
 import { isLaterStep, isStep, orderWarning } from "./stage-order";
 
@@ -27,6 +36,8 @@ export type MoveBatchState = {
   ok?: boolean;
   /** The move was backdated to before another move, so the current zone didn't change. */
   hasLaterMove?: boolean;
+  /** The start was a guess and moved back to this time, to fit an earlier event. */
+  startMovedTo?: Date;
 };
 export type MoveBatchesState = {
   error?: string;
@@ -37,6 +48,10 @@ export type MoveBatchesState = {
     skipped: number;
     /** Moved, but backdated to before another move, so their current zone didn't change. */
     withLaterMove: number;
+    /** Their start was a guess and moved back to fit the move. */
+    withMovedStart: number;
+    /** When those starts moved back to. The same for all of them, since the move's date is. */
+    startMovedTo?: Date;
   };
 };
 export type LogEventState = {
@@ -46,6 +61,8 @@ export type LogEventState = {
   warning?: string;
   /** The event was backdated to before another stage event, so the stage didn't change. */
   hasLaterStage?: boolean;
+  /** The start was a guess and moved back to this time, to fit an earlier event. */
+  startMovedTo?: Date;
 };
 
 export type SplitPart = { label: string; plantCount: number; isMother: boolean; zoneId: string };
@@ -62,6 +79,8 @@ export type VoidState = { error?: string; ok?: boolean };
 export type FixDateState = {
   error?: string;
   ok?: boolean;
+  /** The start was a guess and moved back to this time, to fit an earlier event. */
+  startMovedTo?: Date;
   /** Not saved: the order looks wrong. Send this back as acceptedWarning to save anyway. */
   warning?: string;
 };
@@ -78,6 +97,7 @@ async function readActiveEvents(tx: Transaction, batchId: string) {
       lossCount: events.lossCount,
       voidsEventId: events.voidsEventId,
       occurredAt: events.occurredAt,
+      isEstimated: events.isEstimated,
       notes: events.notes,
     })
     .from(events)
@@ -154,19 +174,26 @@ type Placement = { day: string; timeZone: string; pickedAt: Date; what: string }
 /**
  * Works out where an event on the picked day fits among a batch's events.
  * `splitAt` is when the batch was split off from another one, if it was.
+ * If the day is before a start that was only a guess, `movedStart` is that start on an earlier
+ * day. Save it with saveMovedStart along with the event.
  */
 function placeAmong(
   logged: ActiveEvent[],
   splitAt: Date | undefined,
   { day, timeZone, pickedAt, what }: Placement,
 ) {
-  const start = logged.find((e) => isStart(e.type));
-  if (start && day < dayIn(timeZone, start.occurredAt)) {
-    return { error: `The ${what} can't be before the batch was ${start.type}.` };
-  }
-
   if (splitAt && day < dayIn(timeZone, splitAt)) {
     return { error: `The ${what} can't be before the batch was split off.` };
+  }
+
+  const start = logged.find((e) => isStart(e.type));
+  let movedStart: ActiveEvent | undefined;
+  if (start && day < dayIn(timeZone, start.occurredAt)) {
+    if (!start.isEstimated) {
+      return { error: `The ${what} can't be before the batch was ${start.type}.` };
+    }
+    movedStart = startMovedBack(start, pickedAt);
+    logged = [movedStart, ...logged.filter((e) => e !== start)];
   }
 
   // A backdated event has no real time, so put it after everything already logged that
@@ -178,9 +205,22 @@ function placeAmong(
 
   return {
     occurredAt,
+    movedStart,
     before: logged.filter((e) => e.occurredAt <= occurredAt),
     after: logged.filter((e) => e.occurredAt > occurredAt),
   };
+}
+
+/** Saves a guessed start that placeAmong moved to an earlier day. Does nothing if it didn't. */
+async function saveMovedStart(
+  tx: Transaction,
+  batchId: string,
+  movedStart: ActiveEvent | undefined,
+) {
+  if (!movedStart) return;
+  await replaceEvents(tx, batchId, [movedStart], movedStart.occurredAt, null, {
+    isStillGuess: true,
+  });
 }
 
 /** Locks a batch and works out where a new event on the picked day fits among its events. */
@@ -201,7 +241,70 @@ async function placeEvent(
   };
 }
 
-/** Saves a batch with its "sown" or "cloned" event and first "moved" events, all or nothing. */
+/**
+ * Works out a new batch's first events from the form, oldest first: just the start and the move,
+ * or every step up to its current stage if the batch is already growing.
+ */
+function readFirstEvents(
+  formData: FormData,
+  origin: Origin,
+): { events: ExistingEvent[]; error?: undefined } | { events?: undefined; error: string } {
+  const timeZone = String(formData.get("timeZone") ?? "");
+
+  if (formData.get("isExisting") === "on") {
+    const stage = formData.get("stage");
+    if (!isCurrentStage(stage)) return { error: "Pick the stage it's in now." };
+    if ((originOfStage(stage) ?? origin) !== origin) {
+      return { error: "That stage doesn't match how the batch started." };
+    }
+    return existingEvents({ stage, origin, dates: readStepDates(formData), timeZone });
+  }
+
+  const { occurredAt, error } = pickedTime(String(formData.get("date") ?? ""), timeZone);
+  if (error !== undefined) return { error };
+  const start = origin === "seed" ? "sown" : "cloned";
+  return {
+    events: ([start, "moved"] as const).map((type) => ({
+      type,
+      occurredAt,
+      isEstimated: false,
+      notes: null,
+    })),
+  };
+}
+
+/** Saves the same first events on each of the new batches, in the order given. */
+async function insertFirstEvents(
+  tx: Transaction,
+  batchIds: string[],
+  zoneId: string,
+  firstEvents: ExistingEvent[],
+) {
+  const movedAt = firstEvents.find((e) => e.type === "moved")?.occurredAt;
+  // Events sort by occurredAt, then createdAt. The column default, now(), is the same
+  // for a whole transaction, so use the real clock and insert one type at a time.
+  for (const { type, occurredAt, isEstimated, notes } of firstEvents) {
+    await tx.insert(events).values(
+      batchIds.map((batchId) => ({
+        id: crypto.randomUUID(),
+        type,
+        occurredAt,
+        isEstimated,
+        batchId,
+        userId: DEFAULT_USER_ID,
+        // Where the plants were before the move isn't known.
+        zoneId: movedAt && occurredAt >= movedAt ? zoneId : null,
+        notes,
+        createdAt: sql`clock_timestamp()`,
+      })),
+    );
+  }
+}
+
+/**
+ * Saves a batch with its first events, all or nothing: "sown" or "cloned" and "moved", plus the
+ * steps in between if it's already growing.
+ */
 export async function createBatch(formData: FormData): Promise<CreateBatchState> {
   // TODO: check the logged-in user once logins exist.
   const phenoId = String(formData.get("phenoId") ?? "");
@@ -210,10 +313,6 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
   const startingPlantCount = Number(formData.get("plantCount"));
   const isMother = formData.get("isMother") === "on";
   const zoneId = String(formData.get("zoneId") ?? "");
-  const { occurredAt, error: dateError } = pickedTime(
-    String(formData.get("date") ?? ""),
-    String(formData.get("timeZone") ?? ""),
-  );
 
   if (!phenoId) return { error: "Pick a strain and pheno." };
   if (!isOrigin(origin)) return { error: "Pick seed or clone." };
@@ -226,27 +325,15 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
     return { error: `Plant count must be a whole number from 1 to ${MAX_PLANT_COUNT}.` };
   }
   if (!zoneId) return { error: "Pick a starting zone." };
-  if (dateError !== undefined) return { error: dateError };
+  const first = readFirstEvents(formData, origin);
+  if (first.error !== undefined) return { error: first.error };
 
   const batchId = crypto.randomUUID();
 
   try {
     await db.transaction(async (tx) => {
       await tx.insert(batches).values({ id: batchId, phenoId, label, startingPlantCount, isMother });
-
-      // Events sort by occurredAt, then createdAt. The column default, now(), is the same
-      // for a whole transaction, so use the real clock and insert "moved" last.
-      for (const type of [origin === "seed" ? "sown" : "cloned", "moved"] as const) {
-        await tx.insert(events).values({
-          id: crypto.randomUUID(),
-          type,
-          occurredAt,
-          batchId,
-          userId: DEFAULT_USER_ID,
-          zoneId,
-          createdAt: sql`clock_timestamp()`,
-        });
-      }
+      await insertFirstEvents(tx, [batchId], zoneId, first.events);
     });
   } catch (err) {
     if (isUniqueViolation(err, "batches_pheno_id_label_unique")) {
@@ -263,7 +350,8 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
 
 /**
  * Pops seeds of one strain: a new pheno and a batch of 1 plant per seed, each with its
- * "sown" and first "moved" events, all or nothing.
+ * "sown" and first "moved" events, all or nothing. If they're already growing, also the steps
+ * up to their current stage.
  */
 export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
   // TODO: check the logged-in user once logins exist.
@@ -271,15 +359,12 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
   const count = Number(formData.get("count"));
   const label = String(formData.get("label") ?? "").trim();
   const zoneId = String(formData.get("zoneId") ?? "");
-  const { occurredAt, error: dateError } = pickedTime(
-    String(formData.get("date") ?? ""),
-    String(formData.get("timeZone") ?? ""),
-  );
 
   if (!strainId) return { error: "Pick a strain." };
   if (!label) return { error: "Label is required." };
   if (!zoneId) return { error: "Pick a zone." };
-  if (dateError !== undefined) return { error: dateError };
+  const firstEvents = readFirstEvents(formData, "seed");
+  if (firstEvents.error !== undefined) return { error: firstEvents.error };
 
   let result: PopSeedsState;
   try {
@@ -311,20 +396,12 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
       await tx.insert(batches).values(
         seeds.map((s) => ({ id: s.batchId, phenoId: s.phenoId, label, startingPlantCount: 1 })),
       );
-      // Same as createBatch: use the real clock and insert "moved" last, so it sorts last.
-      for (const type of ["sown", "moved"] as const) {
-        await tx.insert(events).values(
-          seeds.map((s) => ({
-            id: crypto.randomUUID(),
-            type,
-            occurredAt,
-            batchId: s.batchId,
-            userId: DEFAULT_USER_ID,
-            zoneId,
-            createdAt: sql`clock_timestamp()`,
-          })),
-        );
-      }
+      await insertFirstEvents(
+        tx,
+        seeds.map((s) => s.batchId),
+        zoneId,
+        firstEvents.events,
+      );
 
       const first = numbers[0];
       const last = numbers[numbers.length - 1];
@@ -365,9 +442,10 @@ async function prepareMove(tx: Transaction, batchId: string, fields: MoveFields)
   const { zoneId, day, timeZone, pickedAt, notes } = fields;
   const placed = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what: "move" });
   if (placed.error !== undefined) return { error: placed.error };
-  const { startingPlantCount, occurredAt, before, after } = placed;
+  const { startingPlantCount, occurredAt, movedStart, before, after } = placed;
 
   return {
+    movedStart,
     isAlreadyThere: batchStatus(startingPlantCount, before).zoneId === zoneId,
     hasLaterMove: after.some((e) => e.type === "moved"),
     event: {
@@ -402,8 +480,13 @@ export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
         return { error: "The batch was already in that zone on that date." };
       }
 
+      await saveMovedStart(tx, batchId, move.movedStart);
       await tx.insert(events).values(move.event);
-      return { ok: true, hasLaterMove: move.hasLaterMove };
+      return {
+        ok: true,
+        hasLaterMove: move.hasLaterMove,
+        startMovedTo: move.movedStart?.occurredAt,
+      };
     });
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
@@ -447,12 +530,17 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
         return { error: "Every ticked batch was already in that zone on that date." };
       }
 
+      for (const { event, movedStart } of moves) {
+        await saveMovedStart(tx, event.batchId, movedStart);
+      }
       await tx.insert(events).values(moves.map((m) => m.event));
       return {
         saved: {
           moved: moves.length,
           skipped,
           withLaterMove: moves.filter((m) => m.hasLaterMove).length,
+          withMovedStart: moves.filter((m) => m.movedStart).length,
+          startMovedTo: moves.find((m) => m.movedStart)?.movedStart?.occurredAt,
         },
       };
     });
@@ -504,7 +592,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
     result = await db.transaction(async (tx): Promise<LogEventState> => {
       const placed = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what: "event" });
       if (placed.error !== undefined) return { error: placed.error };
-      const { startingPlantCount, occurredAt, logged, before, after } = placed;
+      const { startingPlantCount, occurredAt, movedStart, logged, before, after } = placed;
 
       if (lossCount !== null) {
         // Counts every loss, even ones dated after this one, so the total can't go below 0.
@@ -532,6 +620,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         if (warning && warning !== acceptedWarning) return { warning };
       }
 
+      await saveMovedStart(tx, batchId, movedStart);
       await tx.insert(events).values({
         id: crypto.randomUUID(),
         type,
@@ -544,7 +633,11 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         createdAt: sql`clock_timestamp()`,
       });
 
-      return { ok: true, hasLaterStage: type !== "loss" && after.some((e) => changesStage(e.type)) };
+      return {
+        ok: true,
+        hasLaterStage: type !== "loss" && after.some((e) => changesStage(e.type)),
+        startMovedTo: movedStart?.occurredAt,
+      };
     });
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
@@ -578,13 +671,17 @@ async function insertVoids(
   );
 }
 
-/** Voids events and logs the same ones again at a new time, in the order given. */
+/**
+ * Voids events and logs the same ones again at a new time, in the order given. The first is the
+ * one the grower gave the right date for, so it's no longer estimated, unless `isStillGuess`.
+ */
 async function replaceEvents(
   tx: Transaction,
   batchId: string,
   originals: ActiveEvent[],
   occurredAt: Date,
   reason: string | null,
+  { isStillGuess = false } = {},
 ) {
   await insertVoids(
     tx,
@@ -593,16 +690,19 @@ async function replaceEvents(
     reason,
   );
   // One at a time, so each gets a later createdAt and they sort in this order.
-  for (const { type, zoneId, lossCount, notes } of originals) {
+  for (const [i, { type, zoneId, lossCount, notes, isEstimated }] of originals.entries()) {
+    const isFixed = i === 0 && !isStillGuess;
     await tx.insert(events).values({
       id: crypto.randomUUID(),
       type,
       occurredAt,
+      isEstimated: isEstimated && !isFixed,
       batchId,
       userId: DEFAULT_USER_ID,
       zoneId,
       lossCount,
-      notes,
+      // An estimated event's notes only say how its date was guessed.
+      notes: isEstimated && isFixed ? null : notes,
       // The real clock, not now(), which is from before any wait for the batch lock.
       createdAt: sql`clock_timestamp()`,
     });
@@ -661,18 +761,16 @@ const HAPPENED: Partial<Record<ActiveEvent["type"], string>> = {
 };
 
 /**
- * Works out the new time for a batch's start. Its first move was logged with it, so that goes
- * along if it's on the same day. `own` is every event on the batch that still counts, oldest first.
+ * Works out the new time for a batch's start. Its first move goes along if it was logged with it:
+ * on the same day, with nothing in between. See moveFollowsStart. `own` is every event on the batch that still counts, oldest first.
  */
 function placeStart(
   own: ActiveEvent[],
   start: ActiveEvent,
   { day, timeZone, pickedAt }: Omit<Placement, "what">,
 ) {
-  const firstMove = own.find((e) => e.type === "moved");
-  const isSameDay =
-    firstMove && dayIn(timeZone, firstMove.occurredAt) === dayIn(timeZone, start.occurredAt);
-  const toFix = isSameDay ? [start, firstMove] : [start];
+  const second = own[own.indexOf(start) + 1];
+  const toFix = moveFollowsStart(start, second, timeZone) ? [start, second] : [start];
 
   const next = own.find((e) => !toFix.includes(e));
   if (next && day > dayIn(timeZone, next.occurredAt)) {
@@ -766,8 +864,9 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
         if (warning && warning !== acceptedWarning) return { warning };
       }
 
+      await saveMovedStart(tx, batchId, placed.movedStart);
       await replaceEvents(tx, batchId, [event], occurredAt, notes || null);
-      return { ok: true };
+      return { ok: true, startMovedTo: placed.movedStart?.occurredAt };
     });
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.

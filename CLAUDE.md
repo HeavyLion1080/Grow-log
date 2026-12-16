@@ -22,10 +22,12 @@ Run lint, tests and build before every commit.
 ## Core design: everything is an event
 - We store events, not dates or durations. An event has: id, type, timestamp, batch, user, optional location, notes.
 - Events are append-only. Never edit or delete them in normal use.
-- To fix an event's date, void it and log the same event on the right date in one transaction (`fixEventDate` in `app/batches/actions.ts`). This covers the start (sown or cloned), stage events, moves and losses. A start can't be voided, only re-dated. It can't go after any other event, is saved before everything else that day, and takes the batch's first move along if that was on the same day. If a fixed stage event lands on a day that already has later stages, its `occurred_at` is 1 ms before the first of them, so the day stays in grow order.
+- To fix an event's date, void it and log the same event on the right date in one transaction (`fixEventDate` in `app/batches/actions.ts`). This covers the start (sown or cloned), stage events, moves and losses. A start can't be voided, only re-dated. It can't go after any other event, is saved before everything else that day, and takes the batch's first move along if that came right after it on the same day (`moveFollowsStart` in `app/batches/existing-steps.ts`; a move date the grower gave for a batch added while growing stays put). If a fixed stage event lands on a day that already has later stages, its `occurred_at` is 1 ms before the first of them, so the day stays in grow order.
 - To undo an event, save a `voided` event that points to it (`voids_event_id`). Run a batch's events through `activeEvents` in `app/batches/batch-status.ts` before working anything out from them, so voided ones are ignored. Unarchiving a batch voids its archive event.
 - Always sort events by `occurred_at`, then `created_at`.
 - Event time: if the picked date is today (in the device's time zone), `occurred_at` is the current time. An earlier date is stored as noon UTC, or at the time of the batch's latest event that day if that is later, so the newest entry still sorts last. Future dates are rejected. Use `pickedTime` in `app/batches/event-time.ts`.
+- `is_estimated` on an event means its date is a guess. Show `EstimatedTag` (`app/batches/estimated-tag.tsx`) next to every date or day count that's based on one. Giving the event its right date with `fixEventDate` clears it, along with the note on how it was guessed.
+- A batch added when it's already growing (`existingEvents` in `app/batches/existing-steps.ts`) gets no event for a rooted or veg date that isn't known, so those day counts stay empty instead of wrong. An unknown start goes on the earliest known day and an unknown move on the day the current stage started, both estimated. A guessed start never blocks an earlier event: it moves back to just before it, in the same transaction, and stays estimated. Steps on the same day are saved 1 second apart in grow order, with the move last, so a date fix (1 ms before the next step) fits in between.
 - Durations (days to root, days in veg, days in flower) are calculated from events, never stored.
 - The day a stage starts is day 1, for every stage. Flipped today is flower day 1; flipped 20 days ago is flower day 21.
 - The day the next stage starts belongs to the next stage, so no day counts twice: veg on Dec 1 and flip on Dec 29 is 28 days in veg. Days to root is a length of time, so it doesn't count the first day: cloned Dec 1 and rooted Dec 11 is 10 days.
@@ -56,6 +58,7 @@ PPFD readings, plant height, 1–10 ratings (vigor, leafiness, training response
 
 ## Rules
 - Plan first. Lay out the plan and wait for approval before writing code.
+- After writing a plan, and again after building, run the plan-reviewer agent. Fix its must-fix items before showing me, and include its verdict and suggestions.
 - One ticket at a time. Keep changes small.
 - Small commits with clear messages. Follow "Commit and pull request format" below.
 - When a ticket is approved as done: tick it off in `docs/BACKLOG.md`, commit, push its branch and open a pull request into `main`. Once its checks pass, merge it with a merge commit, check that the Vercel deploy worked, and give Abdul the pull request link to review. If a check fails, don't merge; say what failed.
