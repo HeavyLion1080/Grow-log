@@ -131,6 +131,11 @@ function splitNotes({ isEstimated, notes }: Noted): { own: string | null; guess?
   return { own: lineBreak === -1 ? null : notes.slice(0, lineBreak), guess };
 }
 
+/** True if the grower didn't know when the batch started, so its date only stands in for one. */
+export function isStartUnknown(start: Noted): boolean {
+  return splitNotes(start).guess === UNKNOWN_START;
+}
+
 /**
  * The event with its date guessed as `guess` says, or exact if that's null. Keeps the grower's
  * own notes and drops how the date was guessed before.

@@ -1,6 +1,7 @@
 import type { EventType } from "@/db/event-types";
 import { stageAfter, type Stage } from "./batch-status";
 import { dayIn } from "./event-time";
+import { isStartUnknown } from "./existing-steps";
 import { isLaterStep, isStep } from "./stage-order";
 
 // Every function here takes a batch's events the way batchStatus does: oldest first, voided ones
@@ -90,6 +91,37 @@ export function stillStartsStage(
 /** Which week a day number is in. Days 1 to 7 are week 1, so days 22 to 28 are week 4. */
 export function weekNumber(day: number): number {
   return Math.floor((day - 1) / 7) + 1;
+}
+
+/**
+ * A stage and its day number, e.g. "Flower day 22 (week 4)". Only veg and flower show the week,
+ * since growers count the other stages in days. Just the stage if its days aren't counted.
+ */
+export function stageDayLabel(stage: Stage, day: number): string {
+  if (!hasDayCount(stage)) return stage;
+  const hasWeek = stage === "Veg" || stage === "Flower";
+  return `${stage} day ${day}${hasWeek ? ` (week ${weekNumber(day)})` : ""}`;
+}
+
+/** An autoflower's total age, e.g. "Day 60 since sown (week 9)". The day it was sown is day 1. */
+export function ageLabel(day: number): string {
+  return `Day ${day} since sown (week ${weekNumber(day)})`;
+}
+
+/**
+ * The sown event an autoflower's age counts from. Undefined once it's harvested, if it was grown
+ * from a clone, or if the grower didn't know when it was sown, since the age would be wrong.
+ */
+export function ageStart<T extends DayEvent & { notes: string | null }>(
+  events: T[],
+): T | undefined {
+  const stage = stagePeriods(events).at(-1)?.stage;
+  if (stage !== "Seedling" && stage !== "Veg" && stage !== "Flower") return undefined;
+  const sown = events.find((e) => e.type === "sown");
+  if (!sown || isStartUnknown({ notes: sown.notes, isEstimated: sown.isEstimated ?? false })) {
+    return undefined;
+  }
+  return sown;
 }
 
 /** True if the date the batch's current stage started is a guess, so its day number is too. */
