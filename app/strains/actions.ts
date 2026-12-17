@@ -16,6 +16,7 @@ import {
   type Transaction,
 } from "../batches/saved-events";
 import { byName } from "../batches/short-list";
+import { readKeeperChanges } from "./keepers";
 import { MAX_PHENOS_PER_ADD, phenoRange } from "./pheno-range";
 import { strainValues } from "./strain-values";
 
@@ -246,4 +247,52 @@ export async function addPhenos(
   const first = numbers[0];
   const last = numbers[numbers.length - 1];
   return { added: first === last ? `Added #${first}.` : `Added #${first}–#${last}.` };
+}
+
+export type UpdateKeepersState = { error?: string; ok?: boolean };
+
+/**
+ * Marks and unmarks a strain's phenos as keepers, all or nothing. Not an event: events belong to a
+ * batch, and a keeper is about the pheno. Only the boxes the grower changed are sent.
+ */
+export async function updateKeepers(formData: FormData): Promise<UpdateKeepersState> {
+  // TODO: check the logged-in user once logins exist.
+  const strainId = String(formData.get("strainId") ?? "");
+  if (!UUID.test(strainId)) return { error: "Unknown strain." };
+  const changes = readKeeperChanges(
+    formData.getAll("mark").map(String),
+    formData.getAll("unmark").map(String),
+  );
+  if (typeof changes === "string") return { error: changes };
+  const { mark, unmark } = changes;
+
+  let result: UpdateKeepersState;
+  try {
+    result = await db.transaction(async (tx): Promise<UpdateKeepersState> => {
+      // In ID order, so two saves changing the same phenos can't wait on each other.
+      const locked = await tx
+        .select({ id: phenos.id })
+        .from(phenos)
+        .where(and(eq(phenos.strainId, strainId), inArray(phenos.id, [...mark, ...unmark])))
+        .orderBy(asc(phenos.id))
+        .for("no key update");
+      if (locked.length !== mark.length + unmark.length) {
+        return { error: "Some of those phenos don't belong to this strain. Nothing was saved." };
+      }
+      if (mark.length > 0) {
+        await tx.update(phenos).set({ isKeeper: true }).where(inArray(phenos.id, mark));
+      }
+      if (unmark.length > 0) {
+        await tx.update(phenos).set({ isKeeper: false }).where(inArray(phenos.id, unmark));
+      }
+      return { ok: true };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps its ticks.
+    console.error("updateKeepers failed", err);
+    return { error: "Couldn't save the keepers. Nothing was changed. Please try again." };
+  }
+
+  if (result.ok) refresh();
+  return result;
 }
