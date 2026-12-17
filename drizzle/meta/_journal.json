@@ -134,6 +134,13 @@
       "when": 1797471634613,
       "tag": "0018_edited_events",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797488835479,
+      "tag": "0019_room_name_ignores_capitals",
+      "breakpoints": true
     }
   ]
 }
