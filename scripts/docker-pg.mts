@@ -9,7 +9,11 @@ export const IMAGE = "postgres:18";
 
 // Why Docker can't be used, in one plain line, or null if it's ready.
 export function dockerProblem(): string | null {
-  const r = spawnSync("docker", ["info", "--format", "{{.ServerVersion}}"], { encoding: "utf8" });
+  // `docker info` hangs while Docker Desktop is starting, or when its engine is stuck.
+  const r = spawnSync("docker", ["info", "--format", "{{.ServerVersion}}"], { encoding: "utf8", timeout: 20_000 });
+  if (r.error && (r.error as NodeJS.ErrnoException).code === "ETIMEDOUT") {
+    return "Docker Desktop isn't answering. Wait until it says it's running (or restart it) and try again.";
+  }
   if (r.error) return "Docker isn't installed. Install Docker Desktop and try again.";
   if (r.status !== 0) return "Docker Desktop isn't running. Start it, wait until it says it's running, and try again.";
   return null;
