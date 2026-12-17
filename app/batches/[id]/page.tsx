@@ -2,8 +2,9 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { loadBatches } from "../batch-data";
+import { loadBatches, loadStrains } from "../batch-data";
 import { BatchLink, SplitParts } from "../batch-links";
+import { EditBatch } from "../edit-batch-form";
 import { countedFrom } from "../guess-preview";
 import { AddNote } from "../log-event-form";
 import { AutoflowerAge, StageDay } from "../stage-day";
@@ -17,7 +18,10 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   await connection();
 
-  const { batches, roomOptions, zoneNames } = await loadBatches();
+  const [{ batches, roomOptions, zoneNames }, strains] = await Promise.all([
+    loadBatches(),
+    loadStrains(),
+  ]);
   const batchesById = new Map(batches.map((b) => [b.id, b]));
   const batch = batchesById.get(id.toLowerCase());
   if (!batch) notFound();
@@ -93,20 +97,36 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
             Split from <BatchLink {...batch.splitFrom} />
           </p>
         )}
-        {batch.stage !== "Archived" && (
-          <div className="flex flex-wrap items-start gap-x-2">
-            {!batch.splitInto && <AddNote batchId={batch.id} />}
-            <VoidEvent
-              batchId={batch.id}
-              events={batch.voidChoices}
-              stageStart={batch.splitInto ? undefined : batch.stageStart}
-              pop={batch.pop}
-              rooms={roomOptions}
-              isSplit={batch.splitInto !== undefined}
-              splitFrom={batch.splitFrom}
-            />
-          </div>
-        )}
+        <div className="flex flex-wrap items-start gap-x-2">
+          {batch.stage !== "Archived" && (
+            <>
+              {!batch.splitInto && <AddNote batchId={batch.id} />}
+              <VoidEvent
+                batchId={batch.id}
+                events={batch.voidChoices}
+                stageStart={batch.splitInto ? undefined : batch.stageStart}
+                pop={batch.pop}
+                rooms={roomOptions}
+                isSplit={batch.splitInto !== undefined}
+                splitFrom={batch.splitFrom}
+              />
+            </>
+          )}
+          {/* Archived batches too: archiving one again would change its archive date. */}
+          <EditBatch
+            batch={{
+              id: batch.id,
+              strainId: batch.strainId,
+              phenoId: batch.phenoId,
+              label: batch.label,
+              startingPlantCount: batch.startingPlantCount,
+              isMother: batch.isMother,
+              isSplit: batch.splitInto !== undefined,
+              lost: batch.history.reduce((sum, e) => sum + (e.lossCount ?? 0), 0),
+            }}
+            strains={strains.options}
+          />
+        </div>
       </section>
 
       <section className="flex flex-col gap-3">

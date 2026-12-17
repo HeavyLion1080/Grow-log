@@ -1,7 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { asc, eq, max, sql } from "drizzle-orm";
+import { asc, eq, max, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { isOrigin, type Origin } from "@/db/origins";
@@ -1260,19 +1260,24 @@ export async function undoSplit(batchId: string): Promise<VoidState> {
   let result: VoidState;
   try {
     result = await db.transaction(async (tx): Promise<VoidState> => {
-      const batch = await lockBatch(tx, batchId, { allowSplit: true });
-      if (batch.error !== undefined) return { error: batch.error };
-      const split = batch.own.find((e) => e.type === "split");
-      if (!split) return { error: "That batch isn't split." };
-
-      // Lock the new batches too, so nothing can be logged on them while this is checked.
-      const newBatches = await tx
+      // Lock the new batches too, so nothing can be logged on them while this is checked. All in
+      // ID order like the other actions, so first find the split without a lock.
+      const found = (await readActiveEvents(tx, batchId)).find((e) => e.type === "split");
+      if (!found) return { error: "That batch isn't split." };
+      const locked = await tx
         .select({ id: batches.id, label: batches.label })
         .from(batches)
-        .where(eq(batches.splitEventId, split.id))
+        .where(or(eq(batches.id, batchId), eq(batches.splitEventId, found.id)))
         .orderBy(asc(batches.id))
         .for("update");
-      for (const { id, label } of newBatches) {
+
+      // Read again after the locks, in case it was undone in the meantime.
+      const batch = await lockBatch(tx, batchId, { allowSplit: true });
+      if (batch.error !== undefined) return { error: batch.error };
+      const split = batch.own.find((e) => e.id === found.id);
+      if (!split) return { error: "That batch isn't split." };
+
+      for (const { id, label } of locked.filter((b) => b.id !== batchId)) {
         // Every new batch has its first move. Anything more was logged after the split.
         if ((await readActiveEvents(tx, id)).length > 1) {
           return {

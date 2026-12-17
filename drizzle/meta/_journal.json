@@ -127,6 +127,13 @@
       "when": 1797469883748,
       "tag": "0017_note_has_text",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797471634613,
+      "tag": "0018_edited_events",
+      "breakpoints": true
     }
   ]
 }

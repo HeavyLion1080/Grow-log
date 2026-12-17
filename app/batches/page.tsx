@@ -1,10 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
-import { asc } from "drizzle-orm";
-import { db } from "@/db";
-import { phenos, strains } from "@/db/schema";
-import { getRoomOptions, loadBatches } from "./batch-data";
+import { getRoomOptions, loadBatches, loadStrains } from "./batch-data";
 import { BatchForm } from "./batch-form";
 import { AddExistingBatch } from "./existing-batch";
 import { LogEvent } from "./log-event-form";
@@ -21,9 +18,8 @@ import { VoidEvent } from "./void-event-form";
 async function NewBatch() {
   await connection();
 
-  const [allStrains, allPhenos, roomOptions] = await Promise.all([
-    db.select().from(strains).orderBy(asc(strains.name), asc(strains.breeder)),
-    db.select().from(phenos).orderBy(asc(phenos.number)),
+  const [{ allStrains, allPhenos, options }, roomOptions] = await Promise.all([
+    loadStrains(),
     getRoomOptions(),
   ]);
 
@@ -61,24 +57,11 @@ async function NewBatch() {
     );
   }
 
-  // Only pass what the form shows, and skip strains with no phenos.
-  const strainOptions = allStrains
-    .map(({ id, name, breeder, isAutoflower }) => ({
-      id,
-      name,
-      breeder,
-      isAutoflower,
-      phenos: allPhenos
-        .filter((p) => p.strainId === id)
-        .map((p) => ({ id: p.id, number: p.number, isKeeper: p.isKeeper })),
-    }))
-    .filter((s) => s.phenos.length > 0);
-
   return (
     <div className="flex flex-col gap-4">
       {popSeeds}
-      <AddExistingBatch strains={strainOptions} rooms={roomOptions} />
-      <BatchForm strains={strainOptions} rooms={roomOptions} />
+      <AddExistingBatch strains={options} rooms={roomOptions} />
+      <BatchForm strains={options} rooms={roomOptions} />
     </div>
   );
 }

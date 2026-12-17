@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { batches, events, phenos, strains } from "@/db/schema";
 import { loadRooms } from "../rooms/room-data";
 import { zoneName } from "../rooms/zone-names";
-import type { RoomOption } from "./batch-form";
+import type { RoomOption, StrainOption } from "./batch-form";
 import {
   activeEvents,
   batchStatus,
@@ -28,6 +28,27 @@ export async function getRoomOptions(): Promise<RoomOption[]> {
     .filter((r) => r.tables.length > 0);
 }
 
+/** Every strain and pheno, and `options` for the forms to pick from: strains with a pheno. */
+export async function loadStrains() {
+  const [allStrains, allPhenos] = await Promise.all([
+    db.select().from(strains).orderBy(asc(strains.name), asc(strains.breeder)),
+    db.select().from(phenos).orderBy(asc(phenos.number)),
+  ]);
+  // Only pass what the forms show.
+  const options: StrainOption[] = allStrains
+    .map(({ id, name, breeder, isAutoflower }) => ({
+      id,
+      name,
+      breeder,
+      isAutoflower,
+      phenos: allPhenos
+        .filter((p) => p.strainId === id)
+        .map((p) => ({ id: p.id, number: p.number, isKeeper: p.isKeeper })),
+    }))
+    .filter((s) => s.phenos.length > 0);
+  return { allStrains, allPhenos, options };
+}
+
 /**
  * Every batch, newest first, with what its events say about it. Includes batches made by a split
  * that was undone (`isSplitUndone`), which don't count and have no history.
@@ -44,6 +65,7 @@ export async function loadBatches() {
         splitEventId: batches.splitEventId,
         seedPopId: batches.seedPopId,
         phenoNumber: phenos.number,
+        strainId: phenos.strainId,
         strainName: strains.name,
         isAutoflower: strains.isAutoflower,
       })
@@ -106,7 +128,8 @@ export async function loadBatches() {
     if (!b.seedPopId || !start) continue;
     const { occurredAt, isEstimated } = start;
     const pop = popStarts.get(b.seedPopId) ?? [];
-    pop.push({ batchId: b.id, phenoNumber: b.phenoNumber, occurredAt, isEstimated });
+    const { id: batchId, strainId, phenoNumber } = b;
+    pop.push({ batchId, strainId, phenoNumber, occurredAt, isEstimated });
     popStarts.set(b.seedPopId, pop);
   }
 

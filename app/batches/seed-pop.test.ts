@@ -32,7 +32,7 @@ describe("goesAlong", () => {
 
 describe("popFix", () => {
   const pop = (...starts: ReturnType<typeof exact>[]): PopStart[] =>
-    starts.map((s, i) => ({ ...s, batchId: `b${i + 1}`, phenoNumber: i + 4 }));
+    starts.map((s, i) => ({ ...s, batchId: `b${i + 1}`, strainId: "s1", phenoNumber: i + 4 }));
 
   test("counts what changes and what stays", () => {
     const starts = pop(
@@ -44,11 +44,20 @@ describe("popFix", () => {
     expect(popFix(starts, "b1", timeZone)).toEqual({
       count: 3,
       total: 4,
-      firstNumber: 4,
-      lastNumber: 7,
+      range: { first: 4, last: 7 },
       staying: 1,
       otherGuesses: 1,
     });
+  });
+
+  test("no range once a batch was changed to another pheno or strain", () => {
+    const starts = pop(exact("2026-12-01"), exact("2026-12-01"), exact("2026-12-01"));
+    const change = (more: Partial<PopStart>) =>
+      popFix([starts[0], { ...starts[1], ...more }, starts[2]], "b1", timeZone);
+    expect(change({})?.range).toEqual({ first: 4, last: 6 });
+    expect(change({ phenoNumber: 45 })?.range).toBeUndefined();
+    expect(change({ phenoNumber: 4 })?.range).toBeUndefined();
+    expect(change({ strainId: "s2" })?.range).toBeUndefined();
   });
 
   test("nothing to offer if no other batch goes along", () => {
