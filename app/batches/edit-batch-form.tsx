@@ -1,0 +1,204 @@
+"use client";
+
+import { startTransition, useActionState, useState } from "react";
+import { batchValues } from "./batch-edit";
+import type { StrainOption } from "./batch-form";
+import { updateBatch, type UpdateBatchState } from "./edit-actions";
+import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
+
+const initialState: UpdateBatchState = {};
+const inputClass =
+  "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
+
+type Props = {
+  batch: {
+    id: string;
+    strainId: string;
+    phenoId: string;
+    label: string;
+    startingPlantCount: number;
+    isMother: boolean;
+    /** It was split, so it has no plants of its own left. */
+    isSplit: boolean;
+    /** Plants lost on this batch. */
+    lost: number;
+  };
+  strains: StrainOption[];
+};
+
+/** An Edit button that opens a form with everything about a saved batch that isn't an event. */
+export function EditBatch(props: Props) {
+  const [isOpen, setIsOpen] = useState(false);
+
+  if (!isOpen) {
+    return (
+      <button
+        type="button"
+        onClick={() => setIsOpen(true)}
+        className="mt-2 rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700"
+      >
+        Edit
+      </button>
+    );
+  }
+  return <EditBatchForm {...props} onClose={() => setIsOpen(false)} />;
+}
+
+function EditBatchForm({ batch, strains, onClose }: Props & { onClose: () => void }) {
+  // As it was when the form opened. The page can load a newer batch while it's open.
+  const [opened] = useState(batch);
+  const [strainId, setStrainId] = useState(opened.strainId);
+  // Text while typing, so the box can be empty.
+  const [plantCount, setPlantCount] = useState(String(opened.startingPlantCount));
+  const [isMother, setIsMother] = useState(opened.isMother);
+  // An error or warning is only about the form as it was then.
+  const [isResultOld, setIsResultOld] = useState(false);
+  const [latest, save, pending] = useActionState(
+    async (_prev: UpdateBatchState, formData: FormData) => {
+      const result = await updateBatch(formData);
+      if (result.ok) onClose();
+      return result;
+    },
+    initialState,
+  );
+  const state = isResultOld ? initialState : latest;
+
+  const phenos = strains.find((s) => s.id === strainId)?.phenos ?? [];
+  const left = Number(plantCount) - opened.lost;
+
+  return (
+    <form
+      // Not action={save}: React clears the form after an action, even a failed one.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const formData = new FormData(e.currentTarget);
+        formData.set("batchId", opened.id);
+        formData.set("opened", batchValues(opened));
+        // Sends back the warning that was on screen, so a different one still gets shown.
+        formData.set("acceptedWarning", state.warning ?? "");
+        setIsResultOld(false);
+        startTransition(() => save(formData));
+      }}
+      onChange={(e) => {
+        if ((e.target as Element).getAttribute("name") !== "notes") setIsResultOld(true);
+      }}
+      className="mt-3 flex w-full flex-col gap-4 border-t border-zinc-200 pt-3 dark:border-zinc-800"
+    >
+      {/* Locked while saving, so the answer is always about what's in the form. */}
+      <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4">
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">Strain</span>
+          <select
+            required
+            value={strainId}
+            onChange={(e) => setStrainId(e.target.value)}
+            className={inputClass}
+          >
+            {strains.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.breeder})
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">Pheno</span>
+          {/* Keyed so changing the strain clears the pheno. */}
+          <select
+            key={strainId}
+            name="phenoId"
+            required
+            defaultValue={strainId === opened.strainId ? opened.phenoId : ""}
+            className={inputClass}
+          >
+            <option value="">Pick a pheno</option>
+            {phenos.map((p) => (
+              <option key={p.id} value={p.id}>
+                #{p.number}
+                {p.isKeeper ? " (keeper)" : ""}
+              </option>
+            ))}
+          </select>
+          <span className="text-sm text-zinc-600 dark:text-zinc-400">
+            Not in the list? Add it on the Strains page first.
+          </span>
+        </label>
+
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">Label</span>
+          <input name="label" required defaultValue={opened.label} className={inputClass} />
+        </label>
+
+        {opened.isSplit ? (
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            This batch was split, so change the plant count or mother tag on the new batches.
+          </p>
+        ) : (
+          <>
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-medium">Starting plants</span>
+              <input
+                name="plantCount"
+                type="number"
+                min={Math.max(1, Math.min(opened.lost, opened.startingPlantCount))}
+                max={MAX_PLANT_COUNT}
+                step={1}
+                required
+                value={plantCount}
+                onChange={(e) => setPlantCount(e.target.value)}
+                className={`${inputClass} w-28`}
+              />
+              <span className="text-sm text-zinc-600 dark:text-zinc-400">
+                {opened.lost > 0 && left >= 0 && `${opened.lost} lost, ${left} left. `}
+                Only change this if the count was wrong. If plants died or were culled, log a loss
+                instead.
+              </span>
+            </label>
+
+            <div className="flex flex-col gap-1 text-sm">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  name="isMother"
+                  checked={isMother}
+                  onChange={(e) => setIsMother(e.target.checked)}
+                />
+                Mother
+              </label>
+              {isMother && !opened.isMother && left >= 2 && (
+                <p className="text-zinc-600 dark:text-zinc-400">
+                  This marks all {left} plants. To keep only some as mothers, use Split on the Batches
+                  page.
+                </p>
+              )}
+            </div>
+          </>
+        )}
+
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">Why? (optional)</span>
+          <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
+        </label>
+      </fieldset>
+
+      {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.warning && !pending && (
+        <p className="text-sm text-amber-700 dark:text-amber-500">{state.warning}</p>
+      )}
+
+      <div className="flex gap-2">
+        <button
+          type="submit"
+          disabled={pending}
+          className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+        >
+          {pending ? "Saving…" : state.warning ? "Save anyway" : "Save"}
+        </button>
+        <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}

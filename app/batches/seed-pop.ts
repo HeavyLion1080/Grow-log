@@ -5,6 +5,7 @@ import { dayIn } from "./event-time";
 /** When one batch of a seed pop was sown. */
 export type PopStart = {
   batchId: string;
+  strainId: string;
   phenoNumber: number;
   occurredAt: Date;
   isEstimated: boolean;
@@ -26,6 +27,19 @@ export function goesAlong(picked: Start, other: Start, timeZone: string): boolea
 }
 
 /**
+ * The first and last pheno number of a pop. Undefined if a batch was changed to another pheno and
+ * the numbers no longer run on, since "#1 to #30" would then be wrong.
+ */
+function phenoNumbers(pop: PopStart[]): { first: number; last: number } | undefined {
+  const numbers = new Set(pop.map((s) => s.phenoNumber));
+  const first = Math.min(...numbers);
+  const last = Math.max(...numbers);
+  const isOneStrain = pop.every((s) => s.strainId === pop[0].strainId);
+  const runsOn = numbers.size === pop.length && last - first === pop.length - 1;
+  return isOneStrain && runsOn ? { first, last } : undefined;
+}
+
+/**
  * What changing the sown date of a whole pop would do, for the form. `pop` is every batch of the
  * pop, with the picked one. Undefined if no other batch would go along.
  */
@@ -36,14 +50,12 @@ export function popFix(pop: PopStart[], pickedBatchId: string, timeZone: string)
   const along = others.filter((s) => goesAlong(picked, s, timeZone));
   if (along.length === 0) return undefined;
 
-  const numbers = pop.map((s) => s.phenoNumber);
   const pickedDay = dayIn(timeZone, picked.occurredAt);
   return {
     /** How many batches change, with the picked one. */
     count: along.length + 1,
     total: pop.length,
-    firstNumber: Math.min(...numbers),
-    lastNumber: Math.max(...numbers),
+    range: phenoNumbers(pop),
     /** Batches with an exact date of their own, which stay as they are. */
     staying: others.length - along.length,
     /** Batches that go along with a guess that's on another day than the picked one. */

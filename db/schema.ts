@@ -135,8 +135,8 @@ export const batches = pgTable(
       .notNull()
       .references(() => phenos.id),
     label: text("label").notNull(),
-    // Set once when the batch is created and never edited.
-    // The current count is calculated from loss events.
+    // Only changed to fix a wrong count (updateBatch in app/batches/edit-actions.ts), never for
+    // plants that were lost. The current count is calculated from loss events.
     startingPlantCount: integer("starting_plant_count").notNull(),
     isMother: boolean("is_mother").notNull().default(false),
     // Only for batches made by a split: the "split" event on the original batch.
@@ -190,7 +190,7 @@ export const events = pgTable(
     // Voids only: the event this one marks as a mistake.
     voidsEventId: uuid("voids_event_id"),
     // The voided event this one was logged again for, with another date or zone, or as the other
-    // flower event after its strain's autoflower checkbox changed.
+    // flower event after its strain's autoflower checkbox or the batch's strain changed.
     replacesEventId: uuid("replaces_event_id"),
     notes: text("notes"),
     // When it was logged. Breaks ties between events with the same occurredAt. To keep its place,
@@ -206,6 +206,11 @@ export const events = pgTable(
     check(
       "events_note_has_text",
       sql`${t.type} <> 'note' OR (${t.notes} IS NOT NULL AND ${t.notes} ~ '[^[:space:]]')`,
+    ),
+    // Compared as text: Postgres can't use a new enum value in the transaction that adds it.
+    check(
+      "events_edited_has_text",
+      sql`${t.type}::text <> 'edited' OR (${t.notes} IS NOT NULL AND ${t.notes} ~ '[^[:space:]]')`,
     ),
     // Only here so the foreign key below can point at both columns.
     unique("events_batch_id_id_unique").on(t.batchId, t.id),

@@ -1,0 +1,2 @@
+ALTER TYPE "public"."event_type" ADD VALUE 'edited';--> statement-breakpoint
+ALTER TABLE "events" ADD CONSTRAINT "events_edited_has_text" CHECK ("events"."type"::text <> 'edited' OR ("events"."notes" IS NOT NULL AND "events"."notes" ~ '[^[:space:]]'));

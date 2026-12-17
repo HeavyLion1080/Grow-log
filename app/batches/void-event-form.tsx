@@ -322,7 +322,8 @@ function VoidForm({
             />
             <span>
               Change {wholePop.staying > 0 ? `${wholePop.count} of the` : "all"} {wholePop.total}{" "}
-              batches from this seed pop (#{wholePop.firstNumber} to #{wholePop.lastNumber})
+              batches from this seed pop
+              {wholePop.range && ` (#${wholePop.range.first} to #${wholePop.range.last})`}
             </span>
           </label>
           {isPopFix && wholePop.staying > 0 && (

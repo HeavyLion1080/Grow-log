@@ -84,6 +84,8 @@ export function timelineOf(
       const voidedBy = voids.get(event.id);
       // A void shows on the event it voids.
       if (event.type === "voided" || (voidedBy && !isOwn)) continue;
+      // What was edited on the original was about that batch, not this one.
+      if (event.type === "edited" && !isOwn) continue;
       if (event.type === "loss" && !isOwn) {
         if (!lossesOn.some((other) => other.id === id)) lossesOn.push({ id, label });
         continue;

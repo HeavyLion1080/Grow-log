@@ -31,10 +31,15 @@ export function isStart(type: EventType): type is "sown" | "cloned" {
 
 type VoidableEvent = { id: string; type: EventType; voidsEventId: string | null };
 
-/** Drops events marked as mistakes, and the voids that mark them. Keeps the order. */
+/**
+ * Drops events marked as mistakes, the voids that mark them, and the records of what was edited on
+ * the batch itself. What's left is what happened in the grow. Keeps the order.
+ */
 export function activeEvents<T extends VoidableEvent>(events: T[]): T[] {
   const voidedIds = new Set(events.map((e) => e.voidsEventId));
-  return events.filter((e) => e.type !== "voided" && !voidedIds.has(e.id));
+  return events.filter(
+    (e) => e.type !== "voided" && e.type !== "edited" && !voidedIds.has(e.id),
+  );
 }
 
 /**

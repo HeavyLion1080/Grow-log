@@ -17,5 +17,8 @@ export const EVENT_TYPES = [
   "voided",
   // All of this batch's plants went into new batches, which point back here (split_event_id).
   "split",
+  // A record of what was changed on the batch itself, like its label. The text is in notes.
+  // Ignored like "voided", so it never counts as something that happened in the grow.
+  "edited",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

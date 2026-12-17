@@ -132,4 +132,12 @@ describe("timelineOf", () => {
     expect(items[1].splitInto).toBeUndefined();
     expect(lossesOn).toEqual([{ id: "first", label: "First" }]);
   });
+
+  test("an edit shows on its own batch, not on the ones split from it", () => {
+    const edited = { ...first, logged: [...first.logged, event("edit", "edited", 13)] };
+    const ids = (batch: TimelineBatch) =>
+      timelineOf(batch, () => edited, () => undefined).items.map((i) => i.id);
+    expect(ids(edited)[0]).toBe("edit");
+    expect(ids(second)).not.toContain("edit");
+  });
 });

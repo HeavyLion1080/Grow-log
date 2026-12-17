@@ -17,14 +17,15 @@ export function strainChangedError(isAutoflower: boolean): string {
  * `active` is every event on one batch that still counts. Date, notes and "estimated" tag stay.
  * Keeps createdAt too: events on the same day often have the exact same time, so a flip would end
  * up after that day's harvest and put the batch back in flower.
+ * `reason` is why, if it's not that the strain itself changed.
  */
 export function changeFlowerEvents<T extends { type: EventType }>(
   active: T[],
   isAutoflower: boolean,
-) {
-  const reason = isAutoflower
+  reason = isAutoflower
     ? "The strain was changed to an autoflower."
-    : "The strain is no longer marked as an autoflower.";
+    : "The strain is no longer marked as an autoflower.",
+) {
   return active
     .filter((e) => e.type === flowerStep(!isAutoflower))
     .map((e) => ({ ...e, type: flowerStep(isAutoflower), reason, keepsCreatedAt: true }));
