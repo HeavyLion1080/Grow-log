@@ -120,6 +120,13 @@
       "when": 1797465738880,
       "tag": "0016_drop_zone_room",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797469883748,
+      "tag": "0017_note_has_text",
+      "breakpoints": true
     }
   ]
 }

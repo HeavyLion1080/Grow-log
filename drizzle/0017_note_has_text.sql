@@ -1,0 +1,1 @@
+ALTER TABLE "events" ADD CONSTRAINT "events_note_has_text" CHECK ("events"."type" <> 'note' OR ("events"."notes" IS NOT NULL AND "events"."notes" ~ '[^[:space:]]'));

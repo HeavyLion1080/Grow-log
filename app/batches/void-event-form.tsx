@@ -109,6 +109,7 @@ function VoidForm({
     ({ date: e.dateFixBlocker, zone: e.zoneFixBlocker, void: e.voidBlocker })[fix];
   // Nothing is picked if switching to another fix blocked the event.
   const picked = events.find((e) => e.id === pickedId && !blockerOf(e));
+  const isNote = picked?.type === "note";
   // Listed newest first. Moves stay locked after a split.
   const takesMove =
     picked && !isSplit && moveSavedOnStage(events.toReversed(), picked, deviceTimeZone());
@@ -171,6 +172,9 @@ function VoidForm({
     if (fix === "zone") {
       return "The old move stays saved but no longer counts. The same move is logged with the right zone, and keeps its date and notes.";
     }
+    if (fix === "void" && isNote) {
+      return `The note stays saved under "Show fixed mistakes" on the batch's page. This can't be undone, but you can log it again${isSplit ? " on the new batches" : ""}.`;
+    }
     if (fix === "void") {
       return isSplit
         ? "The event stays saved but no longer counts. This can't be undone. If it happened after the split, log it on the new batches."
@@ -189,6 +193,7 @@ function VoidForm({
   }
 
   function buttonText() {
+    if (fix === "void" && isNote) return pending ? "Removing…" : "Remove note";
     if (fix === "void") return pending ? "Voiding…" : "Void event";
     if (pending) return "Saving…";
     if (state.warning) return "Change anyway";
@@ -266,7 +271,7 @@ function VoidForm({
                 setPickedZoneId("");
               }}
             />
-            {label}
+            {value === "void" && isNote ? "Remove note" : label}
           </label>
         ))}
       </fieldset>

@@ -202,6 +202,11 @@ export const events = pgTable(
     check("events_moved_has_zone", sql`${t.type} <> 'moved' OR ${t.zoneId} IS NOT NULL`),
     check("events_loss_count_only_on_loss", sql`(${t.type} = 'loss') = (${t.lossCount} IS NOT NULL)`),
     check("events_loss_count_positive", sql`${t.lossCount} >= 1`),
+    // A note is only its text. No backslash class like \S, since Drizzle drops single backslashes.
+    check(
+      "events_note_has_text",
+      sql`${t.type} <> 'note' OR (${t.notes} IS NOT NULL AND ${t.notes} ~ '[^[:space:]]')`,
+    ),
     // Only here so the foreign key below can point at both columns.
     unique("events_batch_id_id_unique").on(t.batchId, t.id),
     // A void must point to an event on its own batch.

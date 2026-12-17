@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { loadBatches } from "../batch-data";
 import { BatchLink, SplitParts } from "../batch-links";
 import { countedFrom } from "../guess-preview";
+import { AddNote } from "../log-event-form";
 import { AutoflowerAge, StageDay } from "../stage-day";
 import { tagClass } from "../tag-class";
 import { timelineOf } from "../timeline";
@@ -93,7 +94,8 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
           </p>
         )}
         {batch.stage !== "Archived" && (
-          <div>
+          <div className="flex flex-wrap items-start gap-x-2">
+            {!batch.splitInto && <AddNote batchId={batch.id} />}
             <VoidEvent
               batchId={batch.id}
               events={batch.voidChoices}

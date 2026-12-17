@@ -95,6 +95,29 @@ describe("timelineOf", () => {
     ]);
   });
 
+  test("a note shows its text, also from before a split and after its date was fixed", () => {
+    const original: TimelineBatch = {
+      id: "original",
+      label: "Original",
+      logged: [
+        event("note", "note", 2, { notes: "Leaves look pale" }),
+        event("note-2", "note", 3, { notes: "Leaves look pale", replacesEventId: "note" }),
+        event("split", "split", 4),
+        event("void", "voided", 9, { voidsEventId: "note" }),
+      ],
+    };
+    const part: TimelineBatch = { id: "part", label: "Part", logged: [], splitFrom: original };
+    const notes = (batch: TimelineBatch) =>
+      timelineOf(batch, () => original, () => undefined)
+        .items.filter((i) => i.type === "note")
+        .map((i) => [i.id, i.notes, i.voided?.fix, i.loggedOn?.label]);
+    expect(notes(original)).toEqual([
+      ["note-2", "Leaves look pale", undefined, undefined],
+      ["note", "Leaves look pale", "date", undefined],
+    ]);
+    expect(notes(part)).toEqual([["note-2", "Leaves look pale", undefined, "Original"]]);
+  });
+
   test("a batch split off twice shows where each event was logged", () => {
     const { items, lossesOn } = timeline(third);
     expect(items.map((i) => [i.id, i.loggedOn?.label])).toEqual([
