@@ -1,9 +1,9 @@
 "use client";
 
 import { useActionState, useRef, useState } from "react";
-import { ORIGIN_LABELS, ORIGINS } from "@/db/origins";
 import { createStrain, type CreateStrainState } from "./actions";
 import { phenoRange } from "./pheno-range";
+import { StrainFields } from "./strain-fields";
 
 const initialState: CreateStrainState = {};
 const inputClass =
@@ -56,37 +56,7 @@ export function StrainForm() {
       action={action}
       className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
     >
-      <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">Strain name</span>
-        <input name="name" required placeholder="Gelato 41" className={inputClass} />
-      </label>
-
-      <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">Breeder</span>
-        <input name="breeder" required placeholder="Cookies" className={inputClass} />
-      </label>
-
-      <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">Cross (optional)</span>
-        <input name="cross" placeholder="Sunset Sherbet x Thin Mint GSC" className={inputClass} />
-      </label>
-
-      <fieldset>
-        <legend className="mb-1 text-sm font-medium">Came from</legend>
-        <div className="flex gap-4">
-          {ORIGINS.map((o) => (
-            <label key={o} className="flex items-center gap-2 text-sm">
-              <input type="radio" name="origin" value={o} required />
-              {ORIGIN_LABELS[o]}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="isAutoflower" />
-        Autoflower (flowers by age, no flip to 12/12)
-      </label>
+      <StrainFields />
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium">Phenos</legend>

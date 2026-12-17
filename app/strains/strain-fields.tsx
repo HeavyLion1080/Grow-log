@@ -1,0 +1,67 @@
+import { ORIGIN_LABELS, ORIGINS } from "@/db/origins";
+import type { Strain } from "@/db/schema";
+
+const inputClass =
+  "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
+
+/** The fields that adding and editing a strain have in common. Filled in if `strain` is set. */
+export function StrainFields({ strain }: { strain?: Strain }) {
+  return (
+    <>
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Strain name</span>
+        <input
+          name="name"
+          required
+          placeholder="Gelato 41"
+          defaultValue={strain?.name}
+          className={inputClass}
+        />
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Breeder</span>
+        <input
+          name="breeder"
+          required
+          placeholder="Cookies"
+          defaultValue={strain?.breeder}
+          className={inputClass}
+        />
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Cross (optional)</span>
+        <input
+          name="cross"
+          placeholder="Sunset Sherbet x Thin Mint GSC"
+          defaultValue={strain?.cross ?? undefined}
+          className={inputClass}
+        />
+      </label>
+
+      <fieldset>
+        <legend className="mb-1 text-sm font-medium">Came from</legend>
+        <div className="flex gap-4">
+          {ORIGINS.map((o) => (
+            <label key={o} className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="origin"
+                value={o}
+                required
+                defaultChecked={strain?.origin === o}
+              />
+              {ORIGIN_LABELS[o]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="isAutoflower" defaultChecked={strain?.isAutoflower} />
+        Autoflower (flowers by age, no flip to 12/12)
+      </label>
+    </>
+  );
+}

@@ -22,8 +22,11 @@ export type TimelineBatch = BatchLink & {
   splitInto?: SplitPartLink[];
 };
 
-/** What was fixed about a voided event: its date, its zone, or that it never happened. */
-export type FixKind = "date" | "zone" | "mistake";
+/**
+ * What was fixed about a voided event: its date, its zone, what kind of event it is (a flip became
+ * "Started flowering" or the other way round), or that it never happened.
+ */
+export type FixKind = "date" | "zone" | "type" | "mistake";
 
 export type TimelineItem = {
   id: string;
@@ -35,7 +38,7 @@ export type TimelineItem = {
   notes: string | null;
   /** Set if it was logged on another batch, before this one was split off. */
   loggedOn?: BatchLink;
-  /** Set if it was voided, also when it was logged again with another date or zone. */
+  /** Set if it was voided, also when it was logged again with another date, zone or type. */
   voided?: { fix: FixKind; reason: string | null };
   /** The batches a split made, if it was this batch that was split. */
   splitInto?: SplitPartLink[];
@@ -47,6 +50,7 @@ export type TimelineItem = {
  */
 function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixKind {
   if (!replacement) return "mistake";
+  if (event.type !== replacement.type) return "type";
   // Only moves have a zone. Some events from before T41 have one too, which a date fix drops.
   return event.type === "moved" && event.zoneId !== replacement.zoneId ? "zone" : "date";
 }
