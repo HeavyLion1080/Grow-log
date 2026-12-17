@@ -159,3 +159,6 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Dumps of the live database (npm run db:backup). They hold the real grow: never commit them.
+backups/

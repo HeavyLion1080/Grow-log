@@ -17,6 +17,8 @@ A grow-tracking app for cannabis cultivation. Tracks plants from clone to harves
 - `npx drizzle-kit generate` – create a migration after changing the schema
 - `npx drizzle-kit migrate` – apply migrations to the database in `.env.local` (the dev branch)
 - `npm run db:reset` – wipe the database in `DATABASE_URL` and rerun every migration (`scripts/reset-db.mts`). Deletes all data. Only runs on the dev branch: the endpoint must match `DEV_DATABASE_ENDPOINT` in `.env.local`. It shows the database and asks you to type its Neon endpoint ID, so run it yourself in a terminal. Never part of a build or deploy. Needs Node 22.18 or later, which runs TypeScript directly.
+- `npm run db:backup` – save a dump of the live database to `backups/` (`scripts/backup-db.mts`). Asks for live's direct connection string at a hidden prompt. Needs Docker Desktop running. Run it yourself in a terminal. See "Backups" below.
+- `npm run db:restore-check backups/<file>.dump` – restore a dump into a throwaway Neon branch and check its rows match (`scripts/restore-check.mts`). Never restores into live or dev.
 
 Run lint, tests and build before every commit.
 
@@ -87,6 +89,12 @@ PPFD readings, plant height, 1–10 ratings (vigor, leafiness, training response
 - Two Neon branches: `main` is the live database, used only by Vercel Production. `dev` is for building and testing, used by `.env.local` on both computers and by Vercel Preview. Test only on `dev`. Never point `.env.local` at live. `.env.example` shows what goes in `.env.local`.
 - The real grow goes in at T14. Everything on `dev` is test data.
 - Migrations: change `db/schema.ts`, run `npx drizzle-kit generate`, then `npx drizzle-kit migrate` on `dev` while building. Live migrates itself when the pull request is merged into `main`: Vercel's production build runs `scripts/migrate.mts` after `next build`. If the build fails, live isn't touched. If a migration fails, the deploy fails and the old version stays live.
+- **Backups:** two kinds, since a branch lives in the same Neon project as live and a dump file doesn't.
+  - **Backup branch:** in the Neon console, make a branch from `main` named `backup-<date>-<ticket>`, e.g. `backup-2026-12-17-t14`. Keep the last 3 and delete older ones: the free plan has 10 branches.
+  - **Dump file:** `npm run db:backup`. It runs `pg_dump` in Docker's `postgres:18` image (the same Postgres version as Neon) and saves `backups/live-<date>-<time>.dump` with a `.counts.txt` of row counts next to it. A failed dump leaves no file. `backups/` is in OneDrive, so it syncs off the computer. Dumps hold the real grow: never commit them (`backups/` is gitignored). Keep the monthly ones for good.
+  - **When:** before entering real data in T14, before merging every pull request with a new file in `drizzle/`, before harvest and dry days, before a big split, and once a month. Make a branch and a dump each time.
+  - **Check a dump:** in the Neon console, make a throwaway branch from `main` (e.g. `restore-check`; from `dev` it would have dev-only tables), run `npm run db:restore-check` on the dump, then delete the branch. The restore is one transaction, so a failed one changes nothing.
+  - **Restoring live:** a mistake in the last 6 hours: restore `main` to a point in time in the Neon console (the free plan's history window). Older: make a new branch from the backup branch, or restore the dump into a new branch with `db:restore-check`. Then set Vercel Production's `DATABASE_URL` and `DATABASE_URL_UNPOOLED` to that branch and redeploy, since Vercel only reads them on a new deploy. Restoring `main` in place makes Neon keep a `main_old_...` branch, which counts towards the 10.
 - Live runs the old code on the new schema while a deploy builds, and Vercel's Instant Rollback runs old code on the newer schema too. So a migration must still work with the code before it. Removing a column takes two steps, like in T13: first deploy code that no longer uses it, then drop it in a later ticket.
 
 ## Rules

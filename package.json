@@ -12,7 +12,9 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "db:reset": "node scripts/reset-db.mts"
+    "db:reset": "node scripts/reset-db.mts",
+    "db:backup": "node scripts/backup-db.mts",
+    "db:restore-check": "node scripts/restore-check.mts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
