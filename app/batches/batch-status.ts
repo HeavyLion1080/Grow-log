@@ -133,3 +133,19 @@ export function batchStatus(startingPlantCount: number, events: StatusEvent[]): 
     plantCount: Math.max(0, startingPlantCount - lost),
   };
 }
+
+type ListedBatch = { isSplitUndone: boolean; splitInto?: unknown; stage?: Stage };
+
+/**
+ * Still growing or drying, so events can be logged on it, it can move and it can be split. Not a
+ * split original, an archived batch, or a batch from an undone split. The list and the batch page
+ * both go by this.
+ */
+export function isCurrent(b: ListedBatch): boolean {
+  return !b.isSplitUndone && !b.splitInto && b.stage !== "Archived";
+}
+
+/** Archived, so it can only be unarchived, edited or looked at. */
+export function isArchivedBatch(b: ListedBatch): boolean {
+  return !b.isSplitUndone && !b.splitInto && b.stage === "Archived";
+}
