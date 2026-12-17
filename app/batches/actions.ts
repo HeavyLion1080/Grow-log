@@ -5,7 +5,8 @@ import { asc, eq, inArray, max, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { isOrigin, type Origin } from "@/db/origins";
-import { batches, DEFAULT_USER_ID, events, phenos, rooms, strains, zones } from "@/db/schema";
+import { batches, DEFAULT_USER_ID, events, phenos, rooms, strains, tables, zones } from "@/db/schema";
+import { zoneName } from "../rooms/zone-names";
 import { phenoRange } from "../strains/pheno-range";
 import {
   activeEvents,
@@ -1108,12 +1109,14 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
       if (move.zoneId === zoneId) return { error: "The move already goes to that zone." };
 
       const [zone] = await tx
-        .select({ label: zones.label, room: rooms.name })
+        .select({ label: zones.label, table: tables.name, room: rooms.name })
         .from(zones)
-        .innerJoin(rooms, eq(zones.roomId, rooms.id))
+        .innerJoin(tables, eq(zones.tableId, tables.id))
+        .innerJoin(rooms, eq(tables.roomId, rooms.id))
         .where(eq(zones.id, zoneId));
       if (!zone) return { error: "That zone doesn't exist." };
-      const warning = sameZoneWarning(batch.own, move, zoneId, `${zone.room} · ${zone.label}`);
+      const name = zoneName(zone.room, zone.table, zone.label);
+      const warning = sameZoneWarning(batch.own, move, zoneId, name);
       if (warning && warning !== acceptedWarning) return { warning };
 
       const { occurredAt, keepsCreatedAt } = zoneFixPlace(batch.own, move);

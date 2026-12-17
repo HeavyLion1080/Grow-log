@@ -5,6 +5,7 @@ import { splitBatch, type SplitInput, type SplitState } from "./actions";
 import type { RoomOption } from "./batch-form";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { deviceTimeZone, useToday } from "./use-today";
+import { ZoneOptions } from "./zone-options";
 
 const initialState: SplitState = {};
 const inputClass =
@@ -155,15 +156,7 @@ function SplitForm({
               className={inputClass}
             >
               <option value="">Pick a zone</option>
-              {rooms.map((r) => (
-                <optgroup key={r.id} label={r.name}>
-                  {r.zones.map((z) => (
-                    <option key={z.id} value={z.id}>
-                      {z.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
+              <ZoneOptions rooms={rooms} />
             </select>
           </label>
 

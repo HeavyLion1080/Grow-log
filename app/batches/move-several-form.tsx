@@ -1,6 +1,7 @@
 "use client";
 
 import { startTransition, useActionState, useState } from "react";
+import { zoneName } from "../rooms/zone-names";
 import { moveBatches, type MoveBatchesState } from "./actions";
 import type { RoomOption } from "./batch-form";
 import { BatchNames } from "./batch-names";
@@ -10,7 +11,7 @@ import { deviceTimeZone } from "./use-today";
 
 const initialState: MoveBatchesState = {};
 
-type BatchOption = { id: string; name: string; label: string; zoneName: string };
+type BatchOption = { id: string; name: string; label: string; zoneId?: string };
 type Props = { batches: BatchOption[]; rooms: RoomOption[] };
 
 const count = (n: number) => `${n} ${n === 1 ? "batch" : "batches"}`;
@@ -78,7 +79,19 @@ function MoveSeveralForm({ batches, rooms, onClose }: Props & { onClose: () => v
     );
   }
 
-  const zoneNames = [...new Set(batches.map((b) => b.zoneName))].sort();
+  // In the order of the zone list, so A2 comes before A10.
+  const groups = rooms
+    .flatMap((r) =>
+      r.tables.flatMap((t) =>
+        t.zones.map((z) => ({
+          key: z.id,
+          name: zoneName(r.name, t.name, z.label),
+          inZone: batches.filter((b) => b.zoneId === z.id),
+        })),
+      ),
+    )
+    .concat({ key: "none", name: "No zone yet", inZone: batches.filter((b) => !b.zoneId) })
+    .filter((g) => g.inZone.length > 0);
   // Only batches still on the list, in case one left it while this was open.
   const tickedCount = batches.filter((b) => tickedIds.has(b.id)).length;
 
@@ -106,15 +119,14 @@ function MoveSeveralForm({ batches, rooms, onClose }: Props & { onClose: () => v
     >
       <p className="font-medium">Move several batches</p>
 
-      {zoneNames.map((zoneName) => {
-        const inZone = batches.filter((b) => b.zoneName === zoneName);
+      {groups.map(({ key, name, inZone }) => {
         const allTicked = inZone.every((b) => tickedIds.has(b.id));
         return (
-          <fieldset key={zoneName} className="flex flex-col gap-2">
-            <legend className="mb-1 text-sm font-medium">{zoneName}</legend>
+          <fieldset key={key} className="flex flex-col gap-2">
+            <legend className="mb-1 text-sm font-medium">{name}</legend>
             <button
               type="button"
-              aria-label={`${allTicked ? "Untick" : "Tick"} all in ${zoneName}`}
+              aria-label={`${allTicked ? "Untick" : "Tick"} all in ${name}`}
               onClick={() => tick(inZone.map((b) => b.id), !allTicked)}
               className="self-start text-sm underline"
             >

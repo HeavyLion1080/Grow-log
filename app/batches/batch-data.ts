@@ -1,6 +1,8 @@
 import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { batches, events, phenos, rooms, strains, zones } from "@/db/schema";
+import { batches, events, phenos, strains } from "@/db/schema";
+import { loadRooms } from "../rooms/room-data";
+import { zoneName } from "../rooms/zone-names";
 import type { RoomOption } from "./batch-form";
 import {
   activeEvents,
@@ -16,19 +18,14 @@ import type { PopStart } from "./seed-pop";
 
 // Server-side only. Every page that shows batches loads them here, so their numbers always match.
 
-/** Rooms with their zones, for the forms to pick from. Skips rooms with no zones. */
+/**
+ * Rooms with their tables and zones, in the order they were added, for the forms to pick from.
+ * Skips tables with no zones and rooms with no tables.
+ */
 export async function getRoomOptions(): Promise<RoomOption[]> {
-  const [allRooms, allZones] = await Promise.all([
-    db.select().from(rooms).orderBy(asc(rooms.createdAt)),
-    db.select().from(zones).orderBy(asc(zones.label)),
-  ]);
-  return allRooms
-    .map(({ id, name }) => ({
-      id,
-      name,
-      zones: allZones.filter((z) => z.roomId === id).map((z) => ({ id: z.id, label: z.label })),
-    }))
-    .filter((r) => r.zones.length > 0);
+  return (await loadRooms())
+    .map(({ id, name, tables }) => ({ id, name, tables: tables.filter((t) => t.zones.length > 0) }))
+    .filter((r) => r.tables.length > 0);
 }
 
 /**
@@ -76,7 +73,11 @@ export async function loadBatches() {
   type Row = (typeof rows)[number];
   const rowsById = new Map(rows.map((b) => [b.id, b]));
   const zoneNames = new Map(
-    roomOptions.flatMap((r) => r.zones.map((z) => [z.id, `${r.name} · ${z.label}`] as const)),
+    roomOptions.flatMap((r) =>
+      r.tables.flatMap((t) =>
+        t.zones.map((z) => [z.id, zoneName(r.name, t.name, z.label)] as const),
+      ),
+    ),
   );
 
   // Everything logged on each batch, and only what still counts.

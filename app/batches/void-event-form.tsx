@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useState } from "react";
 import type { EventType } from "@/db/event-types";
+import { zoneName } from "../rooms/zone-names";
 import {
   fixEventDate,
   fixMoveZone,
@@ -156,10 +157,15 @@ function VoidForm({
     );
   }
 
-  const zoneNameOf = (zoneId: string) => {
-    const room = rooms.find((r) => r.zones.some((z) => z.id === zoneId));
-    return room && `${room.name} · ${room.zones.find((z) => z.id === zoneId)?.label}`;
-  };
+  const allZones = rooms.flatMap((room) =>
+    room.tables.flatMap((table) =>
+      table.zones.map((z) => ({
+        id: z.id,
+        roomId: room.id,
+        name: zoneName(room.name, table.name, z.label),
+      })),
+    ),
+  );
 
   function explanation() {
     if (fix === "zone") {
@@ -288,12 +294,12 @@ function VoidForm({
             // Starts over in the room of the move that's picked.
             key={picked.id}
             rooms={rooms}
-            startRoomId={rooms.find((r) => r.zones.some((z) => z.id === picked.zoneId))?.id}
+            startRoomId={allZones.find((z) => z.id === picked.zoneId)?.roomId}
             onZoneChange={setPickedZoneId}
           />
           {pickedZoneId && (
             <p className="text-sm">
-              {picked.zoneName} to {zoneNameOf(pickedZoneId)}
+              {picked.zoneName} to {allZones.find((z) => z.id === pickedZoneId)?.name}
             </p>
           )}
         </>
