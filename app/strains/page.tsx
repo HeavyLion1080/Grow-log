@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { ORIGIN_LABELS } from "@/db/origins";
 import { phenos, strains } from "@/db/schema";
 import { AddPhenosForm } from "./add-phenos-form";
+import { EditKeepers } from "./edit-keepers-form";
 import { EditStrain } from "./edit-strain-form";
 import { StrainForm } from "./strain-form";
 
@@ -46,6 +47,10 @@ async function StrainList() {
                 : "No phenos"}
             </p>
             <EditStrain strain={strain} />
+            <EditKeepers
+              strainId={strain.id}
+              phenos={strainPhenos.map(({ id, number, isKeeper }) => ({ id, number, isKeeper }))}
+            />
             <AddPhenosForm strainId={strain.id} nextNumber={nextNumber} />
           </li>
         );
