@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeDatabase, refusal } from "./reset-target.mts";
+import { describeDatabase, devRefusal, refusal } from "./reset-target.mts";
 
 describe("describeDatabase", () => {
   it("reads a pooled Neon URL without the password", () => {
@@ -44,5 +44,34 @@ describe("refusal", () => {
 
   it("refuses without a terminal", () => {
     expect(refusal({ isTTY: false, env: {} })).toMatch(/terminal/);
+  });
+});
+
+describe("devRefusal", () => {
+  const dev = { DEV_DATABASE_ENDPOINT: "ep-dev-branch-111111" };
+
+  it("allows the dev branch, pooled or direct", () => {
+    const pooled = describeDatabase("postgresql://u:p@ep-dev-branch-111111-pooler.us-east-2.aws.neon.tech/neondb");
+    const direct = describeDatabase("postgresql://u:p@ep-dev-branch-111111.us-east-2.aws.neon.tech/neondb");
+    expect(devRefusal(pooled.endpoint, dev)).toBeNull();
+    expect(devRefusal(direct.endpoint, dev)).toBeNull();
+  });
+
+  it("ignores spaces and capitals in the setting", () => {
+    expect(devRefusal("ep-dev-branch-111111", { DEV_DATABASE_ENDPOINT: "  EP-Dev-Branch-111111 \n" })).toBeNull();
+  });
+
+  it("refuses any other database, such as live", () => {
+    const live = describeDatabase("postgresql://u:p@ep-live-main-222222-pooler.us-east-2.aws.neon.tech/neondb");
+    expect(devRefusal(live.endpoint, dev)).toMatch(/not the dev branch/);
+  });
+
+  it("refuses when the setting is missing or empty", () => {
+    expect(devRefusal("ep-dev-branch-111111", {})).toMatch(/DEV_DATABASE_ENDPOINT is not set/);
+    expect(devRefusal("ep-dev-branch-111111", { DEV_DATABASE_ENDPOINT: "  " })).toMatch(/not set/);
+  });
+
+  it("refuses a mistyped setting", () => {
+    expect(devRefusal("ep-dev-branch-111111", { DEV_DATABASE_ENDPOINT: "ep-dev-branch-11111" })).toMatch(/not the dev branch/);
   });
 });

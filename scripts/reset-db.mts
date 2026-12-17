@@ -1,12 +1,13 @@
 // Wipes the database in DATABASE_URL and reruns every migration: npm run db:reset.
 // Events are append-only (no DELETE or TRUNCATE), so dropping the schemas is the only way to empty it.
-// Never run in a build or deploy. It refuses without a terminal, and asks for the Neon endpoint ID.
+// Never run in a build or deploy. It refuses without a terminal, only runs on the Neon dev branch
+// (DEV_DATABASE_ENDPOINT), and asks for the endpoint ID.
 import { existsSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { Pool } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import { migrate } from "drizzle-orm/neon-serverless/migrator";
-import { describeDatabase, refusal } from "./reset-target.mts";
+import { describeDatabase, devRefusal, refusal } from "./reset-target.mts";
 
 const TABLES = ["users", "rooms", "tables", "zones", "strains", "phenos", "batches", "events"];
 
@@ -28,6 +29,12 @@ if (!url) {
 }
 
 const target = describeDatabase(url);
+const notDev = devRefusal(target.endpoint, process.env);
+if (notDev) {
+  console.error(`Not resetting. ${notDev}`);
+  process.exit(1);
+}
+
 const pool = new Pool({ connectionString: url });
 
 // Rows per table, or "no table" where it's missing, e.g. after a reset that failed halfway.
@@ -53,9 +60,7 @@ try {
   console.log(`  User:     ${target.user}\n`);
   console.log("It holds:");
   console.log((await counts()).join("\n"));
-  console.log("\nUntil T13c, this is also the live site's database.");
-  console.log("To be safe, first make a backup branch of it in the Neon console. Point-in-time restore");
-  console.log("only reaches back a short while on the free plan.\n");
+  console.log("");
 
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   const answer = (await rl.question(`Type the endpoint (${target.endpoint}) to wipe it: `)).trim();

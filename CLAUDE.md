@@ -13,10 +13,10 @@ A grow-tracking app for cannabis cultivation. Tracks plants from clone to harves
 - `npm run dev` – start the app locally at localhost:3000
 - `npm run lint` – check the code for problems
 - `npm test` – run the unit tests (Vitest)
-- `npm run build` – make sure the app compiles
-- `npx drizzle-kit generate` – create a migration after changing the schema (once Drizzle is set up)
-- `npx drizzle-kit migrate` – apply migrations (once Drizzle is set up)
-- `npm run db:reset` – wipe the database in `DATABASE_URL` and rerun every migration (`scripts/reset-db.mts`). Deletes all data. It shows the database and asks you to type its Neon endpoint ID, so run it yourself in a terminal. Never part of a build or deploy. Needs Node 22.18 or later, which runs TypeScript directly.
+- `npm run build` – make sure the app compiles. On Vercel's production build it then migrates the live database (`scripts/migrate.mts`). Everywhere else it skips that.
+- `npx drizzle-kit generate` – create a migration after changing the schema
+- `npx drizzle-kit migrate` – apply migrations to the database in `.env.local` (the dev branch)
+- `npm run db:reset` – wipe the database in `DATABASE_URL` and rerun every migration (`scripts/reset-db.mts`). Deletes all data. Only runs on the dev branch: the endpoint must match `DEV_DATABASE_ENDPOINT` in `.env.local`. It shows the database and asks you to type its Neon endpoint ID, so run it yourself in a terminal. Never part of a build or deploy. Needs Node 22.18 or later, which runs TypeScript directly.
 
 Run lint, tests and build before every commit.
 
@@ -83,8 +83,10 @@ Rooms, tables, zones, strains, phenos, batches, move events, day counter. Nothin
 PPFD readings, plant height, 1–10 ratings (vigor, leafiness, training response), follow-up prompts after training/defoliation events, photos and video attached to events or entities, weekly photo reminders, trichome logs at harvest, AC Infinity import, logins and multiple users, offline mode, push notifications.
 
 ## Test data and the database
-- Until the T13b wipe (`npm run db:reset`), everything in the Neon database is test data. After it the database is empty, and until T13c your computer and the live site still share it, so don't add test data there. The real grow goes in at T14.
-- T13c makes a separate Neon `dev` branch. From then on, test only on `dev`, never on the live database.
+- Two Neon branches: `main` is the live database, used only by Vercel Production. `dev` is for building and testing, used by `.env.local` on both computers and by Vercel Preview. Test only on `dev`. Never point `.env.local` at live. `.env.example` shows what goes in `.env.local`.
+- The real grow goes in at T14. Everything on `dev` is test data.
+- Migrations: change `db/schema.ts`, run `npx drizzle-kit generate`, then `npx drizzle-kit migrate` on `dev` while building. Live migrates itself when the pull request is merged into `main`: Vercel's production build runs `scripts/migrate.mts` after `next build`. If the build fails, live isn't touched. If a migration fails, the deploy fails and the old version stays live.
+- Live runs the old code on the new schema while a deploy builds, and Vercel's Instant Rollback runs old code on the newer schema too. So a migration must still work with the code before it. Removing a column takes two steps, like in T13: first deploy code that no longer uses it, then drop it in a later ticket.
 
 ## Rules
 - Plan first. Lay out the plan and wait for approval before writing code.
