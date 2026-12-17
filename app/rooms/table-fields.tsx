@@ -1,17 +1,25 @@
 "use client";
 
 import { useState } from "react";
-import { MAX_ROWS, MAX_ZONES, readGrid, zoneLabels } from "./zone-labels";
+import { type Grid, MAX_ROWS, MAX_ZONES, readGrid, resizeZones, zoneLabels } from "./zone-labels";
 
 export const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
-/** A new table's name, rows and columns, with a preview of its zones. */
-export function TableFields({ startName }: { startName: string }) {
-  const [rows, setRows] = useState("");
-  const [columns, setColumns] = useState("");
+type Props = {
+  startName: string;
+  /** For a saved table: its grid and the labels of its zones, to show what a change adds or removes. */
+  saved?: { grid: Grid; labels: string[] };
+};
+
+/** A table's name, rows and columns, with a preview of its zones. */
+export function TableFields({ startName, saved }: Props) {
+  const [rows, setRows] = useState(saved ? String(saved.grid.rows) : "");
+  const [columns, setColumns] = useState(saved ? String(saved.grid.columns) : "");
   const { grid, error } = readGrid(rows, columns);
   const labels = grid && zoneLabels(grid);
+  const change = saved && grid ? resizeZones(saved.labels, grid) : undefined;
+  const added = new Set(change?.add);
 
   return (
     <>
@@ -64,10 +72,14 @@ export function TableFields({ startName }: { startName: string }) {
       {rows && columns && error && <p className="text-sm text-red-600">{error}</p>}
       {labels && (
         <div className="flex flex-col gap-2 text-sm">
-          <p>
-            {labels.flat().length} {labels.flat().length === 1 ? "zone" : "zones"}. Pick one corner
-            of the table as A1 and label it to match.
-          </p>
+          {saved ? (
+            <ZoneChanges add={change?.add ?? []} cut={change?.cut ?? []} />
+          ) : (
+            <p>
+              {labels.flat().length} {labels.flat().length === 1 ? "zone" : "zones"}. Pick one
+              corner of the table as A1 and label it to match.
+            </p>
+          )}
           <div className="overflow-x-auto">
             <table className="border-collapse">
               <tbody>
@@ -76,7 +88,7 @@ export function TableFields({ startName }: { startName: string }) {
                     {row.map((label) => (
                       <td
                         key={label}
-                        className="border border-zinc-300 px-3 py-2 text-center dark:border-zinc-700"
+                        className={`border border-zinc-300 px-3 py-2 text-center dark:border-zinc-700 ${added.has(label) ? "font-semibold text-green-700" : ""}`}
                       >
                         {label}
                       </td>
@@ -87,6 +99,25 @@ export function TableFields({ startName }: { startName: string }) {
             </table>
           </div>
         </div>
+      )}
+    </>
+  );
+}
+
+/** What saving a new grid does to a saved table's zones. */
+function ZoneChanges({ add, cut }: { add: string[]; cut: string[] }) {
+  if (add.length === 0 && cut.length === 0) return <p>The zones stay the same.</p>;
+  return (
+    <>
+      {add.length > 0 && (
+        <p className="text-green-700">
+          Adds {add.length} {add.length === 1 ? "zone" : "zones"}, in bold.
+        </p>
+      )}
+      {cut.length > 0 && (
+        <p className="text-amber-700 dark:text-amber-500">
+          Removes {cut.join(", ")}. Only zones that no batch has ever been in can be removed.
+        </p>
       )}
     </>
   );

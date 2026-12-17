@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readGrid, zoneLabels } from "./zone-labels";
+import { gridOf, readGrid, resizeZones, zoneLabels } from "./zone-labels";
 
 describe("zoneLabels", () => {
   it("labels a 4x8 table with 2x2 ft zones", () => {
@@ -32,5 +32,52 @@ describe("readGrid", () => {
   it.each(["", "0", "-1", "1.5", "1e1", "two"])("refuses %j", (typed) => {
     expect(readGrid(typed, "4").error).toMatch("1 or more");
     expect(readGrid("2", typed).error).toMatch("1 or more");
+  });
+});
+
+describe("gridOf", () => {
+  it("finds the rows and columns of a labeled table", () => {
+    expect(gridOf(zoneLabels({ rows: 2, columns: 4 }).flat())).toEqual({ rows: 2, columns: 4 });
+    expect(gridOf(["A1"])).toEqual({ rows: 1, columns: 1 });
+  });
+
+  it("doesn't care about order", () => {
+    expect(gridOf(["B2", "A1", "B1", "A2"])).toEqual({ rows: 2, columns: 2 });
+  });
+
+  it("gives nothing for labels that aren't a full grid", () => {
+    expect(gridOf([])).toBeUndefined();
+    expect(gridOf(["A1", "A2", "B1"])).toBeUndefined();
+    expect(gridOf(["A1", "C1"])).toBeUndefined();
+    expect(gridOf(["Front", "Back"])).toBeUndefined();
+    expect(gridOf(["A1", "A01"])).toBeUndefined();
+  });
+});
+
+describe("resizeZones", () => {
+  const twoByFour = zoneLabels({ rows: 2, columns: 4 }).flat();
+
+  it("adds the missing labels when the table grows", () => {
+    expect(resizeZones(twoByFour, { rows: 3, columns: 4 })).toEqual({
+      add: ["C1", "C2", "C3", "C4"],
+      cut: [],
+    });
+  });
+
+  it("cuts the zones outside a smaller grid, A2 before A10", () => {
+    const wide = zoneLabels({ rows: 1, columns: 10 }).flat();
+    expect(resizeZones(wide, { rows: 1, columns: 1 }).cut).toEqual(wide.slice(1));
+  });
+
+  it("swaps rows and columns", () => {
+    const fourByTwo = zoneLabels({ rows: 4, columns: 2 }).flat();
+    expect(resizeZones(fourByTwo, { rows: 2, columns: 4 })).toEqual({
+      add: ["A3", "A4", "B3", "B4"],
+      cut: ["C1", "C2", "D1", "D2"],
+    });
+  });
+
+  it("changes nothing for the same grid", () => {
+    expect(resizeZones(twoByFour, { rows: 2, columns: 4 })).toEqual({ add: [], cut: [] });
   });
 });

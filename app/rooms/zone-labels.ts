@@ -26,3 +26,29 @@ export function zoneLabels({ rows, columns }: Grid): string[][] {
 function wholeNumber(text: string): number {
   return /^\d{1,4}$/.test(text.trim()) ? Number(text) : 0;
 }
+
+/** The rows and columns of a table's zones, or undefined if their labels aren't a full grid. */
+export function gridOf(labels: string[]): Grid | undefined {
+  const rows = new Set(labels.map((l) => l[0])).size;
+  const columns = Math.max(0, ...labels.map((l) => Number(l.slice(1)) || 0));
+  if (rows === 0 || columns === 0 || rows > MAX_ROWS) return undefined;
+  const grid = { rows, columns };
+  const expected = zoneLabels(grid).flat();
+  const given = new Set(labels);
+  return expected.length === labels.length && expected.every((l) => given.has(l)) ? grid : undefined;
+}
+
+/** Which labels a new grid adds to a table, and which of its zones it cuts, A1 first. */
+export function resizeZones(labels: string[], grid: Grid): { add: string[]; cut: string[] } {
+  const next = zoneLabels(grid).flat();
+  const nextSet = new Set(next);
+  const now = new Set(labels);
+  return {
+    add: next.filter((l) => !now.has(l)),
+    cut: labels.filter((l) => !nextSet.has(l)).sort(byText),
+  };
+}
+
+function byText(a: string, b: string): number {
+  return a.localeCompare(b, "en", { numeric: true });
+}
