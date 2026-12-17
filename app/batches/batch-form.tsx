@@ -7,6 +7,7 @@ import { ExistingFields } from "./existing-fields";
 import { CURRENT_STAGES } from "./existing-steps";
 import { MAX_PLANT_COUNT } from "./limits";
 import { deviceTimeZone, useToday } from "./use-today";
+import { ZoneOptions } from "./zone-options";
 
 export type StrainOption = {
   id: string;
@@ -15,7 +16,11 @@ export type StrainOption = {
   isAutoflower: boolean;
   phenos: { id: string; number: number; isKeeper: boolean }[];
 };
-export type RoomOption = { id: string; name: string; zones: { id: string; label: string }[] };
+export type RoomOption = {
+  id: string;
+  name: string;
+  tables: { id: string; name: string; zones: { id: string; label: string }[] }[];
+};
 
 const initialState: CreateBatchState = {};
 const inputClass =
@@ -150,15 +155,7 @@ export function BatchForm({
         <span className="text-sm font-medium">{existing ? "Current zone" : "Starting zone"}</span>
         <select name="zoneId" required className={inputClass}>
           <option value="">Pick a zone</option>
-          {rooms.map((r) => (
-            <optgroup key={r.id} label={r.name}>
-              {r.zones.map((z) => (
-                <option key={z.id} value={z.id}>
-                  {z.label}
-                </option>
-              ))}
-            </optgroup>
-          ))}
+          <ZoneOptions rooms={rooms} />
         </select>
       </label>
 

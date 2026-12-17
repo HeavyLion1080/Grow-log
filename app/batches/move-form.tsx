@@ -6,6 +6,7 @@ import type { RoomOption } from "./batch-form";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { MovedStartNote } from "./moved-start-note";
 import { deviceTimeZone, useToday } from "./use-today";
+import { ZoneOptions } from "./zone-options";
 
 const initialState: MoveBatchState = {};
 const inputClass =
@@ -140,7 +141,7 @@ export function ZoneFields({
   onZoneChange?: (zoneId: string) => void;
 }) {
   const [roomId, setRoomId] = useState(startRoomId);
-  const zones = rooms.find((r) => r.id === roomId)?.zones ?? [];
+  const room = rooms.find((r) => r.id === roomId);
 
   return (
     <>
@@ -176,11 +177,7 @@ export function ZoneFields({
           className={inputClass}
         >
           <option value="">{roomId ? "Pick a zone" : "Pick a room first"}</option>
-          {zones.map((z) => (
-            <option key={z.id} value={z.id}>
-              {z.label}
-            </option>
-          ))}
+          {room && <ZoneOptions rooms={[room]} />}
         </select>
       </label>
     </>

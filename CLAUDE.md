@@ -52,14 +52,17 @@ Run lint, tests and build before every commit.
 - Every event has a `user_id`. There is a real `users` table from day one with one default user.
 
 ## Data model
-- **Hierarchy:** room → table → zone → batch
+- **Hierarchy:** room → table → zone → batch. A zone has no link to its room: that's its table's room. Load them with `loadRooms` in `app/rooms/room-data.ts`.
+- **Tables:** anything in a room that plants stand on or in, also a shelf, rack, tent or tray. A room is always added with its first table. A table's name is unique within its room, ignoring capitals.
+- **Zones** are labeled from the rows and columns the grower enters (`zoneLabels` in `app/rooms/zone-labels.ts`): rows are letters, columns are numbers, so 2 rows of 4 is A1 to A4 and B1 to B4. Up to 26 rows and 200 zones per table. Zones from before T13 keep their hand-typed labels.
+- Every table can have an A1, so always name a zone with its room and table, e.g. "Flower room 1 · Table 2 · A1" (`zoneName` in `app/rooms/zone-names.ts`). Sort zones with `byLabel` in the same file, so A2 comes before A10.
 - **Strain** → **pheno** → **batch**. A batch has a yes/no `is_mother` flag.
 - **Splits:** splitting a batch saves a `split` event on the original, and each new batch points to it (`split_event_id`). All the plants go to the new batches, so the original is done: nothing more can be logged on it, and it leaves the main list. The one exception is fixing its dates and stages: stage events (rooted, to veg, flip, started flowering, harvested, dry done) can be voided or given the right date with `fixEventDate`, and so can the start's date, which takes the first move along. Other moves and losses on it stay locked, and so do the zones of its moves. A new batch's history is the original's events (through `carriedOver` in `app/batches/batch-status.ts`, which leaves out losses), then its own. Voiding the `split` event undoes the split, and the new batches stop counting.
 - **Seed pops:** every batch made by one "Pop seeds" has the same `seed_pop_id`, set once. Batches popped before T40 don't have one. "Fix a mistake" can change the sown date of the whole pop in one transaction (`fixPopStart` in `app/batches/actions.ts`). Batches with a guessed sown date always go along. An exact one only goes along if the picked batch's date is exact too and on the same day, so a guess never overwrites an exact date (`goesAlong` in `app/batches/seed-pop.ts`). If the new date doesn't work for one of them, none change.
 - **Readings:** one table for all sensor data. Each row points to a room or a reservoir and has a time, a source (`manual`, `ac_infinity`), and optional values: temp, humidity, CO2, EC, pH, water temp, runoff EC/pH. Daily highs and lows are just readings.
 - **Calculated, never stored:** VPD, DLI, stretch ratio (height at end of stretch ÷ height at flip, or at the start of flowering for autoflowers).
 - **Light schedule** is an event on a room (e.g. "switched to 12/12").
-- **Tables** have a reservoir with a capacity. A reservoir fill is an event that references a **recipe** (saved nutrient mix, e.g. Athena per gallon).
+- **Reservoirs** (from T20) are their own table with a capacity, and tables point to one, so several tables can share a reservoir. Don't put a capacity on tables. A reservoir fill is an event that references a **recipe** (saved nutrient mix, e.g. Athena per gallon).
 - A batch picks up environment data from whatever room it was in on those days, based on its move events.
 
 ## Version 1 (MVP) scope

@@ -6,6 +6,7 @@ import { popSeeds, type PopSeedsState } from "./actions";
 import type { RoomOption } from "./batch-form";
 import { ExistingFields } from "./existing-fields";
 import { deviceTimeZone, useToday } from "./use-today";
+import { ZoneOptions } from "./zone-options";
 
 export type PopStrainOption = {
   id: string;
@@ -137,15 +138,7 @@ function PopSeedsForm({
         <span className="text-sm font-medium">Zone</span>
         <select name="zoneId" required className={inputClass}>
           <option value="">Pick a zone</option>
-          {rooms.map((r) => (
-            <optgroup key={r.id} label={r.name}>
-              {r.zones.map((z) => (
-                <option key={z.id} value={z.id}>
-                  {z.label}
-                </option>
-              ))}
-            </optgroup>
-          ))}
+          <ZoneOptions rooms={rooms} />
         </select>
       </label>
 

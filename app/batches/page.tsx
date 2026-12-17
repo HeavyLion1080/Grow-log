@@ -101,7 +101,7 @@ async function BatchList() {
             id: b.id,
             name: `${b.strainName} #${b.phenoNumber}`,
             label: b.label,
-            zoneName: (b.zoneId && zoneNames.get(b.zoneId)) || "No zone yet",
+            zoneId: b.zoneId,
           }))}
           rooms={roomOptions}
         />
