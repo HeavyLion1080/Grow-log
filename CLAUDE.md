@@ -16,6 +16,7 @@ A grow-tracking app for cannabis cultivation. Tracks plants from clone to harves
 - `npm run build` – make sure the app compiles
 - `npx drizzle-kit generate` – create a migration after changing the schema (once Drizzle is set up)
 - `npx drizzle-kit migrate` – apply migrations (once Drizzle is set up)
+- `npm run db:reset` – wipe the database in `DATABASE_URL` and rerun every migration (`scripts/reset-db.mts`). Deletes all data. It shows the database and asks you to type its Neon endpoint ID, so run it yourself in a terminal. Never part of a build or deploy. Needs Node 22.18 or later, which runs TypeScript directly.
 
 Run lint, tests and build before every commit.
 
@@ -26,7 +27,7 @@ Run lint, tests and build before every commit.
 - To fix a move's zone, void it and log the same move with the right zone in one transaction (`fixMoveZone` in `app/batches/actions.ts`). It works on every move, also a batch's only one, but not on a batch that was split. The date, notes and "estimated" tag stay. Other events are left alone: if one after it has the exact same time, the move goes 1 ms before it. If one before it has that time too (e.g. the start), the move keeps its time and the old move's `created_at` instead, so it never goes before the start (`zoneFixPlace` in `app/batches/zone-fix.ts`).
 - A plain note (`note`) is an event with a date and required text. The database refuses one without text. It never changes the stage, zone, plant count or day counts. Log it with "Log event" (Note), or with "Add note" on the batch page, a shortcut to the same form. It can be voided ("Remove note") or get another date, and its text stays.
 - Notes follow the same date rules as other events, so a start can't go after one, a split can't go before one, and a split can't be undone once a new batch has one. The one difference: if a note goes before a guessed start, the app warns first, since moving the start back changes the day counts (`noteWarning` in `app/batches/actions.ts`).
-- Only moves save a `zone_id`. Some events from before T41 have one too, but nothing reads it.
+- Only moves save a `zone_id`, and every move has one. The database refuses anything else (`events_zone_only_on_moves`).
 - To undo an event, save a `voided` event that points to it (`voids_event_id`). Run a batch's events through `activeEvents` in `app/batches/batch-status.ts` before working anything out from them, so voided ones are ignored. Unarchiving a batch voids its archive event.
 - A batch's pheno, label, starting plant count and mother tag are saved on the batch, and `updateBatch` in `app/batches/edit-actions.ts` changes them. In the same transaction it saves an `edited` event on every batch that changed, with a sentence on what changed and the grower's reason in its notes. The database refuses one without text. `activeEvents` drops these, so they never count towards anything or block a date fix or undoing a split, and they can't be voided: edit again instead. The timeline shows them on their own batch only.
 - Editing works on archived batches and split originals too, but not on batches from an undone split. The form sends the batch as it was when it opened, and whether it was split (`batchValues` in `app/batches/batch-edit.ts`), and the save is refused if any of that changed since. Everything the grower has to confirm goes in one warning (`editWarning`), which names every batch that changes along.
@@ -82,8 +83,8 @@ Rooms, tables, zones, strains, phenos, batches, move events, day counter. Nothin
 PPFD readings, plant height, 1–10 ratings (vigor, leafiness, training response), follow-up prompts after training/defoliation events, photos and video attached to events or entities, weekly photo reminders, trichome logs at harvest, AC Infinity import, logins and multiple users, offline mode, push notifications.
 
 ## Test data and the database
-- Until the T13b wipe, everything in the Neon database is test data. Any testing there is fine, including adding test batches and events, with no need to ask or clean up.
-- At T13b the database gets wiped. Right after, T13c makes a separate Neon `dev` branch. From then on, test only on `dev`, never on the live database.
+- Until the T13b wipe (`npm run db:reset`), everything in the Neon database is test data. After it the database is empty, and until T13c your computer and the live site still share it, so don't add test data there. The real grow goes in at T14.
+- T13c makes a separate Neon `dev` branch. From then on, test only on `dev`, never on the live database.
 
 ## Rules
 - Plan first. Lay out the plan and wait for approval before writing code.
