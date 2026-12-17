@@ -61,6 +61,10 @@ describe("devRefusal", () => {
     expect(devRefusal("ep-dev-branch-111111", { DEV_DATABASE_ENDPOINT: "  EP-Dev-Branch-111111 \n" })).toBeNull();
   });
 
+  it("accepts a setting copied with -pooler on the end", () => {
+    expect(devRefusal("ep-dev-branch-111111", { DEV_DATABASE_ENDPOINT: "ep-dev-branch-111111-pooler" })).toBeNull();
+  });
+
   it("refuses any other database, such as live", () => {
     const live = describeDatabase("postgresql://u:p@ep-live-main-222222-pooler.us-east-2.aws.neon.tech/neondb");
     expect(devRefusal(live.endpoint, dev)).toMatch(/not the dev branch/);

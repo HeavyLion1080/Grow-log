@@ -33,7 +33,8 @@ export function refusal(opts: { isTTY: boolean; env: Record<string, string | und
 // in DEV_DATABASE_ENDPOINT (.env.local) is allowed, so a missing or mistyped value blocks the reset
 // instead of letting the live database through. Run it after .env.local is loaded, before connecting.
 export function devRefusal(endpoint: string, env: Record<string, string | undefined>): string | null {
-  const dev = env.DEV_DATABASE_ENDPOINT?.trim().toLowerCase();
+  // Copied from the pooled host, it can end in -pooler: same database, so ignore it.
+  const dev = env.DEV_DATABASE_ENDPOINT?.trim().toLowerCase().replace(/-pooler$/, "");
   if (!dev) {
     return "DEV_DATABASE_ENDPOINT is not set in .env.local. Set it to the Neon dev branch's endpoint ID (see .env.example).";
   }
