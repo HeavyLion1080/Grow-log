@@ -15,7 +15,7 @@ const smallButtonClass =
 const submitClass =
   "rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900";
 
-type Choice = Step | "loss";
+type Choice = Step | "loss" | "note";
 const LABELS: Record<Choice, string> = {
   rooted: "Rooted",
   to_veg: "To veg",
@@ -25,6 +25,7 @@ const LABELS: Record<Choice, string> = {
   dry_done: "Dry done",
   archived: "Archive",
   loss: "Loss",
+  note: "Note",
 };
 
 type BatchProps = {
@@ -61,6 +62,7 @@ export function LogEvent({ batchId, isClone, isAutoflower, plantCount }: BatchPr
   const choices: Choice[] = [
     ...stepsFor(isAutoflower).filter((step) => step !== "rooted" || isClone),
     "loss",
+    "note",
   ];
   return (
     <div className="mt-3 flex w-full flex-wrap gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
@@ -76,6 +78,20 @@ export function LogEvent({ batchId, isClone, isAutoflower, plantCount }: BatchPr
   );
 }
 
+/** An Add note button that opens the note form right away, for a batch's own page. */
+export function AddNote({ batchId }: { batchId: string }) {
+  const [isOpen, setIsOpen] = useState(false);
+
+  if (!isOpen) {
+    return (
+      <button type="button" onClick={() => setIsOpen(true)} className={`mt-2 ${smallButtonClass}`}>
+        Add note
+      </button>
+    );
+  }
+  return <LogEventForm batchId={batchId} type="note" onClose={() => setIsOpen(false)} />;
+}
+
 function LogEventForm({
   batchId,
   type,
@@ -84,7 +100,8 @@ function LogEventForm({
 }: {
   batchId: string;
   type: Choice;
-  plantCount: number;
+  /** Only needed for a loss. */
+  plantCount?: number;
   onClose: () => void;
 }) {
   const [pickedDate, setPickedDate] = useState<string>();
@@ -105,7 +122,7 @@ function LogEventForm({
     return (
       <div className="mt-3 flex w-full flex-col gap-2 text-sm">
         <p className="text-green-700">
-          Event saved.
+          {type === "note" ? "Note" : "Event"} saved.
           {state.hasLaterStage &&
             " The current stage didn't change because this batch has a later stage event."}
         </p>
@@ -160,6 +177,19 @@ function LogEventForm({
         </label>
       )}
 
+      {type === "note" && (
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">What did you notice or do?</span>
+          <textarea
+            name="notes"
+            rows={4}
+            required
+            maxLength={MAX_NOTES_LENGTH}
+            className={inputClass}
+          />
+        </label>
+      )}
+
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Date</span>
         <input
@@ -173,12 +203,14 @@ function LogEventForm({
         />
       </label>
 
-      <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">
-          {type === "loss" ? "Reason (optional)" : "Notes (optional)"}
-        </span>
-        <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
-      </label>
+      {type !== "note" && (
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">
+            {type === "loss" ? "Reason (optional)" : "Notes (optional)"}
+          </span>
+          <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
+        </label>
+      )}
 
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
       {state.warning && !pending && (

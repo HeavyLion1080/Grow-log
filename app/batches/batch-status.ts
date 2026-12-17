@@ -55,6 +55,7 @@ const FIXABLE_AFTER_SPLIT: EventType[] = [
   "flowering",
   "harvested",
   "dry_done",
+  "note",
 ];
 
 /**
@@ -65,7 +66,7 @@ export function voidBlocker(type: EventType, active: { type: EventType }[]): str
   if (isStart(type)) return "A batch's first event can't be voided, but its date can be fixed.";
   if (type === "split") return "Use Undo split instead.";
   if (active.some((e) => e.type === "split") && !FIXABLE_AFTER_SPLIT.includes(type)) {
-    return "This can't be voided after a split. Only stage events can.";
+    return "This can't be voided after a split. Only stage events and notes can.";
   }
   if (type === "moved" && active.filter((e) => e.type === "moved").length <= 1) {
     return "This is the batch's only move, so it has to stay. If the zone is wrong, pick Wrong zone.";

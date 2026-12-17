@@ -631,7 +631,25 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
   return result;
 }
 
-/** Saves a stage event (rooted, to veg, flip, …) or a loss. Asks first if the order looks wrong. */
+/**
+ * Asks before a note moves a guessed start back, since a comment isn't expected to change a
+ * plant's age. Names the day, so picking another early day asks again.
+ */
+function noteWarning(day: string, movedStart: Replacement[]): string | undefined {
+  if (movedStart.length === 0) return undefined;
+  const date = new Date(day).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return `${date} is before this batch's start date, which is only a guess. The start would move back to fit the note, and day counts from it would change.`;
+}
+
+/**
+ * Saves a stage event (rooted, to veg, flip, …), a loss or a plain note. Asks first if the order
+ * looks wrong, or if a note would move a guessed start.
+ */
 export async function logEvent(formData: FormData): Promise<LogEventState> {
   // TODO: check the logged-in user once logins exist.
   const batchId = String(formData.get("batchId") ?? "");
@@ -644,11 +662,12 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
 
   if (!batchId) return { error: "Pick a batch." };
-  if (type !== "loss" && !isStep(type)) return { error: "Pick an event." };
+  if (type !== "loss" && type !== "note" && !isStep(type)) return { error: "Pick an event." };
   if (lossCount !== null && (!Number.isInteger(lossCount) || lossCount < 1)) {
     return { error: "Plants lost must be a whole number of 1 or more." };
   }
   if (dateError !== undefined) return { error: dateError };
+  if (type === "note" && !notes) return { error: "Write something in the note." };
   if (notes.length > MAX_NOTES_LENGTH) {
     return { error: `Notes can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }
@@ -656,7 +675,8 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   let result: LogEventState;
   try {
     result = await db.transaction(async (tx): Promise<LogEventState> => {
-      const placed = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what: "event" });
+      const what = type === "note" ? "note" : "event";
+      const placed = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what });
       if (placed.error !== undefined) return { error: placed.error };
       const { phenoId, startingPlantCount, occurredAt, movedStart, logged, before, after } = placed;
 
@@ -673,7 +693,12 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         }
       }
 
-      if (type !== "loss") {
+      if (type === "note") {
+        const warning = noteWarning(day, movedStart);
+        if (warning && warning !== acceptedWarning) return { warning };
+      }
+
+      if (isStep(type)) {
         const loggedTypes = logged.map((e) => e.type);
         if (type === "rooted" && !loggedTypes.includes("cloned")) {
           return { error: "Only batches that started as clones can be rooted." };
@@ -705,7 +730,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
 
       return {
         ok: true,
-        hasLaterStage: type !== "loss" && after.some((e) => changesStage(e.type)),
+        hasLaterStage: isStep(type) && after.some((e) => changesStage(e.type)),
         startMovedTo: movedStart.at(0)?.occurredAt,
       };
     });
@@ -735,7 +760,7 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
   let result: VoidState;
   try {
     result = await db.transaction(async (tx): Promise<VoidState> => {
-      // Split batches are let in because voidBlocker allows fixing their stage events.
+      // Split batches are let in because voidBlocker allows fixing their stage events and notes.
       const batch = await lockBatch(tx, batchId, { allowSplit: true });
       if (batch.error !== undefined) return { error: batch.error };
 
@@ -768,6 +793,7 @@ const HAPPENED: Partial<Record<ActiveEvent["type"], string>> = {
   dry_done: "finished drying",
   archived: "was archived",
   loss: "lost plants",
+  note: "got a note",
   split: "was split",
 };
 
@@ -871,11 +897,11 @@ async function fixPopStart(
 }
 
 /**
- * Fixes the date of a start, stage event, move or loss: voids it and logs the same event on the
+ * Fixes the date of a start, stage event, move, loss or note: voids it and logs the same event on the
  * right date, all or nothing. The date can be another guess. A start takes the batch's first move
  * along, and a stage event the move that was saved on its day for lack of a date. On a batch that
- * was split, only the start and stage events can be fixed, and the batches split from it pick up the
- * new date by themselves. With `wholePop` on, a sown date changes for the whole seed pop.
+ * was split, only the start, stage events and notes can be fixed, and the batches split from it
+ * pick up the new date by themselves. With `wholePop` on, a sown date changes for the whole seed pop.
  */
 export async function fixEventDate(formData: FormData): Promise<FixDateState> {
   // TODO: check the logged-in user once logins exist.
@@ -918,14 +944,15 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
         await replaceEvents(tx, batchId, placed.fixed);
         return { ok: true };
       }
-      if (!isStep(type) && type !== "moved" && type !== "loss") {
-        return { error: "Only the start, stage events, moves and losses can get a new date." };
+      if (!isStep(type) && type !== "moved" && type !== "loss" && type !== "note") {
+        return {
+          error: "Only the start, stage events, moves, losses and notes can get a new date.",
+        };
       }
 
       if (split && day > dayIn(timeZone, split.occurredAt)) {
         return {
-          error:
-            "That date is after the split. Pick Didn't happen instead, then log the event on the new batches.",
+          error: `That date is after the split. Pick ${type === "note" ? "Remove note" : "Didn't happen"} instead, then log the ${type === "note" ? "note" : "event"} on the new batches.`,
         };
       }
       // Stage events on the same day go in grow order, so this one goes before any later stages.
@@ -938,7 +965,8 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
       /** Where the event goes among the batch's others, leaving out a move that goes along. */
       const place = (move?: ActiveEvent) => {
         const others = batch.logged.filter((e) => e !== event && e !== split && e !== move);
-        const placed = placeAmong(others, batch.splitAt, { day, timeZone, pickedAt, what: "event" });
+        const what = type === "note" ? "note" : "event";
+        const placed = placeAmong(others, batch.splitAt, { day, timeZone, pickedAt, what });
         if (placed.error !== undefined) return { error: placed.error };
         let { occurredAt } = placed;
         if (laterThatDay.length > 0) {
@@ -963,6 +991,11 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
         if (placed.error !== undefined) return { error: placed.error };
       }
       const { others, before, occurredAt, movedStart } = placed;
+
+      if (type === "note") {
+        const warning = noteWarning(day, movedStart);
+        if (warning && warning !== acceptedWarning) return { warning };
+      }
 
       if (isStep(type)) {
         const isAutoflower = (await readIsAutoflower(tx, batch.phenoId)) ?? false;
