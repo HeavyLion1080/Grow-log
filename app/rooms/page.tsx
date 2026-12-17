@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { AddTable } from "./add-table-form";
+import { EditRoom } from "./edit-room-form";
+import { EditTable } from "./edit-table-form";
 import { loadRooms } from "./room-data";
 import { RoomForm } from "./room-form";
 
@@ -17,15 +19,17 @@ async function RoomList() {
     <ul className="flex flex-col gap-3">
       {rooms.map((room) => (
         <li key={room.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
-          <div className="flex items-baseline gap-2">
+          <div className="flex flex-wrap items-baseline gap-2">
             <span className="font-medium">{room.name}</span>
             <span className="text-sm text-zinc-500">{room.type}</span>
+            <EditRoom room={room} />
           </div>
           {room.tables.length === 0 && <p className="text-sm text-zinc-500">No tables</p>}
           {room.tables.map((table) => (
-            <p key={table.id} className="text-sm text-zinc-600 dark:text-zinc-400">
+            <div key={table.id} className="text-sm text-zinc-600 dark:text-zinc-400">
               {table.name}: {table.zones.map((z) => z.label).join(", ") || "No zones"}
-            </p>
+              <EditTable table={table} />
+            </div>
           ))}
           <AddTable roomId={room.id} startName={`Table ${room.tables.length + 1}`} />
         </li>
