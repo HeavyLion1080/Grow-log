@@ -4,12 +4,16 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { loadBatches, loadStrains } from "../batch-data";
 import { BatchLink, SplitParts } from "../batch-links";
+import { isArchivedBatch, isCurrent } from "../batch-status";
 import { EditBatch } from "../edit-batch-form";
 import { countedFrom } from "../guess-preview";
-import { AddNote } from "../log-event-form";
+import { AddNote, LogEvent } from "../log-event-form";
+import { MoveBatch } from "../move-form";
+import { SplitBatch } from "../split-form";
 import { AutoflowerAge, StageDay } from "../stage-day";
 import { tagClass } from "../tag-class";
 import { timelineOf } from "../timeline";
+import { Unarchive } from "../unarchive-button";
 import { VoidEvent } from "../void-event-form";
 import { DayCounts } from "./day-counts";
 import { TimelineList } from "./timeline-list";
@@ -98,19 +102,41 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
           </p>
         )}
         <div className="flex flex-wrap items-start gap-x-2">
-          {batch.stage !== "Archived" && (
+          {isCurrent(batch) && (
             <>
-              {!batch.splitInto && <AddNote batchId={batch.id} />}
-              <VoidEvent
+              <MoveBatch batchId={batch.id} rooms={roomOptions} />
+              <LogEvent
                 batchId={batch.id}
-                events={batch.voidChoices}
-                stageStart={batch.splitInto ? undefined : batch.stageStart}
-                pop={batch.pop}
-                rooms={roomOptions}
-                isSplit={batch.splitInto !== undefined}
-                splitFrom={batch.splitFrom}
+                isClone={batch.isClone}
+                isAutoflower={batch.isAutoflower}
+                plantCount={batch.plantCount}
               />
+              {/* A shortcut to Log event's note, since notes are logged most. */}
+              <AddNote batchId={batch.id} />
+              {batch.plantCount >= 2 && (
+                <SplitBatch
+                  batchId={batch.id}
+                  label={batch.label}
+                  plantCount={batch.plantCount}
+                  zoneId={batch.zoneId}
+                  takenLabels={batch.takenLabels}
+                  rooms={roomOptions}
+                />
+              )}
             </>
+          )}
+          {isArchivedBatch(batch) && <Unarchive batchId={batch.id} />}
+          {/* Not isCurrent: split originals keep "Fix a mistake" too. */}
+          {batch.stage !== "Archived" && (
+            <VoidEvent
+              batchId={batch.id}
+              events={batch.voidChoices}
+              stageStart={batch.splitInto ? undefined : batch.stageStart}
+              pop={batch.pop}
+              rooms={roomOptions}
+              isSplit={batch.splitInto !== undefined}
+              splitFrom={batch.splitFrom}
+            />
           )}
           {/* Archived batches too: archiving one again would change its archive date. */}
           <EditBatch

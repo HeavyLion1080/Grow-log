@@ -157,7 +157,7 @@ function LogEventForm({
       )}
       {type === "archived" && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          This takes the batch off the list. You can bring it back from Archived batches.
+          This takes the batch off the list. You can bring it back from Archived batches or its page.
         </p>
       )}
 

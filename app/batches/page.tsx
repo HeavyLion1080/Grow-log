@@ -3,6 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { getRoomOptions, loadBatches, loadStrains } from "./batch-data";
 import { BatchForm } from "./batch-form";
+import { isArchivedBatch, isCurrent } from "./batch-status";
 import { AddExistingBatch } from "./existing-batch";
 import { LogEvent } from "./log-event-form";
 import { MoveBatch } from "./move-form";
@@ -71,10 +72,9 @@ async function BatchList() {
 
   const { batches, roomOptions, zoneNames } = await loadBatches();
   // Batches made by a split that was undone don't count.
-  const counted = batches.filter((b) => !b.isSplitUndone);
-  const split = counted.filter((b) => b.splitInto);
-  const current = counted.filter((b) => !b.splitInto && b.stage !== "Archived");
-  const archived = counted.filter((b) => !b.splitInto && b.stage === "Archived");
+  const split = batches.filter((b) => !b.isSplitUndone && b.splitInto);
+  const current = batches.filter(isCurrent);
+  const archived = batches.filter(isArchivedBatch);
 
   return (
     <div className="flex flex-col gap-6">

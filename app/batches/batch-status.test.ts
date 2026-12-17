@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { EventType } from "@/db/event-types";
-import { batchStatus, dateFixBlocker, voidBlocker } from "./batch-status";
+import { batchStatus, dateFixBlocker, isArchivedBatch, isCurrent, voidBlocker } from "./batch-status";
 
 const types = (...list: EventType[]) => list.map((type) => ({ type }));
 
@@ -26,5 +26,28 @@ describe("notes", () => {
     });
     const own = [event("cloned"), event("moved", "a1"), event("rooted"), event("loss", null, 2)];
     expect(batchStatus(10, [...own, event("note")])).toEqual(batchStatus(10, own));
+  });
+});
+
+describe("isCurrent and isArchivedBatch", () => {
+  const batch = { isSplitUndone: false, stage: "Veg" as const };
+  test("a growing or drying batch is current", () => {
+    expect(isCurrent(batch)).toBe(true);
+    expect(isCurrent({ ...batch, stage: "Drying" })).toBe(true);
+    expect(isArchivedBatch(batch)).toBe(false);
+  });
+  test("an archived batch isn't current", () => {
+    expect(isCurrent({ ...batch, stage: "Archived" })).toBe(false);
+    expect(isArchivedBatch({ ...batch, stage: "Archived" })).toBe(true);
+  });
+  test("a split original and a batch from an undone split are neither", () => {
+    for (const b of [
+      { ...batch, splitInto: [] },
+      { ...batch, isSplitUndone: true },
+      { ...batch, stage: "Archived" as const, splitInto: [] },
+    ]) {
+      expect(isCurrent(b)).toBe(false);
+      expect(isArchivedBatch(b)).toBe(false);
+    }
   });
 });
