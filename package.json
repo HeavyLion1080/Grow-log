@@ -3,12 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:reset": "node scripts/reset-db.mts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",

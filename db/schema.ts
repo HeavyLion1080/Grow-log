@@ -204,7 +204,8 @@ export const events = pgTable(
   },
   (t) => [
     index("events_batch_id_occurred_at_index").on(t.batchId, t.occurredAt),
-    check("events_moved_has_zone", sql`${t.type} <> 'moved' OR ${t.zoneId} IS NOT NULL`),
+    // Only moves have a zone, and every move has one.
+    check("events_zone_only_on_moves", sql`(${t.type} = 'moved') = (${t.zoneId} IS NOT NULL)`),
     check("events_loss_count_only_on_loss", sql`(${t.type} = 'loss') = (${t.lossCount} IS NOT NULL)`),
     check("events_loss_count_positive", sql`${t.lossCount} >= 1`),
     // A note is only its text. No backslash class like \S, since Drizzle drops single backslashes.
