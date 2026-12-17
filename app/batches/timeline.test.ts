@@ -74,12 +74,17 @@ describe("timelineOf", () => {
         // Its date was fixed, and then it turned out it never happened.
         event("flip", "flipped", 5),
         event("flip-2", "flipped", 6, { replacesEventId: "flip" }),
-        ...["sown", "move", "move-2", "flip", "flip-2"].map((id) =>
+        // Its strain turned out to be an autoflower.
+        event("auto", "flipped", 7),
+        event("auto-2", "flowering", 7, { replacesEventId: "auto" }),
+        ...["auto", "sown", "move", "move-2", "flip", "flip-2"].map((id) =>
           event(`void-${id}`, "voided", 9, { voidsEventId: id, notes: `Why ${id}` }),
         ),
       ],
     });
     expect(items.map((i) => [i.id, i.voided?.fix, i.voided?.reason])).toEqual([
+      ["auto-2", undefined, undefined],
+      ["auto", "type", "Why auto"],
       ["flip-2", "mistake", "Why flip-2"],
       ["flip", "date", "Why flip"],
       ["move-3", undefined, undefined],

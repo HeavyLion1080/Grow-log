@@ -10,6 +10,7 @@ import {
   type CurrentStage,
   type StepDate,
 } from "./existing-steps";
+import { flowerStep } from "./flower-event";
 import { guessPreview } from "./guess-preview";
 import { deviceTimeZone, useToday } from "./use-today";
 
@@ -200,17 +201,21 @@ export function ExistingFields({
             />
           )}
           {stage === "Flower" && (
-            <StepDateField
-              // Starts over if the strain changes to the other kind, since it's another date.
-              key={isAutoflower ? "flowering" : "flip"}
-              field="flower"
-              startsStage={() => (isAutoflower ? "flowering" : "flipped")}
-              label={
-                isAutoflower
-                  ? "Date it started flowering (most plants showing first pistils)"
-                  : "Flip date"
-              }
-            />
+            <>
+              {/* Which date this asks for, in case the strain changes before it's saved. */}
+              <input type="hidden" name="flowerStep" value={flowerStep(isAutoflower)} />
+              <StepDateField
+                // Starts over if the strain changes to the other kind, since it's another date.
+                key={flowerStep(isAutoflower)}
+                field="flower"
+                startsStage={() => flowerStep(isAutoflower)}
+                label={
+                  isAutoflower
+                    ? "Date it started flowering (most plants showing first pistils)"
+                    : "Flip date"
+                }
+              />
+            </>
           )}
           <StepDateField
             field="zone"

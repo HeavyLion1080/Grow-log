@@ -11,6 +11,7 @@ import { useToday } from "../use-today";
 const FIX_NAMES: Record<FixKind, string> = {
   date: "Date changed",
   zone: "Zone changed",
+  type: "Event changed",
   mistake: "Marked as a mistake",
 };
 

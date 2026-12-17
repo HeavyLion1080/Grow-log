@@ -3,18 +3,28 @@
 import { refresh } from "next/cache";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { isOrigin } from "@/db/origins";
-import { phenos, strains } from "@/db/schema";
+import { batches, phenos, strains } from "@/db/schema";
+import { batchStatus } from "../batches/batch-status";
+import { changeFlowerEvents, flowerWarning } from "../batches/flower-event";
+import {
+  batchNames,
+  readActiveEvents,
+  replaceInBatches,
+  type Replacement,
+  type Transaction,
+} from "../batches/saved-events";
+import { byName } from "../batches/short-list";
 import { MAX_PHENOS_PER_ADD, phenoRange } from "./pheno-range";
+import { strainValues } from "./strain-values";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type CreateStrainState = { error?: string; ok?: boolean };
 
-export async function createStrain(
-  _prev: CreateStrainState,
-  formData: FormData,
-): Promise<CreateStrainState> {
-  // TODO: check the logged-in user once logins exist.
+/** Reads and checks the fields that adding and editing a strain have in common. */
+function readStrainFields(formData: FormData) {
   const name = String(formData.get("name") ?? "").trim();
   const breeder = String(formData.get("breeder") ?? "").trim();
   const cross = String(formData.get("cross") ?? "").trim() || null;
@@ -24,6 +34,17 @@ export async function createStrain(
   if (!name) return { error: "Strain name is required." };
   if (!breeder) return { error: "Breeder is required." };
   if (!isOrigin(origin)) return { error: "Pick seed or clone." };
+  return { name, breeder, cross, origin, isAutoflower };
+}
+
+export async function createStrain(
+  _prev: CreateStrainState,
+  formData: FormData,
+): Promise<CreateStrainState> {
+  // TODO: check the logged-in user once logins exist.
+  const fields = readStrainFields(formData);
+  if (fields.error !== undefined) return { error: fields.error };
+  const { name, breeder } = fields;
 
   // One number input per pheno row; checked keeper boxes send their row index.
   const keeperRows = new Set(formData.getAll("pheno_keeper").map(String));
@@ -52,7 +73,7 @@ export async function createStrain(
 
   try {
     await db.transaction(async (tx) => {
-      await tx.insert(strains).values({ id: strainId, name, cross, breeder, origin, isAutoflower });
+      await tx.insert(strains).values({ id: strainId, ...fields });
       if (phenoRows.length > 0) {
         await tx
           .insert(phenos)
@@ -70,6 +91,123 @@ export async function createStrain(
   return { ok: true };
 }
 
+export type UpdateStrainState = {
+  error?: string;
+  ok?: boolean;
+  /** Not saved: these batches' flower events would change. Send it back as acceptedWarning to save. */
+  warning?: string;
+  affected?: { id: string; name: string }[];
+};
+
+/**
+ * Locks every batch of a strain, in ID order like the other actions, and returns their IDs. Looks
+ * again until there are none new, since a split it waited for can have made more.
+ */
+async function lockStrainBatches(tx: Transaction, strainId: string): Promise<string[]> {
+  let ids: string[] = [];
+  for (;;) {
+    const rows = await tx
+      .select({ id: batches.id })
+      .from(batches)
+      .innerJoin(phenos, eq(batches.phenoId, phenos.id))
+      .where(eq(phenos.strainId, strainId))
+      .orderBy(asc(batches.id))
+      // Not the phenos: a split needs its pheno while it holds its batch.
+      .for("update", { of: batches });
+    if (rows.length === ids.length) return ids;
+    ids = rows.map((b) => b.id);
+  }
+}
+
+/**
+ * Changes a strain. If its autoflower checkbox changes, flips on its batches become "Started
+ * flowering" on the same date, or the other way round, all or nothing. Asks first if there are any.
+ */
+export async function updateStrain(formData: FormData): Promise<UpdateStrainState> {
+  // TODO: check the logged-in user once logins exist.
+  const strainId = String(formData.get("strainId") ?? "");
+  if (!UUID.test(strainId)) return { error: "Unknown strain." };
+  const opened = String(formData.get("opened") ?? "");
+  const acceptedWarning = String(formData.get("acceptedWarning") ?? "");
+  const fields = readStrainFields(formData);
+  if (fields.error !== undefined) return { error: fields.error };
+  const { name, breeder, isAutoflower } = fields;
+
+  let result: UpdateStrainState & { isStale?: boolean };
+  try {
+    result = await db.transaction(async (tx): Promise<typeof result> => {
+      // Locked before its batches. Anything else that locks both has to do the same.
+      const [strain] = await tx
+        .select()
+        .from(strains)
+        .where(eq(strains.id, strainId))
+        .for("update");
+      if (!strain) return { error: "That strain doesn't exist." };
+      // Otherwise fixing a typo in an old form would put its other old values back too.
+      if (strainValues(strain) !== opened) {
+        return {
+          error:
+            "This strain was changed after you opened this form. Nothing was saved. Cancel, then edit it again.",
+          isStale: true,
+        };
+      }
+
+      const changes: Replacement[][] = [];
+      if (isAutoflower !== strain.isAutoflower) {
+        const batchIds = await lockStrainBatches(tx, strainId);
+        // Read after the locks, so a flip this one waited for is counted.
+        const active = batchIds.length > 0 ? await readActiveEvents(tx, ...batchIds) : [];
+        const affected: string[] = [];
+        let archived = 0;
+        let split = 0;
+        for (const id of batchIds) {
+          const own = active.filter((e) => e.batchId === id);
+          const changed = changeFlowerEvents(own, isAutoflower);
+          if (changed.length === 0) continue;
+          changes.push(changed);
+          affected.push(id);
+          if (batchStatus(0, own).stage === "Archived") archived++;
+          if (own.some((e) => e.type === "split")) split++;
+        }
+        if (affected.length > 0) {
+          // Returning saves whatever was written, so this has to come before any change.
+          const warning = flowerWarning(isAutoflower, { count: affected.length, archived, split });
+          if (warning !== acceptedWarning) {
+            const names = await batchNames(tx, affected);
+            return {
+              warning,
+              affected: affected.map((id) => ({ id, name: names.get(id) ?? "" })).sort(byName),
+            };
+          }
+        }
+      }
+
+      await tx
+        .update(strains)
+        .set({
+          name,
+          breeder,
+          cross: fields.cross,
+          origin: fields.origin,
+          isAutoflower,
+        })
+        .where(eq(strains.id, strainId));
+      await replaceInBatches(tx, changes);
+      return { ok: true };
+    });
+  } catch (err) {
+    if (isUniqueViolation(err, "strains_name_breeder_unique")) {
+      return { error: `"${name}" from ${breeder} already exists.` };
+    }
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("updateStrain failed", err);
+    return { error: "Couldn't save the strain. Nothing was changed. Please try again." };
+  }
+
+  if (result.ok || result.isStale) refresh();
+  return result;
+}
+
 export type AddPhenosState = { error?: string; added?: string };
 
 /** Adds a run of phenos (e.g. a second seed pack) to an existing strain. */
@@ -79,9 +217,7 @@ export async function addPhenos(
 ): Promise<AddPhenosState> {
   // TODO: check the logged-in user once logins exist.
   const strainId = String(formData.get("strainId") ?? "");
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(strainId)) {
-    return { error: "Unknown strain." };
-  }
+  if (!UUID.test(strainId)) return { error: "Unknown strain." };
   const numbers = phenoRange(Number(formData.get("start")), Number(formData.get("count")));
   if (typeof numbers === "string") return { error: numbers };
 

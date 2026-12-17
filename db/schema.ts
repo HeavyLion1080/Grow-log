@@ -189,11 +189,12 @@ export const events = pgTable(
     lossCount: integer("loss_count"),
     // Voids only: the event this one marks as a mistake.
     voidsEventId: uuid("voids_event_id"),
-    // The voided event this one was logged again for, with another date or zone.
+    // The voided event this one was logged again for, with another date or zone, or as the other
+    // flower event after its strain's autoflower checkbox changed.
     replacesEventId: uuid("replaces_event_id"),
     notes: text("notes"),
     // When it was logged. Breaks ties between events with the same occurredAt. To keep its place,
-    // a move with a fixed zone can have the old move's createdAt (see zoneFixPlace).
+    // an event logged again can have the old one's createdAt (see zoneFixPlace, changeFlowerEvents).
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

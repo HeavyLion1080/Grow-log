@@ -1,0 +1,127 @@
+import { asc, eq, inArray, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { batches, DEFAULT_USER_ID, events, phenos, strains } from "@/db/schema";
+import { activeEvents } from "./batch-status";
+
+// Server-side only. Reads and fixes events inside a transaction, for the server actions.
+
+export type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Reads the events of one or more batches that still count (not voided), oldest first. */
+export async function readActiveEvents(tx: Transaction, ...batchIds: string[]) {
+  const all = await tx
+    .select({
+      id: events.id,
+      batchId: events.batchId,
+      type: events.type,
+      zoneId: events.zoneId,
+      lossCount: events.lossCount,
+      voidsEventId: events.voidsEventId,
+      occurredAt: events.occurredAt,
+      isEstimated: events.isEstimated,
+      notes: events.notes,
+    })
+    .from(events)
+    .where(inArray(events.batchId, batchIds))
+    .orderBy(asc(events.occurredAt), asc(events.createdAt));
+  return activeEvents(all);
+}
+
+export type ActiveEvent = Awaited<ReturnType<typeof readActiveEvents>>[number];
+
+/** An event to log again. It still has the ID of the one it replaces, and why that was voided. */
+export type Replacement = ActiveEvent & {
+  reason: string | null;
+  /** Keeps the old event's createdAt, so it stays in place among events at the exact same time. */
+  keepsCreatedAt?: boolean;
+};
+
+/** Names of batches by ID, for messages, e.g. "Gelato #4 (Jan seeds)". */
+export async function batchNames(tx: Transaction, batchIds: string[]): Promise<Map<string, string>> {
+  const rows = await tx
+    .select({
+      id: batches.id,
+      label: batches.label,
+      number: phenos.number,
+      strain: strains.name,
+    })
+    .from(batches)
+    .innerJoin(phenos, eq(batches.phenoId, phenos.id))
+    .innerJoin(strains, eq(phenos.strainId, strains.id))
+    .where(inArray(batches.id, batchIds));
+  return new Map(rows.map((b) => [b.id, `${b.strain} #${b.number} (${b.label})`]));
+}
+
+/** One batch's name for messages. */
+export async function batchName(tx: Transaction, batchId: string): Promise<string> {
+  return (await batchNames(tx, [batchId])).get(batchId) ?? "One of the batches";
+}
+
+/** Marks events as mistakes by saving a "voided" event for each. The originals stay as they are. */
+export async function insertVoids(
+  tx: Transaction,
+  mistakes: { batchId: string; id: string; reason: string | null }[],
+) {
+  await tx.insert(events).values(
+    mistakes.map(({ batchId, id: voidsEventId, reason }) => ({
+      id: crypto.randomUUID(),
+      type: "voided" as const,
+      occurredAt: new Date(),
+      batchId,
+      userId: DEFAULT_USER_ID,
+      voidsEventId,
+      notes: reason,
+      // The real clock, not now(), which is from before any wait for the batch lock.
+      createdAt: sql`clock_timestamp()`,
+    })),
+  );
+}
+
+/**
+ * Voids events and logs them again with their new time, notes and estimated tag, in the order
+ * given. Each new event links to the one it replaces. Does nothing if there are none.
+ */
+export async function replaceEvents(
+  tx: Transaction,
+  batchId: string,
+  replacements: Replacement[],
+) {
+  await replaceInBatches(tx, [replacements.map((e) => ({ ...e, batchId }))]);
+}
+
+/**
+ * The same for several batches at once: one list of replacements per batch. Takes a few inserts
+ * in total, since a seed pop can be 100 batches.
+ */
+export async function replaceInBatches(tx: Transaction, replacements: Replacement[][]) {
+  const all = replacements.flat();
+  if (all.length === 0) return;
+  await insertVoids(tx, all);
+  // Every batch's first one, then every second one, and so on. Each insert gets a later
+  // createdAt, so a batch's events sort in this order.
+  const most = Math.max(...replacements.map((r) => r.length));
+  for (let i = 0; i < most; i++) {
+    await tx.insert(events).values(
+      replacements
+        .flatMap((r) => r.slice(i, i + 1))
+        .map(({ id, type, occurredAt, isEstimated, batchId, zoneId, lossCount, notes, ...e }) => ({
+          id: crypto.randomUUID(),
+          replacesEventId: id,
+          type,
+          occurredAt,
+          isEstimated,
+          batchId,
+          userId: DEFAULT_USER_ID,
+          // Only moves have a zone. Some events from before T41 have one too.
+          zoneId: type === "moved" ? zoneId : null,
+          lossCount,
+          notes,
+          // The real clock, not now(), which is from before any wait for the batch lock.
+          // The old one is copied inside the database, because a JavaScript date would round it.
+          createdAt: e.keepsCreatedAt
+            ? sql`(select created_at from events where id = ${id})`
+            : sql`clock_timestamp()`,
+        })),
+    );
+  }
+}

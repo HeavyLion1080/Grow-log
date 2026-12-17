@@ -1,7 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { asc, eq, inArray, max, sql } from "drizzle-orm";
+import { asc, eq, max, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { isOrigin, type Origin } from "@/db/origins";
@@ -9,7 +9,6 @@ import { batches, DEFAULT_USER_ID, events, phenos, rooms, strains, tables, zones
 import { zoneName } from "../rooms/zone-names";
 import { phenoRange } from "../strains/pheno-range";
 import {
-  activeEvents,
   batchStatus,
   carriedOver,
   changesStage,
@@ -36,13 +35,25 @@ import {
   type KnownDate,
 } from "./existing-steps";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
+import { flowerStep, strainChangedError } from "./flower-event";
+import {
+  batchName,
+  insertVoids,
+  readActiveEvents,
+  replaceEvents,
+  replaceInBatches,
+  type ActiveEvent,
+  type Replacement,
+  type Transaction,
+} from "./saved-events";
 import { goesAlong } from "./seed-pop";
 import { byName } from "./short-list";
 import { isLaterStep, isStep, orderWarning, stepBlocker, stepsFor } from "./stage-order";
 import { sameZoneWarning, zoneFixPlace } from "./zone-fix";
 
-export type CreateBatchState = { error?: string; ok?: boolean };
-export type PopSeedsState = { error?: string; added?: string };
+/** `strainChanged`: the form asked for a flip but the strain is an autoflower now, or the other way. */
+export type CreateBatchState = { error?: string; ok?: boolean; strainChanged?: boolean };
+export type PopSeedsState = { error?: string; added?: string; strainChanged?: boolean };
 export type MoveBatchState = {
   error?: string;
   ok?: boolean;
@@ -112,33 +123,6 @@ export type FixZoneState = {
   hasLaterMove?: boolean;
 };
 
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-/** Reads the events of one or more batches that still count (not voided), oldest first. */
-async function readActiveEvents(tx: Transaction, ...batchIds: string[]) {
-  const all = await tx
-    .select({
-      id: events.id,
-      batchId: events.batchId,
-      type: events.type,
-      zoneId: events.zoneId,
-      lossCount: events.lossCount,
-      voidsEventId: events.voidsEventId,
-      occurredAt: events.occurredAt,
-      isEstimated: events.isEstimated,
-      notes: events.notes,
-    })
-    .from(events)
-    .where(inArray(events.batchId, batchIds))
-    .orderBy(asc(events.occurredAt), asc(events.createdAt));
-  return activeEvents(all);
-}
-
-type ActiveEvent = Awaited<ReturnType<typeof readActiveEvents>>[number];
-
-/** An event to log again. It still has the ID of the one it replaces, and why that was voided. */
-type Replacement = ActiveEvent & { reason: string | null };
-
 // Saved as the reason when the app changes a date by itself. The grower's own reason stays on the
 // event they picked.
 const WENT_WITH_START = "Date went along with the start.";
@@ -205,13 +189,18 @@ async function lockBatch(tx: Transaction, batchId: string, { allowSplit = false 
   };
 }
 
-/** True if a pheno's strain is an autoflower, or undefined if there is no such pheno. */
-async function readIsAutoflower(tx: Transaction, phenoId: string) {
-  const [strain] = await tx
+/**
+ * True if a pheno's strain is an autoflower, or undefined if there is no such pheno.
+ * `lockStrain` keeps that from changing until the save is done. Never use it after locking a batch:
+ * updateStrain locks the strain first, so the two could wait on each other.
+ */
+async function readIsAutoflower(tx: Transaction, phenoId: string, { lockStrain = false } = {}) {
+  const query = tx
     .select({ isAutoflower: strains.isAutoflower })
     .from(phenos)
     .innerJoin(strains, eq(phenos.strainId, strains.id))
     .where(eq(phenos.id, phenoId));
+  const [strain] = await (lockStrain ? query.for("share", { of: strains }) : query);
   return strain?.isAutoflower;
 }
 
@@ -289,7 +278,9 @@ function readFirstEvents(
   formData: FormData,
   origin: Origin,
   isAutoflower: boolean,
-): { events: ExistingEvent[]; error?: undefined } | { events?: undefined; error: string } {
+):
+  | { events: ExistingEvent[]; error?: undefined }
+  | { events?: undefined; error: string; strainChanged?: boolean } {
   const timeZone = String(formData.get("timeZone") ?? "");
 
   if (formData.get("isExisting") === "on") {
@@ -297,6 +288,10 @@ function readFirstEvents(
     if (!isCurrentStage(stage)) return { error: "Pick the stage it's in now." };
     if ((originOfStage(stage) ?? origin) !== origin) {
       return { error: "That stage doesn't match how the batch started." };
+    }
+    // A form opened before the strain changed asked for the other kind of date.
+    if (stage === "Flower" && formData.get("flowerStep") !== flowerStep(isAutoflower)) {
+      return { error: strainChangedError(isAutoflower), strainChanged: true };
     }
     return existingEvents({
       stage,
@@ -377,10 +372,10 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
   let result: CreateBatchState;
   try {
     result = await db.transaction(async (tx): Promise<CreateBatchState> => {
-      const isAutoflower = await readIsAutoflower(tx, phenoId);
+      const isAutoflower = await readIsAutoflower(tx, phenoId, { lockStrain: true });
       if (isAutoflower === undefined) return { error: "That pheno doesn't exist." };
       const first = readFirstEvents(formData, origin, isAutoflower);
-      if (first.error !== undefined) return { error: first.error };
+      if (first.error !== undefined) return first;
 
       await tx.insert(batches).values({ id: batchId, phenoId, label, startingPlantCount, isMother });
       await insertFirstEvents(tx, [batchId], zoneId, first.events);
@@ -395,7 +390,8 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
     return { error: "Couldn't save the batch. Please try again." };
   }
 
-  if (result.ok) refresh();
+  // After a strain change, so the form asks for the right date.
+  if (result.ok || result.strainChanged) refresh();
   return result;
 }
 
@@ -426,7 +422,7 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
         .for("update");
       if (!strain) return { error: "That strain doesn't exist." };
       const firstEvents = readFirstEvents(formData, "seed", strain.isAutoflower);
-      if (firstEvents.error !== undefined) return { error: firstEvents.error };
+      if (firstEvents.error !== undefined) return firstEvents;
 
       // Carry on after the highest number. Gaps stay empty so old numbers aren't reused.
       const [{ highest }] = await tx
@@ -474,7 +470,8 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
     return { error: "Couldn't save the seeds. Nothing was added. Please try again." };
   }
 
-  if (result.added) refresh();
+  // After a strain change, so the form asks for the right date.
+  if (result.added || result.strainChanged) refresh();
   return result;
 }
 
@@ -634,17 +631,6 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
   return result;
 }
 
-/** A batch's name for error messages, e.g. "Gelato #4 (Jan seeds)". */
-async function batchName(tx: Transaction, batchId: string): Promise<string> {
-  const [batch] = await tx
-    .select({ label: batches.label, number: phenos.number, strain: strains.name })
-    .from(batches)
-    .innerJoin(phenos, eq(batches.phenoId, phenos.id))
-    .innerJoin(strains, eq(phenos.strainId, strains.id))
-    .where(eq(batches.id, batchId));
-  return batch ? `${batch.strain} #${batch.number} (${batch.label})` : "One of the batches";
-}
-
 /** Saves a stage event (rooted, to veg, flip, …) or a loss. Asks first if the order looks wrong. */
 export async function logEvent(formData: FormData): Promise<LogEventState> {
   // TODO: check the logged-in user once logins exist.
@@ -731,72 +717,6 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
 
   if (result.ok) refresh();
   return result;
-}
-
-/** Marks events as mistakes by saving a "voided" event for each. The originals stay as they are. */
-async function insertVoids(
-  tx: Transaction,
-  mistakes: { batchId: string; id: string; reason: string | null }[],
-) {
-  await tx.insert(events).values(
-    mistakes.map(({ batchId, id: voidsEventId, reason }) => ({
-      id: crypto.randomUUID(),
-      type: "voided" as const,
-      occurredAt: new Date(),
-      batchId,
-      userId: DEFAULT_USER_ID,
-      voidsEventId,
-      notes: reason,
-      // The real clock, not now(), which is from before any wait for the batch lock.
-      createdAt: sql`clock_timestamp()`,
-    })),
-  );
-}
-
-/**
- * Voids events and logs them again with their new time, notes and estimated tag, in the order
- * given. Each new event links to the one it replaces. Does nothing if there are none.
- */
-async function replaceEvents(
-  tx: Transaction,
-  batchId: string,
-  replacements: Replacement[],
-) {
-  await replaceInBatches(tx, [replacements.map((e) => ({ ...e, batchId }))]);
-}
-
-/**
- * The same for several batches at once: one list of replacements per batch. Takes a few inserts
- * in total, since a seed pop can be 100 batches.
- */
-async function replaceInBatches(tx: Transaction, replacements: Replacement[][]) {
-  const all = replacements.flat();
-  if (all.length === 0) return;
-  await insertVoids(tx, all);
-  // Every batch's first one, then every second one, and so on. Each insert gets a later
-  // createdAt, so a batch's events sort in this order.
-  const most = Math.max(...replacements.map((r) => r.length));
-  for (let i = 0; i < most; i++) {
-    await tx.insert(events).values(
-      replacements
-        .flatMap((r) => r.slice(i, i + 1))
-        .map(({ id, type, occurredAt, isEstimated, batchId, zoneId, lossCount, notes }) => ({
-          id: crypto.randomUUID(),
-          replacesEventId: id,
-          type,
-          occurredAt,
-          isEstimated,
-          batchId,
-          userId: DEFAULT_USER_ID,
-          // Only moves have a zone. Some events from before T41 have one too.
-          zoneId: type === "moved" ? zoneId : null,
-          lossCount,
-          notes,
-          // The real clock, not now(), which is from before any wait for the batch lock.
-          createdAt: sql`clock_timestamp()`,
-        })),
-    );
-  }
 }
 
 /** Voids one event, so it no longer counts towards the batch's stage, zone or plant count. */
