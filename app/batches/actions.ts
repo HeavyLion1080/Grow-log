@@ -19,15 +19,14 @@ import {
   zoneFixBlocker,
 } from "./batch-status";
 import { dayIn, pickedTime } from "./event-time";
+import { firstEvents, stageOriginError } from "./first-events";
 import {
-  existingEvents,
   isCurrentStage,
   keepsMoveOrder,
   knownDate,
   moveFollowsStart,
   moveSavedOnStage,
   moveWithStart,
-  originOfStage,
   readStepDate,
   readStepDates,
   startMovedBack,
@@ -47,6 +46,7 @@ import {
   type Replacement,
   type Transaction,
 } from "./saved-events";
+import { insertBatches } from "./new-batches";
 import { goesAlong } from "./seed-pop";
 import { byName } from "./short-list";
 import { isLaterStep, isStep, orderWarning, stepBlocker, stepsFor } from "./stage-order";
@@ -287,60 +287,26 @@ function readFirstEvents(
   if (formData.get("isExisting") === "on") {
     const stage = formData.get("stage");
     if (!isCurrentStage(stage)) return { error: "Pick the stage it's in now." };
-    if ((originOfStage(stage) ?? origin) !== origin) {
-      return { error: "That stage doesn't match how the batch started." };
-    }
+    const mismatch = stageOriginError(stage, origin);
+    if (mismatch) return { error: mismatch };
     // A form opened before the strain changed asked for the other kind of date.
     if (stage === "Flower" && formData.get("flowerStep") !== flowerStep(isAutoflower)) {
       return { error: strainChangedError(isAutoflower), strainChanged: true };
     }
-    return existingEvents({
-      stage,
+    return firstEvents({
+      steps: { kind: "existing", stage, dates: readStepDates(formData) },
       origin,
       isAutoflower,
-      dates: readStepDates(formData),
       timeZone,
     });
   }
 
-  const { occurredAt, error } = pickedTime(String(formData.get("date") ?? ""), timeZone);
-  if (error !== undefined) return { error };
-  const start = origin === "seed" ? "sown" : "cloned";
-  return {
-    events: ([start, "moved"] as const).map((type) => ({
-      type,
-      occurredAt,
-      isEstimated: false,
-      notes: null,
-    })),
-  };
-}
-
-/** Saves the same first events on each of the new batches, in the order given. */
-async function insertFirstEvents(
-  tx: Transaction,
-  batchIds: string[],
-  zoneId: string,
-  firstEvents: ExistingEvent[],
-) {
-  // Events sort by occurredAt, then createdAt. The column default, now(), is the same
-  // for a whole transaction, so use the real clock and insert one type at a time.
-  for (const { type, occurredAt, isEstimated, notes } of firstEvents) {
-    await tx.insert(events).values(
-      batchIds.map((batchId) => ({
-        id: crypto.randomUUID(),
-        type,
-        occurredAt,
-        isEstimated,
-        batchId,
-        userId: DEFAULT_USER_ID,
-        // Only moves have a zone, so fixing one can't leave the wrong zone on another event.
-        zoneId: type === "moved" ? zoneId : null,
-        notes,
-        createdAt: sql`clock_timestamp()`,
-      })),
-    );
-  }
+  return firstEvents({
+    steps: { kind: "new", day: String(formData.get("date") ?? "") },
+    origin,
+    isAutoflower,
+    timeZone,
+  });
 }
 
 /**
@@ -380,8 +346,12 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
       const first = readFirstEvents(formData, origin, isAutoflower);
       if (first.error !== undefined) return first;
 
-      await tx.insert(batches).values({ id: batchId, phenoId, label, startingPlantCount, isMother });
-      await insertFirstEvents(tx, [batchId], zoneId, first.events);
+      await insertBatches(
+        tx,
+        [{ id: batchId, phenoId, label, startingPlantCount, isMother }],
+        zoneId,
+        first.events,
+      );
       return { ok: true };
     });
   } catch (err) {
@@ -426,8 +396,8 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
         .where(eq(strains.id, strainId))
         .for("update");
       if (!strain) return { error: "That strain doesn't exist." };
-      const firstEvents = readFirstEvents(formData, "seed", strain.isAutoflower);
-      if (firstEvents.error !== undefined) return firstEvents;
+      const firstSteps = readFirstEvents(formData, "seed", strain.isAutoflower);
+      if (firstSteps.error !== undefined) return firstSteps;
 
       // Carry on after the highest number. Gaps stay empty so old numbers aren't reused.
       const [{ highest }] = await tx
@@ -447,7 +417,8 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
         .values(seeds.map((s) => ({ id: s.phenoId, strainId, number: s.number })));
       // Links the batches, so their sown date can be fixed in one go.
       const seedPopId = crypto.randomUUID();
-      await tx.insert(batches).values(
+      await insertBatches(
+        tx,
         seeds.map((s) => ({
           id: s.batchId,
           phenoId: s.phenoId,
@@ -455,12 +426,8 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
           startingPlantCount: 1,
           seedPopId,
         })),
-      );
-      await insertFirstEvents(
-        tx,
-        seeds.map((s) => s.batchId),
         zoneId,
-        firstEvents.events,
+        firstSteps.events,
       );
 
       const first = numbers[0];
