@@ -162,3 +162,6 @@ vite.config.ts.timestamp-*
 
 # Dumps of the live database (npm run db:backup). They hold the real grow: never commit them.
 backups/
+
+# The T14 entry sheet holds the real grow (T14a): never commit it, or any other spreadsheet.
+*.xlsx
