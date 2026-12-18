@@ -1,3 +1,4 @@
+import { requirePageAccess } from "@/app/access/require-access";
 import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -21,6 +22,7 @@ import { TimelineList } from "./timeline-list";
 async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   await connection();
+  await requirePageAccess();
 
   const [{ batches, roomOptions, zoneNames }, strains] = await Promise.all([
     loadBatches(),

@@ -1,3 +1,4 @@
+import { requirePageAccess } from "@/app/access/require-access";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { AddTable } from "./add-table-form";
@@ -9,6 +10,7 @@ import { nextTableName } from "./room-values";
 
 async function RoomList() {
   await connection();
+  await requirePageAccess();
 
   const rooms = await loadRooms();
 

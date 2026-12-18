@@ -1,3 +1,4 @@
+import { requirePageAccess } from "@/app/access/require-access";
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -11,6 +12,7 @@ const sectionId = (name: GroupName) => name.toLowerCase().replaceAll(" ", "-");
 
 async function Dashboard() {
   await connection();
+  await requirePageAccess();
 
   const { batches, zoneNames } = await loadBatches();
   const { groups, driedCount } = stageGroups(batches);
