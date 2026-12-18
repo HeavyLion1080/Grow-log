@@ -57,6 +57,14 @@ const answer = (await rl.question(`Type the endpoint (${c.endpoint}) to restore 
 rl.close();
 if (answer !== c.endpoint) stop("Not the endpoint. Nothing was changed.");
 
+// Counted first, so a failed restore can show the branch is as it was.
+let before: Map<string, string> | null = null;
+try {
+  before = await countRows(c);
+} catch {
+  // An empty branch has no drizzle schema yet: nothing to compare.
+}
+
 console.log("\nRestoring (the first run downloads the postgres:18 image)...");
 const child = runTool(
   "pg_restore",
@@ -68,7 +76,17 @@ let errors = "";
 child.stderr!.on("data", (d) => (errors += d));
 const code = await exitOf(child);
 if (code !== 0) {
-  stop(`\nThe restore failed, so the branch is unchanged. pg_restore: ${errors.trim() || `it exited with ${code}`}`);
+  console.error(`\nThe restore failed. pg_restore: ${errors.trim() || `it exited with ${code}`}`);
+  if (before) {
+    try {
+      const changed = countDifferences(before, await countRows(c));
+      if (changed.length === 0) console.error("\nThe branch is unchanged: every count and the latest migration are as before.");
+      else console.error(`\nThe branch changed:\n  ${changed.join("\n  ")}`);
+    } catch (err) {
+      console.error(`\nCouldn't count the branch's rows after the failure. ${(err as Error).message}`);
+    }
+  }
+  process.exit(1);
 }
 
 let restored: Map<string, string>;
