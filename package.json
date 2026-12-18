@@ -14,7 +14,8 @@
     "test": "vitest run",
     "db:reset": "node scripts/reset-db.mts",
     "db:backup": "node scripts/backup-db.mts",
-    "db:restore-check": "node scripts/restore-check.mts"
+    "db:restore-check": "node scripts/restore-check.mts",
+    "db:import": "tsx scripts/import-grow.mts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
