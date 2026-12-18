@@ -14,7 +14,8 @@
     "test": "vitest run",
     "db:reset": "node scripts/reset-db.mts",
     "db:backup": "node scripts/backup-db.mts",
-    "db:restore-check": "node scripts/restore-check.mts"
+    "db:restore-check": "node scripts/restore-check.mts",
+    "db:import": "tsx scripts/import-grow.mts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
@@ -32,6 +33,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
     "tailwindcss": "4.3.3",
+    "tsx": "4.23.16",
     "typescript": "^5",
     "vitest": "^4.1.12"
   }

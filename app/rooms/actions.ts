@@ -5,14 +5,15 @@ import { refresh } from "next/cache";
 import { asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
-import { events, ROOM_TYPES, rooms, tables, zones, type RoomType } from "@/db/schema";
+import { isRoomType } from "@/db/room-types";
+import { events, rooms, tables, zones } from "@/db/schema";
+import type { Transaction } from "@/app/batches/saved-events";
+import { insertRoom, insertTable, type NewTable } from "./new-room";
 import { roomTables, roomValues, tableValues } from "./room-values";
-import { type Grid, readGrid, resizeZones, zoneLabels } from "./zone-labels";
+import { readGrid, resizeZones } from "./zone-labels";
 import { byLabel } from "./zone-names";
 
 export type RoomState = { error?: string; ok?: boolean };
-
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Adds a room with its first table and that table's zones, all or nothing. */
 export async function createRoom(formData: FormData): Promise<RoomState> {
@@ -23,17 +24,13 @@ export async function createRoom(formData: FormData): Promise<RoomState> {
   const type = String(formData.get("type") ?? "");
 
   if (!name) return { error: "Room name is required." };
-  if (!ROOM_TYPES.includes(type as RoomType)) {
-    return { error: "Pick a room type: clone, veg, or flower." };
-  }
+  if (!isRoomType(type)) return { error: "Pick a room type: clone, veg, or flower." };
   const table = readTable(formData);
   if (table.error !== undefined) return { error: table.error };
 
   try {
     await db.transaction(async (tx) => {
-      const roomId = crypto.randomUUID();
-      await tx.insert(rooms).values({ id: roomId, name, type: type as RoomType });
-      await insertTable(tx, roomId, table);
+      await insertRoom(tx, { id: crypto.randomUUID(), name, type }, table);
     });
   } catch (err) {
     if (isUniqueViolation(err, "rooms_name_unique")) {
@@ -79,9 +76,7 @@ export async function createTable(formData: FormData): Promise<RoomState> {
   return result;
 }
 
-type NewTableInput = { name: string; grid: Grid; error?: undefined };
-
-function readTable(formData: FormData): NewTableInput | { error: string } {
+function readTable(formData: FormData): (NewTable & { error?: undefined }) | { error: string } {
   const name = String(formData.get("tableName") ?? "").trim();
   if (!name) return { error: "Table name is required." };
   const { grid, error } = readGrid(
@@ -90,16 +85,6 @@ function readTable(formData: FormData): NewTableInput | { error: string } {
   );
   if (!grid) return { error: error ?? "Enter the rows and columns." };
   return { name, grid };
-}
-
-async function insertTable(tx: Transaction, roomId: string, { name, grid }: NewTableInput) {
-  const tableId = crypto.randomUUID();
-  await tx.insert(tables).values({ id: tableId, roomId, name });
-  await tx.insert(zones).values(
-    zoneLabels(grid)
-      .flat()
-      .map((label) => ({ id: crypto.randomUUID(), tableId, label })),
-  );
 }
 
 const STALE = "was changed after you opened this form. Nothing was saved. Cancel, then try again.";
@@ -116,7 +101,7 @@ export async function updateRoom(formData: FormData): Promise<RoomState> {
 
   if (!roomId) return { error: "Pick a room." };
   if (!name) return { error: "Room name is required." };
-  if (!ROOM_TYPES.includes(type as RoomType)) {
+  if (!isRoomType(type)) {
     return { error: "Pick a room type: clone, veg, or flower." };
   }
 
@@ -128,7 +113,7 @@ export async function updateRoom(formData: FormData): Promise<RoomState> {
       if (roomValues(room) !== opened) return { error: `This room ${STALE}` };
       await tx
         .update(rooms)
-        .set({ name, type: type as RoomType })
+        .set({ name, type })
         .where(eq(rooms.id, roomId));
       return { ok: true };
     });

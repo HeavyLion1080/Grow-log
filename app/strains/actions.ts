@@ -5,7 +5,6 @@ import { refresh } from "next/cache";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { isOrigin } from "@/db/origins";
 import { batches, phenos, strains } from "@/db/schema";
 import { batchStatus } from "../batches/batch-status";
 import { changeFlowerEvents, flowerWarning } from "../batches/flower-event";
@@ -18,7 +17,9 @@ import {
 } from "../batches/saved-events";
 import { byName } from "../batches/short-list";
 import { readKeeperChanges } from "./keepers";
-import { MAX_PHENOS_PER_ADD, phenoRange } from "./pheno-range";
+import { insertStrain } from "./new-strain";
+import { phenoRange } from "./pheno-range";
+import { checkPhenoRows, checkStrainFields } from "./strain-checks";
 import { strainValues } from "./strain-values";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -27,16 +28,13 @@ export type CreateStrainState = { error?: string; ok?: boolean };
 
 /** Reads and checks the fields that adding and editing a strain have in common. */
 function readStrainFields(formData: FormData) {
-  const name = String(formData.get("name") ?? "").trim();
-  const breeder = String(formData.get("breeder") ?? "").trim();
-  const cross = String(formData.get("cross") ?? "").trim() || null;
-  const origin = formData.get("origin");
-  const isAutoflower = formData.get("isAutoflower") === "on";
-
-  if (!name) return { error: "Strain name is required." };
-  if (!breeder) return { error: "Breeder is required." };
-  if (!isOrigin(origin)) return { error: "Pick seed or clone." };
-  return { name, breeder, cross, origin, isAutoflower };
+  return checkStrainFields({
+    name: String(formData.get("name") ?? ""),
+    breeder: String(formData.get("breeder") ?? ""),
+    cross: String(formData.get("cross") ?? ""),
+    origin: formData.get("origin"),
+    isAutoflower: formData.get("isAutoflower") === "on",
+  });
 }
 
 export async function createStrain(
@@ -57,32 +55,12 @@ export async function createStrain(
     isKeeper: keeperRows.has(String(i)),
   }));
 
-  const phenoRows: { number: number; isKeeper: boolean }[] = [];
-  for (const { raw, isKeeper } of rows) {
-    if (!raw) continue; // blank rows are ignored
-    const number = Number(raw);
-    if (!Number.isInteger(number) || number < 1) {
-      return { error: `Pheno number "${raw}" must be a whole number of 1 or more.` };
-    }
-    if (phenoRows.some((p) => p.number === number)) {
-      return { error: `Pheno #${number} is listed twice.` };
-    }
-    phenoRows.push({ number, isKeeper });
-  }
-  if (phenoRows.length > MAX_PHENOS_PER_ADD) {
-    return { error: `You can add up to ${MAX_PHENOS_PER_ADD} phenos at a time.` };
-  }
-
-  const strainId = crypto.randomUUID();
+  const checked = checkPhenoRows(rows);
+  if (checked.error !== undefined) return { error: checked.error };
 
   try {
     await db.transaction(async (tx) => {
-      await tx.insert(strains).values({ id: strainId, ...fields });
-      if (phenoRows.length > 0) {
-        await tx
-          .insert(phenos)
-          .values(phenoRows.map((p) => ({ id: crypto.randomUUID(), strainId, ...p })));
-      }
+      await insertStrain(tx, { id: crypto.randomUUID(), ...fields }, checked.phenoRows);
     });
   } catch (err) {
     if (isUniqueViolation(err, "strains_name_breeder_unique")) {
