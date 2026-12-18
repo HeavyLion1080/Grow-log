@@ -33,17 +33,5 @@ export function refusal(
   return null;
 }
 
-// Why this database must not be wiped or seeded, or null if it's the dev branch. Only the endpoint
-// in DEV_DATABASE_ENDPOINT (.env.local) is allowed, so a missing or mistyped value blocks the reset
-// instead of letting the live database through. Run it after .env.local is loaded, before connecting.
-export function devRefusal(endpoint: string, env: Record<string, string | undefined>): string | null {
-  // Copied from the pooled host, it can end in -pooler: same database, so ignore it.
-  const dev = env.DEV_DATABASE_ENDPOINT?.trim().toLowerCase().replace(/-pooler$/, "");
-  if (!dev) {
-    return "DEV_DATABASE_ENDPOINT is not set in .env.local. Set it to the Neon dev branch's endpoint ID (see .env.example).";
-  }
-  if (endpoint.trim().toLowerCase() !== dev) {
-    return `This database (${endpoint}) is not the dev branch (${dev}). Only the dev branch can be reset.`;
-  }
-  return null;
-}
+// Why this database must not be wiped or seeded, or null if it's the dev branch (db/dev-database.mts).
+export { devRefusal } from "../db/dev-database.mts";

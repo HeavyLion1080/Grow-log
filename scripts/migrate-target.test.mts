@@ -3,9 +3,9 @@ import { migrateUrl } from "./migrate-target.mts";
 
 describe("migrateUrl", () => {
   it("skips local builds and preview builds", () => {
-    expect(migrateUrl({ DATABASE_URL: "postgres://dev" })).toBeNull();
-    expect(migrateUrl({ VERCEL_ENV: "preview", DATABASE_URL: "postgres://dev" })).toBeNull();
-    expect(migrateUrl({ VERCEL_ENV: "development", DATABASE_URL: "postgres://dev" })).toBeNull();
+    expect(migrateUrl({ DATABASE_URL: "postgres://dev" }, false)).toBeNull();
+    expect(migrateUrl({ VERCEL_ENV: "preview", DATABASE_URL: "postgres://dev" }, false)).toBeNull();
+    expect(migrateUrl({ VERCEL_ENV: "development", DATABASE_URL: "postgres://dev" }, false)).toBeNull();
   });
 
   const pooled = "postgresql://u:p@ep-live-main-222222-pooler.us-east-2.aws.neon.tech/neondb";
@@ -13,24 +13,37 @@ describe("migrateUrl", () => {
   const other = "postgresql://u:p@ep-dev-branch-111111.us-east-2.aws.neon.tech/neondb";
 
   it("migrates the production database", () => {
-    expect(migrateUrl({ VERCEL_ENV: "production", DATABASE_URL: pooled })).toBe(pooled);
+    expect(migrateUrl({ VERCEL_ENV: "production", DATABASE_URL: pooled }, false)).toBe(pooled);
   });
 
   it("prefers the unpooled URL of the same database", () => {
-    expect(migrateUrl({ VERCEL_ENV: "production", DATABASE_URL: pooled, DATABASE_URL_UNPOOLED: direct })).toBe(
+    expect(migrateUrl({ VERCEL_ENV: "production", DATABASE_URL: pooled, DATABASE_URL_UNPOOLED: direct }, false)).toBe(
       direct,
     );
   });
 
   it("fails when the unpooled URL is another database than the app's", () => {
     expect(() =>
-      migrateUrl({ VERCEL_ENV: "production", DATABASE_URL: pooled, DATABASE_URL_UNPOOLED: other }),
+      migrateUrl({ VERCEL_ENV: "production", DATABASE_URL: pooled, DATABASE_URL_UNPOOLED: other }, false),
     ).toThrow(/not the app's database/);
   });
 
+  it("refuses a production build on a computer, where .env.local is", () => {
+    expect(() => migrateUrl({ VERCEL_ENV: "production", DATABASE_URL: pooled }, true)).toThrow(/on a computer/);
+    expect(() =>
+      migrateUrl({ VERCEL_ENV: "production", DATABASE_URL: pooled, DATABASE_URL_UNPOOLED: direct }, true),
+    ).toThrow(/on a computer/);
+  });
+
+  it("still just skips a local or preview build where .env.local is", () => {
+    expect(migrateUrl({ DATABASE_URL: "postgres://dev" }, true)).toBeNull();
+    expect(migrateUrl({ VERCEL: "1", VERCEL_ENV: "development", DATABASE_URL: "postgres://dev" }, true)).toBeNull();
+    expect(migrateUrl({ VERCEL_ENV: "preview", DATABASE_URL: "postgres://dev" }, true)).toBeNull();
+  });
+
   it("fails a production build without a database URL", () => {
-    expect(() => migrateUrl({ VERCEL_ENV: "production" })).toThrow(/DATABASE_URL is not set/);
-    expect(() => migrateUrl({ VERCEL_ENV: "production", DATABASE_URL: " " })).toThrow(/not set/);
-    expect(() => migrateUrl({ VERCEL_ENV: "production", DATABASE_URL_UNPOOLED: direct })).toThrow(/not set/);
+    expect(() => migrateUrl({ VERCEL_ENV: "production" }, false)).toThrow(/DATABASE_URL is not set/);
+    expect(() => migrateUrl({ VERCEL_ENV: "production", DATABASE_URL: " " }, false)).toThrow(/not set/);
+    expect(() => migrateUrl({ VERCEL_ENV: "production", DATABASE_URL_UNPOOLED: direct }, false)).toThrow(/not set/);
   });
 });

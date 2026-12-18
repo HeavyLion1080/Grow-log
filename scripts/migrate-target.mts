@@ -4,10 +4,18 @@ import { describeDatabase } from "./reset-target.mts";
 // The URL to migrate, or null to skip. Only Vercel's production build migrates: preview builds use
 // the dev branch, which is migrated by hand while building, and local builds never migrate.
 // Production without a database URL throws, so the deploy fails instead of shipping code ahead
-// of its schema. The unpooled URL is preferred, since migrations run in a transaction, but only if
+// of its schema. So does a production build on a computer (`vercel build` after pulling production
+// settings): it's told apart by .env.local, which is gitignored, so Vercel's build never has it, and
+// every computer set up for this app does. VERCEL and CI can't tell: `vercel env pull` writes VERCEL=1,
+// and a wrong guess would make Vercel skip migrations. The unpooled URL is preferred, since migrations run in a transaction, but only if
 // it's the same database the app uses (DATABASE_URL, see db/index.ts). Otherwise it throws.
-export function migrateUrl(env: Record<string, string | undefined>): string | null {
+export function migrateUrl(env: Record<string, string | undefined>, hasEnvLocal: boolean): string | null {
   if (env.VERCEL_ENV !== "production") return null;
+  if (hasEnvLocal) {
+    throw new Error(
+      "This is a production build on a computer (.env.local is here). Live only migrates in Vercel's own production build.",
+    );
+  }
   const app = env.DATABASE_URL?.trim();
   if (!app) {
     throw new Error(
