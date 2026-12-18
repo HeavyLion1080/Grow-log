@@ -230,6 +230,40 @@ describe("planImport", () => {
     ]);
   });
 
+  it("keeps the known sown dates of one seed pop on one day", () => {
+    const { problems } = planImport(
+      sheet({
+        batches: [
+          flowerPlant("GMO-1", 1, { "Start date (sown/cloned)": OCT_1 - 30, "Start is": "Exact" }),
+          flowerPlant("GMO-2", 2, { "Start date (sown/cloned)": OCT_1 - 29, "Start is": "Guess" }),
+          clone("GMO-1c", 1),
+          clone("GMO-2c", 2),
+        ],
+      }),
+      clock,
+    );
+    expect(problems).toEqual([
+      'Batches row 4 (GMO-2): "GMO pop" was sown on 2026-09-01 on row 3, but this row says 2026-09-02. One seed pop is sown on one day.',
+    ]);
+  });
+
+  it("reports a pop across two strains with the row's other problems", () => {
+    const { problems } = planImport(
+      sheet({
+        strains: [
+          ["GMO", "Garden of Green", null, "Seed", "No", "1-2", 2, null, "Add phenos"],
+          ["Runtz", "Cookies", null, "Seed", "No", "1", 1, null, "Add phenos"],
+        ],
+        batches: [flowerPlant("GMO-1", 1), flowerPlant("R-1", 1, { Strain: "Runtz", Zone: "C9" })],
+      }),
+      clock,
+    );
+    expect(problems).toEqual([
+      "Batches row 4 (R-1): zone C9 isn't on Flower room · Table 1 (A1 to B2).",
+      'Batches row 4 (R-1): "GMO pop" is GMO on row 3. One seed pop is one strain.',
+    ]);
+  });
+
   it("lets Pop seeds rows make their own phenos, and refuses one that's already listed", () => {
     const popRow = (label: string, pheno: number) =>
       flowerPlant(label, pheno, { "Enter with": "Pop seeds", "Sown together": null, Strain: "Runtz" });
@@ -259,6 +293,12 @@ describe("planImport", () => {
   it("takes the expected counts from the Totals tab", () => {
     const { problems } = planImport(sheet({ totals: { Plants: 53 } }), clock);
     expect(problems).toEqual(["The Totals tab says 53 plants, but the other tabs make 4."]);
+  });
+
+  it("refuses a Totals tab with the same line twice", () => {
+    const wb = sheet();
+    wb.sheets.get("Totals")!.push(["Plants (again)", 4]);
+    expect(planImport(wb, clock).problems).toEqual(["The Totals tab has plants on more than one row."]);
   });
 
   it("refuses a sheet with a missing or renamed column", () => {

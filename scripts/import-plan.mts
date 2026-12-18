@@ -331,6 +331,7 @@ export function planImport(
   const labels = new Map<string, number>();
   const popMade = new Map<string, Map<number, number>>(); // strain → pheno number → row
   const pops = new Map<string, SeedPop>();
+  const popSown = new Map<string, { day: string; row: number }>();
   const batches: PlannedBatch[] = [];
 
   for (const r of batchRows) {
@@ -406,6 +407,29 @@ export function planImport(
       else dates[field] = d;
     }
 
+    // A seed pop is one strain sown on one day, like one Pop seeds form. Checked before the
+    // other rows are left out, so a clash shows in the same run as the row's other problems.
+    let seedPop: string | undefined;
+    if (popName && strain && origin !== "clone") {
+      seedPop = `name:${nameKey(popName)}`;
+      const pop = pops.get(seedPop);
+      const startIs = nameKey(text(r.get("start is")));
+      const sown = startIs === "unknown" ? undefined : cellDay(r.get("start date"), wb.date1904);
+      if (!pop) {
+        pops.set(seedPop, { key: seedPop, name: popName, strain: strain.name, rows: [r.row] });
+      } else if (nameKey(pop.strain) !== nameKey(strain.name)) {
+        problem(`"${popName}" is ${pop.strain} on row ${pop.rows[0]}. One seed pop is one strain.`);
+      } else {
+        pop.rows.push(r.row);
+      }
+      // Unknown sown dates can share a pop; known ones must be the same day.
+      const known = popSown.get(seedPop);
+      if (sown && !known) popSown.set(seedPop, { day: sown, row: r.row });
+      else if (sown && known && known.day !== sown) {
+        problem(`"${popName}" was sown on ${known.day} on row ${known.row}, but this row says ${sown}. One seed pop is sown on one day.`);
+      }
+    }
+
     // Where the pheno comes from: the Strains tab, or this row if it's a Pop seeds row.
     if (strain && Number.isInteger(phenoNumber) && phenoNumber >= 1) {
       const name = `${strain.name} #${phenoNumber}`;
@@ -433,16 +457,7 @@ export function planImport(
       continue;
     }
 
-    let seedPop: string | undefined;
-    if (popName) {
-      seedPop = `name:${nameKey(popName)}`;
-      const pop = pops.get(seedPop);
-      if (!pop) pops.set(seedPop, { key: seedPop, name: popName, strain: strain.name, rows: [r.row] });
-      else if (nameKey(pop.strain) !== nameKey(strain.name)) {
-        problem(`"${popName}" is ${pop.strain} on row ${pop.rows[0]}. One seed pop is one strain.`);
-        continue;
-      } else pop.rows.push(r.row);
-    } else if (isPop) {
+    if (!popName && isPop) {
       // One Pop seeds form always makes a pop, also of one seed.
       seedPop = `row:${r.row}`;
       pops.set(seedPop, { key: seedPop, name: `row ${r.row}`, strain: strain.name, rows: [r.row] });
@@ -513,6 +528,10 @@ export function planImport(
     const what = nameKey(text(r.get("what")));
     const hit = TOTALS.find(([prefix]) => what.startsWith(prefix));
     if (!hit) continue;
+    if (totals[hit[1]] !== undefined) {
+      problems.push(`The Totals tab has ${hit[1]} on more than one row.`);
+      continue;
+    }
     const value = Number(text(r.get("from this sheet")));
     if (Number.isFinite(value)) totals[hit[1]] = value;
   }
