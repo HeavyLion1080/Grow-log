@@ -1,5 +1,6 @@
 "use server";
 
+import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
 import { asc, eq, max, or, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -347,6 +348,8 @@ async function insertFirstEvents(
  * steps in between if it's already growing.
  */
 export async function createBatch(formData: FormData): Promise<CreateBatchState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const phenoId = String(formData.get("phenoId") ?? "");
   const origin = formData.get("origin");
@@ -401,6 +404,8 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
  * up to their current stage.
  */
 export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const strainId = String(formData.get("strainId") ?? "");
   const count = Number(formData.get("count"));
@@ -524,6 +529,8 @@ async function prepareMove(tx: Transaction, batchId: string, fields: MoveFields)
 
 /** Saves a "moved" event. The batch's current zone is worked out from its latest move. */
 export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const batchId = String(formData.get("batchId") ?? "");
   const fields = readMoveFields(formData);
@@ -570,6 +577,8 @@ export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
  * start date fixed first.
  */
 export async function moveBatches(formData: FormData): Promise<MoveBatchesState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   // Always locked in ID order, so two bulk moves can't each wait for a batch the other has.
   const batchIds = [
@@ -651,6 +660,8 @@ function noteWarning(day: string, movedStart: Replacement[]): string | undefined
  * looks wrong, or if a note would move a guessed start.
  */
 export async function logEvent(formData: FormData): Promise<LogEventState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const batchId = String(formData.get("batchId") ?? "");
   const type = formData.get("type");
@@ -746,6 +757,8 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
 
 /** Voids one event, so it no longer counts towards the batch's stage, zone or plant count. */
 export async function voidEvent(formData: FormData): Promise<VoidState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const batchId = String(formData.get("batchId") ?? "");
   const eventId = String(formData.get("eventId") ?? "");
@@ -904,6 +917,8 @@ async function fixPopStart(
  * pick up the new date by themselves. With `wholePop` on, a sown date changes for the whole seed pop.
  */
 export async function fixEventDate(formData: FormData): Promise<FixDateState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const batchId = String(formData.get("batchId") ?? "");
   const eventId = String(formData.get("eventId") ?? "");
@@ -1034,6 +1049,8 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
  * stay as they are.
  */
 export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const batchId = String(formData.get("batchId") ?? "");
   const eventId = String(formData.get("eventId") ?? "");
@@ -1104,6 +1121,8 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
 
 /** Brings an archived batch back by voiding its archive event. */
 export async function unarchiveBatch(batchId: string): Promise<VoidState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   if (!batchId) return { error: "Pick a batch." };
 
@@ -1138,6 +1157,8 @@ export async function unarchiveBatch(batchId: string): Promise<VoidState> {
  * "split" event on the original, then each new batch with its first "moved" event, all or nothing.
  */
 export async function splitBatch(input: SplitInput): Promise<SplitState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   // The types above aren't checked when the browser calls this, so read every value safely.
   const batchId = String(input?.batchId ?? "");
@@ -1254,6 +1275,8 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
  * ones stop counting. Refused once anything else was logged on one of the new batches.
  */
 export async function undoSplit(batchId: string): Promise<VoidState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   if (!batchId) return { error: "Pick a batch." };
 

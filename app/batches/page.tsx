@@ -1,3 +1,4 @@
+import { requirePageAccess } from "@/app/access/require-access";
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -18,6 +19,7 @@ import { VoidEvent } from "./void-event-form";
 
 async function NewBatch() {
   await connection();
+  await requirePageAccess();
 
   const [{ allStrains, allPhenos, options }, roomOptions] = await Promise.all([
     loadStrains(),
@@ -69,6 +71,7 @@ async function NewBatch() {
 
 async function BatchList() {
   await connection();
+  await requirePageAccess();
 
   const { batches, roomOptions, zoneNames } = await loadBatches();
   // Batches made by a split that was undone don't count.

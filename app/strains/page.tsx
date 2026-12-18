@@ -1,3 +1,4 @@
+import { requirePageAccess } from "@/app/access/require-access";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { asc } from "drizzle-orm";
@@ -11,6 +12,7 @@ import { StrainForm } from "./strain-form";
 
 async function StrainList() {
   await connection();
+  await requirePageAccess();
 
   const [allStrains, allPhenos] = await Promise.all([
     db.select().from(strains).orderBy(asc(strains.name), asc(strains.breeder)),

@@ -1,5 +1,6 @@
 "use server";
 
+import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
 import { asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
@@ -15,6 +16,8 @@ type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Adds a room with its first table and that table's zones, all or nothing. */
 export async function createRoom(formData: FormData): Promise<RoomState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const name = String(formData.get("name") ?? "").trim();
   const type = String(formData.get("type") ?? "");
@@ -47,6 +50,8 @@ export async function createRoom(formData: FormData): Promise<RoomState> {
 
 /** Adds a table and its zones to a room, all or nothing. */
 export async function createTable(formData: FormData): Promise<RoomState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const roomId = String(formData.get("roomId") ?? "");
   if (!roomId) return { error: "Pick a room." };
@@ -101,6 +106,8 @@ const STALE = "was changed after you opened this form. Nothing was saved. Cancel
 
 /** Fixes a room's name or type. The new name shows on past entries too. */
 export async function updateRoom(formData: FormData): Promise<RoomState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const roomId = String(formData.get("roomId") ?? "");
   const opened = String(formData.get("opened") ?? "");
@@ -183,6 +190,8 @@ function listOf(labels: string[]): string {
  * the zones outside it, but only if nothing was ever logged in them. All or nothing.
  */
 export async function updateTable(formData: FormData): Promise<RoomState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const tableId = String(formData.get("tableId") ?? "");
   const opened = String(formData.get("opened") ?? "");
@@ -246,6 +255,8 @@ export async function updateTable(formData: FormData): Promise<RoomState> {
 
 /** Removes a table and its zones, only if nothing was ever logged in them. All or nothing. */
 export async function removeTable(formData: FormData): Promise<RoomState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const tableId = String(formData.get("tableId") ?? "");
   const opened = String(formData.get("opened") ?? "");
@@ -284,6 +295,8 @@ export async function removeTable(formData: FormData): Promise<RoomState> {
  * nothing. Locks the room, then its tables, then their zones, each in ID order.
  */
 export async function removeRoom(formData: FormData): Promise<RoomState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const roomId = String(formData.get("roomId") ?? "");
   const opened = String(formData.get("opened") ?? "");

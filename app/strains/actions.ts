@@ -1,5 +1,6 @@
 "use server";
 
+import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
@@ -42,6 +43,8 @@ export async function createStrain(
   _prev: CreateStrainState,
   formData: FormData,
 ): Promise<CreateStrainState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const fields = readStrainFields(formData);
   if (fields.error !== undefined) return { error: fields.error };
@@ -125,6 +128,8 @@ async function lockStrainBatches(tx: Transaction, strainId: string): Promise<str
  * flowering" on the same date, or the other way round, all or nothing. Asks first if there are any.
  */
 export async function updateStrain(formData: FormData): Promise<UpdateStrainState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const strainId = String(formData.get("strainId") ?? "");
   if (!UUID.test(strainId)) return { error: "Unknown strain." };
@@ -216,6 +221,8 @@ export async function addPhenos(
   _prev: AddPhenosState,
   formData: FormData,
 ): Promise<AddPhenosState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const strainId = String(formData.get("strainId") ?? "");
   if (!UUID.test(strainId)) return { error: "Unknown strain." };
@@ -256,6 +263,8 @@ export type UpdateKeepersState = { error?: string; ok?: boolean };
  * batch, and a keeper is about the pheno. Only the boxes the grower changed are sent.
  */
 export async function updateKeepers(formData: FormData): Promise<UpdateKeepersState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const strainId = String(formData.get("strainId") ?? "");
   if (!UUID.test(strainId)) return { error: "Unknown strain." };

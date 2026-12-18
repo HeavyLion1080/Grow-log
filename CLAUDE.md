@@ -85,6 +85,13 @@ Rooms, tables, zones, strains, phenos, batches, move events, day counter. Nothin
 ## Later (do not build yet)
 PPFD readings, plant height, 1–10 ratings (vigor, leafiness, training response), follow-up prompts after training/defoliation events, photos and video attached to events or entities, weekly photo reminders, trichome logs at harvest, AC Infinity import, logins and multiple users, offline mode, push notifications.
 
+## Access
+- The app is locked with one shared password, `SITE_PASSWORD` (T74), until logins (T34). The unlock page (`app/unlock`) checks it and keeps the device unlocked with a cookie that holds a signature made with the password, never the password itself (`app/access/access.ts`).
+- The real lock is in the code, not the proxy: every server action starts with `accessError()` and returns its message, and every page calls `requirePageAccess()` right after `connection()` (`app/access/require-access.ts`). A server action can be posted to any path, including `/unlock`, so `proxy.ts` only sends locked pages to `/unlock` and renews the cookie. `app/access/coverage.test.ts` fails if an action or page skips the check. Only `unlock` itself may.
+- Set `SITE_PASSWORD` in Vercel for Production and Preview before merging T74, and redeploy if it was added after. Without it, the app stays locked everywhere except `npm run dev`. Vercel only reads it on a new deploy, so after changing it, redeploy: that signs out every device. Use a long passphrase (4 or more random words), since nothing limits guesses yet.
+- On iPhone, the app added to the home screen keeps its own cookies, so it needs unlocking once more there.
+- Never link the live site from the repo or the README.
+
 ## Test data and the database
 - Two Neon branches: `main` is the live database, used only by Vercel Production. `dev` is for building and testing, used by `.env.local` on both computers and by Vercel Preview. Test only on `dev`. Never point `.env.local` at live. `.env.example` shows what goes in `.env.local`.
 - The real grow goes in at T14. Everything on `dev` is test data.

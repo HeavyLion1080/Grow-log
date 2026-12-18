@@ -1,5 +1,6 @@
 "use server";
 
+import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -142,6 +143,8 @@ async function lockPhenos(tx: Transaction, phenoIds: string[]) {
  * any of that happens.
  */
 export async function updateBatch(formData: FormData): Promise<UpdateBatchState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const batchId = String(formData.get("batchId") ?? "").toLowerCase();
   const phenoId = String(formData.get("phenoId") ?? "").toLowerCase();
