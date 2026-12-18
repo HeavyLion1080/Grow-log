@@ -571,6 +571,18 @@ function pairWarnings(strains: PlannedStrain[], batches: PlannedBatch[], timeZon
   return warnings;
 }
 
+/**
+ * Why this file can't go into this database, or undefined. A test copy of the sheet (TEST in its file
+ * name, with made-up tables and zones) only ever goes into the dev branch.
+ */
+export function testFileRefusal(fileName: string, isDev: boolean): string | undefined {
+  const name = fileName.split(/[\\/]/).pop() ?? fileName;
+  if (!isDev && /(^|[^a-z])test([^a-z]|$)/i.test(name)) {
+    return `${name} is a test copy (TEST in its name), and this isn't the dev branch. Test copies only go into dev.`;
+  }
+  return undefined;
+}
+
 /** The database before an import: every table empty except the proof room, its table and zones, and the one user. */
 export function emptyProblems(counts: Map<string, number>): string[] {
   const allowed: Record<string, number | "any"> = {

@@ -41,6 +41,7 @@ import {
   nameKey,
   planImport,
   proofRoomProblem,
+  testFileRefusal,
 } from "./import-plan.mts";
 import { refusal } from "./reset-target.mts";
 import { readXlsx } from "./xlsx.mts";
@@ -111,6 +112,8 @@ if (!devEndpoint) {
   stop("Nothing imported. DEV_DATABASE_ENDPOINT is not set in .env.local, so I can't tell dev from live (see .env.example).");
 }
 if (failBeforeCommit && !isDev) stop("Nothing imported. --fail-before-commit only runs on the dev branch.");
+const testCopy = testFileRefusal(file, isDev);
+if (testCopy) stop(`Nothing imported. ${testCopy}`);
 
 console.log(`\n  Endpoint: ${c.endpoint}   ${isDev ? "(the dev branch)" : "(NOT the dev branch)"}`);
 console.log(`  Host:     ${c.host}`);

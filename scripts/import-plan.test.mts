@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { existingEvents } from "../app/batches/existing-steps.ts";
-import { emptyProblems, planImport, proofRoomProblem, readNumberList } from "./import-plan.mts";
+import { emptyProblems, planImport, proofRoomProblem, readNumberList, testFileRefusal } from "./import-plan.mts";
 import type { CellValue, Workbook } from "./xlsx.mts";
 
 const clock = { today: "2026-12-17", timeZone: "America/New_York" };
@@ -318,6 +318,20 @@ describe("emptyProblems", () => {
       "tables has 4 rows, but it should have 1.",
       "strains has 10 rows, but it should have 0.",
     ]);
+  });
+});
+
+describe("testFileRefusal", () => {
+  it("keeps a test copy of the sheet off every database but dev", () => {
+    expect(testFileRefusal("backups/entry-sheet-TEST.xlsx", true)).toBeUndefined();
+    expect(testFileRefusal("backups\\entry-sheet-TEST.xlsx", false)).toMatch(/only go into dev/);
+    expect(testFileRefusal("test entry.xlsx", false)).toMatch(/only go into dev/);
+    expect(testFileRefusal("backups/test/entry.xlsx", false)).toBeUndefined();
+  });
+
+  it("lets the real sheet go anywhere, also with a name like latest", () => {
+    expect(testFileRefusal("backups/entry-sheet.xlsx", false)).toBeUndefined();
+    expect(testFileRefusal("backups/latest-entry.xlsx", false)).toBeUndefined();
   });
 });
 
