@@ -1,6 +1,6 @@
 import { requirePageAccess } from "@/app/access/require-access";
+import { HomeAndBack } from "@/app/home-link";
 import { Suspense } from "react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { loadBatches, loadStrains } from "../batch-data";
@@ -193,9 +193,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
 export default function BatchPage({ params }: PageProps<"/batches/[id]">) {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
-      <Link href="/batches" className="self-start text-sm underline">
-        Back to Batches
-      </Link>
+      <HomeAndBack href="/batches">Back to Batches</HomeAndBack>
       <Suspense fallback={<p className="text-zinc-500">Loading batch…</p>}>
         <BatchDetail params={params} />
       </Suspense>

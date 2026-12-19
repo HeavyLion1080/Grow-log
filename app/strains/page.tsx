@@ -1,4 +1,5 @@
 import { requirePageAccess } from "@/app/access/require-access";
+import { HomeLink } from "@/app/home-link";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { asc } from "drizzle-orm";
@@ -64,6 +65,7 @@ async function StrainList() {
 export default function StrainsPage() {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
+      <HomeLink />
       <h1 className="text-2xl font-semibold">Strains</h1>
       <StrainForm />
       <Suspense fallback={<p className="text-zinc-500">Loading strains…</p>}>
