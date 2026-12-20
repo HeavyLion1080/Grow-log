@@ -5,6 +5,9 @@ import { connection } from "next/server";
 import { AddTable } from "./add-table-form";
 import { EditRoom } from "./edit-room-form";
 import { EditTable } from "./edit-table-form";
+import Link from "next/link";
+import { loadLatestReadings } from "./reading-data";
+import { LatestReading } from "./reading-list";
 import { loadRooms } from "./room-data";
 import { RoomForm } from "./room-form";
 import { nextTableName } from "./room-values";
@@ -13,7 +16,7 @@ async function RoomList() {
   await connection();
   await requirePageAccess();
 
-  const rooms = await loadRooms();
+  const [rooms, latest] = await Promise.all([loadRooms(), loadLatestReadings()]);
 
   if (rooms.length === 0) {
     return <p className="text-zinc-500">No rooms yet.</p>;
@@ -24,10 +27,13 @@ async function RoomList() {
       {rooms.map((room) => (
         <li key={room.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
           <div className="flex flex-wrap items-baseline gap-2">
-            <span className="font-medium">{room.name}</span>
+            <Link href={`/rooms/${room.id}`} className="font-medium underline">
+              {room.name}
+            </Link>
             <span className="text-sm text-zinc-500">{room.type}</span>
             <EditRoom room={room} />
           </div>
+          <LatestReading readings={latest.get(room.id) ?? []} />
           {room.tables.length === 0 && <p className="text-sm text-zinc-500">No tables</p>}
           {room.tables.map((table) => (
             <div key={table.id} className="text-sm text-zinc-600 dark:text-zinc-400">
