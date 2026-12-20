@@ -6,7 +6,7 @@ import { asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { isRoomType, ROOM_TYPE_CHOICES } from "@/db/room-types";
-import { events, rooms, tables, zones } from "@/db/schema";
+import { events, readings, rooms, tables, zones } from "@/db/schema";
 import type { Transaction } from "@/app/batches/saved-events";
 import { insertRoom, insertTable, type NewTable } from "./new-room";
 import { roomTables, roomValues, tableValues } from "./room-values";
@@ -300,6 +300,15 @@ export async function removeRoom(formData: FormData): Promise<RoomState> {
         .for("update");
       const tableIds = roomTableRows.map((t) => t.id);
       if (roomTables(tableIds) !== opened) return { error: `This room ${STALE}` };
+      // Removed readings count too: they're kept, and they point to the room.
+      const [reading] = await tx
+        .select({ id: readings.id })
+        .from(readings)
+        .where(eq(readings.roomId, roomId))
+        .limit(1);
+      if (reading) {
+        return { error: "This room has readings, so it can't be removed. Nothing was changed." };
+      }
 
       if (tableIds.length > 0) {
         const roomZones = await tx

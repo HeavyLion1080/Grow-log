@@ -17,6 +17,8 @@ import { timelineOf } from "../timeline";
 import { Unarchive } from "../unarchive-button";
 import { VoidEvent } from "../void-event-form";
 import { DayCounts } from "./day-counts";
+import { DryConditions } from "./dry-conditions";
+import { dryReadings } from "../../rooms/reading-data";
 import { TimelineList } from "./timeline-list";
 import { WeightList } from "./weight-list";
 
@@ -65,6 +67,13 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
     (zoneId) => zoneNames.get(zoneId),
   );
   const flowerFrom = batch.stageStart && countedFrom(batch.stageStart.type);
+  const dryHistory = batch.history.map(({ type, occurredAt, isEstimated, zoneId }) => ({
+    type,
+    occurredAt,
+    isEstimated,
+    zoneId,
+  }));
+  const dry = await dryReadings(dryHistory, roomOptions);
 
   return (
     <>
@@ -173,6 +182,17 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
       </section>
 
       <WeightList events={batch.history} startingPlantCount={batch.startingPlantCount} />
+
+      {dry && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-lg font-medium">Dry conditions</h2>
+          <DryConditions
+            history={dryHistory}
+            zoneRooms={dry.zoneRooms}
+            readings={dry.readings}
+          />
+        </section>
+      )}
 
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-medium">Timeline</h2>
