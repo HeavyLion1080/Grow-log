@@ -2,10 +2,12 @@
 
 import { startTransition, useActionState, useState } from "react";
 import type { EventType } from "@/db/event-types";
+import { WEIGHED_AS_NAMES, type WeighedAs } from "@/db/weighed-as";
 import { zoneName } from "../rooms/zone-names";
 import {
   fixEventDate,
   fixMoveZone,
+  fixWeight,
   voidEvent,
   type FixDateState,
   type FixZoneState,
@@ -24,12 +26,15 @@ import { ZoneFields } from "./move-form";
 import { formatDay, MovedStartNote } from "./moved-start-note";
 import { popFix, type PopStart } from "./seed-pop";
 import { deviceTimeZone } from "./use-today";
+import { WeightInput } from "./weight-input";
+import { formatGrams, isWeightType } from "./weights";
 
 /** What was wrong with the event. */
-type Fix = "date" | "zone" | "void";
+type Fix = "date" | "zone" | "weight" | "void";
 const FIXES = [
   ["date", "Wrong date"],
   ["zone", "Wrong zone"],
+  ["weight", "Wrong weight"],
   ["void", "Didn't happen"],
 ] as const;
 
@@ -49,6 +54,10 @@ export type VoidChoice = {
   zoneId: string | null;
   zoneName?: string;
   lossCount: number | null;
+  /** Harvests and dry dones only, if weighed. */
+  weightGrams: number | null;
+  /** Weighed harvests only. */
+  weighedAs: WeighedAs | null;
   notes: string | null;
   /** Why this event can't be voided, if it can't. */
   voidBlocker?: string;
@@ -106,7 +115,13 @@ function VoidForm({
   const [isPopTicked, setIsPopTicked] = useState(true);
   const [pickedZoneId, setPickedZoneId] = useState("");
   const blockerOf = (e: VoidChoice) =>
-    ({ date: e.dateFixBlocker, zone: e.zoneFixBlocker, void: e.voidBlocker })[fix];
+    ({
+      date: e.dateFixBlocker,
+      zone: e.zoneFixBlocker,
+      // Like voiding: fixWeight voids it and logs it again.
+      weight: isWeightType(e.type) ? e.voidBlocker : "Only a harvest or dry done has a weight.",
+      void: e.voidBlocker,
+    })[fix];
   // Nothing is picked if switching to another fix blocked the event.
   const picked = events.find((e) => e.id === pickedId && !blockerOf(e));
   const isNote = picked?.type === "note";
@@ -119,7 +134,12 @@ function VoidForm({
   const pickedKey = [fix, picked?.id, fix === "zone" && pickedZoneId].join(" ");
   const [latest, save, pending] = useActionState(
     async (_prev: FixState, formData: FormData): Promise<FixState> => {
-      const action = { date: fixEventDate, zone: fixMoveZone, void: voidEvent }[fix];
+      const action = {
+        date: fixEventDate,
+        zone: fixMoveZone,
+        weight: fixWeight,
+        void: voidEvent,
+      }[fix];
       const result: FixState = await action(formData);
       // Stay open if there's more to say than that it worked.
       if (result.ok && !result.startMovedTo && !result.popChanged && !result.hasLaterMove) onClose();
@@ -172,6 +192,9 @@ function VoidForm({
     if (fix === "zone") {
       return "The old move stays saved but no longer counts. The same move is logged with the right zone, and keeps its date and notes.";
     }
+    if (fix === "weight") {
+      return "The old event stays saved but no longer counts. The same event is logged with the right weight, and keeps its date and notes. Leave the weight empty to take it off.";
+    }
     if (fix === "void" && isNote) {
       return `The note stays saved under "Show fixed mistakes" on the batch's page. This can't be undone, but you can log it again${isSplit ? " on the new batches" : ""}.`;
     }
@@ -198,6 +221,7 @@ function VoidForm({
     if (pending) return "Saving…";
     if (state.warning) return "Change anyway";
     if (fix === "zone") return "Change zone";
+    if (fix === "weight") return "Change weight";
     return isPopFix ? `Change date for ${wholePop.count} batches` : "Change date";
   }
 
@@ -239,6 +263,8 @@ function VoidForm({
                 {event.zoneName && ` to ${event.zoneName}`}
                 {event.lossCount !== null &&
                   ` of ${event.lossCount} ${event.lossCount === 1 ? "plant" : "plants"}`}
+                {event.weightGrams !== null && `, ${formatGrams(event.weightGrams)}`}
+                {event.weighedAs && ` (${WEIGHED_AS_NAMES[event.weighedAs].toLowerCase()})`}
                 {" · "}
                 {formatDay(event.occurredAt)}
                 {event.isEstimated && <EstimatedTag />}
@@ -308,6 +334,16 @@ function VoidForm({
             </p>
           )}
         </>
+      )}
+
+      {fix === "weight" && picked && isWeightType(picked.type) && (
+        <WeightInput
+          // Starts over with the weight of the event that's picked.
+          key={picked.id}
+          type={picked.type}
+          defaultValue={picked.weightGrams === null ? "" : String(picked.weightGrams)}
+          defaultWeighedAs={picked.weighedAs}
+        />
       )}
 
       {wholePop && (

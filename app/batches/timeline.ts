@@ -1,10 +1,13 @@
 import type { EventType } from "@/db/event-types";
+import type { WeighedAs } from "@/db/weighed-as";
 
 type LoggedEvent = {
   id: string;
   type: EventType;
   zoneId: string | null;
   lossCount: number | null;
+  weightGrams: number | null;
+  weighedAs: WeighedAs | null;
   voidsEventId: string | null;
   replacesEventId: string | null;
   occurredAt: Date;
@@ -23,10 +26,10 @@ export type TimelineBatch = BatchLink & {
 };
 
 /**
- * What was fixed about a voided event: its date, its zone, what kind of event it is (a flip became
- * "Started flowering" or the other way round), or that it never happened.
+ * What was fixed about a voided event: its date, its zone, its weight, what kind of event it is (a
+ * flip became "Started flowering" or the other way round), or that it never happened.
  */
-export type FixKind = "date" | "zone" | "type" | "mistake";
+export type FixKind = "date" | "zone" | "weight" | "type" | "mistake";
 
 export type TimelineItem = {
   id: string;
@@ -35,6 +38,10 @@ export type TimelineItem = {
   isEstimated: boolean;
   zoneName?: string;
   lossCount: number | null;
+  /** Harvests and dry dones only, if weighed. */
+  weightGrams: number | null;
+  /** Weighed harvests only. */
+  weighedAs: WeighedAs | null;
   notes: string | null;
   /** Set if it was logged on another batch, before this one was split off. */
   loggedOn?: BatchLink;
@@ -52,7 +59,11 @@ function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixK
   if (!replacement) return "mistake";
   if (event.type !== replacement.type) return "type";
   // Only moves have a zone. Some events from before T41 have one too, which a date fix drops.
-  return event.type === "moved" && event.zoneId !== replacement.zoneId ? "zone" : "date";
+  if (event.type === "moved" && event.zoneId !== replacement.zoneId) return "zone";
+  // A weight fix keeps the date, and a date fix keeps the weight (fixWeight, replaceInBatches).
+  const isReweighed =
+    event.weightGrams !== replacement.weightGrams || event.weighedAs !== replacement.weighedAs;
+  return isReweighed ? "weight" : "date";
 }
 
 /**
@@ -98,6 +109,8 @@ export function timelineOf(
         // Only on moves. A batch's first move already says where it started.
         zoneName: event.type === "moved" && event.zoneId ? zoneName(event.zoneId) : undefined,
         lossCount: event.lossCount,
+        weightGrams: event.weightGrams,
+        weighedAs: event.weighedAs,
         notes: event.notes,
         loggedOn: isOwn ? undefined : { id, label },
         voided: voidedBy && {

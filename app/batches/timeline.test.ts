@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { EventType } from "@/db/event-types";
+import type { WeighedAs } from "@/db/weighed-as";
 import { timelineOf, type TimelineBatch } from "./timeline";
 
 const event = (id: string, type: EventType, day: number, more = {}) => ({
@@ -7,6 +8,8 @@ const event = (id: string, type: EventType, day: number, more = {}) => ({
   type,
   zoneId: null,
   lossCount: null,
+  weightGrams: null as number | null,
+  weighedAs: null as WeighedAs | null,
   voidsEventId: null,
   replacesEventId: null,
   occurredAt: new Date(Date.UTC(2026, 10, day, 12)),
@@ -139,5 +142,41 @@ describe("timelineOf", () => {
       timelineOf(batch, () => edited, () => undefined).items.map((i) => i.id);
     expect(ids(edited)[0]).toBe("edit");
     expect(ids(second)).not.toContain("edit");
+  });
+
+  test("a weight fix says Weight changed, and a date fix that kept the weight says Date changed", () => {
+    const harvested: TimelineBatch = {
+      id: "h",
+      label: "H",
+      logged: [
+        event("harvest", "harvested", 20),
+        event("weighed", "harvested", 20, {
+          replacesEventId: "harvest",
+          weightGrams: 452.5,
+          weighedAs: "whole_plant",
+        }),
+        event("void-1", "voided", 21, { voidsEventId: "harvest" }),
+        event("moved-day", "harvested", 19, {
+          replacesEventId: "weighed",
+          weightGrams: 452.5,
+          weighedAs: "whole_plant",
+        }),
+        event("void-2", "voided", 22, { voidsEventId: "weighed" }),
+        // Only how it was weighed changed.
+        event("leaves-off", "harvested", 19, {
+          replacesEventId: "moved-day",
+          weightGrams: 452.5,
+          weighedAs: "fan_leaves_off",
+        }),
+        event("void-3", "voided", 23, { voidsEventId: "moved-day" }),
+      ],
+    };
+    const items = timelineOf(harvested, () => undefined, () => undefined).items;
+    expect(items.map((i) => [i.id, i.weightGrams, i.weighedAs, i.voided?.fix])).toEqual([
+      ["leaves-off", 452.5, "fan_leaves_off", undefined],
+      ["moved-day", 452.5, "whole_plant", "weight"],
+      ["weighed", 452.5, "whole_plant", "date"],
+      ["harvest", null, null, "weight"],
+    ]);
   });
 });

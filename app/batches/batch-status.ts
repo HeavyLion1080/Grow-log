@@ -87,6 +87,14 @@ export function dateFixBlocker(
   return isStart(type) ? undefined : voidBlocker(type, active);
 }
 
+/**
+ * False once the batch has a harvest or dry done that still counts. Its weights belong to it alone,
+ * so they never carry over into new batches. `active` includes the history from before a split.
+ */
+export function canBeSplit(active: { type: EventType }[]): boolean {
+  return !active.some((e) => e.type === "harvested" || e.type === "dry_done");
+}
+
 /** Why an event can't get another zone, or undefined if it can. A batch's only move can. */
 export function zoneFixBlocker(
   type: EventType,

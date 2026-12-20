@@ -7,6 +7,7 @@ import type { RoomOption, StrainOption } from "./batch-form";
 import {
   activeEvents,
   batchStatus,
+  canBeSplit,
   carriedOver,
   dateFixBlocker,
   isStart,
@@ -81,6 +82,8 @@ export async function loadBatches() {
         type: events.type,
         zoneId: events.zoneId,
         lossCount: events.lossCount,
+        weightGrams: events.weightGrams,
+        weighedAs: events.weighedAs,
         voidsEventId: events.voidsEventId,
         replacesEventId: events.replacesEventId,
         occurredAt: events.occurredAt,
@@ -154,6 +157,8 @@ export async function loadBatches() {
       /** When each batch of its seed pop was sown, if it came from one. */
       pop: b.seedPopId ? popStarts.get(b.seedPopId) : undefined,
       isClone: history.some((e) => e.type === "cloned"),
+      /** Harvested or dried, so it can't be split: a weight belongs to one batch (splitBlocker). */
+      isHarvested: !canBeSplit(history),
       splitFrom: original && { id: original.id, label: original.label },
       splitInto: split && counted.filter((other) => other.splitEventId === split.id),
       // Includes batches from undone splits, since their labels stay taken.
@@ -168,6 +173,8 @@ export async function loadBatches() {
           zoneId: e.type === "moved" ? e.zoneId : null,
           zoneName: e.type === "moved" && e.zoneId ? zoneNames.get(e.zoneId) : undefined,
           lossCount: e.lossCount,
+          weightGrams: e.weightGrams,
+          weighedAs: e.weighedAs,
           notes: e.notes,
           voidBlocker: voidBlocker(e.type, own),
           dateFixBlocker: dateFixBlocker(e.type, own),

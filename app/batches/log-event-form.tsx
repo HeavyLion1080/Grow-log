@@ -6,6 +6,8 @@ import { MAX_NOTES_LENGTH } from "./limits";
 import { MovedStartNote } from "./moved-start-note";
 import { stepsFor, type Step } from "./stage-order";
 import { deviceTimeZone, useToday } from "./use-today";
+import { WeightInput } from "./weight-input";
+import { isWeightType } from "./weights";
 
 const initialState: LogEventState = {};
 const inputClass =
@@ -176,6 +178,8 @@ function LogEventForm({
           />
         </label>
       )}
+
+      {isWeightType(type) && <WeightInput type={type} />}
 
       {type === "note" && (
         <label className="flex flex-col gap-1">

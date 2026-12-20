@@ -36,6 +36,12 @@ async function Dashboard() {
         </nav>
       )}
 
+      {groups.some((g) => g.name === "Flower" || g.name === "Drying") && (
+        <Link href="/weigh" className="self-start underline">
+          Weigh harvest or dry weights
+        </Link>
+      )}
+
       {groups.map((g) => (
         <section key={g.name} id={sectionId(g.name)} className="flex scroll-mt-4 flex-col gap-2">
           <div className="flex flex-wrap items-baseline gap-x-2">

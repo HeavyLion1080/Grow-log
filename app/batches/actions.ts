@@ -11,6 +11,7 @@ import { zoneName } from "../rooms/zone-names";
 import { phenoRange } from "../strains/pheno-range";
 import {
   batchStatus,
+  canBeSplit,
   carriedOver,
   changesStage,
   dateFixBlocker,
@@ -50,6 +51,7 @@ import { insertBatches } from "./new-batches";
 import { goesAlong } from "./seed-pop";
 import { byName } from "./short-list";
 import { isLaterStep, isStep, orderWarning, stepBlocker, stepsFor } from "./stage-order";
+import { formatGrams, isWeightType, parseWeight, readWeighedAs } from "./weights";
 import { sameZoneWarning, zoneFixPlace } from "./zone-fix";
 
 /** `strainChanged`: the form asked for a flip but the strain is an autoflower now, or the other way. */
@@ -89,6 +91,8 @@ export type LogEventState = {
   hasLaterStage?: boolean;
   /** The start was a guess and moved back to this time, to fit an earlier event. */
   startMovedTo?: Date;
+  /** Not saved: the batch was already weighed, maybe on another phone, so the page is out of date. */
+  isStale?: boolean;
 };
 
 export type SplitPart = { label: string; plantCount: number; isMother: boolean; zoneId: string };
@@ -622,6 +626,21 @@ function noteWarning(day: string, movedStart: Replacement[]): string | undefined
   return `${date} is before this batch's start date, which is only a guess. The start would move back to fit the note, and day counts from it would change.`;
 }
 
+/** Why the weighing screen won't take a batch: it already has this event, maybe from another phone. */
+function alreadyWeighedError(
+  done: Pick<ActiveEvent, "type" | "occurredAt" | "weightGrams">,
+  timeZone: string,
+): string {
+  const what = done.type === "harvested" ? "harvested" : "logged as dry";
+  const date = new Date(dayIn(timeZone, done.occurredAt)).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+  const weight = done.weightGrams === null ? "with no weight" : `at ${formatGrams(done.weightGrams)}`;
+  return `Already ${what} on ${date}, ${weight}. To change it, use Fix a mistake on the batch's page.`;
+}
+
 /**
  * Saves a stage event (rooted, to veg, flip, …), a loss or a plain note. Asks first if the order
  * looks wrong, or if a note would move a guessed start.
@@ -637,6 +656,10 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   const notes = String(formData.get("notes") ?? "").trim();
   const acceptedWarning = String(formData.get("acceptedWarning") ?? "");
   const lossCount = type === "loss" ? Number(formData.get("lossCount")) : null;
+  const weight = isWeightType(type) ? parseWeight(String(formData.get("weight") ?? "")) : undefined;
+  // From the weighing screen (/weigh): the weight is needed, and only the batch's first harvest or
+  // dry done is taken, so two phones can't weigh the same batch twice.
+  const isWeighScreen = formData.get("weighScreen") === "on";
   const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
 
   if (!batchId) return { error: "Pick a batch." };
@@ -644,6 +667,13 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   if (lossCount !== null && (!Number.isInteger(lossCount) || lossCount < 1)) {
     return { error: "Plants lost must be a whole number of 1 or more." };
   }
+  if (weight?.error !== undefined) return { error: weight.error };
+  const weightGrams = weight?.grams ?? null;
+  if (isWeighScreen && weightGrams === null) return { error: "Type the weight in grams." };
+  const weighed = isWeightType(type)
+    ? readWeighedAs(type, weightGrams, formData.get("weighedAs"))
+    : { weighedAs: null };
+  if (weighed.error !== undefined) return { error: weighed.error };
   if (dateError !== undefined) return { error: dateError };
   if (type === "note" && !notes) return { error: "Write something in the note." };
   if (notes.length > MAX_NOTES_LENGTH) {
@@ -676,6 +706,11 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         if (warning && warning !== acceptedWarning) return { warning };
       }
 
+      if (isWeighScreen && isWeightType(type)) {
+        const done = logged.findLast((e) => e.type === type);
+        if (done) return { error: alreadyWeighedError(done, timeZone), isStale: true };
+      }
+
       if (isStep(type)) {
         const loggedTypes = logged.map((e) => e.type);
         if (type === "rooted" && !loggedTypes.includes("cloned")) {
@@ -701,6 +736,8 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         batchId,
         userId: DEFAULT_USER_ID,
         lossCount,
+        weightGrams,
+        weighedAs: weighed.weighedAs,
         notes: notes || null,
         // The real clock, not now(), which is from before any wait for the lock above.
         createdAt: sql`clock_timestamp()`,
@@ -718,7 +755,8 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
     return { error: "Couldn't save the event. Please try again." };
   }
 
-  if (result.ok) refresh();
+  // Also when the batch was weighed elsewhere, so its row shows as done.
+  if (result.ok || result.isStale) refresh();
   return result;
 }
 
@@ -1086,6 +1124,71 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
   return result;
 }
 
+/**
+ * Gives a harvest or dry done another weight, or one it was saved without: voids it and logs it
+ * again with the new weight, all or nothing. Its date, notes, "estimated" tag and place among the
+ * batch's other events stay. An empty weight takes the weight off.
+ */
+export async function fixWeight(formData: FormData): Promise<VoidState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const batchId = String(formData.get("batchId") ?? "");
+  const eventId = String(formData.get("eventId") ?? "");
+  const weight = parseWeight(String(formData.get("weight") ?? ""));
+  const notes = String(formData.get("notes") ?? "").trim();
+
+  if (!batchId) return { error: "Pick a batch." };
+  if (!eventId) return { error: "Pick an event." };
+  if (weight.error !== undefined) return { error: weight.error };
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  let result: VoidState;
+  try {
+    result = await db.transaction(async (tx): Promise<VoidState> => {
+      // Split batches are let in like for a date fix: voidBlocker says what can be fixed on them.
+      const batch = await lockBatch(tx, batchId, { allowSplit: true });
+      if (batch.error !== undefined) return { error: batch.error };
+
+      const event = batch.own.find((e) => e.id === eventId);
+      if (!event) return { error: "That event isn't on this batch, or is already voided." };
+      if (!isWeightType(event.type)) return { error: "Only a harvest or dry done has a weight." };
+      const blocker = voidBlocker(event.type, batch.own);
+      if (blocker) return { error: blocker };
+      const weighed = readWeighedAs(event.type, weight.grams, formData.get("weighedAs"));
+      if (weighed.error !== undefined) return { error: weighed.error };
+      if (event.weightGrams === weight.grams && event.weighedAs === weighed.weighedAs) {
+        return {
+          error:
+            weight.grams === null
+              ? "This event has no weight yet. Type one."
+              : `The weight is already ${formatGrams(weight.grams)}, weighed that way.`,
+        };
+      }
+
+      await replaceEvents(tx, batchId, [
+        {
+          ...event,
+          weightGrams: weight.grams,
+          weighedAs: weighed.weighedAs,
+          reason: notes || null,
+          keepsCreatedAt: true,
+        },
+      ]);
+      return { ok: true };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("fixWeight failed", err);
+    return { error: "Couldn't change the weight. Nothing was saved. Please try again." };
+  }
+
+  if (result.ok) refresh();
+  return result;
+}
+
 /** Brings an archived batch back by voiding its archive event. */
 export async function unarchiveBatch(batchId: string): Promise<VoidState> {
   const locked = await accessError();
@@ -1169,6 +1272,9 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
       }
       const { stage, plantCount } = batchStatus(startingPlantCount, logged);
       if (stage === "Archived") return { error: "That batch is archived." };
+      if (!canBeSplit(logged)) {
+        return { error: "A harvested batch can't be split, since its weights belong to it alone." };
+      }
       const total = parts.reduce((sum, p) => sum + p.plantCount, 0);
       if (total !== plantCount) {
         return {

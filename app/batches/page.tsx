@@ -82,6 +82,11 @@ async function BatchList() {
 
   return (
     <div className="flex flex-col gap-6">
+      {current.some((b) => b.stage === "Flower" || b.stage === "Drying") && (
+        <Link href="/weigh" className="self-start underline">
+          Weigh harvest or dry weights
+        </Link>
+      )}
       {current.length >= 2 && (
         <MoveSeveral
           batches={current.map((b) => ({
@@ -130,7 +135,7 @@ async function BatchList() {
                   isAutoflower={b.isAutoflower}
                   plantCount={b.plantCount}
                 />
-                {b.plantCount >= 2 && (
+                {b.plantCount >= 2 && !b.isHarvested && (
                   <SplitBatch
                     batchId={b.id}
                     label={b.label}

@@ -1,0 +1,104 @@
+import type { WeighedAs } from "@/db/weighed-as";
+import type { Stage } from "../batches/batch-status";
+import { dayIn } from "../batches/event-time";
+import { byLabel } from "../rooms/zone-names";
+import type { WeightType } from "../batches/weights";
+
+// Which batches the weighing screen (/weigh) lists, room by room. Pure, so it runs in the browser,
+// which knows the device's day.
+
+export type WeighedEvent = {
+  id: string;
+  occurredAt: Date;
+  weightGrams: number | null;
+  weighedAs?: WeighedAs | null;
+};
+
+export type WeighBatch = {
+  id: string;
+  name: string;
+  label: string;
+  stage?: Stage;
+  zoneId?: string;
+  /** The batch's own harvests and dry dones that still count, oldest first. */
+  harvests: WeighedEvent[];
+  dryDones: WeighedEvent[];
+};
+
+export type ZonePlace = { roomId: string; roomName: string; tableName: string; label: string };
+
+export type WeighRow<B extends WeighBatch = WeighBatch> =
+  | { batch: B; status: "to weigh" }
+  /** Logged on the picked day, maybe from another phone. Can be undone. */
+  | { batch: B; status: "done"; event: WeighedEvent }
+  /** Logged without a weight, on any day, so the weight can still be added. */
+  | { batch: B; status: "no weight"; event: WeighedEvent };
+
+export type WeighRoom<B extends WeighBatch = WeighBatch> = {
+  id: string;
+  name: string;
+  rows: WeighRow<B>[];
+};
+
+// The stage a batch is weighed in, and the one it's in once weighed.
+const STAGES: Record<WeightType, { before: Stage; after: Stage }> = {
+  harvested: { before: "Flower", after: "Drying" },
+  dry_done: { before: "Drying", after: "Dried" },
+};
+
+function rowFor<B extends WeighBatch>(
+  batch: B,
+  step: WeightType,
+  day: string,
+  timeZone: string,
+): WeighRow<B> | undefined {
+  const { before, after } = STAGES[step];
+  if (batch.stage === before) return { batch, status: "to weigh" };
+  if (batch.stage !== after) return undefined;
+  const event = (step === "harvested" ? batch.harvests : batch.dryDones).at(-1);
+  if (!event) return undefined;
+  if (event.weightGrams === null) return { batch, status: "no weight", event };
+  return dayIn(timeZone, event.occurredAt) === day ? { batch, status: "done", event } : undefined;
+}
+
+const NO_ZONE = "none";
+
+/**
+ * Every room with batches to weigh for this step on `day`, in the order rooms are given, each
+ * sorted by table, then zone (A2 before A10), then name. Batches with no zone go last.
+ * `batches` are the current ones only (isCurrent).
+ */
+export function weighRooms<B extends WeighBatch>(
+  batches: B[],
+  places: Map<string, ZonePlace>,
+  roomOrder: string[],
+  { step, day, timeZone }: { step: WeightType; day: string; timeZone: string },
+): WeighRoom<B>[] {
+  const byRoom = new Map<string, WeighRoom<B>>();
+  for (const batch of batches) {
+    const row = rowFor(batch, step, day, timeZone);
+    if (!row) continue;
+    const place = batch.zoneId ? places.get(batch.zoneId) : undefined;
+    const id = place?.roomId ?? NO_ZONE;
+    const room = byRoom.get(id) ?? { id, name: place?.roomName ?? "No zone yet", rows: [] };
+    room.rows.push(row);
+    byRoom.set(id, room);
+  }
+
+  const placeOf = (row: WeighRow<B>) =>
+    (row.batch.zoneId && places.get(row.batch.zoneId)) || { tableName: "", label: "" };
+  for (const room of byRoom.values()) {
+    room.rows.sort((a, b) => {
+      const pa = placeOf(a);
+      const pb = placeOf(b);
+      return (
+        pa.tableName.localeCompare(pb.tableName, "en", { numeric: true }) ||
+        byLabel(pa, pb) ||
+        a.batch.name.localeCompare(b.batch.name, "en", { numeric: true }) ||
+        a.batch.label.localeCompare(b.batch.label, "en", { numeric: true })
+      );
+    });
+  }
+  const order = [...roomOrder, NO_ZONE];
+  return [...byRoom.values()].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+}
