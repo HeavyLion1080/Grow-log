@@ -45,6 +45,10 @@ export function WeightList({ events, startingPlantCount }: { events: Events; sta
             <dd className="text-sm">
               {weightText(dry, "dry dones")}
               {dryShare !== undefined && ` · ${dryShare}% of the wet weight`}
+              {/* The share only means something next to how the wet weight was taken. */}
+              {dryShare !== undefined &&
+                wet?.weighedAs.length === 1 &&
+                ` (${WEIGHED_AS_NAMES[wet.weighedAs[0]].toLowerCase()})`}
             </dd>
           </div>
         )}

@@ -91,6 +91,8 @@ export type LogEventState = {
   hasLaterStage?: boolean;
   /** The start was a guess and moved back to this time, to fit an earlier event. */
   startMovedTo?: Date;
+  /** Not saved: the batch was already weighed, maybe on another phone, so the page is out of date. */
+  isStale?: boolean;
 };
 
 export type SplitPart = { label: string; plantCount: number; isMother: boolean; zoneId: string };
@@ -706,7 +708,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
 
       if (isWeighScreen && isWeightType(type)) {
         const done = logged.findLast((e) => e.type === type);
-        if (done) return { error: alreadyWeighedError(done, timeZone) };
+        if (done) return { error: alreadyWeighedError(done, timeZone), isStale: true };
       }
 
       if (isStep(type)) {
@@ -753,7 +755,8 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
     return { error: "Couldn't save the event. Please try again." };
   }
 
-  if (result.ok) refresh();
+  // Also when the batch was weighed elsewhere, so its row shows as done.
+  if (result.ok || result.isStale) refresh();
   return result;
 }
 

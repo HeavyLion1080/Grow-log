@@ -105,6 +105,9 @@ export function WeighScreen({
           <WeighedAsSelect value={weighedAs} onChange={setWeighedAs} />
         </div>
       )}
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        Weighing in a bin? Zero the scale with the empty bin on it first.
+      </p>
 
       {rooms.length === 0 ? (
         <p className="text-zinc-500">
@@ -234,18 +237,18 @@ function RowItem({
           )}{" "}
           {!isUndoing ? (
             <button type="button" onClick={() => setIsUndoing(true)} className="underline">
-              Undo
+              Undo {step === "harvested" ? "harvest" : "dry done"}
             </button>
           ) : (
             <>
-              Undo it?{" "}
+              The weight goes too.{" "}
               <button
                 type="button"
                 disabled={pending}
                 onClick={() => send(new FormData())}
                 className="underline"
               >
-                {pending ? "Undoing…" : "Yes, undo"}
+                {pending ? "Undoing…" : `Yes, undo the ${step === "harvested" ? "harvest" : "dry done"}`}
               </button>{" "}
               <button type="button" onClick={() => setIsUndoing(false)} className="underline">
                 No
