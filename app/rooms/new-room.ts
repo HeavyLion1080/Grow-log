@@ -21,7 +21,7 @@ export async function insertTable(tx: Transaction, roomId: string, { name, grid 
   return { tableId, zones: made };
 }
 
-/** Saves a room with its first table, since a room is always added with one. */
+/** Saves a room with its first table, since a room always has at least one. Add the rest with insertTable. */
 export async function insertRoom(
   tx: Transaction,
   room: { id: string; name: string; type: RoomType },

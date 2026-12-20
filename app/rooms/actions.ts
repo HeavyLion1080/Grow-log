@@ -9,13 +9,14 @@ import { isRoomType, ROOM_TYPE_CHOICES } from "@/db/room-types";
 import { events, readings, rooms, tables, zones } from "@/db/schema";
 import type { Transaction } from "@/app/batches/saved-events";
 import { insertRoom, insertTable, type NewTable } from "./new-room";
+import { readTables } from "./new-tables";
 import { roomTables, roomValues, tableValues } from "./room-values";
 import { readGrid, resizeZones } from "./zone-labels";
 import { byLabel } from "./zone-names";
 
 export type RoomState = { error?: string; ok?: boolean };
 
-/** Adds a room with its first table and that table's zones, all or nothing. */
+/** Adds a room with its tables and their zones, all or nothing. */
 export async function createRoom(formData: FormData): Promise<RoomState> {
   const locked = await accessError();
   if (locked) return { error: locked };
@@ -25,16 +26,27 @@ export async function createRoom(formData: FormData): Promise<RoomState> {
 
   if (!name) return { error: "Room name is required." };
   if (!isRoomType(type)) return { error: `Pick a room type: ${ROOM_TYPE_CHOICES}.` };
-  const table = readTable(formData);
-  if (table.error !== undefined) return { error: table.error };
+  const read = readTables(
+    formData.getAll("tableName").map(String),
+    formData.getAll("rows").map(String),
+    formData.getAll("columns").map(String),
+  );
+  if (read.error !== undefined) return { error: read.error };
+  const [first, ...rest] = read.tables;
 
   try {
     await db.transaction(async (tx) => {
-      await insertRoom(tx, { id: crypto.randomUUID(), name, type }, table);
+      const roomId = crypto.randomUUID();
+      await insertRoom(tx, { id: roomId, name, type }, first);
+      for (const table of rest) await insertTable(tx, roomId, table);
     });
   } catch (err) {
     if (isUniqueViolation(err, "rooms_name_unique")) {
       return { error: `A room named "${name}" already exists.` };
+    }
+    // Only if the database compares names differently from readTables, e.g. other alphabets.
+    if (isUniqueViolation(err, "tables_room_id_name_unique")) {
+      return { error: "Two tables have the same name. Give each table its own name. Nothing was saved." };
     }
     // Returned instead of thrown so the form keeps what was typed.
     console.error("createRoom failed", err);

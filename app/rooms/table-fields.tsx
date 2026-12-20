@@ -10,12 +10,18 @@ type Props = {
   startName: string;
   /** For a saved table: its grid and the labels of its zones, to show what a change adds or removes. */
   saved?: { grid: Grid; labels: string[] };
+  /** For a new table: the rows and columns it starts with, as typed. */
+  startGrid?: { rows: string; columns: string };
+  /** Shown under the name, e.g. when another table in the form has the same one. */
+  nameError?: string;
 };
 
 /** A table's name, rows and columns, with a preview of its zones. */
-export function TableFields({ startName, saved }: Props) {
-  const [rows, setRows] = useState(saved ? String(saved.grid.rows) : "");
-  const [columns, setColumns] = useState(saved ? String(saved.grid.columns) : "");
+export function TableFields({ startName, saved, startGrid, nameError }: Props) {
+  const [rows, setRows] = useState(saved ? String(saved.grid.rows) : (startGrid?.rows ?? ""));
+  const [columns, setColumns] = useState(
+    saved ? String(saved.grid.columns) : (startGrid?.columns ?? ""),
+  );
   const { grid, error } = readGrid(rows, columns);
   const labels = grid && zoneLabels(grid);
   const change = saved && grid ? resizeZones(saved.labels, grid) : undefined;
@@ -29,6 +35,7 @@ export function TableFields({ startName, saved }: Props) {
         <span className="text-xs text-zinc-500">
           Or a shelf, rack, tent or tray, e.g. &quot;Shelf 2&quot;.
         </span>
+        {nameError && <span className="text-sm text-red-600">{nameError}</span>}
       </label>
 
       <div className="flex flex-col gap-1">
