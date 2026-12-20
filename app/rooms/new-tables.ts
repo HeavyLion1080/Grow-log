@@ -119,3 +119,63 @@ export function steppedName(names: string[]): string {
 
   return nextTableName(trimmed);
 }
+
+/** The names for `count` new tables after `names`, each stepped on from the one before it (steppedName). */
+export function steppedNames(names: string[], count: number): string[] {
+  const all = [...names];
+  const added: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const name = steppedName(all);
+    all.push(name);
+    added.push(name);
+  }
+  return added;
+}
+
+/**
+ * Reads the "How many tables?" box as typed: the number of tables, capped at MAX_NEW_TABLES with a
+ * note, or an error. Empty is neither: the grower is still typing.
+ */
+export function readTableCount(raw: string): { count?: number; note?: string; error?: string } {
+  const text = raw.trim();
+  if (!text) return {};
+  if (!/^\d+$/.test(text) || Number(text) < 1) {
+    return { error: `Type a whole number from 1 to ${MAX_NEW_TABLES}.` };
+  }
+  const count = Number(text);
+  if (count > MAX_NEW_TABLES) {
+    return {
+      count: MAX_NEW_TABLES,
+      note: `${MAX_NEW_TABLES} tables is the most one save takes. Add the rest after saving.`,
+    };
+  }
+  return { count };
+}
+
+/** The grid a new table copies from the table above it, or `fallback` if that one's rows or columns are wrong. */
+export function copiedGrid(
+  rows: string | undefined,
+  columns: string | undefined,
+  fallback?: { rows: string; columns: string },
+): { rows: string; columns: string } | undefined {
+  if (rows !== undefined && columns !== undefined && readGrid(rows, columns).grid) {
+    return { rows, columns };
+  }
+  return fallback;
+}
+
+/**
+ * The line above Save, e.g. "Adds Bench 5 to Bench 10: 6 tables, 48 zones.", so a wrong start or a
+ * typo in rows is caught before saving. Undefined for one table, or while a name or grid is wrong,
+ * since each table already says what's wrong with it.
+ */
+export function newTablesSummary(names: string[], rows: string[], columns: string[]): string | undefined {
+  if (names.length < 2 || rows.length !== names.length || columns.length !== names.length) return undefined;
+  let zones = 0;
+  for (const [i, name] of names.entries()) {
+    const { grid } = readGrid(rows[i], columns[i]);
+    if (!grid || !name.trim()) return undefined;
+    zones += grid.rows * grid.columns;
+  }
+  return `Adds ${names[0].trim()} to ${names.at(-1)!.trim()}: ${names.length} tables, ${zones} zones.`;
+}
