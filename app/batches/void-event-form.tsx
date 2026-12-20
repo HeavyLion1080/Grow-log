@@ -13,6 +13,7 @@ import {
   type FixZoneState,
 } from "./actions";
 import type { RoomOption } from "./batch-form";
+import { BatchChecklist, tickedWith } from "./batch-checklist";
 import { BatchLink } from "./batch-links";
 import { BatchNames } from "./batch-names";
 import { isStart } from "./batch-status";
@@ -24,6 +25,7 @@ import { moveSavedOnStage } from "./existing-steps";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { ZoneFields } from "./move-form";
 import { formatDay, MovedStartNote } from "./moved-start-note";
+import { isSharedStep, sameDayEvents, type StageEventOption } from "./same-day";
 import { popFix, type PopStart } from "./seed-pop";
 import { deviceTimeZone } from "./use-today";
 import { WeightInput } from "./weight-input";
@@ -75,6 +77,8 @@ type Props = {
   stageStart?: StageStart;
   /** When each batch of its seed pop was sown, if it came from one. */
   pop?: PopStart[];
+  /** Every batch's stage events, so one can change along with this one's (T57). */
+  stageEvents?: StageEventOption[];
   /** The batch was split, so it can't take new events. */
   isSplit?: boolean;
   /** The batch this one was split from, where its earlier events are. */
@@ -105,6 +109,7 @@ function VoidForm({
   rooms,
   stageStart,
   pop = [],
+  stageEvents = [],
   isSplit = false,
   splitFrom,
   onClose,
@@ -131,6 +136,26 @@ function VoidForm({
   const wholePop =
     isDateFix && picked?.type === "sown" ? popFix(pop, batchId, deviceTimeZone()) : undefined;
   const isPopFix = wholePop !== undefined && isPopTicked;
+  // Other batches with the same stage event on the same day, to change along with this one.
+  const sameDay =
+    isDateFix && picked && isSharedStep(picked.type)
+      ? sameDayEvents(
+          stageEvents,
+          { ...picked, eventId: picked.id, type: picked.type, batchId },
+          deviceTimeZone(),
+        )
+      : undefined;
+  const hasSameDay = sameDay !== undefined && sameDay.goesAlong.length > 0;
+  // Which event the "also change" box was ticked for, and the batches unticked since.
+  const [alsoFor, setAlsoFor] = useState<string>();
+  const [untickedIds, setUntickedIds] = useState<ReadonlySet<string>>(new Set());
+  const isAlso = hasSameDay && alsoFor === picked?.id;
+  const alsoTicked = isAlso
+    ? (sameDay?.goesAlong ?? []).filter((e) => !untickedIds.has(e.eventId))
+    : [];
+  const isMulti = alsoTicked.length > 0;
+  // Batches listed but left out on the last save, for the message after it.
+  const [leftOut, setLeftOut] = useState(0);
   const pickedKey = [fix, picked?.id, fix === "zone" && pickedZoneId].join(" ");
   const [latest, save, pending] = useActionState(
     async (_prev: FixState, formData: FormData): Promise<FixState> => {
@@ -142,7 +167,15 @@ function VoidForm({
       }[fix];
       const result: FixState = await action(formData);
       // Stay open if there's more to say than that it worked.
-      if (result.ok && !result.startMovedTo && !result.popChanged && !result.hasLaterMove) onClose();
+      if (
+        result.ok &&
+        !result.startMovedTo &&
+        !result.popChanged &&
+        !result.batchesChanged &&
+        !result.hasLaterMove
+      ) {
+        onClose();
+      }
       return { ...result, pickedFor: pickedKey };
     },
     initialState,
@@ -156,6 +189,29 @@ function VoidForm({
         <p className="text-green-700">
           Zone changed. The current zone didn&apos;t change because this batch has a later move.
         </p>
+        <button type="button" onClick={onClose} className="self-start underline">
+          Close
+        </button>
+      </div>
+    );
+  }
+  if (state.ok && state.batchesChanged) {
+    const moved = state.withMovedStart ?? 0;
+    return (
+      <div className="mt-3 flex w-full flex-col gap-2 text-sm">
+        <p className="text-green-700">Date changed for {state.batchesChanged} batches.</p>
+        {leftOut > 0 && (
+          <p>
+            {leftOut === 1 ? "1 batch" : `${leftOut} batches`} with the same event on the same day
+            kept {leftOut === 1 ? "its" : "their"} date.
+          </p>
+        )}
+        {moved > 0 && (
+          <p className="text-amber-700 dark:text-amber-500">
+            The start date was only a guess for {moved === 1 ? "1 of them" : `${moved} of them`}, so
+            it moved back to fit. It&apos;s still tagged as estimated.
+          </p>
+        )}
         <button type="button" onClick={onClose} className="self-start underline">
           Close
         </button>
@@ -203,6 +259,10 @@ function VoidForm({
         ? "The event stays saved but no longer counts. This can't be undone. If it happened after the split, log it on the new batches."
         : "The event stays saved but no longer counts. This can't be undone, but you can log the event again.";
     }
+    if (isMulti) {
+      const splitOnes = alsoTicked.some((e) => e.splitInto) || isSplit;
+      return `The old events stay saved but no longer count. Each ticked batch gets the same event on the right date and keeps its notes, as if it was fixed on its own. If the date doesn't work for one of them, none change.${splitOnes ? " Batches split from them follow the new date." : ""}`;
+    }
     if (isPopFix) {
       return "The old events stay saved but no longer count. Each batch gets its sown event on the right date, along with its first move if that came right after it on the same day.";
     }
@@ -222,6 +282,7 @@ function VoidForm({
     if (state.warning) return "Change anyway";
     if (fix === "zone") return "Change zone";
     if (fix === "weight") return "Change weight";
+    if (isMulti) return `Change date for ${alsoTicked.length + 1} batches`;
     return isPopFix ? `Change date for ${wholePop.count} batches` : "Change date";
   }
 
@@ -235,6 +296,8 @@ function VoidForm({
         formData.set("timeZone", deviceTimeZone());
         // Sends back the warning that was on screen, so a different one still gets shown.
         formData.set("acceptedWarning", state.warning ?? "");
+        const listed = isAlso ? (sameDay?.goesAlong.length ?? 0) : 0;
+        setLeftOut(listed - alsoTicked.length + (isAlso ? (sameDay?.staying.length ?? 0) : 0));
         startTransition(() => save(formData));
       }}
       className="mt-3 flex w-full flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
@@ -377,13 +440,73 @@ function VoidForm({
         </div>
       )}
 
+      {hasSameDay && picked && (
+        <div className="flex flex-col gap-3 text-sm">
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              checked={isAlso}
+              onChange={(e) => {
+                setAlsoFor(e.target.checked ? picked.id : undefined);
+                setUntickedIds(new Set());
+              }}
+              className="mt-1"
+            />
+            <span>
+              Also change other batches with {EVENT_NAMES[picked.type]} on{" "}
+              {formatDay(picked.occurredAt)} ({sameDay.goesAlong.length})
+            </span>
+          </label>
+          {isAlso && (
+            <>
+              <BatchChecklist
+                items={sameDay.goesAlong.map((e) => ({
+                  value: e.eventId,
+                  zoneId: e.zoneId,
+                  content: (
+                    <>
+                      {e.name} <span className="text-zinc-500">{e.label}</span>
+                      {e.splitInto && (
+                        <span className="text-zinc-500"> (split into {e.splitInto})</span>
+                      )}
+                      {e.isEstimated && <EstimatedTag />}
+                    </>
+                  ),
+                }))}
+                rooms={rooms}
+                name="alsoEventId"
+                // Every listed one starts ticked, so only the unticked ones are kept.
+                ticked={new Set(alsoTicked.map((e) => e.eventId))}
+                onTick={(ids, isTicked) =>
+                  setUntickedIds((prev) => tickedWith(prev, ids, !isTicked))
+                }
+              />
+              {sameDay.staying.length > 0 && (
+                <p className="text-zinc-600 dark:text-zinc-400">
+                  {sameDay.staying.length === 1
+                    ? "1 batch has an exact date of its own and stays as it is, since this one's is only a guess."
+                    : `${sameDay.staying.length} batches have an exact date of their own and stay as they are, since this one's is only a guess.`}
+                </p>
+              )}
+              {sameDay.archived > 0 && (
+                <p className="text-zinc-600 dark:text-zinc-400">
+                  {sameDay.archived === 1
+                    ? "1 archived batch with this event isn't listed. Unarchive it first, under Archived batches on the Batches page, to change it too."
+                    : `${sameDay.archived} archived batches with this event aren't listed. Unarchive them first, under Archived batches on the Batches page, to change them too.`}
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Reason (optional)</span>
         <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
       </label>
 
       <p className="text-sm text-zinc-600 dark:text-zinc-400">{explanation()}</p>
-      {state.error && !pending && (isPopFix || !state.blocked) && (
+      {state.error && !pending && (isPopFix || isMulti || !state.blocked) && (
         <div className="flex flex-col gap-1 text-sm text-red-600">
           <p>{state.error}</p>
           {[...new Set(state.blocked?.map((b) => b.reason))].map((reason) => (
@@ -397,7 +520,9 @@ function VoidForm({
               Fix the dates on those first
               {state.blocked.some((b) => b.id === batchId)
                 ? "."
-                : ", or untick the seed pop to change only this batch."}
+                : isMulti
+                  ? ", or untick them."
+                  : ", or untick the seed pop to change only this batch."}
             </p>
           )}
         </div>

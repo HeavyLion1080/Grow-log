@@ -56,3 +56,22 @@ describe("autoflowers", () => {
     expect(dateFixBlocker("flowering", active)).toBeUndefined();
   });
 });
+
+describe("date fixes", () => {
+  const fix = (step: Parameters<typeof orderWarning>[0], logged: EventType[], before: EventType[]) =>
+    orderWarning(step, stepsFor(false), logged, before, { isDateFix: true });
+
+  test("a clone with no rooted date isn't asked about rooting when its veg date changes", () => {
+    expect(fix("to_veg", ["cloned", "moved"], ["cloned", "moved"])).toBeUndefined();
+    // Logging a new to veg still asks.
+    expect(warn("to_veg", false, ["cloned", "moved"])).toContain("hadn't rooted");
+  });
+
+  test("a rooted date that would come after the new date is still asked about", () => {
+    expect(fix("to_veg", ["cloned", "rooted"], ["cloned"])).toContain("hadn't rooted");
+  });
+
+  test("a later stage before the new date is still asked about", () => {
+    expect(fix("to_veg", ["cloned", "flipped"], ["cloned", "flipped"])).toContain("already been flipped");
+  });
+});

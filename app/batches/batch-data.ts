@@ -15,6 +15,7 @@ import {
   zoneFixBlocker,
 } from "./batch-status";
 import { ageStart, currentStageStart, isStageStartEstimated, stageStartedAt } from "./day-counter";
+import { isSharedStep, type StageEventOption } from "./same-day";
 import type { PopStart } from "./seed-pop";
 
 // Server-side only. Every page that shows batches loads them here, so their numbers always match.
@@ -184,7 +185,32 @@ export async function loadBatches() {
     };
   });
 
-  return { batches: all, roomOptions, zoneNames };
+  // Every stage event that can get a new date along with another batch's (T57), one list for the
+  // whole page like popStarts. Batches from an undone split don't count, so they're left out.
+  const stageEvents: StageEventOption[] = all
+    .filter((b) => !b.isSplitUndone)
+    .flatMap((b) =>
+      (activeByBatch.get(b.id) ?? []).flatMap((e) =>
+        isSharedStep(e.type) && !dateFixBlocker(e.type, activeByBatch.get(b.id) ?? [])
+          ? [
+              {
+                eventId: e.id,
+                batchId: b.id,
+                type: e.type,
+                occurredAt: e.occurredAt,
+                isEstimated: e.isEstimated,
+                name: `${b.strainName} #${b.phenoNumber}`,
+                label: b.label,
+                zoneId: b.zoneId,
+                splitInto: b.splitInto?.length,
+                isArchived: b.stage === "Archived",
+              },
+            ]
+          : [],
+      ),
+    );
+
+  return { batches: all, roomOptions, zoneNames, stageEvents };
 }
 
 /** Each batch's events, in the order given. */

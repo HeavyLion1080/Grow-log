@@ -49,12 +49,16 @@ export function isLaterStep(type: EventType, step: Step): boolean {
  * Why logging a step looks out of order, or undefined if it looks fine.
  * `steps` are the ones for the batch's strain, from stepsFor.
  * `logged` is every event type on the batch, `before` only those up to the step's date.
+ * `isDateFix`: the step is already logged and only gets a new date. Then a step before it that was
+ * never logged isn't asked about, since the date doesn't change that (e.g. imported clones with no
+ * rooted date). It still is if it was logged and would come after the new date.
  */
 export function orderWarning(
   step: Step,
   steps: Step[],
   logged: EventType[],
   before: EventType[],
+  { isDateFix = false } = {},
 ): string | undefined {
   const warnings: string[] = [];
   const index = steps.indexOf(step);
@@ -67,7 +71,8 @@ export function orderWarning(
   // A batch can be archived at any point, and only clones root.
   const previous = step === "archived" ? undefined : steps[index - 1];
   const isExpected = previous !== "rooted" || logged.includes("cloned");
-  if (previous && isExpected && !before.includes(previous)) {
+  const isAskedAbout = !isDateFix || logged.includes(previous ?? step);
+  if (previous && isExpected && isAskedAbout && !before.includes(previous)) {
     warnings.push(`This batch hadn't ${DONE[previous]} by that date.`);
   }
 
