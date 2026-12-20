@@ -49,7 +49,7 @@ export function RoomForm() {
       </label>
 
       <NewTableList
-        startName="Table 1"
+        countLabel="How many tables?"
         legend={{ alone: "First table", numbered: "Table" }}
         pending={pending}
       />

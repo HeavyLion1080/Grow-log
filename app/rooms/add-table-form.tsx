@@ -3,7 +3,6 @@
 import { startTransition, useActionState, useState } from "react";
 import { createTable, type RoomState } from "./actions";
 import { NewTableList } from "./new-table-list";
-import { steppedName } from "./new-tables";
 
 const initialState: RoomState = {};
 type Props = {
@@ -34,7 +33,7 @@ export function AddTable(props: Props) {
 
 /** One or more new tables for a room, all saved together. */
 function AddTableForm({ roomId, roomTables, lastGrid, onClose }: Props & { onClose: () => void }) {
-  const [count, setCount] = useState(1);
+  const [count, setCount] = useState(0);
   const [state, save, pending] = useActionState(async (_prev: RoomState, formData: FormData) => {
     const result = await createTable(formData);
     if (result.ok) onClose();
@@ -53,7 +52,7 @@ function AddTableForm({ roomId, roomTables, lastGrid, onClose }: Props & { onClo
       className="mt-3 flex flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
     >
       <NewTableList
-        startName={steppedName(roomTables)}
+        countLabel="How many tables to add?"
         startGrid={
           lastGrid && { rows: String(lastGrid.rows), columns: String(lastGrid.columns) }
         }
@@ -71,7 +70,7 @@ function AddTableForm({ roomId, roomTables, lastGrid, onClose }: Props & { onClo
           disabled={pending}
           className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
         >
-          {pending ? "Adding…" : count === 1 ? "Add table" : `Add ${count} tables`}
+          {pending ? "Adding…" : count <= 1 ? "Add table" : `Add ${count} tables`}
         </button>
         <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
           Cancel
