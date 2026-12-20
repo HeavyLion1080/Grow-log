@@ -18,6 +18,7 @@ import { Unarchive } from "../unarchive-button";
 import { VoidEvent } from "../void-event-form";
 import { DayCounts } from "./day-counts";
 import { TimelineList } from "./timeline-list";
+import { WeightList } from "./weight-list";
 
 async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -115,7 +116,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               />
               {/* A shortcut to Log event's note, since notes are logged most. */}
               <AddNote batchId={batch.id} />
-              {batch.plantCount >= 2 && (
+              {batch.plantCount >= 2 && !batch.isHarvested && (
                 <SplitBatch
                   batchId={batch.id}
                   label={batch.label}
@@ -169,6 +170,8 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
           isAutoflower={batch.isAutoflower}
         />
       </section>
+
+      <WeightList events={batch.history} startingPlantCount={batch.startingPlantCount} />
 
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-medium">Timeline</h2>

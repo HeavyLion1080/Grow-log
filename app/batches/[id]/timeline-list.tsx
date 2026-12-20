@@ -7,10 +7,14 @@ import { EVENT_NAMES } from "../event-names";
 import { formatDay } from "../moved-start-note";
 import type { FixKind, TimelineItem } from "../timeline";
 import { useToday } from "../use-today";
+import { formatGrams } from "../weights";
+import { tagClass } from "../tag-class";
+import { WEIGHED_AS_NAMES } from "@/db/weighed-as";
 
 const FIX_NAMES: Record<FixKind, string> = {
   date: "Date changed",
   zone: "Zone changed",
+  weight: "Weight changed",
   type: "Event changed",
   mistake: "Marked as a mistake",
 };
@@ -90,6 +94,8 @@ function ItemName({ item }: { item: TimelineItem }) {
       {item.zoneName && ` to ${item.zoneName}`}
       {item.lossCount !== null &&
         ` of ${item.lossCount} ${item.lossCount === 1 ? "plant" : "plants"}`}
+      {item.weightGrams !== null && `, ${formatGrams(item.weightGrams)}`}
+      {item.weighedAs && <span className={`ml-2 ${tagClass}`}>{WEIGHED_AS_NAMES[item.weighedAs]}</span>}
     </>
   );
 }

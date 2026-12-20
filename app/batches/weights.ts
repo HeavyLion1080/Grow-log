@@ -1,0 +1,112 @@
+import type { EventType } from "@/db/event-types";
+import { isWeighedAs, type WeighedAs } from "../../db/weighed-as";
+import { MAX_WEIGHT_GRAMS } from "./limits";
+
+// Harvest and dry weights (T28). Shared by the forms (browser) and the server actions. A weight is
+// the whole batch's, saved on its harvested or dry done event (`weight_grams`), and optional.
+
+export type WeightType = "harvested" | "dry_done";
+
+export function isWeightType(type: unknown): type is WeightType {
+  return type === "harvested" || type === "dry_done";
+}
+
+/** What the weight box is called on each form. */
+export const WEIGHT_LABELS: Record<WeightType, string> = {
+  harvested: "Wet weight",
+  dry_done: "Dry weight (end of dry)",
+};
+
+/**
+ * Reads a weight typed in grams. Empty is null, since a weight is optional. A comma works as the
+ * decimal point too. At most 1 decimal, above 0 and up to MAX_WEIGHT_GRAMS, like the database.
+ */
+export function parseWeight(raw: string): { grams: number | null; error?: undefined } | { error: string } {
+  const text = raw.trim().replace(",", ".");
+  if (!text) return { grams: null };
+  if (!/^\d+(\.\d)?$/.test(text)) {
+    return { error: "Type the weight in grams, as a number with at most 1 decimal, e.g. 452.5." };
+  }
+  const grams = Number(text);
+  if (grams <= 0) return { error: "The weight has to be more than 0 g." };
+  if (grams > MAX_WEIGHT_GRAMS) {
+    return { error: `The weight can't be more than ${formatGrams(MAX_WEIGHT_GRAMS)}.` };
+  }
+  return { grams };
+}
+
+/**
+ * How a harvest was weighed: needed on a weighed harvest, and nothing else takes one, like the
+ * database (events_weighed_as_on_weighed_harvest).
+ */
+export function readWeighedAs(
+  type: WeightType,
+  grams: number | null,
+  raw: unknown,
+): { weighedAs: WeighedAs | null; error?: undefined } | { error: string } {
+  if (type !== "harvested" || grams === null) return { weighedAs: null };
+  if (!isWeighedAs(raw)) return { error: "Pick how the plant was weighed." };
+  return { weighedAs: raw };
+}
+
+/** "452 g" or "1,240.5 g". */
+export function formatGrams(grams: number): string {
+  return `${grams.toLocaleString("en-US", { maximumFractionDigits: 1 })} g`;
+}
+
+type WeighedEvent = {
+  type: EventType;
+  weightGrams: number | null;
+  weighedAs?: WeighedAs | null;
+  lossCount: number | null;
+};
+
+export type Weight = {
+  /** Every weight of this kind added up, e.g. tops and lowers harvested on different days. */
+  grams: number;
+  /** How many of these events the batch has, and how many have a weight. */
+  events: number;
+  weighed: number;
+  /** Plants left when the first one was logged: losses after it don't change it. */
+  plants: number;
+  /** Only with more than one plant, and only if every one of these events was weighed. */
+  perPlant?: number;
+  /** How the weighed harvests were weighed, each way once, in the order first used. */
+  weighedAs: WeighedAs[];
+};
+
+/**
+ * The batch's wet and dry weight, and how much of the wet weight was left once dry, as a whole
+ * percent. The share is left out unless both are fully weighed and no plants were lost in between,
+ * so it always compares the same plants. `history` is every event that still counts, oldest first,
+ * with the history from before a split.
+ */
+export function batchWeights(history: WeighedEvent[], startingPlantCount: number) {
+  const weightOf = (type: WeightType): Weight | undefined => {
+    const found = history.filter((e) => e.type === type);
+    if (found.length === 0) return undefined;
+    const lostBefore = history
+      .slice(0, history.indexOf(found[0]))
+      .reduce((sum, e) => sum + (e.lossCount ?? 0), 0);
+    const weights = found.flatMap((e) => (e.weightGrams === null ? [] : [e.weightGrams]));
+    // Added in tenths, so 0.1 + 0.2 doesn't come out as 0.30000000000000004.
+    const grams = weights.reduce((sum, g) => sum + Math.round(g * 10), 0) / 10;
+    const plants = Math.max(0, startingPlantCount - lostBefore);
+    const isComplete = weights.length === found.length;
+    return {
+      grams,
+      events: found.length,
+      weighed: weights.length,
+      plants,
+      perPlant: isComplete && plants > 1 ? Math.round((grams / plants) * 10) / 10 : undefined,
+      weighedAs: [...new Set(found.flatMap((e) => (e.weighedAs ? [e.weighedAs] : [])))],
+    };
+  };
+
+  const wet = weightOf("harvested");
+  const dry = weightOf("dry_done");
+  const isComparable =
+    wet && dry && wet.weighed === wet.events && dry.weighed === dry.events && wet.plants === dry.plants;
+  const dryShare = isComparable && wet.grams > 0 ? Math.round((dry.grams / wet.grams) * 100) : undefined;
+  return { wet, dry, dryShare };
+}
