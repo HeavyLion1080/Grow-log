@@ -23,7 +23,7 @@ import {
   type StrainFields,
 } from "../app/strains/strain-checks.ts";
 import { isOrigin, type Origin } from "../db/origins.ts";
-import { isRoomType, type RoomType } from "../db/room-types.ts";
+import { isRoomType, ROOM_TYPE_CHOICES, type RoomType } from "../db/room-types.ts";
 import { cellDay, type CellValue, type Workbook } from "./xlsx.mts";
 
 export type PlannedTable = { name: string; grid: Grid };
@@ -199,7 +199,7 @@ function readRooms(rows: SheetRow[], problems: string[]): Map<string, PlannedRoo
     const typeText = nameKey(text(r.get("room type")));
     const tableName = text(r.get("table"));
     if (!name) problems.push(`${at}: the room name is missing.`);
-    if (!isRoomType(typeText)) problems.push(`${at}: pick a room type: clone, veg, or flower.`);
+    if (!isRoomType(typeText)) problems.push(`${at}: pick a room type: ${ROOM_TYPE_CHOICES}.`);
     if (!tableName) problems.push(`${at}: the table name is missing.`);
     const { grid, error } = readGrid(text(r.get("rows")), text(r.get("columns")));
     if (!grid) problems.push(`${at}: ${error ?? "Enter the rows and columns."}`);

@@ -5,7 +5,7 @@ import { refresh } from "next/cache";
 import { asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
-import { isRoomType } from "@/db/room-types";
+import { isRoomType, ROOM_TYPE_CHOICES } from "@/db/room-types";
 import { events, rooms, tables, zones } from "@/db/schema";
 import type { Transaction } from "@/app/batches/saved-events";
 import { insertRoom, insertTable, type NewTable } from "./new-room";
@@ -24,7 +24,7 @@ export async function createRoom(formData: FormData): Promise<RoomState> {
   const type = String(formData.get("type") ?? "");
 
   if (!name) return { error: "Room name is required." };
-  if (!isRoomType(type)) return { error: "Pick a room type: clone, veg, or flower." };
+  if (!isRoomType(type)) return { error: `Pick a room type: ${ROOM_TYPE_CHOICES}.` };
   const table = readTable(formData);
   if (table.error !== undefined) return { error: table.error };
 
@@ -102,7 +102,7 @@ export async function updateRoom(formData: FormData): Promise<RoomState> {
   if (!roomId) return { error: "Pick a room." };
   if (!name) return { error: "Room name is required." };
   if (!isRoomType(type)) {
-    return { error: "Pick a room type: clone, veg, or flower." };
+    return { error: `Pick a room type: ${ROOM_TYPE_CHOICES}.` };
   }
 
   let result: RoomState;

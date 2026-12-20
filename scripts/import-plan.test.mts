@@ -319,7 +319,7 @@ describe("planImport", () => {
       clock,
     );
     expect(problems.slice(0, 3)).toEqual([
-      "Rooms row 4: pick a room type: clone, veg, or flower.",
+      "Rooms row 4: pick a room type: clone, veg, flower, or drying.",
       "Rooms row 4: A table can't have more than 26 rows.",
       "Strains row 3: Breeder is required.",
     ]);
