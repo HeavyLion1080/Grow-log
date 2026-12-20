@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fixWeight, logEvent, voidEvent, type LogEventState } from "../batches/actions";
 import { EVENT_NAMES } from "../batches/event-names";
 import { StageDay } from "../batches/stage-day";
@@ -31,12 +31,19 @@ const STEPS: { step: WeightType; name: string; weight: string; done: string }[] 
   { step: "dry_done", name: "Dry done", weight: "Dry weight", done: "Dry done" },
 ];
 
-/** Puts the cursor in the next row's weight box, so the next plant can go on the scale. */
-function focusNext(batchId: string) {
+/**
+ * Moves the cursor to the next row's weight box, so the next plant can go on the scale. Saves
+ * nothing. On the last box it closes the keyboard.
+ */
+function focusNext(box: HTMLInputElement) {
   const boxes = [...document.querySelectorAll<HTMLInputElement>("input[data-weigh]")];
-  const i = boxes.findIndex((box) => box.dataset.weigh === batchId);
-  boxes[i + 1]?.focus();
+  const next = boxes[boxes.indexOf(box) + 1];
+  if (next) next.focus();
+  else box.blur();
 }
+
+/** What one row's save did, for Save all. */
+type Saved = "saved" | "not saved";
 
 export function WeighScreen({
   batches,
@@ -54,6 +61,22 @@ export function WeighScreen({
   const [pickedRoomId, setPickedRoomId] = useState<string>();
   // Set once for the whole harvest, so a normal one takes no extra taps.
   const [weighedAs, setWeighedAs] = useState<WeighedAs>(DEFAULT_WEIGHED_AS);
+  // Each row with a weight box hands in its save, so Save all can run them one after another.
+  const savers = useRef(new Map<string, () => Promise<Saved>>());
+  // The rows with a weight typed in, so Save all knows how many there are.
+  const [typed, setTyped] = useState<ReadonlySet<string>>(new Set());
+  const [isSavingAll, setIsSavingAll] = useState(false);
+  const [savedAll, setSavedAll] = useState<{ saved: number; notSaved: number }>();
+  // The same function on every render, since rows clear their entry when it changes.
+  const onTyped = useCallback((batchId: string, hasWeight: boolean) => {
+    setTyped((before) => {
+      if (before.has(batchId) === hasWeight) return before;
+      const after = new Set(before);
+      if (hasWeight) after.add(batchId);
+      else after.delete(batchId);
+      return after;
+    });
+  }, []);
   // Empty on the server, which doesn't know the device's day or time zone.
   const today = useToday();
   if (!today) return <p className="text-zinc-500">Loading batches…</p>;
@@ -68,6 +91,23 @@ export function WeighScreen({
   });
   const room = rooms.find((r) => r.id === pickedRoomId) ?? (rooms.length === 1 ? rooms[0] : undefined);
   const left = (rows: WeighRow[]) => rows.filter((r) => r.status !== "done").length;
+  const toSave = (room?.rows ?? []).filter((r) => r.status !== "done" && typed.has(r.batch.id));
+
+  /** Saves every typed weight in this room, one row at a time. A row that fails keeps its weight. */
+  async function saveAll() {
+    setIsSavingAll(true);
+    setSavedAll(undefined);
+    let saved = 0;
+    let notSaved = 0;
+    for (const row of toSave) {
+      const save = savers.current.get(row.batch.id);
+      if (!save) continue;
+      if ((await save()) === "saved") saved++;
+      else notSaved++;
+    }
+    setIsSavingAll(false);
+    setSavedAll({ saved, notSaved });
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -146,16 +186,48 @@ export function WeighScreen({
                 names={names}
                 weighedAs={weighedAs}
                 isTestDatabase={isTestDatabase}
+                isSavingAll={isSavingAll}
+                onTyped={onTyped}
+                savers={savers}
               />
             </li>
           ))}
         </ul>
       )}
+
+      {room && room.rows.some((r) => r.status !== "done") && (
+        // Stays at the bottom of the screen, so it's in reach from any row.
+        <div className="sticky bottom-0 -mx-6 flex flex-col gap-1 border-t border-zinc-200 bg-white px-6 py-3 dark:border-zinc-800 dark:bg-black">
+          <button
+            type="button"
+            disabled={isSavingAll || toSave.length === 0}
+            onClick={saveAll}
+            className={`${submitClass} self-start`}
+          >
+            {isSavingAll
+              ? "Saving…"
+              : toSave.length === 0
+                ? "Save all"
+                : `Save all (${toSave.length})`}
+          </button>
+          {savedAll && !isSavingAll && (
+            <p className="text-sm" role="status">
+              {savedAll.saved} saved.
+              {savedAll.notSaved > 0 && (
+                <span className="text-red-600">
+                  {" "}
+                  {savedAll.notSaved} not saved: see the {savedAll.notSaved === 1 ? "row" : "rows"} with a
+                  message.
+                </span>
+              )}
+            </p>
+          )}
+          {isTestDatabase && <p className="text-xs text-amber-700">Test database</p>}
+        </div>
+      )}
     </div>
   );
 }
-
-const initialState: LogEventState = {};
 
 function RowItem({
   row,
@@ -165,6 +237,9 @@ function RowItem({
   names,
   weighedAs,
   isTestDatabase,
+  isSavingAll,
+  onTyped,
+  savers,
 }: {
   row: WeighRow<Batch>;
   step: WeightType;
@@ -173,23 +248,55 @@ function RowItem({
   names: (typeof STEPS)[number];
   weighedAs: WeighedAs;
   isTestDatabase: boolean;
+  isSavingAll: boolean;
+  onTyped: (batchId: string, hasWeight: boolean) => void;
+  savers: { current: Map<string, () => Promise<Saved>> };
 }) {
   const { batch } = row;
+  const formRef = useRef<HTMLFormElement>(null);
   const [isUndoing, setIsUndoing] = useState(false);
   const [hasNote, setHasNote] = useState(false);
-  const [state, save, pending] = useActionState(
-    async (_prev: LogEventState, formData: FormData): Promise<LogEventState> => {
-      const result =
-        row.status === "to weigh"
-          ? await logEvent(formData)
-          : row.status === "no weight"
-            ? await fixWeight(formData)
-            : await voidEvent(formData);
-      if (result.ok && row.status !== "done") focusNext(batch.id);
-      return result;
-    },
-    initialState,
-  );
+  const [state, setState] = useState<LogEventState>({});
+  const [pending, setPending] = useState(false);
+
+  /** Sends this row: a new weight, a weight for an event saved without one, or an undo. */
+  async function send(formData: FormData): Promise<Saved> {
+    formData.set("batchId", batch.id);
+    if ("event" in row) formData.set("eventId", row.event.id);
+    formData.set("type", step);
+    formData.set("date", day);
+    formData.set("timeZone", deviceTimeZone());
+    formData.set("weighScreen", "on");
+    formData.set("weighedAs", weighedAs);
+    // Sends back the warning that was on screen, so a different one still gets shown.
+    formData.set("acceptedWarning", state.warning ?? "");
+    setPending(true);
+    try {
+      const action =
+        row.status === "to weigh" ? logEvent : row.status === "no weight" ? fixWeight : voidEvent;
+      const result = await action(formData);
+      setState(result);
+      return result.ok ? "saved" : "not saved";
+    } catch {
+      setState({ error: "Couldn't save. Check the connection and try again." });
+      return "not saved";
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const sendForm = () => (formRef.current ? send(new FormData(formRef.current)) : undefined);
+  // Handed to Save all again after every render, so it sends what's on screen now.
+  useEffect(() => {
+    if (row.status === "done") return;
+    const map = savers.current;
+    map.set(batch.id, async () => (await sendForm()) ?? "not saved");
+    return () => {
+      map.delete(batch.id);
+    };
+  });
+  // A row that's saved goes away, and its weight with it.
+  useEffect(() => () => onTyped(batch.id, false), [batch.id, onTyped]);
 
   const heading = (
     <div className="flex flex-col">
@@ -210,19 +317,6 @@ function RowItem({
       </p>
     </div>
   );
-
-  const send = (formData: FormData) => {
-    formData.set("batchId", batch.id);
-    if ("event" in row) formData.set("eventId", row.event.id);
-    formData.set("type", step);
-    formData.set("date", day);
-    formData.set("timeZone", deviceTimeZone());
-    formData.set("weighScreen", "on");
-    formData.set("weighedAs", weighedAs);
-    // Sends back the warning that was on screen, so a different one still gets shown.
-    formData.set("acceptedWarning", state.warning ?? "");
-    startTransition(() => save(formData));
-  };
 
   if (row.status === "done") {
     return (
@@ -263,10 +357,10 @@ function RowItem({
 
   return (
     <form
-      // Not action={save}: React clears the form after an action, even a failed one.
+      ref={formRef}
       onSubmit={(e) => {
         e.preventDefault();
-        send(new FormData(e.currentTarget));
+        void sendForm();
       }}
       className="flex flex-col gap-2"
     >
@@ -283,13 +377,21 @@ function RowItem({
             name="weight"
             type="text"
             inputMode="decimal"
+            enterKeyHint="next"
             autoComplete="off"
             required
             data-weigh={batch.id}
+            onChange={(e) => onTyped(batch.id, e.target.value.trim() !== "")}
+            onKeyDown={(e) => {
+              // Enter goes to the next box and saves nothing: Save or Save all does.
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              focusNext(e.currentTarget);
+            }}
             className={`${inputClass} w-32`}
           />
         </label>
-        <button type="submit" disabled={pending} className={submitClass}>
+        <button type="submit" disabled={pending || isSavingAll} className={submitClass}>
           {pending ? "Saving…" : state.warning ? "Save anyway" : "Save"}
         </button>
         {/* A new harvest only: a weight added later keeps the notes it was saved with. */}
