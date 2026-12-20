@@ -10,17 +10,22 @@ type Props = {
   startName: string;
   /** For a saved table: its grid and the labels of its zones, to show what a change adds or removes. */
   saved?: { grid: Grid; labels: string[] };
-  /** For a new table: the rows and columns it starts with, as typed. */
+  /** For a new table: the rows and columns it starts with, as typed. Empty ones start at 2 by 2. */
   startGrid?: { rows: string; columns: string };
   /** Shown under the name, e.g. when another table in the form has the same one. */
   nameError?: string;
 };
 
+/** What a new table starts with when there's no table above it to copy, filled in, not a placeholder. */
+const NEW_TABLE_GRID = { rows: "2", columns: "2" };
+
 /** A table's name, rows and columns, with a preview of its zones. */
 export function TableFields({ startName, saved, startGrid, nameError }: Props) {
-  const [rows, setRows] = useState(saved ? String(saved.grid.rows) : (startGrid?.rows ?? ""));
+  const [rows, setRows] = useState(
+    saved ? String(saved.grid.rows) : startGrid?.rows || NEW_TABLE_GRID.rows,
+  );
   const [columns, setColumns] = useState(
-    saved ? String(saved.grid.columns) : (startGrid?.columns ?? ""),
+    saved ? String(saved.grid.columns) : startGrid?.columns || NEW_TABLE_GRID.columns,
   );
   const { grid, error } = readGrid(rows, columns);
   const labels = grid && zoneLabels(grid);
@@ -49,7 +54,6 @@ export function TableFields({ startName, saved, startGrid, nameError }: Props) {
               max={MAX_ROWS}
               step={1}
               required
-              placeholder="2"
               value={rows}
               onChange={(e) => setRows(e.target.value)}
               className={`${inputClass} w-24`}
@@ -64,7 +68,6 @@ export function TableFields({ startName, saved, startGrid, nameError }: Props) {
               max={MAX_ZONES}
               step={1}
               required
-              placeholder="4"
               value={columns}
               onChange={(e) => setColumns(e.target.value)}
               className={`${inputClass} w-24`}

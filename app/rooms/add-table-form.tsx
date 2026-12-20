@@ -2,10 +2,17 @@
 
 import { startTransition, useActionState, useState } from "react";
 import { createTable, type RoomState } from "./actions";
-import { TableFields } from "./table-fields";
+import { NewTableList } from "./new-table-list";
+import { steppedName } from "./new-tables";
 
 const initialState: RoomState = {};
-type Props = { roomId: string; startName: string };
+type Props = {
+  roomId: string;
+  /** The names of the room's tables, oldest first, to step the new names on from the last one. */
+  roomTables: string[];
+  /** The last table's rows and columns, if its zones are a grid. */
+  lastGrid?: { rows: number; columns: number };
+};
 
 /** An Add table button that opens the form. Closing the form clears it. */
 export function AddTable(props: Props) {
@@ -25,7 +32,9 @@ export function AddTable(props: Props) {
   return <AddTableForm {...props} onClose={() => setIsOpen(false)} />;
 }
 
-function AddTableForm({ roomId, startName, onClose }: Props & { onClose: () => void }) {
+/** One or more new tables for a room, all saved together. */
+function AddTableForm({ roomId, roomTables, lastGrid, onClose }: Props & { onClose: () => void }) {
+  const [count, setCount] = useState(1);
   const [state, save, pending] = useActionState(async (_prev: RoomState, formData: FormData) => {
     const result = await createTable(formData);
     if (result.ok) onClose();
@@ -43,7 +52,16 @@ function AddTableForm({ roomId, startName, onClose }: Props & { onClose: () => v
       }}
       className="mt-3 flex flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
     >
-      <TableFields startName={startName} />
+      <NewTableList
+        startName={steppedName(roomTables)}
+        startGrid={
+          lastGrid && { rows: String(lastGrid.rows), columns: String(lastGrid.columns) }
+        }
+        roomTables={roomTables}
+        legend={{ alone: "New table", numbered: "New table" }}
+        pending={pending}
+        onCountChange={setCount}
+      />
 
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
 
@@ -53,7 +71,7 @@ function AddTableForm({ roomId, startName, onClose }: Props & { onClose: () => v
           disabled={pending}
           className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
         >
-          {pending ? "Adding…" : "Add table"}
+          {pending ? "Adding…" : count === 1 ? "Add table" : `Add ${count} tables`}
         </button>
         <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
           Cancel

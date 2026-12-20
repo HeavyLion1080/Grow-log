@@ -8,7 +8,7 @@ import { isUniqueViolation } from "@/db/errors";
 import { isRoomType, ROOM_TYPE_CHOICES } from "@/db/room-types";
 import { events, readings, rooms, tables, zones } from "@/db/schema";
 import type { Transaction } from "@/app/batches/saved-events";
-import { insertRoom, insertTable, type NewTable } from "./new-room";
+import { addTablesToRoom, insertRoom, insertTable } from "./new-room";
 import { readTables } from "./new-tables";
 import { roomTables, roomValues, tableValues } from "./room-values";
 import { readGrid, resizeZones } from "./zone-labels";
@@ -57,46 +57,41 @@ export async function createRoom(formData: FormData): Promise<RoomState> {
   return { ok: true };
 }
 
-/** Adds a table and its zones to a room, all or nothing. */
+/** Adds one or more tables and their zones to a room, all or nothing (`addTablesToRoom`). */
 export async function createTable(formData: FormData): Promise<RoomState> {
   const locked = await accessError();
   if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const roomId = String(formData.get("roomId") ?? "");
   if (!roomId) return { error: "Pick a room." };
-  const table = readTable(formData);
-  if (table.error !== undefined) return { error: table.error };
+  const read = readTables(
+    formData.getAll("tableName").map(String),
+    formData.getAll("rows").map(String),
+    formData.getAll("columns").map(String),
+  );
+  if (read.error !== undefined) return { error: read.error };
 
   let result: RoomState;
   try {
     result = await db.transaction(async (tx): Promise<RoomState> => {
-      const [room] = await tx.select({ id: rooms.id }).from(rooms).where(eq(rooms.id, roomId));
-      if (!room) return { error: "That room doesn't exist." };
-      await insertTable(tx, roomId, table);
+      const added = await addTablesToRoom(tx, roomId, read.tables);
+      if (added.error) return { error: added.error };
       return { ok: true };
     });
   } catch (err) {
+    // Only if the database compares names differently from roomClash, e.g. other alphabets.
     if (isUniqueViolation(err, "tables_room_id_name_unique")) {
-      return { error: `This room already has a table named "${table.name}".` };
+      return {
+        error: "One of these names is already used in this room or twice in the form. Nothing was saved.",
+      };
     }
     // Returned instead of thrown so the form keeps what was typed.
     console.error("createTable failed", err);
-    return { error: "Couldn't add the table. Nothing was saved. Please try again." };
+    return { error: "Couldn't add the tables. Nothing was saved. Please try again." };
   }
 
   if (result.ok) refresh();
   return result;
-}
-
-function readTable(formData: FormData): (NewTable & { error?: undefined }) | { error: string } {
-  const name = String(formData.get("tableName") ?? "").trim();
-  if (!name) return { error: "Table name is required." };
-  const { grid, error } = readGrid(
-    String(formData.get("rows") ?? ""),
-    String(formData.get("columns") ?? ""),
-  );
-  if (!grid) return { error: error ?? "Enter the rows and columns." };
-  return { name, grid };
 }
 
 const STALE = "was changed after you opened this form. Nothing was saved. Cancel, then try again.";
