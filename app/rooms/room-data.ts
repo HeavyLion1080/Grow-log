@@ -1,11 +1,12 @@
 import { asc } from "drizzle-orm";
 import { db } from "@/db";
 import { rooms, tables, zones } from "@/db/schema";
+import { byTableOrder } from "./new-tables";
 import { byLabel } from "./zone-names";
 
 // Server-side only.
 
-/** Every room with its tables, in the order they were added, and their zones, A1 first. */
+/** Every room with its tables, in the order they were added (`byTableOrder`), and their zones, A1 first. */
 export async function loadRooms() {
   const [allRooms, allTables, allZones] = await Promise.all([
     db.select().from(rooms).orderBy(asc(rooms.createdAt)),
@@ -18,6 +19,7 @@ export async function loadRooms() {
     type: room.type,
     tables: allTables
       .filter((t) => t.roomId === room.id)
+      .sort(byTableOrder)
       .map((t) => ({
         id: t.id,
         name: t.name,

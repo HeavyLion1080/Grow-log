@@ -2,7 +2,7 @@
 import { nextTableName } from "./room-values";
 import { type Grid, readGrid } from "./zone-labels";
 
-/** The most tables the Add room form takes at once. More can be added later with "Add table". */
+/** The most tables one save takes, in the Add room form or a room's Add table form. */
 export const MAX_NEW_TABLES = 20;
 
 /** How two table names are compared: spaces at the ends and capitals don't count. */
@@ -11,7 +11,7 @@ export function tableNameKey(name: string): string {
 }
 
 /**
- * Reads the tables of the Add room form, in page order, from its repeated `tableName`, `rows`
+ * Reads the new tables of the Add room or Add table form, in page order, from its repeated `tableName`, `rows`
  * and `columns` fields. Says which table is wrong, so nothing is saved.
  */
 export function readTables(
@@ -22,9 +22,9 @@ export function readTables(
   if (names.length !== rows.length || names.length !== columns.length) {
     return { error: "The form was sent incomplete. Nothing was saved. Please try again." };
   }
-  if (names.length === 0) return { error: "A room needs at least one table." };
+  if (names.length === 0) return { error: "Add at least one table." };
   if (names.length > MAX_NEW_TABLES) {
-    return { error: `A new room can have up to ${MAX_NEW_TABLES} tables. Add more later.` };
+    return { error: `Up to ${MAX_NEW_TABLES} tables can be added at once. Add more after saving.` };
   }
 
   const tables: { name: string; grid: Grid }[] = [];
@@ -56,6 +56,36 @@ export function duplicateNames(names: string[]): { name: string; positions: numb
   return [...byKey.values()]
     .filter((positions) => positions.length > 1)
     .map((positions) => ({ name: names[positions[0]].trim(), positions }));
+}
+
+/**
+ * Says which new tables have a name the room already has, all of them in one message, or
+ * undefined if none do. Names match like the database's unique index: capitals don't count.
+ */
+export function roomClash(newNames: string[], roomNames: string[]): string | undefined {
+  const taken = new Set(roomNames.map(tableNameKey));
+  const clashes = newNames
+    .map((name, i) => ({ name: name.trim(), i }))
+    .filter(({ name }) => taken.has(tableNameKey(name)));
+  if (clashes.length === 0) return undefined;
+  const items = clashes.map(({ name, i }) => `"${name}" (new table ${i + 1})`);
+  const list = items.length === 1 ? items[0] : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+  const tables = items.length === 1 ? "a table" : "tables";
+  return `This room already has ${tables} named ${list}. Give each new table its own name. Nothing was saved.`;
+}
+
+/**
+ * The order tables show in on a room: the order they were added, then by name, Bench 2 before
+ * Bench 10. Tables saved together before T93 have the same time, so the name decides.
+ */
+export function byTableOrder(
+  a: { name: string; createdAt: Date },
+  b: { name: string; createdAt: Date },
+): number {
+  return (
+    a.createdAt.getTime() - b.createdAt.getTime() ||
+    a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
+  );
 }
 
 /**

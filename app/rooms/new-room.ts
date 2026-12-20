@@ -1,6 +1,8 @@
+import { eq, sql } from "drizzle-orm";
 import type { RoomType } from "@/db/room-types";
 import { rooms, tables, zones } from "@/db/schema";
 import type { Transaction } from "@/app/batches/saved-events";
+import { roomClash } from "./new-tables";
 import { type Grid, zoneLabels } from "./zone-labels";
 
 // Server-side only. Saves new rooms and tables with their zones, shared by the forms' server actions
@@ -10,10 +12,14 @@ import { type Grid, zoneLabels } from "./zone-labels";
 /** A table that's been checked, e.g. with readGrid in zone-labels.ts. */
 export type NewTable = { name: string; grid: Grid };
 
-/** Saves a table and its zones, labeled from its rows and columns. Returns the zones it made. */
+/**
+ * Saves a table and its zones, labeled from its rows and columns. Returns the zones it made.
+ * Its created_at is the clock time, not the transaction's start like now(), so tables saved
+ * together keep the order they were saved in.
+ */
 export async function insertTable(tx: Transaction, roomId: string, { name, grid }: NewTable) {
   const tableId = crypto.randomUUID();
-  await tx.insert(tables).values({ id: tableId, roomId, name });
+  await tx.insert(tables).values({ id: tableId, roomId, name, createdAt: sql`clock_timestamp()` });
   const made = zoneLabels(grid)
     .flat()
     .map((label) => ({ id: crypto.randomUUID(), tableId, label }));
@@ -29,4 +35,26 @@ export async function insertRoom(
 ) {
   await tx.insert(rooms).values(room);
   return insertTable(tx, room.id, firstTable);
+}
+
+/**
+ * Adds tables to a room that exists, all or nothing with the transaction. Locks the room first,
+ * so two saves can't both add the same name, and it can't be removed halfway. Returns an error
+ * if the room is gone or already has one of the names, before saving anything.
+ */
+export async function addTablesToRoom(
+  tx: Transaction,
+  roomId: string,
+  newTables: NewTable[],
+): Promise<{ error?: string }> {
+  const [room] = await tx.select({ id: rooms.id }).from(rooms).where(eq(rooms.id, roomId)).for("update");
+  if (!room) return { error: "That room doesn't exist." };
+  const roomTables = await tx.select({ name: tables.name }).from(tables).where(eq(tables.roomId, roomId));
+  const clash = roomClash(
+    newTables.map((t) => t.name),
+    roomTables.map((t) => t.name),
+  );
+  if (clash) return { error: clash };
+  for (const table of newTables) await insertTable(tx, roomId, table);
+  return {};
 }

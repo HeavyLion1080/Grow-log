@@ -10,7 +10,7 @@ import { loadLatestReadings } from "./reading-data";
 import { LatestReading } from "./reading-list";
 import { loadRooms } from "./room-data";
 import { RoomForm } from "./room-form";
-import { nextTableName } from "./room-values";
+import { gridOf } from "./zone-labels";
 
 async function RoomList() {
   await connection();
@@ -41,7 +41,11 @@ async function RoomList() {
               <EditTable table={table} />
             </div>
           ))}
-          <AddTable roomId={room.id} startName={nextTableName(room.tables.map((t) => t.name))} />
+          <AddTable
+            roomId={room.id}
+            roomTables={room.tables.map((t) => t.name)}
+            lastGrid={gridOf(room.tables.at(-1)?.zones.map((z) => z.label) ?? [])}
+          />
         </li>
       ))}
     </ul>

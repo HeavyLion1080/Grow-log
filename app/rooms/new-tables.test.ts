@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { duplicateNames, MAX_NEW_TABLES, readTables, steppedName } from "./new-tables";
+import {
+  byTableOrder,
+  duplicateNames,
+  MAX_NEW_TABLES,
+  readTables,
+  roomClash,
+  steppedName,
+} from "./new-tables";
 
 describe("readTables", () => {
   it("reads one table like before", () => {
@@ -40,7 +47,9 @@ describe("readTables", () => {
     expect(readTables([], [], []).error).toMatch(/at least one table/);
     const many = Array.from({ length: MAX_NEW_TABLES + 1 }, (_, i) => `T${i}`);
     const ones = many.map(() => "1");
-    expect(readTables(many, ones, ones).error).toMatch(/up to 20 tables/);
+    expect(readTables(many, ones, ones).error).toBe(
+      "Up to 20 tables can be added at once. Add more after saving.",
+    );
     expect("tables" in readTables(many.slice(1), ones.slice(1), ones.slice(1))).toBe(true);
   });
 });
@@ -75,5 +84,53 @@ describe("steppedName", () => {
     expect(steppedName(["Big tent"])).toBe("Table 2");
     expect(steppedName(["Bench Z"])).toBe("Table 2");
     expect(steppedName([])).toBe("Table 1");
+  });
+});
+
+describe("steppedName on an existing room", () => {
+  it("steps on from the room's last table, then from the ones typed", () => {
+    expect(steppedName(["Tent 1", "Tent 2", "Tent 3", "Tent 4"])).toBe("Tent 5");
+    expect(steppedName(["Tent 1", "Tent 4", "Tent 5"])).toBe("Tent 6");
+    expect(steppedName(["Bench 9", "bench 10", "Bench 9"])).toBe("Bench 11");
+  });
+});
+
+describe("roomClash", () => {
+  it("passes names the room doesn't have", () => {
+    expect(roomClash(["Tent 5", "Tent 6"], ["Tent 1", "Tent 2"])).toBeUndefined();
+    expect(roomClash(["Tent 1"], [])).toBeUndefined();
+  });
+
+  it("names a clash, ignoring capitals and spaces at the ends", () => {
+    expect(roomClash(["Tent 5", " tent 2 "], ["Tent 1", "Tent 2"])).toBe(
+      'This room already has a table named "tent 2" (new table 2). Give each new table its own name. Nothing was saved.',
+    );
+  });
+
+  it("lists every clash in one message", () => {
+    expect(roomClash(["A", "B", "C", "D"], ["a", "c", "d"])).toBe(
+      'This room already has tables named "A" (new table 1), "C" (new table 3) and "D" (new table 4). Give each new table its own name. Nothing was saved.',
+    );
+  });
+
+  it("doesn't treat spaces inside a name as the same, like the database", () => {
+    expect(roomClash(["Tent2"], ["Tent 2"])).toBeUndefined();
+  });
+});
+
+describe("byTableOrder", () => {
+  const at = (ms: number) => new Date(Date.UTC(2026, 11, 20, 12, 0, 0, ms));
+
+  it("keeps the order tables were added in", () => {
+    const tables = [
+      { name: "B", createdAt: at(5) },
+      { name: "A", createdAt: at(9) },
+    ];
+    expect([...tables].sort(byTableOrder).map((t) => t.name)).toEqual(["B", "A"]);
+  });
+
+  it("orders tables saved at the same time by name, Bench 2 before Bench 10", () => {
+    const tables = ["Bench 10", "bench 2", "Bench 1"].map((name) => ({ name, createdAt: at(0) }));
+    expect(tables.sort(byTableOrder).map((t) => t.name)).toEqual(["Bench 1", "bench 2", "Bench 10"]);
   });
 });
