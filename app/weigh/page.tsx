@@ -1,0 +1,75 @@
+import { requirePageAccess } from "@/app/access/require-access";
+import { HomeLink } from "@/app/home-link";
+import { Suspense } from "react";
+import { connection } from "next/server";
+import { loadBatches } from "../batches/batch-data";
+import { isCurrent } from "../batches/batch-status";
+import { isWeightType } from "../batches/weights";
+import { databaseBadge } from "../database-badge";
+import { WeighScreen } from "./weigh-screen";
+import type { ZonePlace } from "./weigh-rows";
+
+/**
+ * Harvest day on a phone (T28): a wet weight for one batch after another, room by room, without
+ * opening each batch's page. The same for dry weights at the end of the dry.
+ */
+async function Weigh() {
+  await connection();
+  await requirePageAccess();
+
+  const { batches, roomOptions } = await loadBatches();
+  const places: [string, ZonePlace][] = roomOptions.flatMap((r) =>
+    r.tables.flatMap((t) =>
+      t.zones.map((z) => [
+        z.id,
+        { roomId: r.id, roomName: r.name, tableName: t.name, label: z.label },
+      ] as [string, ZonePlace]),
+    ),
+  );
+
+  return (
+    <WeighScreen
+      batches={batches.filter(isCurrent).map((b) => {
+        // The batch's own, so a weight can be added or undone on it. voidChoices are newest first.
+        const own = b.voidChoices
+          .filter((e) => isWeightType(e.type))
+          .toReversed()
+          .map(({ id, type, occurredAt, weightGrams, weighedAs }) => ({
+            id,
+            type,
+            occurredAt,
+            weightGrams,
+            weighedAs,
+          }));
+        return {
+          id: b.id,
+          name: `${b.strainName} #${b.phenoNumber}`,
+          label: b.label,
+          stage: b.stage,
+          zoneId: b.zoneId,
+          plantCount: b.plantCount,
+          stageStartedAt: b.stageStartedAt,
+          isStageStartEstimated: b.isStageStartEstimated,
+          harvests: own.filter((e) => e.type === "harvested"),
+          dryDones: own.filter((e) => e.type === "dry_done"),
+        };
+      })}
+      places={places}
+      roomOrder={roomOptions.map((r) => r.id)}
+      // Next to every Save, since the strip at the top scrolls away (T13c15).
+      isTestDatabase={databaseBadge(process.env) === "dev"}
+    />
+  );
+}
+
+export default function WeighPage() {
+  return (
+    <main className="mx-auto flex w-full max-w-xl flex-col gap-6 p-6">
+      <HomeLink />
+      <h1 className="text-2xl font-semibold">Weigh</h1>
+      <Suspense fallback={<p className="text-zinc-500">Loading batches…</p>}>
+        <Weigh />
+      </Suspense>
+    </main>
+  );
+}
