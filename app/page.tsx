@@ -97,6 +97,9 @@ export default function Home() {
         <Link href="/batches" className="underline">
           Batches
         </Link>
+        <Link href="/harvest" className="underline">
+          Harvest
+        </Link>
         <Link href="/rooms" className="underline">
           Rooms
         </Link>

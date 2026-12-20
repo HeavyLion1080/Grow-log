@@ -4,6 +4,7 @@ import { useState } from "react";
 import { BatchLink, SplitParts } from "../batch-links";
 import { EstimatedTag } from "../estimated-tag";
 import { EVENT_NAMES } from "../event-names";
+import { wetWeightText } from "../harvest-weight";
 import { formatDay } from "../moved-start-note";
 import type { FixKind, TimelineItem } from "../timeline";
 import { useToday } from "../use-today";
@@ -11,6 +12,7 @@ import { useToday } from "../use-today";
 const FIX_NAMES: Record<FixKind, string> = {
   date: "Date changed",
   zone: "Zone changed",
+  weight: "Weight changed",
   type: "Event changed",
   mistake: "Marked as a mistake",
 };
@@ -84,9 +86,11 @@ function ItemName({ item }: { item: TimelineItem }) {
       </>
     );
   }
+  const weight = item.type === "harvested" ? wetWeightText(item) : undefined;
   return (
     <>
       {EVENT_NAMES[item.type]}
+      {weight && `: ${weight}`}
       {item.zoneName && ` to ${item.zoneName}`}
       {item.lossCount !== null &&
         ` of ${item.lossCount} ${item.lossCount === 1 ? "plant" : "plants"}`}

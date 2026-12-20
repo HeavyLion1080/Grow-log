@@ -7,6 +7,8 @@ const event = (id: string, type: EventType, day: number, more = {}) => ({
   type,
   zoneId: null,
   lossCount: null,
+  weightGrams: null,
+  weighedAs: null,
   voidsEventId: null,
   replacesEventId: null,
   occurredAt: new Date(Date.UTC(2026, 10, day, 12)),
@@ -92,6 +94,30 @@ describe("timelineOf", () => {
       ["move", "zone", "Why move"],
       ["sown-2", undefined, undefined],
       ["sown", "date", "Why sown"],
+    ]);
+  });
+
+  test("a harvest logged again says if its weight or its date changed, and keeps the weight", () => {
+    const weighed = { weightGrams: 412, weighedAs: "whole_plant" };
+    const trimmed = { weightGrams: 412, weighedAs: "buds_only" };
+    const { items } = timeline({
+      id: "harvested",
+      label: "Harvested",
+      logged: [
+        event("none", "harvested", 5),
+        event("added", "harvested", 5, { ...weighed, replacesEventId: "none" }),
+        event("trimmed", "harvested", 5, { ...trimmed, replacesEventId: "added" }),
+        event("moved", "harvested", 6, { ...trimmed, replacesEventId: "trimmed" }),
+        ...["none", "added", "trimmed"].map((id) =>
+          event(`void-${id}`, "voided", 9, { voidsEventId: id }),
+        ),
+      ],
+    });
+    expect(items.map((i) => [i.id, i.weightGrams, i.voided?.fix])).toEqual([
+      ["moved", 412, undefined],
+      ["trimmed", 412, "date"],
+      ["added", 412, "weight"],
+      ["none", null, "weight"],
     ]);
   });
 

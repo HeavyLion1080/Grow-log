@@ -1,5 +1,5 @@
 import { requirePageAccess } from "@/app/access/require-access";
-import { HomeLink } from "@/app/home-link";
+import { HomeLink, navLinkClass } from "@/app/home-link";
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -82,6 +82,11 @@ async function BatchList() {
 
   return (
     <div className="flex flex-col gap-6">
+      {current.some((b) => b.stage === "Flower") && (
+        <Link href="/harvest" className={`${navLinkClass} self-start`}>
+          Harvest and weigh
+        </Link>
+      )}
       {current.length >= 2 && (
         <MoveSeveral
           batches={current.map((b) => ({

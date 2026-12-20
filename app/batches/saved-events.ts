@@ -16,6 +16,8 @@ export async function readActiveEvents(tx: Transaction, ...batchIds: string[]) {
       type: events.type,
       zoneId: events.zoneId,
       lossCount: events.lossCount,
+      weightGrams: events.weightGrams,
+      weighedAs: events.weighedAs,
       voidsEventId: events.voidsEventId,
       occurredAt: events.occurredAt,
       isEstimated: events.isEstimated,
@@ -78,7 +80,7 @@ export async function insertVoids(
 }
 
 /**
- * Voids events and logs them again with their new time, notes and estimated tag, in the order
+ * Voids events and logs them again with their new time, weight, notes and estimated tag, in the order
  * given. Each new event links to the one it replaces. Does nothing if there are none.
  */
 export async function replaceEvents(
@@ -115,6 +117,8 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
           // Only moves have a zone. Some events from before T41 have one too.
           zoneId: type === "moved" ? zoneId : null,
           lossCount,
+          weightGrams: e.weightGrams,
+          weighedAs: e.weighedAs,
           notes,
           // The real clock, not now(), which is from before any wait for the batch lock.
           // The old one is copied inside the database, because a JavaScript date would round it.

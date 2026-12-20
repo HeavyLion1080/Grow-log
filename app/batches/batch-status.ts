@@ -97,6 +97,11 @@ export function zoneFixBlocker(
   return undefined;
 }
 
+/** Why an event can't get another weight, or undefined if it can. Also on a split original. */
+export function weightFixBlocker(type: EventType): string | undefined {
+  return type === "harvested" ? undefined : "Only a harvest has a weight.";
+}
+
 export type StatusEvent = { type: EventType; zoneId: string | null; lossCount: number | null };
 
 export type BatchStatus = {

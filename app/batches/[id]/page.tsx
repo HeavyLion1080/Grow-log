@@ -8,6 +8,7 @@ import { BatchLink, SplitParts } from "../batch-links";
 import { isArchivedBatch, isCurrent } from "../batch-status";
 import { EditBatch } from "../edit-batch-form";
 import { countedFrom } from "../guess-preview";
+import { gramsText, wetWeightText } from "../harvest-weight";
 import { AddNote, LogEvent } from "../log-event-form";
 import { MoveBatch } from "../move-form";
 import { SplitBatch } from "../split-form";
@@ -97,6 +98,18 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               {(batch.zoneId && zoneNames.get(batch.zoneId)) ?? "No zone yet"}
             </p>
           </>
+        )}
+        {batch.wetWeight && (
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            {wetWeightText(batch.wetWeight)}
+            {batch.wetWeight.plantCount > 1 &&
+              ` · average ${gramsText(batch.wetWeight.weightGrams / batch.wetWeight.plantCount)} per plant (${batch.wetWeight.plantCount} plants)`}
+            {batch.wetWeight.weighedOn && (
+              <>
+                , weighed before the split, for all of <BatchLink {...batch.wetWeight.weighedOn} />
+              </>
+            )}
+          </p>
         )}
         {batch.splitFrom && (
           <p className="text-sm text-zinc-500">

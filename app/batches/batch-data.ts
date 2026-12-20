@@ -11,9 +11,11 @@ import {
   dateFixBlocker,
   isStart,
   voidBlocker,
+  weightFixBlocker,
   zoneFixBlocker,
 } from "./batch-status";
 import { ageStart, currentStageStart, isStageStartEstimated, stageStartedAt } from "./day-counter";
+import { wetWeight } from "./harvest-weight";
 import type { PopStart } from "./seed-pop";
 
 // Server-side only. Every page that shows batches loads them here, so their numbers always match.
@@ -81,6 +83,8 @@ export async function loadBatches() {
         type: events.type,
         zoneId: events.zoneId,
         lossCount: events.lossCount,
+        weightGrams: events.weightGrams,
+        weighedAs: events.weighedAs,
         voidsEventId: events.voidsEventId,
         replacesEventId: events.replacesEventId,
         occurredAt: events.occurredAt,
@@ -121,6 +125,19 @@ export async function loadBatches() {
     return original ? [...carriedOver(historyOf(original)), ...own] : own;
   };
 
+  /** The batch's wet weight, or the one from the batch it was split from after the harvest. */
+  const wetWeightOf = (
+    b: Row,
+  ): (NonNullable<ReturnType<typeof wetWeight>> & { weighedOn: Row }) | undefined => {
+    const own = activeByBatch.get(b.id) ?? [];
+    if (own.some((e) => e.type === "harvested")) {
+      const weight = wetWeight(b.startingPlantCount, own);
+      return weight && { ...weight, weighedOn: b };
+    }
+    const original = isSplitUndone(b) ? undefined : originalOf(b);
+    return original && wetWeightOf(original);
+  };
+
   // One list per seed pop, shared by its batches, so the page doesn't send a copy for each.
   const popStarts = new Map<string, PopStart[]>();
   for (const b of rows) {
@@ -139,6 +156,7 @@ export async function loadBatches() {
     const history = historyOf(b);
     const split = own.find((e) => e.type === "split");
     const original = originalOf(b);
+    const weight = wetWeightOf(b);
     return {
       ...b,
       ...batchStatus(b.startingPlantCount, history),
@@ -153,6 +171,18 @@ export async function loadBatches() {
       sown: b.isAutoflower ? ageStart(history) : undefined,
       /** When each batch of its seed pop was sown, if it came from one. */
       pop: b.seedPopId ? popStarts.get(b.seedPopId) : undefined,
+      wetWeight: weight && {
+        weightGrams: weight.weightGrams,
+        weighedAs: weight.weighedAs,
+        plantCount: weight.plantCount,
+        /** Set if it was weighed before the split, so it's for all the plants of that batch. */
+        weighedOn:
+          weight.weighedOn === b
+            ? undefined
+            : { id: weight.weighedOn.id, label: weight.weighedOn.label },
+      },
+      /** Its last harvest, only if it was logged on this batch itself. */
+      ownHarvest: own.findLast((e) => e.type === "harvested"),
       isClone: history.some((e) => e.type === "cloned"),
       splitFrom: original && { id: original.id, label: original.label },
       splitInto: split && counted.filter((other) => other.splitEventId === split.id),
@@ -168,10 +198,13 @@ export async function loadBatches() {
           zoneId: e.type === "moved" ? e.zoneId : null,
           zoneName: e.type === "moved" && e.zoneId ? zoneNames.get(e.zoneId) : undefined,
           lossCount: e.lossCount,
+          weightGrams: e.weightGrams,
+          weighedAs: e.weighedAs,
           notes: e.notes,
           voidBlocker: voidBlocker(e.type, own),
           dateFixBlocker: dateFixBlocker(e.type, own),
           zoneFixBlocker: zoneFixBlocker(e.type, own),
+          weightFixBlocker: weightFixBlocker(e.type),
         }))
         .reverse(),
     };

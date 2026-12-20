@@ -2,10 +2,12 @@
 
 import { startTransition, useActionState, useState } from "react";
 import type { EventType } from "@/db/event-types";
+import type { WeighedAs } from "@/db/weighed-as";
 import { zoneName } from "../rooms/zone-names";
 import {
   fixEventDate,
   fixMoveZone,
+  fixWeight,
   voidEvent,
   type FixDateState,
   type FixZoneState,
@@ -19,17 +21,20 @@ import { EstimatedTag } from "./estimated-tag";
 import { EVENT_NAMES } from "./event-names";
 import { StepDateField } from "./existing-fields";
 import { moveSavedOnStage } from "./existing-steps";
+import { wetWeightText } from "./harvest-weight";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { ZoneFields } from "./move-form";
 import { formatDay, MovedStartNote } from "./moved-start-note";
 import { popFix, type PopStart } from "./seed-pop";
 import { deviceTimeZone } from "./use-today";
+import { useWeighedAs, WeighedAsField, WeightField } from "./weight-fields";
 
 /** What was wrong with the event. */
-type Fix = "date" | "zone" | "void";
+type Fix = "date" | "zone" | "weight" | "void";
 const FIXES = [
   ["date", "Wrong date"],
   ["zone", "Wrong zone"],
+  ["weight", "Wrong weight"],
   ["void", "Didn't happen"],
 ] as const;
 
@@ -49,6 +54,9 @@ export type VoidChoice = {
   zoneId: string | null;
   zoneName?: string;
   lossCount: number | null;
+  /** Harvests only, if it was weighed. */
+  weightGrams: number | null;
+  weighedAs: WeighedAs | null;
   notes: string | null;
   /** Why this event can't be voided, if it can't. */
   voidBlocker?: string;
@@ -56,6 +64,8 @@ export type VoidChoice = {
   dateFixBlocker?: string;
   /** Why this event can't get another zone, if it can't. */
   zoneFixBlocker?: string;
+  /** Why this event can't get another weight, if it can't. */
+  weightFixBlocker?: string;
 };
 
 type Props = {
@@ -105,8 +115,19 @@ function VoidForm({
   const [pickedId, setPickedId] = useState("");
   const [isPopTicked, setIsPopTicked] = useState(true);
   const [pickedZoneId, setPickedZoneId] = useState("");
+  const [pickedWeighedAs, setPickedWeighedAs] = useState<WeighedAs>();
+  const lastWeighedAs = useWeighedAs();
+  // Most batches aren't harvested yet, so they don't need the choice.
+  const fixes = FIXES.filter(
+    ([value]) => value !== "weight" || events.some((e) => e.type === "harvested"),
+  );
   const blockerOf = (e: VoidChoice) =>
-    ({ date: e.dateFixBlocker, zone: e.zoneFixBlocker, void: e.voidBlocker })[fix];
+    ({
+      date: e.dateFixBlocker,
+      zone: e.zoneFixBlocker,
+      weight: e.weightFixBlocker,
+      void: e.voidBlocker,
+    })[fix];
   // Nothing is picked if switching to another fix blocked the event.
   const picked = events.find((e) => e.id === pickedId && !blockerOf(e));
   const isNote = picked?.type === "note";
@@ -119,7 +140,13 @@ function VoidForm({
   const pickedKey = [fix, picked?.id, fix === "zone" && pickedZoneId].join(" ");
   const [latest, save, pending] = useActionState(
     async (_prev: FixState, formData: FormData): Promise<FixState> => {
-      const action = { date: fixEventDate, zone: fixMoveZone, void: voidEvent }[fix];
+      const actions = {
+        date: fixEventDate,
+        zone: fixMoveZone,
+        weight: fixWeight,
+        void: voidEvent,
+      };
+      const action = actions[fix];
       const result: FixState = await action(formData);
       // Stay open if there's more to say than that it worked.
       if (result.ok && !result.startMovedTo && !result.popChanged && !result.hasLaterMove) onClose();
@@ -172,6 +199,9 @@ function VoidForm({
     if (fix === "zone") {
       return "The old move stays saved but no longer counts. The same move is logged with the right zone, and keeps its date and notes.";
     }
+    if (fix === "weight") {
+      return "The old harvest stays saved but no longer counts. The same harvest is logged with the right weight, and keeps its date and notes.";
+    }
     if (fix === "void" && isNote) {
       return `The note stays saved under "Show fixed mistakes" on the batch's page. This can't be undone, but you can log it again${isSplit ? " on the new batches" : ""}.`;
     }
@@ -198,6 +228,7 @@ function VoidForm({
     if (pending) return "Saving…";
     if (state.warning) return "Change anyway";
     if (fix === "zone") return "Change zone";
+    if (fix === "weight") return "Change weight";
     return isPopFix ? `Change date for ${wholePop.count} batches` : "Change date";
   }
 
@@ -230,6 +261,7 @@ function VoidForm({
                 onChange={() => {
                   setPickedId(event.id);
                   setPickedZoneId("");
+                  setPickedWeighedAs(undefined);
                 }}
                 disabled={blocker !== undefined}
                 className="mt-1"
@@ -239,6 +271,7 @@ function VoidForm({
                 {event.zoneName && ` to ${event.zoneName}`}
                 {event.lossCount !== null &&
                   ` of ${event.lossCount} ${event.lossCount === 1 ? "plant" : "plants"}`}
+                {event.weightGrams !== null && `: ${wetWeightText(event)}`}
                 {" · "}
                 {formatDay(event.occurredAt)}
                 {event.isEstimated && <EstimatedTag />}
@@ -259,7 +292,7 @@ function VoidForm({
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium">What was wrong?</legend>
-        {FIXES.map(([value, label]) => (
+        {fixes.map(([value, label]) => (
           <label key={value} className="flex items-center gap-2 text-sm">
             <input
               type="radio"
@@ -307,6 +340,22 @@ function VoidForm({
               {picked.zoneName} to {allZones.find((z) => z.id === pickedZoneId)?.name}
             </p>
           )}
+        </>
+      )}
+
+      {fix === "weight" && picked && (
+        <>
+          <WeightField
+            // Starts over with the weight of the harvest that's picked.
+            key={picked.id}
+            label="Right wet weight in grams, all plants together"
+            defaultValue={picked.weightGrams ?? undefined}
+            isRequired
+          />
+          <WeighedAsField
+            value={pickedWeighedAs ?? picked.weighedAs ?? lastWeighedAs}
+            onChange={setPickedWeighedAs}
+          />
         </>
       )}
 

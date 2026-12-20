@@ -6,6 +6,7 @@ import { MAX_NOTES_LENGTH } from "./limits";
 import { MovedStartNote } from "./moved-start-note";
 import { stepsFor, type Step } from "./stage-order";
 import { deviceTimeZone, useToday } from "./use-today";
+import { rememberWeighedAs, useWeighedAs, WeighedAsField, WeightField } from "./weight-fields";
 
 const initialState: LogEventState = {};
 const inputClass =
@@ -100,12 +101,13 @@ function LogEventForm({
 }: {
   batchId: string;
   type: Choice;
-  /** Only needed for a loss. */
+  /** Only needed for a loss and a harvest. */
   plantCount?: number;
   onClose: () => void;
 }) {
   const [pickedDate, setPickedDate] = useState<string>();
   const today = useToday();
+  const weighedAs = useWeighedAs();
 
   const [state, save, pending] = useActionState(
     async (_prev: LogEventState, formData: FormData) => {
@@ -175,6 +177,19 @@ function LogEventForm({
             className={`${inputClass} w-28`}
           />
         </label>
+      )}
+
+      {type === "harvested" && (
+        <>
+          <WeightField
+            label={
+              plantCount === 1
+                ? "Wet weight in grams (optional)"
+                : "Wet weight in grams, all plants together (optional)"
+            }
+          />
+          <WeighedAsField value={weighedAs} onChange={rememberWeighedAs} />
+        </>
       )}
 
       {type === "note" && (

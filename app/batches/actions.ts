@@ -16,6 +16,7 @@ import {
   dateFixBlocker,
   isStart,
   voidBlocker,
+  weightFixBlocker,
   zoneFixBlocker,
 } from "./batch-status";
 import { dayIn, pickedTime } from "./event-time";
@@ -46,6 +47,7 @@ import {
   type Replacement,
   type Transaction,
 } from "./saved-events";
+import { currentHarvest, readWeightFields, wetWeightText } from "./harvest-weight";
 import { insertBatches } from "./new-batches";
 import { goesAlong } from "./seed-pop";
 import { byName } from "./short-list";
@@ -85,6 +87,8 @@ export type LogEventState = {
   ok?: boolean;
   /** Not saved: the order looks wrong. Send this back as acceptedWarning to save anyway. */
   warning?: string;
+  /** Not saved: the batch was harvested before, maybe by a try whose answer never arrived. */
+  isAlreadyHarvested?: boolean;
   /** The event was backdated to before another stage event, so the stage didn't change. */
   hasLaterStage?: boolean;
   /** The start was a guess and moved back to this time, to fit an earlier event. */
@@ -622,9 +626,15 @@ function noteWarning(day: string, movedStart: Replacement[]): string | undefined
   return `${date} is before this batch's start date, which is only a guess. The start would move back to fit the note, and day counts from it would change.`;
 }
 
+/** A date for a message, e.g. "Dec 31", on the grower's calendar. */
+function shortDay(date: Date, timeZone: string): string {
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone });
+}
+
 /**
- * Saves a stage event (rooted, to veg, flip, …), a loss or a plain note. Asks first if the order
- * looks wrong, or if a note would move a guessed start.
+ * Saves a stage event (rooted, to veg, flip, …), a loss or a plain note. A harvest can have a wet
+ * weight, and is refused if the batch is already harvested, so trying again never saves two. Asks
+ * first if the order looks wrong, or if a note would move a guessed start.
  */
 export async function logEvent(formData: FormData): Promise<LogEventState> {
   const locked = await accessError();
@@ -638,12 +648,16 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   const acceptedWarning = String(formData.get("acceptedWarning") ?? "");
   const lossCount = type === "loss" ? Number(formData.get("lossCount")) : null;
   const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
+  // Left empty if it wasn't weighed. It can be added later with "Fix a mistake".
+  const isWeighed = type === "harvested" && String(formData.get("weight") ?? "").trim() !== "";
+  const weight = isWeighed ? readWeightFields(formData) : { weightGrams: null, weighedAs: null };
 
   if (!batchId) return { error: "Pick a batch." };
   if (type !== "loss" && type !== "note" && !isStep(type)) return { error: "Pick an event." };
   if (lossCount !== null && (!Number.isInteger(lossCount) || lossCount < 1)) {
     return { error: "Plants lost must be a whole number of 1 or more." };
   }
+  if ("error" in weight) return { error: weight.error };
   if (dateError !== undefined) return { error: dateError };
   if (type === "note" && !notes) return { error: "Write something in the note." };
   if (notes.length > MAX_NOTES_LENGTH) {
@@ -676,6 +690,17 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         if (warning && warning !== acceptedWarning) return { warning };
       }
 
+      const harvest = type === "harvested" ? currentHarvest(logged) : undefined;
+      if (harvest) {
+        const weighed = wetWeightText(harvest);
+        // Logged on the batch this one was split from, if it was harvested before the split.
+        const on = harvest.batchId === batchId ? "" : ` on ${await batchName(tx, harvest.batchId)}`;
+        return {
+          error: `Already harvested on ${shortDay(harvest.occurredAt, timeZone)}${weighed ? ` (${weighed})` : ""}, so this wasn't saved. To change that harvest, use "Fix a mistake"${on}.`,
+          isAlreadyHarvested: true,
+        };
+      }
+
       if (isStep(type)) {
         const loggedTypes = logged.map((e) => e.type);
         if (type === "rooted" && !loggedTypes.includes("cloned")) {
@@ -701,6 +726,8 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         batchId,
         userId: DEFAULT_USER_ID,
         lossCount,
+        weightGrams: weight.weightGrams,
+        weighedAs: weight.weighedAs,
         notes: notes || null,
         // The real clock, not now(), which is from before any wait for the lock above.
         createdAt: sql`clock_timestamp()`,
@@ -718,7 +745,8 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
     return { error: "Couldn't save the event. Please try again." };
   }
 
-  if (result.ok) refresh();
+  // Also if it was harvested before, so the page shows that harvest.
+  if (result.ok || result.isAlreadyHarvested) refresh();
   return result;
 }
 
@@ -1080,6 +1108,57 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("fixMoveZone failed", err);
     return { error: "Couldn't change the zone. Nothing was saved. Please try again." };
+  }
+
+  if (result.ok) refresh();
+  return result;
+}
+
+/**
+ * Changes the wet weight of a harvest, or adds one it was saved without: voids it and logs the same
+ * harvest with the new weight, all or nothing. It keeps its date, notes, "estimated" tag and place
+ * among the batch's other events. Works on a split original too, since no plants move.
+ */
+export async function fixWeight(formData: FormData): Promise<VoidState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const batchId = String(formData.get("batchId") ?? "");
+  const eventId = String(formData.get("eventId") ?? "");
+  const notes = String(formData.get("notes") ?? "").trim();
+  const weight = readWeightFields(formData);
+
+  if (!batchId) return { error: "Pick a batch." };
+  if (!eventId) return { error: "Pick a harvest." };
+  if ("error" in weight) return { error: weight.error };
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  let result: VoidState;
+  try {
+    result = await db.transaction(async (tx): Promise<VoidState> => {
+      const batch = await lockBatch(tx, batchId, { allowSplit: true });
+      if (batch.error !== undefined) return { error: batch.error };
+
+      const harvest = batch.own.find((e) => e.id === eventId);
+      if (!harvest) return { error: "That event isn't on this batch, or is already voided." };
+      const blocker = weightFixBlocker(harvest.type);
+      if (blocker) return { error: blocker };
+      const { weightGrams, weighedAs } = weight;
+      if (harvest.weightGrams === weightGrams && harvest.weighedAs === weighedAs) {
+        return { error: "The harvest already has that weight." };
+      }
+
+      await replaceEvents(tx, batchId, [
+        { ...harvest, weightGrams, weighedAs, reason: notes || null, keepsCreatedAt: true },
+      ]);
+      return { ok: true };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("fixWeight failed", err);
+    return { error: "Couldn't change the weight. Nothing was saved. Please try again." };
   }
 
   if (result.ok) refresh();
