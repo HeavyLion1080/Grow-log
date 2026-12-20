@@ -6,6 +6,7 @@ import {
   foreignKey,
   index,
   integer,
+  numeric,
   pgEnum,
   pgTable,
   text,
@@ -17,6 +18,7 @@ import {
 import { EVENT_TYPES } from "./event-types";
 import { ORIGINS } from "./origins";
 import { ROOM_TYPES } from "./room-types";
+import { WEIGHED_AS } from "./weighed-as";
 
 // Seeded by migration drizzle/0001_default_user.sql. Use until logins exist.
 export const DEFAULT_USER_ID = "00000000-0000-4000-8000-000000000001";
@@ -170,6 +172,7 @@ export type NewBatch = typeof batches.$inferInsert;
 
 export { EVENT_TYPES, type EventType } from "./event-types";
 export const eventType = pgEnum("event_type", EVENT_TYPES);
+export const weighedAs = pgEnum("weighed_as", WEIGHED_AS);
 
 // Append-only: a trigger (drizzle/0007_events_append_only.sql) rejects updates and deletes.
 export const events = pgTable(
@@ -192,6 +195,10 @@ export const events = pgTable(
     zoneId: uuid("zone_id").references(() => zones.id),
     // Losses only: how many plants were lost. The reason goes in notes.
     lossCount: integer("loss_count"),
+    // Harvests and dry done only, and optional: the weight of the whole batch, all plants together.
+    weightGrams: numeric("weight_grams", { precision: 8, scale: 1, mode: "number" }),
+    // What was on the scale. Every harvest with a weight has one.
+    weighedAs: weighedAs("weighed_as"),
     // Voids only: the event this one marks as a mistake.
     voidsEventId: uuid("voids_event_id"),
     // The voided event this one was logged again for, with another date or zone, or as the other
@@ -208,6 +215,17 @@ export const events = pgTable(
     check("events_zone_only_on_moves", sql`(${t.type} = 'moved') = (${t.zoneId} IS NOT NULL)`),
     check("events_loss_count_only_on_loss", sql`(${t.type} = 'loss') = (${t.lossCount} IS NOT NULL)`),
     check("events_loss_count_positive", sql`${t.lossCount} >= 1`),
+    check(
+      "events_weight_only_at_harvest_or_dry_done",
+      sql`${t.weightGrams} IS NULL OR ${t.type}::text IN ('harvested', 'dry_done')`,
+    ),
+    // The same maximum as MAX_WEIGHT_GRAMS in app/batches/limits.ts. Keeps out NaN too.
+    check("events_weight_in_range", sql`${t.weightGrams} > 0 AND ${t.weightGrams} <= 1000000`),
+    check("events_weighed_as_needs_weight", sql`${t.weighedAs} IS NULL OR ${t.weightGrams} IS NOT NULL`),
+    check(
+      "events_harvest_weight_has_weighed_as",
+      sql`${t.type}::text <> 'harvested' OR ${t.weightGrams} IS NULL OR ${t.weighedAs} IS NOT NULL`,
+    ),
     // A note is only its text. No backslash class like \S, since Drizzle drops single backslashes.
     check(
       "events_note_has_text",
