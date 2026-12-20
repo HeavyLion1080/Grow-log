@@ -25,7 +25,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   await connection();
   await requirePageAccess();
 
-  const [{ batches, roomOptions, zoneNames }, strains] = await Promise.all([
+  const [{ batches, roomOptions, zoneNames, stageEvents }, strains] = await Promise.all([
     loadBatches(),
     loadStrains(),
   ]);
@@ -136,6 +136,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               events={batch.voidChoices}
               stageStart={batch.splitInto ? undefined : batch.stageStart}
               pop={batch.pop}
+              stageEvents={stageEvents}
               rooms={roomOptions}
               isSplit={batch.splitInto !== undefined}
               splitFrom={batch.splitFrom}

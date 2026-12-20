@@ -2,7 +2,7 @@
 
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
-import { asc, eq, max, or, sql } from "drizzle-orm";
+import { asc, eq, inArray, max, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { isOrigin, type Origin } from "@/db/origins";
@@ -39,6 +39,7 @@ import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
 import { flowerStep, strainChangedError } from "./flower-event";
 import {
   batchName,
+  batchNames,
   insertVoids,
   readActiveEvents,
   replaceEvents,
@@ -48,6 +49,7 @@ import {
   type Transaction,
 } from "./saved-events";
 import { insertBatches } from "./new-batches";
+import { groupedWarning, isSharedStep } from "./same-day";
 import { goesAlong } from "./seed-pop";
 import { byName } from "./short-list";
 import { isLaterStep, isStep, orderWarning, stepBlocker, stepsFor } from "./stage-order";
@@ -117,6 +119,10 @@ export type FixDateState = {
   blocked?: { id: string; name: string; reason: string }[];
   /** How many batches got the new date, if it was changed for a whole seed pop. */
   popChanged?: number;
+  /** How many batches got the new date, if it was changed on several at once. */
+  batchesChanged?: number;
+  /** Of those, how many had a guessed start that moved back to fit. */
+  withMovedStart?: number;
 };
 
 export type FixZoneState = {
@@ -914,12 +920,231 @@ async function fixPopStart(
   return { ok: true, popChanged: fixed.length };
 }
 
+type LockedBatch = Exclude<Awaited<ReturnType<typeof lockBatch>>, { error: string }>;
+
+type DateFixPlan =
+  | { error: string }
+  | {
+      error?: undefined;
+      /** Asks first: the order looks wrong, or a note would move a guessed start. */
+      warning?: string;
+      /** A guessed start that moves back to fit. Saved before `fixed`. */
+      movedStart: Replacement[];
+      /** The event on its new date, and the move that goes along with it. */
+      fixed: Replacement[];
+    };
+
+/**
+ * Works out a new date for a stage event, move, loss or note on a locked batch, without saving
+ * anything. A stage event takes the move that was saved on its day for lack of a date along, unless
+ * that would put it on the other side of another move. Used for one batch and for several at once.
+ */
+async function planDateFix(
+  tx: Transaction,
+  batch: LockedBatch,
+  event: ActiveEvent,
+  { day, pickedAt, guess }: KnownDate,
+  timeZone: string,
+  reason: string | null,
+): Promise<DateFixPlan> {
+  const { type } = event;
+  const split = batch.own.find((e) => e.type === "split");
+  if (!isStep(type) && type !== "moved" && type !== "loss" && type !== "note") {
+    return {
+      error: "Only the start, stage events, moves, losses and notes can get a new date.",
+    };
+  }
+
+  if (split && day > dayIn(timeZone, split.occurredAt)) {
+    return {
+      error: `That date is after the split. Pick ${type === "note" ? "Remove note" : "Didn't happen"} instead, then log the ${type === "note" ? "note" : "event"} on the new batches.`,
+    };
+  }
+  // Stage events on the same day go in grow order, so this one goes before any later stages.
+  // Only this batch's own: anything from before a split always comes first.
+  const laterThatDay = isStep(type)
+    ? batch.own.filter((e) => isLaterStep(e.type, type) && dayIn(timeZone, e.occurredAt) === day)
+    : [];
+  /** Where the event goes among the batch's others, leaving out a move that goes along. */
+  const place = (move?: ActiveEvent) => {
+    const others = batch.logged.filter((e) => e !== event && e !== split && e !== move);
+    const what = type === "note" ? "note" : "event";
+    const placed = placeAmong(others, batch.splitAt, { day, timeZone, pickedAt, what });
+    if (placed.error !== undefined) return { error: placed.error };
+    let { occurredAt } = placed;
+    if (laterThatDay.length > 0) {
+      // Just before the first of them. They stay as they are.
+      occurredAt = new Date(Math.min(...laterThatDay.map((e) => e.occurredAt.getTime())) - 1);
+    } else if (split && occurredAt > split.occurredAt) {
+      // On the day of the split, never later than the split itself.
+      occurredAt = split.occurredAt;
+    }
+    return { ...placed, others, occurredAt };
+  };
+
+  // Moves stay locked after a split.
+  let move = isStep(type) && !split ? moveSavedOnStage(batch.own, event, timeZone) : undefined;
+  let placed = place(move);
+  if (placed.error !== undefined) return { error: placed.error };
+  if (move && !keepsMoveOrder(batch.own, move, placed.occurredAt)) {
+    // It stays where it is, so the event has to fit around it.
+    move = undefined;
+    placed = place();
+    if (placed.error !== undefined) return { error: placed.error };
+  }
+  const { others, before, occurredAt, movedStart } = placed;
+
+  let warning: string | undefined;
+  if (type === "note") warning = noteWarning(day, movedStart);
+  if (isStep(type)) {
+    const isAutoflower = (await readIsAutoflower(tx, batch.phenoId)) ?? false;
+    warning = orderWarning(
+      type,
+      stepsFor(isAutoflower),
+      others.map((e) => e.type),
+      before.filter((e) => !laterThatDay.includes(e)).map((e) => e.type),
+      { isDateFix: true },
+    );
+  }
+
+  const fixed: Replacement[] = [{ ...withGuess(event, guess), reason }];
+  if (move) fixed.push({ ...move, reason: WENT_WITH_STAGE });
+  return { warning, movedStart, fixed: fixed.map((e) => ({ ...e, occurredAt })) };
+}
+
+/**
+ * Changes the date of the same stage event on several batches at once (T57): the picked one, and
+ * the ticked events of other batches, which must still be the same event on the same day. Each
+ * batch is fixed like on its own. A guess never replaces an exact date (goesAlong, as for a seed
+ * pop). If the new date doesn't work for one of them, none change.
+ */
+async function fixStepOnBatches(
+  tx: Transaction,
+  {
+    batchId,
+    eventId,
+    alsoEventIds,
+    known,
+    timeZone,
+    reason,
+    acceptedWarning,
+  }: {
+    batchId: string;
+    eventId: string;
+    alsoEventIds: string[];
+    known: KnownDate;
+    timeZone: string;
+    reason: string | null;
+    acceptedWarning: string;
+  },
+): Promise<FixDateState> {
+  const changedSince = "It changed since the form opened. Close the form and open it again.";
+  // Which batch each ticked event is on. Read without a lock: an event never moves to another batch.
+  const ticked = await tx
+    .select({ id: events.id, batchId: events.batchId })
+    .from(events)
+    .where(inArray(events.id, alsoEventIds));
+  if (ticked.length < alsoEventIds.length) {
+    return { error: `One of the ticked batches doesn't exist anymore. ${changedSince}` };
+  }
+  const pairs = [{ id: eventId, batchId }, ...ticked.filter((e) => e.id !== eventId)];
+
+  // Always locked in ID order, so two saves can't each wait for a batch the other has.
+  const batchIds = [...new Set(pairs.map((p) => p.batchId))].sort();
+  const locked = new Map<string, Awaited<ReturnType<typeof lockBatch>>>();
+  for (const id of batchIds) locked.set(id, await lockBatch(tx, id, { allowSplit: true }));
+  const names = await batchNames(tx, batchIds);
+
+  const pickedBatch = locked.get(batchId);
+  if (!pickedBatch || pickedBatch.error !== undefined) {
+    return { error: pickedBatch?.error ?? "That batch doesn't exist." };
+  }
+  const picked = pickedBatch.own.find((e) => e.id === eventId);
+  if (!picked) return { error: "That event isn't on this batch, or is already voided." };
+  if (!isSharedStep(picked.type)) {
+    return { error: "Only stage events can get a new date on several batches at once." };
+  }
+  const pickedDay = dayIn(timeZone, picked.occurredAt);
+
+  const plans: Exclude<DateFixPlan, { error: string }>[] = [];
+  const blocked: { id: string; name: string; reason: string }[] = [];
+  const warnings: { name: string; warning: string }[] = [];
+  const seen = new Set<string>();
+  for (const pair of pairs) {
+    const name = names.get(pair.batchId) ?? "One of the batches";
+    const block = (why: string) => blocked.push({ id: pair.batchId, name, reason: why });
+    if (seen.has(pair.batchId)) {
+      block("Only one event per batch can be changed at once.");
+      continue;
+    }
+    seen.add(pair.batchId);
+
+    const batch = locked.get(pair.batchId);
+    if (!batch || batch.error !== undefined) {
+      block(batch?.error ?? "That batch doesn't exist.");
+      continue;
+    }
+    const event = batch.own.find((e) => e.id === pair.id);
+    if (
+      !event ||
+      event.type !== picked.type ||
+      dayIn(timeZone, event.occurredAt) !== pickedDay
+    ) {
+      block(changedSince);
+      continue;
+    }
+    // An archived batch has no Fix a mistake button, so it's never listed.
+    if (event !== picked && batchStatus(batch.startingPlantCount, batch.own).stage === "Archived") {
+      block("It was archived. Unarchive it first, under Archived batches on the Batches page.");
+      continue;
+    }
+    if (event !== picked && !goesAlong(picked, event, timeZone)) {
+      block("It has an exact date, and this one's is only a guess. Untick it.");
+      continue;
+    }
+    const blocker = dateFixBlocker(event.type, batch.own);
+    if (blocker) {
+      block(blocker);
+      continue;
+    }
+    const plan = await planDateFix(tx, batch, event, known, timeZone, reason);
+    if (plan.error !== undefined) {
+      block(plan.error);
+      continue;
+    }
+    if (plan.warning) warnings.push({ name, warning: plan.warning });
+    plans.push(plan);
+  }
+
+  if (blocked.length > 0) {
+    blocked.sort(byName);
+    return {
+      error: `Nothing was changed. ${blocked.length} of the ${pairs.length} batches can't get the new date.`,
+      blocked,
+    };
+  }
+  const warning = groupedWarning(warnings);
+  if (warning && warning !== acceptedWarning) return { warning };
+
+  // Every batch's moved start first, as for one batch, so each sorts the same way.
+  await replaceInBatches(tx, plans.map((p) => p.movedStart));
+  await replaceInBatches(tx, plans.map((p) => p.fixed));
+  const withMovedStart = plans.filter((p) => p.movedStart.length > 0);
+  return {
+    ok: true,
+    batchesChanged: plans.length,
+    withMovedStart: withMovedStart.length,
+    startMovedTo: withMovedStart.at(0)?.movedStart.at(0)?.occurredAt,
+  };
+}
+
 /**
  * Fixes the date of a start, stage event, move, loss or note: voids it and logs the same event on the
  * right date, all or nothing. The date can be another guess. A start takes the batch's first move
  * along, and a stage event the move that was saved on its day for lack of a date. On a batch that
  * was split, only the start, stage events and notes can be fixed, and the batches split from it
  * pick up the new date by themselves. With `wholePop` on, a sown date changes for the whole seed pop.
+ * With `alsoEventId`s, a stage event changes on those batches too (fixStepOnBatches).
  */
 export async function fixEventDate(formData: FormData): Promise<FixDateState> {
   const locked = await accessError();
@@ -937,20 +1162,30 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
   if (date.kind === "unknown") return { error: "Pick a valid date." };
   const known = knownDate(date, timeZone);
   if (known.error !== undefined) return { error: known.error };
-  const { day, pickedAt, guess } = known;
   if (notes.length > MAX_NOTES_LENGTH) {
     return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }
+  const alsoEventIds = [...new Set(formData.getAll("alsoEventId").map((id) => String(id)))];
 
   let result: FixDateState;
   try {
     result = await db.transaction(async (tx): Promise<FixDateState> => {
+      if (alsoEventIds.length > 0) {
+        return fixStepOnBatches(tx, {
+          batchId,
+          eventId,
+          alsoEventIds,
+          known,
+          timeZone,
+          reason: notes || null,
+          acceptedWarning,
+        });
+      }
       if (formData.get("wholePop") === "on") {
         return fixPopStart(tx, { batchId, eventId, known, timeZone, reason: notes || null });
       }
       const batch = await lockBatch(tx, batchId, { allowSplit: true });
       if (batch.error !== undefined) return { error: batch.error };
-      const split = batch.own.find((e) => e.type === "split");
 
       const event = batch.own.find((e) => e.id === eventId);
       if (!event) return { error: "That event isn't on this batch, or is already voided." };
@@ -964,78 +1199,13 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
         await replaceEvents(tx, batchId, placed.fixed);
         return { ok: true };
       }
-      if (!isStep(type) && type !== "moved" && type !== "loss" && type !== "note") {
-        return {
-          error: "Only the start, stage events, moves, losses and notes can get a new date.",
-        };
-      }
-
-      if (split && day > dayIn(timeZone, split.occurredAt)) {
-        return {
-          error: `That date is after the split. Pick ${type === "note" ? "Remove note" : "Didn't happen"} instead, then log the ${type === "note" ? "note" : "event"} on the new batches.`,
-        };
-      }
-      // Stage events on the same day go in grow order, so this one goes before any later stages.
-      // Only this batch's own: anything from before a split always comes first.
-      const laterThatDay = isStep(type)
-        ? batch.own.filter(
-            (e) => isLaterStep(e.type, type) && dayIn(timeZone, e.occurredAt) === day,
-          )
-        : [];
-      /** Where the event goes among the batch's others, leaving out a move that goes along. */
-      const place = (move?: ActiveEvent) => {
-        const others = batch.logged.filter((e) => e !== event && e !== split && e !== move);
-        const what = type === "note" ? "note" : "event";
-        const placed = placeAmong(others, batch.splitAt, { day, timeZone, pickedAt, what });
-        if (placed.error !== undefined) return { error: placed.error };
-        let { occurredAt } = placed;
-        if (laterThatDay.length > 0) {
-          // Just before the first of them. They stay as they are.
-          occurredAt = new Date(Math.min(...laterThatDay.map((e) => e.occurredAt.getTime())) - 1);
-        } else if (split && occurredAt > split.occurredAt) {
-          // On the day of the split, never later than the split itself.
-          occurredAt = split.occurredAt;
-        }
-        return { ...placed, others, occurredAt };
-      };
-
-      // Moves stay locked after a split.
-      let move =
-        isStep(type) && !split ? moveSavedOnStage(batch.own, event, timeZone) : undefined;
-      let placed = place(move);
-      if (placed.error !== undefined) return { error: placed.error };
-      if (move && !keepsMoveOrder(batch.own, move, placed.occurredAt)) {
-        // It stays where it is, so the event has to fit around it.
-        move = undefined;
-        placed = place();
-        if (placed.error !== undefined) return { error: placed.error };
-      }
-      const { others, before, occurredAt, movedStart } = placed;
-
-      if (type === "note") {
-        const warning = noteWarning(day, movedStart);
-        if (warning && warning !== acceptedWarning) return { warning };
-      }
-
-      if (isStep(type)) {
-        const isAutoflower = (await readIsAutoflower(tx, batch.phenoId)) ?? false;
-        const warning = orderWarning(
-          type,
-          stepsFor(isAutoflower),
-          others.map((e) => e.type),
-          before.filter((e) => !laterThatDay.includes(e)).map((e) => e.type),
-        );
-        if (warning && warning !== acceptedWarning) return { warning };
-      }
+      const planned = await planDateFix(tx, batch, event, known, timeZone, notes || null);
+      if (planned.error !== undefined) return { error: planned.error };
+      const { warning, movedStart, fixed } = planned;
+      if (warning && warning !== acceptedWarning) return { warning };
 
       await replaceEvents(tx, batchId, movedStart);
-      const fixed: Replacement[] = [{ ...withGuess(event, guess), reason: notes || null }];
-      if (move) fixed.push({ ...move, reason: WENT_WITH_STAGE });
-      await replaceEvents(
-        tx,
-        batchId,
-        fixed.map((e) => ({ ...e, occurredAt })),
-      );
+      await replaceEvents(tx, batchId, fixed);
       return { ok: true, startMovedTo: movedStart.at(0)?.occurredAt };
     });
   } catch (err) {
