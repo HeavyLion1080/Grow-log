@@ -1,8 +1,8 @@
 "use client";
 
 import { startTransition, useActionState, useState } from "react";
-import { zoneName } from "../rooms/zone-names";
 import { moveBatches, type MoveBatchesState } from "./actions";
+import { BatchChecklist, tickedWith } from "./batch-checklist";
 import type { RoomOption } from "./batch-form";
 import { BatchNames } from "./batch-names";
 import { MoveFields } from "./move-form";
@@ -79,32 +79,8 @@ function MoveSeveralForm({ batches, rooms, onClose }: Props & { onClose: () => v
     );
   }
 
-  // In the order of the zone list, so A2 comes before A10.
-  const groups = rooms
-    .flatMap((r) =>
-      r.tables.flatMap((t) =>
-        t.zones.map((z) => ({
-          key: z.id,
-          name: zoneName(r.name, t.name, z.label),
-          inZone: batches.filter((b) => b.zoneId === z.id),
-        })),
-      ),
-    )
-    .concat({ key: "none", name: "No zone yet", inZone: batches.filter((b) => !b.zoneId) })
-    .filter((g) => g.inZone.length > 0);
   // Only batches still on the list, in case one left it while this was open.
   const tickedCount = batches.filter((b) => tickedIds.has(b.id)).length;
-
-  function tick(ids: string[], isTicked: boolean) {
-    setTickedIds((prev) => {
-      const next = new Set(prev);
-      for (const id of ids) {
-        if (isTicked) next.add(id);
-        else next.delete(id);
-      }
-      return next;
-    });
-  }
 
   return (
     <form
@@ -119,36 +95,21 @@ function MoveSeveralForm({ batches, rooms, onClose }: Props & { onClose: () => v
     >
       <p className="font-medium">Move several batches</p>
 
-      {groups.map(({ key, name, inZone }) => {
-        const allTicked = inZone.every((b) => tickedIds.has(b.id));
-        return (
-          <fieldset key={key} className="flex flex-col gap-2">
-            <legend className="mb-1 text-sm font-medium">{name}</legend>
-            <button
-              type="button"
-              aria-label={`${allTicked ? "Untick" : "Tick"} all in ${name}`}
-              onClick={() => tick(inZone.map((b) => b.id), !allTicked)}
-              className="self-start text-sm underline"
-            >
-              {allTicked ? "Untick all" : "Tick all"} ({inZone.length})
-            </button>
-            {inZone.map((b) => (
-              <label key={b.id} className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  name="batchId"
-                  value={b.id}
-                  checked={tickedIds.has(b.id)}
-                  onChange={(e) => tick([b.id], e.target.checked)}
-                />
-                <span>
-                  {b.name} <span className="text-zinc-500">{b.label}</span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-        );
-      })}
+      <BatchChecklist
+        items={batches.map((b) => ({
+          value: b.id,
+          zoneId: b.zoneId,
+          content: (
+            <>
+              {b.name} <span className="text-zinc-500">{b.label}</span>
+            </>
+          ),
+        }))}
+        rooms={rooms}
+        name="batchId"
+        ticked={tickedIds}
+        onTick={(ids, isTicked) => setTickedIds((prev) => tickedWith(prev, ids, isTicked))}
+      />
 
       <MoveFields rooms={rooms} />
 
