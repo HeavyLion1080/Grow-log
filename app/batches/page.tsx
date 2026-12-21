@@ -27,7 +27,7 @@ async function NewBatch() {
   await connection();
   await requirePageAccess();
 
-  const [{ allStrains, allPhenos, options }, roomOptions] = await Promise.all([
+  const [{ allStrains, allPhenos, usedPhenoIds, options }, roomOptions] = await Promise.all([
     loadStrains(),
     getRoomOptions(),
   ]);
@@ -42,8 +42,9 @@ async function NewBatch() {
         name,
         breeder,
         isAutoflower,
-        nextNumber:
-          Math.max(0, ...allPhenos.filter((p) => p.strainId === id).map((p) => p.number)) + 1,
+        phenos: allPhenos
+          .filter((p) => p.strainId === id)
+          .map((p) => ({ number: p.number, isEmpty: !p.isKeeper && !usedPhenoIds.has(p.id) })),
       }))}
       rooms={roomOptions}
     />

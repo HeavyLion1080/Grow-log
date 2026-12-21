@@ -2,13 +2,12 @@
 
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
-import { asc, eq, inArray, max, or, sql } from "drizzle-orm";
+import { asc, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { isOrigin, type Origin } from "@/db/origins";
 import { batches, DEFAULT_USER_ID, events, phenos, rooms, strains, tables, zones } from "@/db/schema";
 import { zoneName } from "../rooms/zone-names";
-import { phenoRange } from "../strains/pheno-range";
 import { batchCount, plantTotal } from "./batch-count";
 import {
   batchStatus,
@@ -50,6 +49,7 @@ import {
   type Transaction,
 } from "./saved-events";
 import { insertBatches } from "./new-batches";
+import { numberList, popAdded, popNumbers } from "./pop-numbers";
 import {
   asksForHarvest,
   beforeFlowerError,
@@ -66,7 +66,13 @@ import { sameZoneWarning, zoneFixPlace } from "./zone-fix";
 
 /** `strainChanged`: the form asked for a flip but the strain is an autoflower now, or the other way. */
 export type CreateBatchState = { error?: string; ok?: boolean; strainChanged?: boolean };
-export type PopSeedsState = { error?: string; added?: string; strainChanged?: boolean };
+export type PopSeedsState = {
+  error?: string;
+  added?: string;
+  strainChanged?: boolean;
+  /** Not saved: the strain's empty phenos changed since the form opened, so it would use others. */
+  phenosChanged?: boolean;
+};
 export type MoveBatchState = {
   error?: string;
   ok?: boolean;
@@ -429,6 +435,9 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
   const count = Number(formData.get("count"));
   const label = String(formData.get("label") ?? "").trim();
   const zoneId = String(formData.get("zoneId") ?? "");
+  const useEmpty = formData.get("useEmpty") === "on";
+  // The numbers the form said it would use, so a pop never lands on others without asking.
+  const shown = String(formData.get("numbers") ?? "");
 
   if (!strainId) return { error: "Pick a strain." };
   if (!label) return { error: "Label is required." };
@@ -447,22 +456,51 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
       const firstSteps = readFirstEvents(formData, "seed", strain.isAutoflower);
       if (firstSteps.error !== undefined) return firstSteps;
 
-      // Carry on after the highest number. Gaps stay empty so old numbers aren't reused.
-      const [{ highest }] = await tx
-        .select({ highest: max(phenos.number) })
+      // Locked in ID order, so a pheno can't become a keeper before its seed is saved (T92).
+      const strainPhenos = await tx
+        .select({ id: phenos.id, number: phenos.number, isKeeper: phenos.isKeeper })
         .from(phenos)
-        .where(eq(phenos.strainId, strainId));
-      const numbers = phenoRange((highest ?? 0) + 1, count);
+        .where(eq(phenos.strainId, strainId))
+        .orderBy(asc(phenos.id))
+        .for("no key update");
+      // A batch from an undone split, or one moved to another pheno, still counts as one.
+      const used = new Set(
+        strainPhenos.length === 0
+          ? []
+          : (
+              await tx
+                .selectDistinct({ phenoId: batches.phenoId })
+                .from(batches)
+                .where(inArray(batches.phenoId, strainPhenos.map((p) => p.id)))
+            ).map((b) => b.phenoId),
+      );
+      const numbers = popNumbers(
+        strainPhenos.map((p) => ({ number: p.number, isEmpty: !p.isKeeper && !used.has(p.id) })),
+        count,
+        useEmpty,
+      );
       if (typeof numbers === "string") return { error: numbers };
+      const all = [...numbers.reused, ...numbers.made];
+      if (all.join(",") !== shown) {
+        return {
+          error: `This strain's phenos changed since the form opened, so it would use ${numbers.reused.length > 0 ? "" : "new "}${all.length === 1 ? "pheno" : "phenos"} ${numberList(all)} now. Nothing was saved. Check and save again.`,
+          phenosChanged: true,
+        };
+      }
 
-      const seeds = numbers.map((number) => ({
+      const idOf = new Map(strainPhenos.map((p) => [p.number, p.id]));
+      const seeds = all.map((number) => ({
         number,
-        phenoId: crypto.randomUUID(),
+        phenoId: idOf.get(number) ?? crypto.randomUUID(),
+        isNew: !idOf.has(number),
         batchId: crypto.randomUUID(),
       }));
-      await tx
-        .insert(phenos)
-        .values(seeds.map((s) => ({ id: s.phenoId, strainId, number: s.number })));
+      const newPhenos = seeds.filter((s) => s.isNew);
+      if (newPhenos.length > 0) {
+        await tx
+          .insert(phenos)
+          .values(newPhenos.map((s) => ({ id: s.phenoId, strainId, number: s.number })));
+      }
       // Links the batches, so their sown date can be fixed in one go.
       const seedPopId = crypto.randomUUID();
       await insertBatches(
@@ -478,11 +516,7 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
         firstSteps.events,
       );
 
-      const first = numbers[0];
-      const last = numbers[numbers.length - 1];
-      return {
-        added: first === last ? `Added pheno #${first}.` : `Added phenos #${first} to #${last}.`,
-      };
+      return { added: popAdded(numbers) };
     });
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
@@ -490,8 +524,8 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
     return { error: "Couldn't save the seeds. Nothing was added. Please try again." };
   }
 
-  // After a strain change, so the form asks for the right date.
-  if (result.added || result.strainChanged) refresh();
+  // After a strain change, so the form asks for the right date, or shows the right numbers.
+  if (result.added || result.strainChanged || result.phenosChanged) refresh();
   return result;
 }
 
