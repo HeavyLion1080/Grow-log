@@ -69,6 +69,7 @@ export async function loadBatches() {
         phenoNumber: phenos.number,
         strainId: phenos.strainId,
         strainName: strains.name,
+        breeder: strains.breeder,
         isAutoflower: strains.isAutoflower,
       })
       .from(batches)

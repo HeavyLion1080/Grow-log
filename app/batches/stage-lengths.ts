@@ -1,4 +1,5 @@
 import { isStart, type Stage } from "./batch-status";
+import type { BatchAge } from "./batch-view";
 import {
   dayNumber,
   daysBetween,
@@ -80,6 +81,20 @@ export function stageLengths(events: NotedEvent[], clock: Clock): StageLength[] 
 }
 
 /**
+ * The event that started a batch, and the one its total days stop at: its harvest, or a split or
+ * archive if that came first. No end while it's growing.
+ */
+function lifeOf(events: NotedEvent[]): { start: NotedEvent; end?: DayEvent } | undefined {
+  const start = events.find((e) => isStart(e.type));
+  if (!start) return undefined;
+  // The last one, in case it was harvested by mistake and went back to growing.
+  const growing = stagePeriods(events).findLast(
+    ({ stage }) => hasDayCount(stage) && stage !== "Drying",
+  );
+  return { start, end: growing?.end ?? events.find((e) => e.type === "split") };
+}
+
+/**
  * Days since the batch was sown or cloned. Stops on the day it was harvested, or split or archived
  * if that came first. Until then it's today's day number, and the day it started is day 1.
  */
@@ -87,14 +102,24 @@ export function totalDays(
   events: NotedEvent[],
   clock: Clock,
 ): (Days & { start: NotedEvent; endedAt?: Date }) | undefined {
-  const start = events.find((e) => isStart(e.type));
-  if (!start) return undefined;
-  // The last one, in case it was harvested by mistake and went back to growing.
-  const growing = stagePeriods(events).findLast(
-    ({ stage }) => hasDayCount(stage) && stage !== "Drying",
-  );
-  const end = growing?.end ?? events.find((e) => e.type === "split");
+  const life = lifeOf(events);
+  if (!life) return undefined;
+  const { start, end } = life;
   return { start, endedAt: end?.occurredAt, ...daysFrom(start, end, clock) };
+}
+
+/** What the Batches page needs to work out the same days on the device (`ageDays` in batch-view.ts). */
+export function ageOf(events: NotedEvent[]): BatchAge | undefined {
+  const life = lifeOf(events);
+  if (!life) return undefined;
+  const { start, end } = life;
+  return {
+    type: start.type,
+    startedAt: isUnknownStart(start) ? undefined : start.occurredAt,
+    endedAt: end?.occurredAt,
+    endType: end?.type,
+    isEstimated: Boolean(start.isEstimated || end?.isEstimated),
+  };
 }
 
 export type Rooting = Days & { status: "rooted" | "not yet" | "not rooted" | "not logged" };

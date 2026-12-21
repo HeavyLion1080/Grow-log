@@ -34,7 +34,7 @@ export function stageGroups<T extends GroupBatch & { plantCount: number }>(
     return [
       {
         name,
-        batches: inGroup.sort((a, b) => mothersLast(name, a, b) || longestFirst(a, b)),
+        batches: inGroup.sort(byDaysInStage),
         plantCount: inGroup.reduce((sum, b) => sum + b.plantCount, 0),
       },
     ];
@@ -43,15 +43,21 @@ export function stageGroups<T extends GroupBatch & { plantCount: number }>(
 }
 
 /**
- * Mothers stay in clone or veg for good, so there they go below the batches that move on.
- * One that was flowered out is sorted by its day like any other.
+ * Most days in the stage first, unknown start dates after those. Mothers stay in clone or veg for
+ * good, so there they go below the batches that move on. One that was flowered out is sorted by its
+ * day like any other. The Batches page sorts with this too, so both pages have the same order.
  */
-function mothersLast(name: GroupName, a: GroupBatch, b: GroupBatch): number {
-  if (name !== "Clone" && name !== "Veg") return 0;
-  return Number(a.isMother) - Number(b.isMother);
+export function byDaysInStage(a: StageDays, b: StageDays): number {
+  return Number(isKeptMother(a)) - Number(isKeptMother(b)) || longestFirst(a, b);
 }
 
-function longestFirst({ stageStartedAt: a }: GroupBatch, { stageStartedAt: b }: GroupBatch): number {
+type StageDays = Pick<GroupBatch, "stage" | "stageStartedAt" | "isMother">;
+
+function isKeptMother({ stage, isMother }: StageDays): boolean {
+  return isMother && (stage === "Clone" || stage === "Veg");
+}
+
+function longestFirst({ stageStartedAt: a }: StageDays, { stageStartedAt: b }: StageDays): number {
   if (!a || !b) return Number(!a) - Number(!b);
   return a.getTime() - b.getTime();
 }

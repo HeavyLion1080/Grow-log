@@ -17,14 +17,18 @@ export function HomeLink() {
   );
 }
 
-/** Home and a link back to another page, far enough apart for a thumb. */
-export function HomeAndBack({ href, children }: { href: string; children: ReactNode }) {
+/** Home and a link back to another page (or `back`, a link of its own), far enough apart for a thumb. */
+export function HomeAndBack(props: { href: string; children: ReactNode } | { back: ReactNode }) {
   return (
     <nav aria-label="Page links" className="flex flex-wrap gap-x-6">
       <HomeLink />
-      <Link href={href} className={navLinkClass}>
-        {children}
-      </Link>
+      {"back" in props ? (
+        props.back
+      ) : (
+        <Link href={props.href} className={navLinkClass}>
+          {props.children}
+        </Link>
+      )}
     </nav>
   );
 }

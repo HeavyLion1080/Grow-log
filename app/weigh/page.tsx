@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { loadBatches } from "../batches/batch-data";
 import { isCurrent } from "../batches/batch-status";
+import { ForgetListView } from "../batches/list-link";
 import { isWeightType } from "../batches/weights";
 import { databaseBadge } from "../database-badge";
 import { WeighScreen } from "./weigh-screen";
@@ -65,6 +66,7 @@ async function Weigh() {
 export default function WeighPage() {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-6 p-6">
+      <ForgetListView />
       <HomeLink />
       <h1 className="text-2xl font-semibold">Weigh</h1>
       <Suspense fallback={<p className="text-zinc-500">Loading batches…</p>}>
