@@ -56,7 +56,7 @@ try {
   const skipped = skippedMigrations(journal, before);
   if (skipped.length > 0) {
     throw new Error(
-      `${skipped.join(", ")} would be skipped: live already has a newer migration. Make it again with npx drizzle-kit generate, so it's the newest. Nothing was migrated.`,
+      `${skipped.join(", ")} would be skipped: live already has a newer migration. Nothing was migrated. If it isn't merged into main yet, delete it and make it again with npx drizzle-kit generate, so it's the newest. If it is, give it a "when" in drizzle/meta/_journal.json later than every applied one.`,
     );
   }
   await migrate(drizzle({ client: pool }), { migrationsFolder: "./drizzle" });
