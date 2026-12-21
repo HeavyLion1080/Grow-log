@@ -102,7 +102,7 @@ Run lint, tests and build before every commit.
 Rooms, tables, zones, strains, phenos, batches, move events, day counter. Nothing else until these work.
 
 ## Later (do not build yet)
-PPFD readings, plant height, 1–10 ratings (vigor, leafiness, training response), follow-up prompts after training/defoliation events, photos and video attached to events or entities, weekly photo reminders, trichome logs at harvest, AC Infinity import, logins and multiple users, offline mode, push notifications.
+PPFD readings, plant height, 1–10 ratings (vigor, leafiness, training response), follow-up prompts after training/defoliation events, photos and video attached to events or entities, weekly photo reminders, trichome logs at harvest, AC Infinity import, automation (sensors, alerts and equipment control, planned in `docs/AUTOMATION.md`), logins and multiple users, offline mode, push notifications.
 
 ## Access
 - The app is locked with one shared password, `SITE_PASSWORD` (T74), until logins (T34). The unlock page (`app/unlock`) checks it and keeps the device unlocked with a cookie that holds a signature made with the password, never the password itself (`app/access/access.ts`).
