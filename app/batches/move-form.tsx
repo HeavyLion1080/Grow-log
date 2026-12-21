@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useState } from "react";
 import { moveBatch, type MoveBatchState } from "./actions";
 import type { RoomOption } from "./batch-form";
+import { addHarvestAnswer, HarvestAnswers, HarvestQuestionText } from "./harvest-question";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { MovedStartNote } from "./moved-start-note";
 import { TestDatabaseNote } from "./test-database";
@@ -51,6 +52,10 @@ function MoveForm({
     initialState,
   );
 
+  // Anything changed in the form since the question was asked takes it away. Saving asks again.
+  const [changedAfter, setChangedAfter] = useState<MoveBatchState>();
+  const question = changedAfter === state ? undefined : state.askHarvest;
+
   if (state.ok && (state.hasLaterMove || state.startMovedTo)) {
     return (
       <div className="mt-3 flex w-full flex-col gap-2 text-sm">
@@ -75,23 +80,31 @@ function MoveForm({
         const formData = new FormData(e.currentTarget);
         formData.set("batchId", batchId);
         formData.set("timeZone", deviceTimeZone());
+        addHarvestAnswer(formData, (e.nativeEvent as SubmitEvent).submitter, question);
         startTransition(() => save(formData));
       }}
+      onChange={() => setChangedAfter(state)}
       className="mt-3 flex w-full flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
     >
       <MoveFields rooms={rooms} />
 
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
 
+      {question && <HarvestQuestionText question={question} />}
+
       <TestDatabaseNote />
-      <div className="flex gap-2">
-        <button
-          type="submit"
-          disabled={pending}
-          className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-        >
-          {pending ? "Moving…" : "Move batch"}
-        </button>
+      <div className="flex flex-wrap gap-2">
+        {question ? (
+          <HarvestAnswers isMany={false} disabled={pending} />
+        ) : (
+          <button
+            type="submit"
+            disabled={pending}
+            className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          >
+            {pending ? "Moving…" : "Move batch"}
+          </button>
+        )}
         <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
           Cancel
         </button>
