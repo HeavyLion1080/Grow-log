@@ -85,6 +85,8 @@ export type MoveBatchState = {
 };
 export type MoveBatchesState = {
   error?: string;
+  /** Not saved: a ticked batch was archived since the page loaded, so the list loads again. */
+  isStale?: boolean;
   /** Not saved: some are still in flower and going into a drying room (T79). */
   askHarvest?: HarvestQuestion;
   /** Not moved, because their guessed start is later than the move. */
@@ -733,7 +735,15 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
       for (const batchId of batchIds) {
         const move = await prepareMove(tx, batchId, fields);
         if (move.error !== undefined) {
-          return { error: `Nothing was moved. ${await batchName(tx, batchId)}: ${move.error}` };
+          const name = await batchName(tx, batchId);
+          // An archived batch drops off the list once it loads again, so the grower can tick again.
+          if (move.error === ARCHIVED_ERROR) {
+            return {
+              error: `Nothing was moved. ${name} was archived since this page loaded, so it's off the list now. Check the ticks and save again.`,
+              isStale: true,
+            };
+          }
+          return { error: `Nothing was moved. ${name}: ${move.error}` };
         }
         if (move.needsStartFix) {
           needStartFix.push({ id: batchId, name: await batchName(tx, batchId) });
@@ -772,7 +782,7 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
     return { error: "Couldn't save the moves. Nothing was moved. Please try again." };
   }
 
-  if (result.saved) refresh();
+  if (result.saved || result.isStale) refresh();
   return result;
 }
 
