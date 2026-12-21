@@ -18,6 +18,8 @@ import {
   type BatchView,
   type Shown,
   type ViewBatch,
+  leavesOutOthers,
+  matchesPheno,
 } from "./batch-view";
 import { stageGroups } from "./stage-groups";
 
@@ -428,5 +430,32 @@ describe("age", () => {
 
   it("says so if the start is unknown", () => {
     expect(ageText({ ...age, startedAt: undefined }, clock)).toBe("Unknown when it was cloned");
+  });
+});
+
+describe("mothers and keepers (T98)", () => {
+  const batches = [
+    batch("mother", { stage: "Veg", isMother: true }),
+    batch("veg", { stage: "Veg" }),
+    batch("keeper", { ...gelato, isKeeper: true }),
+  ];
+
+  it("shows the veg room without its mothers, or only them", () => {
+    expect(ids(batches, view({ stage: "Veg", mothers: "none" }))).toEqual(["veg"]);
+    expect(ids(batches, view({ mothers: "only" }))).toEqual(["mother"]);
+  });
+
+  it("shows only the keepers' batches", () => {
+    expect(ids(batches, view({ keepers: true }))).toEqual(["keeper"]);
+    expect(matchesPheno({ ...gelato, label: "x", phenoNumber: 1, isKeeper: true }, view({ keepers: true }))).toBe(true);
+    expect(matchesPheno({ ...gelato, label: "x", phenoNumber: 1 }, view({ keepers: true }))).toBe(false);
+  });
+
+  it("keeps both in the link, and counts them as filters", () => {
+    expect(viewQuery(read("mothers=none&keepers=1"))).toBe("?mothers=none&keepers=1");
+    expect(viewQuery(read("mothers=maybe&keepers=yes"))).toBe("");
+    expect(hasFilter(view({ keepers: true }))).toBe(true);
+    expect(leavesOutOthers(view({ mothers: "only" }))).toBe(true);
+    expect(leavesOutOthers(view({ keepers: true }))).toBe(false);
   });
 });

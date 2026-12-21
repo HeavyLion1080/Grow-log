@@ -67,6 +67,7 @@ export async function loadBatches() {
         splitEventId: batches.splitEventId,
         seedPopId: batches.seedPopId,
         phenoNumber: phenos.number,
+        isKeeper: phenos.isKeeper,
         strainId: phenos.strainId,
         strainName: strains.name,
         breeder: strains.breeder,

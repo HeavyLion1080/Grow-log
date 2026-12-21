@@ -12,6 +12,9 @@ import {
   filterNames,
   GROUPS,
   hasFilter,
+  leavesOutOthers,
+  MOTHER_FILTERS,
+  type MotherFilter,
   matchesPheno,
   MAX_SEARCH,
   readView,
@@ -207,6 +210,20 @@ export function BatchViewList({ batches, split, archived, rooms }: Props) {
             />
           )}
           <Pick
+            label="Mothers"
+            all="With mothers"
+            value={view.mothers}
+            choices={Object.entries(MOTHER_FILTERS).map(([value, label]) => ({ value, label }))}
+            onPick={(mothers) => pick({ mothers: mothers as MotherFilter | undefined })}
+          />
+          <Pick
+            label="Keepers"
+            all="All phenos"
+            value={view.keepers ? "only" : undefined}
+            choices={[{ value: "only", label: "Only keepers" }]}
+            onPick={(keepers) => pick({ keepers: keepers === "only" || undefined })}
+          />
+          <Pick
             label="Group by"
             all="No groups"
             value={view.group}
@@ -375,7 +392,7 @@ function OtherBatches({
   view: BatchView;
 }) {
   const matching = new Set(
-    view.stage || view.room ? [] : batches.filter((b) => matchesPheno(b, view)).map((b) => b.id),
+    leavesOutOthers(view) ? [] : batches.filter((b) => matchesPheno(b, view)).map((b) => b.id),
   );
   if (batches.length === 0) return null;
   return (

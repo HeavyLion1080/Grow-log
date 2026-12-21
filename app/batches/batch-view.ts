@@ -55,9 +55,16 @@ export type BatchView = {
   table?: string;
   /** Only with its table. */
   zone?: string;
+  /** Mothers only, or every batch but mothers (T98). Current batches only. */
+  mothers?: MotherFilter;
+  /** Only the batches of phenos marked as keepers (T98). */
+  keepers?: boolean;
   group?: GroupBy;
   sort: SortBy;
 };
+
+export const MOTHER_FILTERS = { only: "Only mothers", none: "No mothers" } as const;
+export type MotherFilter = keyof typeof MOTHER_FILTERS;
 
 /** What the archived and split lists are searched and filtered by too. */
 export type PhenoRef = {
@@ -67,6 +74,8 @@ export type PhenoRef = {
   breeder: string;
   phenoId: string;
   phenoNumber: number;
+  /** The pheno is marked as a keeper. */
+  isKeeper?: boolean;
 };
 
 /** When a batch was sown or cloned, and what its days count up to. */
@@ -81,7 +90,7 @@ export type BatchAge = {
 };
 
 /** What a current batch is searched and filtered by. */
-export type FilterBatch = PhenoRef & { id: string; stage?: Stage; zoneId?: string };
+export type FilterBatch = PhenoRef & { id: string; stage?: Stage; zoneId?: string; isMother: boolean };
 
 export type ViewBatch = FilterBatch & {
   stageStartedAt?: Date;
@@ -128,6 +137,7 @@ export function readView(
   const zone = table?.zones.find((z) => z.id === params.get("zone"));
   const group = params.get("group") ?? "";
   const sort = params.get("sort") ?? "";
+  const mothers = params.get("mothers") ?? "";
   return {
     search: params.get("search")?.trim().slice(0, MAX_SEARCH) || undefined,
     strain,
@@ -136,6 +146,8 @@ export function readView(
     room: room?.id,
     table: table?.id,
     zone: zone?.id,
+    mothers: Object.hasOwn(MOTHER_FILTERS, mothers) ? (mothers as MotherFilter) : undefined,
+    keepers: params.get("keepers") === "1" || undefined,
     group: Object.hasOwn(GROUPS, group) ? (group as GroupBy) : undefined,
     sort: Object.hasOwn(SORTS, sort) ? (sort as SortBy) : "newest",
   };
@@ -144,10 +156,11 @@ export function readView(
 /** The view as the page's link has it, e.g. "?stage=Flower&sort=days". Empty for the plain list. */
 export function viewQuery(view: BatchView): string {
   const params = new URLSearchParams();
-  for (const key of ["search", "strain", "pheno", "stage", "room", "table", "zone", "group"] as const) {
+  for (const key of ["search", "strain", "pheno", "stage", "room", "table", "zone", "mothers", "group"] as const) {
     const value = view[key];
     if (value) params.set(key, value);
   }
+  if (view.keepers) params.set("keepers", "1");
   if (view.sort !== "newest") params.set("sort", view.sort);
   return params.size > 0 ? `?${params}` : "";
 }
@@ -168,7 +181,17 @@ export function withoutFilters({ group, sort }: BatchView): BatchView {
 
 /** True if any batch can be left out by the view. */
 export function hasFilter(view: BatchView): boolean {
-  return Boolean(view.search || view.strain || view.stage || view.room);
+  return Boolean(
+    view.search || view.strain || view.stage || view.room || view.mothers || view.keepers,
+  );
+}
+
+/**
+ * True if the archived and split batches are left out: a stage, room or mother filter is about
+ * what's growing now.
+ */
+export function leavesOutOthers(view: BatchView): boolean {
+  return Boolean(view.stage || view.room || view.mothers);
 }
 
 /** Text as it's searched: no capitals, accents or apostrophes, since a phone types a curly one. */
@@ -210,11 +233,12 @@ export function findChoices(choices: Choice[], typed: string): Choice[] {
 }
 
 /** True if the batch matches the search, and is the picked strain and pheno. */
-export function matchesPheno(b: PhenoRef, { search, strain, pheno }: BatchView): boolean {
+export function matchesPheno(b: PhenoRef, { search, strain, pheno, keepers }: BatchView): boolean {
   return (
     matchesSearch(b, search) &&
     (!strain || b.strainId === strain) &&
-    (!pheno || b.phenoId === pheno)
+    (!pheno || b.phenoId === pheno) &&
+    (!keepers || b.isKeeper === true)
   );
 }
 
@@ -233,7 +257,8 @@ function matchesView(b: FilterBatch, view: BatchView, places: Map<string, Place>
   return (
     matchesPheno(b, view) &&
     matchesPlace(b, view, places) &&
-    (!view.stage || b.stage === view.stage)
+    (!view.stage || b.stage === view.stage) &&
+    (!view.mothers || b.isMother === (view.mothers === "only"))
   );
 }
 
@@ -542,5 +567,7 @@ export function filterNames(view: BatchView, choices: FilterChoices): string[] {
     label(choices.rooms, view.room),
     label(choices.tables, view.table),
     label(choices.zones, view.zone),
+    view.mothers && MOTHER_FILTERS[view.mothers],
+    view.keepers && "Keepers",
   ].filter((name): name is string => Boolean(name));
 }
