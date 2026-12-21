@@ -4,6 +4,7 @@ import Link from "next/link";
 import { startTransition, useActionState, useState } from "react";
 import { harvestBatches, type HarvestBatchesState } from "./actions";
 import { BatchChecklist, BatchRow, MotherNote, tickedWith, type RowBatch } from "./batch-checklist";
+import { batchAndPlantCount, batchCount, plantTotal } from "./batch-count";
 import type { RoomOption } from "./batch-form";
 import type { FilterBatch, PhenoRef } from "./batch-view";
 import { harvestCheck, strainsOf } from "./harvest";
@@ -13,7 +14,7 @@ import { deviceTimeZone, useToday } from "./use-today";
 
 type Props = {
   /** Every current batch. Only those in flower that match the page's search and filters are listed. */
-  batches: (FilterBatch & RowBatch & { plantCount: number })[];
+  batches: (FilterBatch & RowBatch)[];
   /** The archived and split batches, for useListFilter. */
   others: PhenoRef[];
   rooms: RoomOption[];
@@ -23,7 +24,6 @@ type Props = {
 type FormState = HarvestBatchesState & { roomId?: string; roomName?: string; hiddenCount?: number };
 
 const NO_ZONE = "none";
-const count = (n: number) => `${n} ${n === 1 ? "batch" : "batches"}`;
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
@@ -81,6 +81,7 @@ function HarvestSeveralForm({ batches, others, rooms, onClose }: Props & { onClo
   // Only those that could still be harvested here, not ones another phone harvested or moved.
   const hiddenCount =
     inRoom(roomId, "harvest", batches).filter((b) => tickedIds.has(b.id)).length - ticked.size;
+  const plantCount = plantTotal(listed.filter((b) => ticked.has(b.id)));
   const motherCount = listed.filter((b) => b.isMother && ticked.has(b.id)).length;
   const strains = strainsOf(listed);
   const tick = (ids: string[], isTicked: boolean) =>
@@ -162,7 +163,7 @@ function HarvestSeveralForm({ batches, others, rooms, onClose }: Props & { onClo
             {listed.length > 0 &&
               isFiltered &&
               " Any that show up when you change the search or filters start unticked."}
-            {emptyCount > 0 && ` ${count(emptyCount)} with no plants left ${emptyCount === 1 ? "isn't" : "aren't"} listed.`}
+            {emptyCount > 0 && ` ${batchCount(emptyCount)} with no plants left ${emptyCount === 1 ? "isn't" : "aren't"} listed.`}
           </p>
 
           {strains.length > 1 && (
@@ -240,7 +241,7 @@ function HarvestSeveralForm({ batches, others, rooms, onClose }: Props & { onClo
           {pending
             ? "Harvesting…"
             : ticked.size > 0
-              ? `Harvest ${count(ticked.size)}`
+              ? `Harvest ${batchAndPlantCount(ticked.size, plantCount)}`
               : isRoomPicked
                 ? "Tick some batches"
                 : "Pick a room"}
@@ -254,7 +255,7 @@ function HarvestSeveralForm({ batches, others, rooms, onClose }: Props & { onClo
 }
 
 function Saved({
-  saved: { harvested, alreadyHarvested, noPlants },
+  saved: { harvested, plants, alreadyHarvested, noPlants },
   roomName,
   hiddenCount,
   onClose,
@@ -268,10 +269,10 @@ function Saved({
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
       <p role="status" className="text-green-700">
-        Harvested {count(harvested)}.
+        Harvested {batchAndPlantCount(harvested, plants)}.
         {alreadyHarvested > 0 &&
-          ` ${alreadyHarvested} ${alreadyHarvested === 1 ? "was" : "were"} already harvested, so nothing was added to ${alreadyHarvested === 1 ? "it" : "them"}.`}
-        {noPlants > 0 && ` ${noPlants} had no plants left, so ${noPlants === 1 ? "it wasn't" : "they weren't"} harvested.`}
+          ` ${batchCount(alreadyHarvested)} ${alreadyHarvested === 1 ? "was" : "were"} already harvested, so nothing was added to ${alreadyHarvested === 1 ? "it" : "them"}.`}
+        {noPlants > 0 && ` ${batchCount(noPlants)} had no plants left, so ${noPlants === 1 ? "it wasn't" : "they weren't"} harvested.`}
       </p>
       <HiddenTicks count={hiddenCount} verb="harvested" isSaved />
       <p>

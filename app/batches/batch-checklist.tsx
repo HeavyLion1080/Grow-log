@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { zoneName } from "../rooms/zone-names";
+import { plantCountLabel } from "./batch-count";
 import type { RoomOption } from "./batch-form";
 import type { Stage } from "./batch-status";
 import { StageDay } from "./stage-day";
@@ -81,9 +82,11 @@ export type RowBatch = {
   stageStartedAt?: Date;
   isStageStartEstimated: boolean;
   isMother: boolean;
+  /** The plants left now. */
+  plantCount: number;
 };
 
-/** A row's content: name and label, then stage, day and Mother tag, so a mother isn't ticked unseen. */
+/** A row's content: name and label, then stage, day, plants and Mother tag, so a mother isn't ticked unseen. */
 export function BatchRow({ batch: b }: { batch: RowBatch }) {
   return (
     <>
@@ -94,6 +97,7 @@ export function BatchRow({ batch: b }: { batch: RowBatch }) {
           startedAt={b.stageStartedAt}
           isEstimated={b.isStageStartEstimated}
         />
+        <span>{plantCountLabel(b.plantCount)}</span>
         {b.isMother && <span className={tagClass}>Mother</span>}
       </span>
     </>
@@ -105,7 +109,7 @@ export function MotherNote({ count }: { count: number }) {
   if (count === 0) return null;
   return (
     <p className="text-sm text-amber-700 dark:text-amber-500">
-      {count === 1 ? "1 of them is a mother." : `${count} of them are mothers.`}
+      {count === 1 ? "1 ticked batch is a mother." : `${count} ticked batches are mothers.`}
     </p>
   );
 }

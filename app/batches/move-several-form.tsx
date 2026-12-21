@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useState } from "react";
 import { moveBatches, type MoveBatchesState } from "./actions";
 import { BatchChecklist, BatchRow, MotherNote, tickedWith, type RowBatch } from "./batch-checklist";
+import { batchAndPlantCount, batchCount, plantTotal } from "./batch-count";
 import type { RoomOption } from "./batch-form";
 import { BatchNames } from "./batch-names";
 import type { FilterBatch, PhenoRef } from "./batch-view";
@@ -22,8 +23,6 @@ type Props = {
   others: PhenoRef[];
   rooms: RoomOption[];
 };
-
-const count = (n: number) => `${n} ${n === 1 ? "batch" : "batches"}`;
 
 /** A Move several button that opens a checklist of batches. Closing it clears it. */
 export function MoveSeveral(props: Props) {
@@ -76,20 +75,20 @@ function MoveSeveralForm({ batches, others, rooms, onClose }: Props & { onClose:
   );
 
   if (state.saved) {
-    const { moved, skipped, withLaterMove, withMovedStart, startMovedTo } = state.saved;
+    const { moved, plants, skipped, withLaterMove, withMovedStart, startMovedTo } = state.saved;
     return (
       <div className="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
         <p className="text-green-700">
-          Moved {count(moved)}.
-          {skipped > 0 && ` ${skipped} ${skipped === 1 ? "was" : "were"} already there.`}
+          Moved {batchAndPlantCount(moved, plants)}.
+          {skipped > 0 && ` ${batchCount(skipped)} ${skipped === 1 ? "was" : "were"} already there.`}
           {withLaterMove > 0 &&
-            ` The current zone didn't change for ${withLaterMove} of them because of a later move.`}
+            ` The current zone didn't change for ${batchCount(withLaterMove)} because of a later move.`}
         </p>
         <HiddenTicks count={state.hiddenCount ?? 0} verb="moved" isSaved />
         <StartFixNote batches={state.needStartFix} />
         {startMovedTo && (
           <p className="text-amber-700 dark:text-amber-500">
-            The start date was only a guess for {withMovedStart} of them, so it moved back to{" "}
+            The start date was only a guess for {batchCount(withMovedStart)}, so it moved back to{" "}
             {formatDay(startMovedTo)} to fit. It&apos;s still tagged as estimated.
           </p>
         )}
@@ -168,7 +167,11 @@ function MoveSeveralForm({ batches, others, rooms, onClose }: Props & { onClose:
           disabled={pending || tickedCount === 0}
           className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
         >
-          {pending ? "Moving…" : tickedCount === 0 ? "Tick some batches" : `Move ${count(tickedCount)}`}
+          {pending
+            ? "Moving…"
+            : tickedCount === 0
+              ? "Tick some batches"
+              : `Move ${batchAndPlantCount(tickedCount, plantTotal(ticked))}`}
         </button>
         <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
           Cancel
