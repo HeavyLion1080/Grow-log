@@ -9,6 +9,7 @@ import { isOrigin, type Origin } from "@/db/origins";
 import { batches, DEFAULT_USER_ID, events, phenos, rooms, strains, tables, zones } from "@/db/schema";
 import { zoneName } from "../rooms/zone-names";
 import { phenoRange } from "../strains/pheno-range";
+import { batchCount, plantTotal } from "./batch-count";
 import {
   batchStatus,
   canBeSplit,
@@ -75,6 +76,8 @@ export type MoveBatchesState = {
   /** Set once saved. */
   saved?: {
     moved: number;
+    /** The plants left now in the moved batches, like on the page, also for a backdated move. */
+    plants: number;
     /** Already in that zone on that date, so nothing was saved for them. */
     skipped: number;
     /** Moved, but backdated to before another move, so their current zone didn't change. */
@@ -90,6 +93,8 @@ export type HarvestBatchesState = {
   /** Set once saved. */
   saved?: {
     harvested: number;
+    /** The plants left now in the harvested batches. */
+    plants: number;
     /** Harvested already, maybe on another phone, so nothing was saved for them. */
     alreadyHarvested: number;
     /** They had lost every plant, so nothing was saved for them. */
@@ -492,7 +497,7 @@ async function prepareMove(tx: Transaction, batchId: string, fields: MoveFields)
   const { zoneId, day, timeZone, pickedAt, notes } = fields;
   const placed = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what: "move" });
   if (placed.error !== undefined) return { error: placed.error };
-  const { startingPlantCount, occurredAt, movedStart, before, after } = placed;
+  const { startingPlantCount, logged, occurredAt, movedStart, before, after } = placed;
   const isInZone = batchStatus(startingPlantCount, before).zoneId === zoneId;
 
   return {
@@ -502,6 +507,8 @@ async function prepareMove(tx: Transaction, batchId: string, fields: MoveFields)
     // start date that's wrong.
     needsStartFix: isInZone && movedStart.length > 0,
     hasLaterMove: after.some((e) => e.type === "moved"),
+    // From every event, not just those before the move, so a later loss counts.
+    plantCount: batchStatus(startingPlantCount, logged).plantCount,
     event: {
       id: crypto.randomUUID(),
       type: "moved" as const,
@@ -597,7 +604,7 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
       needStartFix.sort(byName);
       if (moves.length === 0 && needStartFix.length > 0) {
         const others =
-          skipped > 0 ? ` ${skipped} ${skipped === 1 ? "was" : "were"} already there.` : "";
+          skipped > 0 ? ` ${batchCount(skipped)} ${skipped === 1 ? "was" : "were"} already there.` : "";
         return { error: `Nothing was moved.${others}`, needStartFix };
       }
       if (moves.length === 0) {
@@ -612,6 +619,7 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
         needStartFix,
         saved: {
           moved: moves.length,
+          plants: plantTotal(moves),
           skipped,
           withLaterMove: moves.filter((m) => m.hasLaterMove).length,
           withMovedStart: moves.filter((m) => m.movedStart.length > 0).length,
@@ -661,7 +669,7 @@ export async function harvestBatches(formData: FormData): Promise<HarvestBatches
       const refuse = async (batchId: string, reason: string) => ({
         error: `Nothing was harvested. ${await batchName(tx, batchId)}: ${reason}`,
       });
-      const harvests: { batchId: string; occurredAt: Date }[] = [];
+      const harvests: { batchId: string; occurredAt: Date; plantCount: number }[] = [];
       let alreadyHarvested = 0;
       let noPlants = 0;
 
@@ -671,7 +679,8 @@ export async function harvestBatches(formData: FormData): Promise<HarvestBatches
           isStale = true;
           return refuse(batchId, batch.error);
         }
-        const check = harvestCheck(batchStatus(batch.startingPlantCount, batch.logged));
+        const status = batchStatus(batch.startingPlantCount, batch.logged);
+        const check = harvestCheck(status);
         if (check !== "harvest") isStale = true;
         if (check === "not in flower") {
           return refuse(batchId, "it's not in flower any more. The list is up to date again, so check the ticks before you save.");
@@ -701,7 +710,11 @@ export async function harvestBatches(formData: FormData): Promise<HarvestBatches
             beforeFlowerError(formatDay(dayIn(timeZone, flower.occurredAt)), flower.isEstimated),
           );
         }
-        harvests.push({ batchId, occurredAt: placed.occurredAt });
+        harvests.push({
+          batchId,
+          occurredAt: placed.occurredAt,
+          plantCount: status.plantCount,
+        });
       }
 
       if (harvests.length === 0) {
@@ -724,7 +737,14 @@ export async function harvestBatches(formData: FormData): Promise<HarvestBatches
           createdAt: sql`clock_timestamp()`,
         })),
       );
-      return { saved: { harvested: harvests.length, alreadyHarvested, noPlants } };
+      return {
+        saved: {
+          harvested: harvests.length,
+          plants: plantTotal(harvests),
+          alreadyHarvested,
+          noPlants,
+        },
+      };
     });
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
