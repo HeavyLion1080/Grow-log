@@ -20,7 +20,10 @@ export function isSharedStep(type: unknown): type is SharedStep {
   return SHARED_STEPS.some((step) => step === type);
 }
 
-/** One stage event on one batch, for the "other batches" list. A batch's own are in grow order. */
+/**
+ * One stage event on one batch, for the "other batches" list. A batch's own are in the order they
+ * happened (occurredAt, then createdAt), which hasLaterStage relies on: never re-sort them by stage.
+ */
 export type StageEventOption = {
   eventId: string;
   batchId: string;

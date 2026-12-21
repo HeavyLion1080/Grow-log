@@ -160,7 +160,9 @@ function VoidForm({
   const isAlso = alsoListed.length > 0 && alsoFor === alsoKey;
   const alsoTicked = isAlso ? alsoListed.filter((e) => !untickedIds.has(e.eventId)) : [];
   const archivedCount = (sameDay ?? toUndo)?.archived ?? 0;
-  const weighedTicked = toUndo ? alsoTicked.filter((e) => e.weightGrams !== null).length : 0;
+  const weighedTicked = toUndo
+    ? alsoTicked.filter((e) => e.weightGrams !== null).length + (picked?.weightGrams != null ? 1 : 0)
+    : 0;
   const isMulti = alsoTicked.length > 0;
   // Batches listed but left out on the last save, for the message after it.
   const [leftOut, setLeftOut] = useState(0);
@@ -289,6 +291,9 @@ function VoidForm({
           ? ` ${weighedTicked === 1 ? "1 ticked batch has a weight, which" : `${weighedTicked} ticked batches have a weight, which`} no longer counts either.`
           : "";
       return `The events stay saved but no longer count, and each batch goes back to how it was before.${weights} Moves stay as they are. This can't be undone, but you can log the event again. If it doesn't work for one batch, none change.`;
+    }
+    if (fix === "void" && picked?.weightGrams != null) {
+      return `The event and its weight (${formatGrams(picked.weightGrams)}) stay saved but no longer count. This can't be undone, but you can log the event again.`;
     }
     if (fix === "void") {
       return isSplit
@@ -533,6 +538,7 @@ function VoidForm({
               {toUndo && alsoListed.some((e) => e.weightGrams !== null) && (
                 <p className="text-zinc-600 dark:text-zinc-400">
                   Batches that were weighed start unticked, since that one probably did happen.
+                  {alsoTicked.length === 0 && " None are ticked, so only this batch is undone."}
                 </p>
               )}
               {toUndo && toUndo.movedOn > 0 && (
