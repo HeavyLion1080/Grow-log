@@ -27,6 +27,7 @@ import {
   type ViewBatch,
 } from "./batch-view";
 import { EstimatedTag } from "./estimated-tag";
+import { cardId } from "./list-link";
 import { SearchPick } from "./search-pick";
 import { deviceTimeZone, useToday } from "./use-today";
 
@@ -91,7 +92,7 @@ export function BatchViewList({ batches, split, archived, rooms }: Props) {
   const pick = (change: Partial<BatchView>) => show(changeView(latestView(), change));
 
   const card = (b: ListedBatch, isHidden = false) => (
-    <li key={b.id} hidden={isHidden} className={cardClass}>
+    <li key={b.id} id={cardId(b.id)} hidden={isHidden} className={cardClass}>
       {list.stale.has(b.id) && (
         <p className="text-sm text-amber-700 dark:text-amber-500">
           {list.stale.get(b.id) === "dried"
@@ -377,7 +378,7 @@ function OtherBatches({
       </summary>
       <ul className="mt-3 flex flex-col gap-3">
         {batches.map((b) => (
-          <li key={b.id} hidden={!matching.has(b.id)} className={cardClass}>
+          <li key={b.id} id={cardId(b.id)} hidden={!matching.has(b.id)} className={cardClass}>
             {b.card}
           </li>
         ))}
