@@ -182,7 +182,7 @@ async function BatchList() {
         {b.splitInto?.map((n) => `${n.label} (${n.startingPlantCount})`).join(", ")}
       </p>
       <div className="flex flex-wrap items-start gap-x-2">
-        <UndoSplit batchId={b.id} />
+        <UndoSplit batchId={b.id} splitInto={b.splitInto?.map((n) => n.label)} />
         <VoidEvent
           batchId={b.id}
           events={b.voidChoices}

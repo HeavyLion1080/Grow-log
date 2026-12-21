@@ -142,7 +142,9 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
             </>
           )}
           {isArchivedBatch(batch) && <Unarchive batchId={batch.id} />}
-          {batch.splitInto && <UndoSplit batchId={batch.id} />}
+          {batch.splitInto && (
+            <UndoSplit batchId={batch.id} splitInto={batch.splitInto.map((n) => n.label)} />
+          )}
           {/* Not isCurrent: split originals keep "Fix a mistake" too. */}
           {batch.stage !== "Archived" && (
             <VoidEvent
