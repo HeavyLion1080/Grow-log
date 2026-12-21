@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { loadBatches, loadStrains } from "../batch-data";
+import { BackToBatches } from "../list-link";
 import { BatchLink, SplitParts } from "../batch-links";
 import { isArchivedBatch, isCurrent } from "../batch-status";
 import { EditBatch } from "../edit-batch-form";
@@ -217,7 +218,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
 export default function BatchPage({ params }: PageProps<"/batches/[id]">) {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
-      <HomeAndBack href="/batches">Back to Batches</HomeAndBack>
+      <HomeAndBack back={<BackToBatches />} />
       <Suspense fallback={<p className="text-zinc-500">Loading batch…</p>}>
         <BatchDetail params={params} />
       </Suspense>

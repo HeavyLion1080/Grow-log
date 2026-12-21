@@ -6,12 +6,15 @@ import { connection } from "next/server";
 import { getRoomOptions, loadBatches, loadStrains } from "./batch-data";
 import { BatchForm } from "./batch-form";
 import { isArchivedBatch, isCurrent } from "./batch-status";
+import { BatchViewList } from "./batch-view-list";
 import { AddExistingBatch } from "./existing-batch";
+import { RememberListView } from "./list-link";
 import { LogEvent } from "./log-event-form";
 import { MoveBatch } from "./move-form";
 import { MoveSeveral } from "./move-several-form";
 import { PopSeeds } from "./pop-seeds-form";
 import { SplitBatch } from "./split-form";
+import { ageOf } from "./stage-lengths";
 import { AutoflowerAge, StageDay } from "./stage-day";
 import { tagClass } from "./tag-class";
 import { Unarchive } from "./unarchive-button";
@@ -70,6 +73,17 @@ async function NewBatch() {
   );
 }
 
+type LoadedBatch = Awaited<ReturnType<typeof loadBatches>>["batches"][number];
+
+const phenoRef = ({ label, strainId, strainName, breeder, phenoId, phenoNumber }: LoadedBatch) => ({
+  label,
+  strainId,
+  strainName,
+  breeder,
+  phenoId,
+  phenoNumber,
+});
+
 async function BatchList() {
   await connection();
   await requirePageAccess();
@@ -80,140 +94,143 @@ async function BatchList() {
   const current = batches.filter(isCurrent);
   const archived = batches.filter(isArchivedBatch);
 
-  return (
-    <div className="flex flex-col gap-6">
-      {current.some((b) => b.stage === "Flower" || b.stage === "Drying") && (
-        <Link href="/weigh" className="self-start underline">
-          Weigh harvest or dry weights
+  // What each batch shows. BatchViewList puts them in order.
+  const currentCard = (b: LoadedBatch) => (
+    <>
+      <div className="flex items-baseline gap-2">
+        <Link href={`/batches/${b.id}`} className="font-medium underline">
+          {b.strainName} #{b.phenoNumber}
         </Link>
-      )}
-      {current.length >= 2 && (
-        <MoveSeveral
-          batches={current.map((b) => ({
-            id: b.id,
-            name: `${b.strainName} #${b.phenoNumber}`,
-            label: b.label,
-            zoneId: b.zoneId,
-          }))}
-          rooms={roomOptions}
+        <span className="text-sm text-zinc-500">{b.label}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-2 text-sm">
+        <StageDay
+          stage={b.stage}
+          startedAt={b.stageStartedAt}
+          isEstimated={b.isStageStartEstimated}
         />
+        {b.isRooted && <span className={tagClass}>Rooted</span>}
+        {b.isMother && <span className={tagClass}>Mother</span>}
+      </div>
+      {b.sown && (
+        <AutoflowerAge sownAt={b.sown.occurredAt} isEstimated={b.sown.isEstimated} />
       )}
-      {current.length === 0 ? (
-        <p className="text-zinc-500">No current batches.</p>
-      ) : (
-        <ul className="flex flex-col gap-3">
-          {current.map((b) => (
-            <li key={b.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
-              <div className="flex items-baseline gap-2">
-                <Link href={`/batches/${b.id}`} className="font-medium underline">
-                  {b.strainName} #{b.phenoNumber}
-                </Link>
-                <span className="text-sm text-zinc-500">{b.label}</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-2 text-sm">
-                <StageDay
-                  stage={b.stage}
-                  startedAt={b.stageStartedAt}
-                  isEstimated={b.isStageStartEstimated}
-                />
-                {b.isRooted && <span className={tagClass}>Rooted</span>}
-                {b.isMother && <span className={tagClass}>Mother</span>}
-              </div>
-              {b.sown && (
-                <AutoflowerAge sownAt={b.sown.occurredAt} isEstimated={b.sown.isEstimated} />
-              )}
-              <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                {b.plantCount} {b.plantCount === 1 ? "plant" : "plants"} ·{" "}
-                {(b.zoneId && zoneNames.get(b.zoneId)) ?? "No zone yet"}
-              </p>
-              {b.splitFrom && <p className="text-sm text-zinc-500">Split from {b.splitFrom.label}</p>}
-              <div className="flex flex-wrap items-start gap-x-2">
-                <MoveBatch batchId={b.id} rooms={roomOptions} />
-                <LogEvent
-                  batchId={b.id}
-                  isClone={b.isClone}
-                  isAutoflower={b.isAutoflower}
-                  plantCount={b.plantCount}
-                />
-                {b.plantCount >= 2 && !b.isHarvested && (
-                  <SplitBatch
-                    batchId={b.id}
-                    label={b.label}
-                    plantCount={b.plantCount}
-                    zoneId={b.zoneId}
-                    takenLabels={b.takenLabels}
-                    rooms={roomOptions}
-                  />
-                )}
-                <VoidEvent
-                  batchId={b.id}
-                  events={b.voidChoices}
-                  stageStart={b.stageStart}
-                  pop={b.pop}
-                  stageEvents={stageEvents}
-                  rooms={roomOptions}
-                  splitFrom={b.splitFrom}
-                />
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {split.length > 0 && (
-        <details>
-          <summary className="cursor-pointer text-sm text-zinc-600 dark:text-zinc-400">
-            Split batches ({split.length})
-          </summary>
-          <ul className="mt-3 flex flex-col gap-3">
-            {split.map((b) => (
-              <li key={b.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
-                <div className="flex items-baseline gap-2">
-                  <Link href={`/batches/${b.id}`} className="font-medium underline">
-                    {b.strainName} #{b.phenoNumber}
-                  </Link>
-                  <span className="text-sm text-zinc-500">{b.label}</span>
-                </div>
-                <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                  Split into{" "}
-                  {b.splitInto?.map((n) => `${n.label} (${n.startingPlantCount})`).join(", ")}
-                </p>
-                <div className="flex flex-wrap items-start gap-x-2">
-                  <UndoSplit batchId={b.id} />
-                  <VoidEvent
-                    batchId={b.id}
-                    events={b.voidChoices}
-                    stageEvents={stageEvents}
-                    rooms={roomOptions}
-                    isSplit
-                    splitFrom={b.splitFrom}
-                  />
-                </div>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {archived.length > 0 && (
-        <details>
-          <summary className="cursor-pointer text-sm text-zinc-600 dark:text-zinc-400">
-            Archived batches ({archived.length})
-          </summary>
-          <ul className="mt-3 flex flex-col gap-3">
-            {archived.map((b) => (
-              <li key={b.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
-                <div className="flex items-baseline gap-2">
-                  <Link href={`/batches/${b.id}`} className="font-medium underline">
-                    {b.strainName} #{b.phenoNumber}
-                  </Link>
-                  <span className="text-sm text-zinc-500">{b.label}</span>
-                </div>
-                <Unarchive batchId={b.id} />
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </div>
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        {b.plantCount} {b.plantCount === 1 ? "plant" : "plants"} ·{" "}
+        {(b.zoneId && zoneNames.get(b.zoneId)) ?? "No zone yet"}
+      </p>
+      {b.splitFrom && <p className="text-sm text-zinc-500">Split from {b.splitFrom.label}</p>}
+      <div className="flex flex-wrap items-start gap-x-2">
+        <MoveBatch batchId={b.id} rooms={roomOptions} />
+        <LogEvent
+          batchId={b.id}
+          isClone={b.isClone}
+          isAutoflower={b.isAutoflower}
+          plantCount={b.plantCount}
+        />
+        {b.plantCount >= 2 && !b.isHarvested && (
+          <SplitBatch
+            batchId={b.id}
+            label={b.label}
+            plantCount={b.plantCount}
+            zoneId={b.zoneId}
+            takenLabels={b.takenLabels}
+            rooms={roomOptions}
+          />
+        )}
+        <VoidEvent
+          batchId={b.id}
+          events={b.voidChoices}
+          stageStart={b.stageStart}
+          pop={b.pop}
+          stageEvents={stageEvents}
+          rooms={roomOptions}
+          splitFrom={b.splitFrom}
+        />
+      </div>
+    </>
+  );
+
+  const splitCard = (b: LoadedBatch) => (
+    <>
+      <div className="flex items-baseline gap-2">
+        <Link href={`/batches/${b.id}`} className="font-medium underline">
+          {b.strainName} #{b.phenoNumber}
+        </Link>
+        <span className="text-sm text-zinc-500">{b.label}</span>
+      </div>
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        Split into{" "}
+        {b.splitInto?.map((n) => `${n.label} (${n.startingPlantCount})`).join(", ")}
+      </p>
+      <div className="flex flex-wrap items-start gap-x-2">
+        <UndoSplit batchId={b.id} />
+        <VoidEvent
+          batchId={b.id}
+          events={b.voidChoices}
+          stageEvents={stageEvents}
+          rooms={roomOptions}
+          isSplit
+          splitFrom={b.splitFrom}
+        />
+      </div>
+    </>
+  );
+
+  const archivedCard = (b: LoadedBatch) => (
+    <>
+      <div className="flex items-baseline gap-2">
+        <Link href={`/batches/${b.id}`} className="font-medium underline">
+          {b.strainName} #{b.phenoNumber}
+        </Link>
+        <span className="text-sm text-zinc-500">{b.label}</span>
+      </div>
+      <Unarchive batchId={b.id} />
+    </>
+  );
+
+  return (
+    <RememberListView>
+      <div className="flex flex-col gap-6">
+        {current.some((b) => b.stage === "Flower" || b.stage === "Drying") && (
+          <Link href="/weigh" className="self-start underline">
+            Weigh harvest or dry weights
+          </Link>
+        )}
+        {current.length >= 2 && (
+          <MoveSeveral
+            batches={current.map((b) => ({
+              id: b.id,
+              name: `${b.strainName} #${b.phenoNumber}`,
+              label: b.label,
+              zoneId: b.zoneId,
+            }))}
+            rooms={roomOptions}
+          />
+        )}
+        {current.length + split.length + archived.length === 0 ? (
+          <p className="text-zinc-500">No current batches.</p>
+        ) : (
+          <BatchViewList
+            batches={current.map((b) => ({
+              ...phenoRef(b),
+              id: b.id,
+              stage: b.stage,
+              stageStartedAt: b.stageStartedAt,
+              isMother: b.isMother,
+              zoneId: b.zoneId,
+              plantCount: b.plantCount,
+              age: ageOf(b.history),
+              showsAge: b.sown !== undefined,
+              card: currentCard(b),
+            }))}
+            split={split.map((b) => ({ ...phenoRef(b), id: b.id, card: splitCard(b) }))}
+            archived={archived.map((b) => ({ ...phenoRef(b), id: b.id, card: archivedCard(b) }))}
+            rooms={roomOptions}
+          />
+        )}
+      </div>
+    </RememberListView>
   );
 }
 

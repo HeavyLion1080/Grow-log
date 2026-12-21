@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { EventType } from "@/db/event-types";
 import { activeEvents, carriedOver } from "./batch-status";
-import { rooting, stageLengths, totalDays } from "./stage-lengths";
+import { ageDays } from "./batch-view";
+import { ageOf, rooting, stageLengths, totalDays } from "./stage-lengths";
 
 const timeZone = "America/New_York";
 const on = (today: string) => ({ today, timeZone });
@@ -145,6 +146,27 @@ describe("totalDays", () => {
 
   test("has no days if the start is unknown", () => {
     expect(total([event("cloned", "2026-10-20", UNKNOWN), veg])).toEqual([undefined, false, false]);
+  });
+});
+
+describe("ageOf", () => {
+  test("gives the Batches page the same days as the batch's page", () => {
+    const harvested = event("harvested", "2026-12-01");
+    for (const events of [
+      [cloned, veg, flipped],
+      [event("sown", "2026-10-01", GUESS)],
+      [cloned, veg, flipped, harvested, event("dry_done", "2026-12-10")],
+      [cloned, flipped, event("dry_done", "2026-12-10")],
+      [cloned, flipped, harvested, event("to_veg", "2026-12-02")],
+      [event("cloned", "2026-10-20", UNKNOWN), veg],
+    ]) {
+      const total = totalDays(events, on("2026-12-16"))!;
+      const age = ageOf(events)!;
+      expect(ageDays(age, on("2026-12-16"))).toBe(total.days);
+      expect(age.endedAt).toEqual(total.endedAt);
+      if (total.days !== undefined) expect(age.isEstimated).toBe(total.isEstimated);
+    }
+    expect(ageOf([])).toBeUndefined();
   });
 });
 
