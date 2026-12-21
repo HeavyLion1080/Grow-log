@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { directUrl, migrateUrl, migrationReport } from "./migrate-target.mts";
+import { directUrl, migrateUrl, migrationReport, skippedMigrations } from "./migrate-target.mts";
 
 describe("migrateUrl", () => {
   it("skips local builds and preview builds", () => {
@@ -87,5 +87,23 @@ describe("directUrl", () => {
     const direct = "postgresql://u:p@ep-live-main-222222.us-east-2.aws.neon.tech/neondb?sslmode=require";
     expect(directUrl(pooled)).toBe(direct);
     expect(directUrl(direct)).toBe(direct);
+  });
+});
+
+describe("skippedMigrations", () => {
+  const journal = [
+    { when: 100, tag: "0000_a" },
+    { when: 200, tag: "0001_b" },
+    { when: 300, tag: "0002_c" },
+  ];
+
+  it("names one that's older than the newest applied but not applied itself", () => {
+    expect(skippedMigrations(journal, ["100", "300"])).toEqual(["0001_b"]);
+  });
+
+  it("is empty for a normal deploy, a new database, or one that's up to date", () => {
+    expect(skippedMigrations(journal, ["100"])).toEqual([]);
+    expect(skippedMigrations(journal, [])).toEqual([]);
+    expect(skippedMigrations(journal, [100, 200, 300])).toEqual([]);
   });
 });
