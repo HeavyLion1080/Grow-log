@@ -5,6 +5,7 @@ import { MAX_PHENOS_PER_ADD, phenoRange } from "../strains/pheno-range";
 import { popSeeds, type PopSeedsState } from "./actions";
 import type { RoomOption } from "./batch-form";
 import { ExistingFields } from "./existing-fields";
+import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { ZoneOptions } from "./zone-options";
 
@@ -181,6 +182,7 @@ function PopSeedsForm({
       )}
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
 
+      <TestDatabaseNote />
       <div className="flex gap-2">
         <button
           type="submit"

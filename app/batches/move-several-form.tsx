@@ -11,6 +11,7 @@ import { FormBar, KeepInView } from "./form-bar";
 import { HiddenTicks, useListFilter } from "./list-filter";
 import { MoveFields } from "./move-form";
 import { formatDay } from "./moved-start-note";
+import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone } from "./use-today";
 
 /** What was saved, and how many ticked batches the filter hid. */
@@ -171,6 +172,7 @@ function MoveSeveralForm({ batches, others, rooms, onClose }: Props & { onClose:
             value: b.id,
             zoneId: b.zoneId,
             isMother: b.isMother,
+            plantCount: b.plantCount,
             isLeftOut: stage !== "Dried" && b.stage === "Dried",
             content: <BatchRow batch={b} />,
           }))}
@@ -205,7 +207,8 @@ function MoveSeveralForm({ batches, others, rooms, onClose }: Props & { onClose:
               {state.error}
             </p>
           )}
-          <MotherNote count={ticked.filter((b) => b.isMother).length} />
+          <MotherNote mothers={ticked.filter((b) => b.isMother)} />
+          <TestDatabaseNote />
           <HiddenTicks count={hiddenCount} verb="moved" />
         </FormBar>
       </form>

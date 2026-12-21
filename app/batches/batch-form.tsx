@@ -6,6 +6,7 @@ import { createBatch, type CreateBatchState } from "./actions";
 import { ExistingFields } from "./existing-fields";
 import { CURRENT_STAGES } from "./existing-steps";
 import { MAX_PLANT_COUNT } from "./limits";
+import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { ZoneOptions } from "./zone-options";
 
@@ -181,6 +182,7 @@ export function BatchForm({
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
       {state.ok && !pending && <p className="text-sm text-green-700">Batch added.</p>}
 
+      <TestDatabaseNote />
       <div className="flex gap-2">
         <button
           type="submit"

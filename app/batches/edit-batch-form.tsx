@@ -5,6 +5,7 @@ import { batchValues } from "./batch-edit";
 import type { StrainOption } from "./batch-form";
 import { updateBatch, type UpdateBatchState } from "./edit-actions";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
+import { TestDatabaseNote } from "./test-database";
 
 const initialState: UpdateBatchState = {};
 const inputClass =
@@ -187,6 +188,7 @@ function EditBatchForm({ batch, strains, onClose }: Props & { onClose: () => voi
         <p className="text-sm text-amber-700 dark:text-amber-500">{state.warning}</p>
       )}
 
+      <TestDatabaseNote />
       <div className="flex gap-2">
         <button
           type="submit"

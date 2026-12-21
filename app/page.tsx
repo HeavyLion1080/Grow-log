@@ -4,7 +4,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { loadBatches } from "./batches/batch-data";
 import { ForgetListView } from "./batches/list-link";
-import { AutoflowerAge, StageDay } from "./batches/stage-day";
+import { AutoflowerAge, RootedTag, StageDay } from "./batches/stage-day";
 import { stageGroups, type GroupName } from "./batches/stage-groups";
 import { tagClass } from "./batches/tag-class";
 
@@ -67,7 +67,7 @@ async function Dashboard() {
                     startedAt={b.stageStartedAt}
                     isEstimated={b.isStageStartEstimated}
                   />
-                  {b.isRooted && <span className={tagClass}>Rooted</span>}
+                  {b.isRooted && <RootedTag rooted={b.rooted} isMother={b.isMother} />}
                   {b.isMother && <span className={tagClass}>Mother</span>}
                 </div>
                 {b.sown && (

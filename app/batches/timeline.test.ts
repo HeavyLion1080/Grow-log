@@ -49,7 +49,7 @@ const timeline = (batch: TimelineBatch) =>
   timelineOf(
     batch,
     (id) => batches.find((b) => b.id === id),
-    (zoneId) => (zoneId === "a1" ? "Flower · A1" : undefined),
+    (zoneId) => ({ a1: "Flower · A1", b1: "Flower · B1" })[zoneId],
   );
 
 describe("timelineOf", () => {
@@ -96,6 +96,13 @@ describe("timelineOf", () => {
       ["sown-2", undefined, undefined],
       ["sown", "date", "Why sown"],
     ]);
+    // After two fixes, each says what came right after it.
+    const became = (id: string) => items.find((i) => i.id === id)?.voided?.replacement;
+    expect(became("move")).toMatchObject({ zoneName: "Flower · B1", occurredAt: event("", "moved", 2).occurredAt });
+    expect(became("move-2")).toMatchObject({ zoneName: "Flower · B1", occurredAt: event("", "moved", 3).occurredAt });
+    expect(became("sown")).toMatchObject({ zoneName: undefined });
+    expect(became("auto")).toMatchObject({ type: "flowering" });
+    expect(became("flip-2")).toBeUndefined();
   });
 
   test("a note shows its text, also from before a split and after its date was fixed", () => {

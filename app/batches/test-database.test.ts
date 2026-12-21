@@ -1,0 +1,24 @@
+// Every form in this folder that saves an event says "Test database" next to Save (T13c15), and so does Edit
+// strain. A form in another folder has to be added here by hand. The weighing screen shows its own.
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+
+const read = (...path: string[]) => readFileSync(join(__dirname, ...path), "utf8");
+
+it("puts the note in every form that saves an event", () => {
+  const forms = readdirSync(__dirname, { recursive: true, encoding: "utf8" })
+    .filter((name) => name.endsWith(".tsx"))
+    .map((name) => ({ name, text: read(name) }))
+    .filter((f) => f.text.includes('type="submit"'));
+  expect(forms.length).toBeGreaterThanOrEqual(9);
+  // Its autoflower checkbox logs flips again.
+  forms.push({ name: "edit-strain-form", text: read("../strains/edit-strain-form.tsx") });
+  for (const f of forms) expect(f.text.includes("<TestDatabaseNote />"), f.name).toBe(true);
+});
+
+it("turns the note on from the page, since it's off by default", () => {
+  for (const page of ["page.tsx", "[id]/page.tsx", "../strains/page.tsx"]) {
+    expect(/<TestDatabaseProvider\b/.test(read(page)), page).toBe(true);
+  }
+});

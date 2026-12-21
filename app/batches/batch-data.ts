@@ -144,9 +144,13 @@ export async function loadBatches() {
     const history = historyOf(b);
     const split = own.find((e) => e.type === "split");
     const original = originalOf(b);
+    const status = batchStatus(b.startingPlantCount, history);
+    const rooted = status.isRooted ? history.find((e) => e.type === "rooted") : undefined;
     return {
       ...b,
-      ...batchStatus(b.startingPlantCount, history),
+      ...status,
+      /** When it rooted, only while it's still a clone. The first time, like daysToRoot. */
+      rooted: rooted && { occurredAt: rooted.occurredAt, isEstimated: rooted.isEstimated },
       isSplitUndone: isSplitUndone(b),
       /** Every event that still counts, with the history from before a split. Oldest first. */
       history,

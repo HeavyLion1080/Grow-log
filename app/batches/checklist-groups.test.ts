@@ -47,16 +47,25 @@ describe("what starts open", () => {
 });
 
 describe("tickState", () => {
-  const items = [{ value: "1", isMother: true }, { value: "2" }, { value: "3", isLeftOut: true }];
+  const items = [
+    { value: "1", isMother: true, plantCount: 1 },
+    { value: "2", plantCount: 12 },
+    { value: "3", isLeftOut: true, plantCount: 4 },
+  ];
 
   it("ticks all but the left out ones", () => {
     expect(tickState(items, new Set())).toEqual({
       tickedCount: 0,
+      plantCount: 17,
       motherCount: 1,
       leftOutCount: 1,
       isAllTicked: false,
       values: ["1", "2"],
     });
+  });
+
+  it("counts no plants where the rows don't have them", () => {
+    expect(tickState([{ value: "1" }], new Set()).plantCount).toBeUndefined();
   });
 
   it("counts the ones ticked by hand, and unticks them too", () => {

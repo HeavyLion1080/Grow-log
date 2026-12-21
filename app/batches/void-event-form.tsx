@@ -27,6 +27,7 @@ import { ZoneFields } from "./move-form";
 import { formatDay, MovedStartNote } from "./moved-start-note";
 import { isSharedStep, sameDayEvents, type StageEventOption } from "./same-day";
 import { popFix, type PopStart } from "./seed-pop";
+import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone } from "./use-today";
 import { WeightInput } from "./weight-input";
 import { formatGrams, isWeightType } from "./weights";
@@ -535,6 +536,7 @@ function VoidForm({
         </p>
       )}
 
+      <TestDatabaseNote />
       <div className="flex gap-2">
         <button
           type="submit"

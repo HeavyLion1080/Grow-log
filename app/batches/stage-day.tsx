@@ -1,8 +1,9 @@
 "use client";
 
 import type { Stage } from "./batch-status";
-import { ageLabel, dayNumber, hasDayCount, stageDayLabel } from "./day-counter";
+import { ageLabel, dayNumber, hasDayCount, rootedLabel, stageDayLabel } from "./day-counter";
 import { EstimatedTag } from "./estimated-tag";
+import { tagClass } from "./tag-class";
 import { deviceTimeZone, useToday } from "./use-today";
 
 /**
@@ -30,6 +31,31 @@ export function StageDay({
     <span>
       {stageDayLabel(stage, dayNumber(startedAt, { today, timeZone: deviceTimeZone() }))}
       {isEstimated && <EstimatedTag />}
+    </span>
+  );
+}
+
+/**
+ * That a clone rooted, and how long ago, to know when to transplant it or move it to veg (T55). A
+ * mother stays a mother, so hers only says "Rooted".
+ */
+export function RootedTag({
+  rooted,
+  isMother,
+}: {
+  rooted?: { occurredAt: Date; isEstimated: boolean };
+  isMother: boolean;
+}) {
+  // Empty on the server, like in StageDay.
+  const today = useToday();
+
+  if (!rooted || !today || isMother) return <span className={tagClass}>Rooted</span>;
+  return (
+    <span>
+      <span className={tagClass}>
+        {rootedLabel(rooted.occurredAt, { today, timeZone: deviceTimeZone() })}
+      </span>
+      {rooted.isEstimated && <EstimatedTag />}
     </span>
   );
 }

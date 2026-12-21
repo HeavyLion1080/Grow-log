@@ -4,6 +4,7 @@ import { startTransition, useActionState, useState } from "react";
 import { splitBatch, type SplitInput, type SplitState } from "./actions";
 import type { RoomOption } from "./batch-form";
 import { MAX_NOTES_LENGTH } from "./limits";
+import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { ZoneOptions } from "./zone-options";
 
@@ -212,6 +213,7 @@ function SplitForm({
 
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
 
+      <TestDatabaseNote />
       <div className="flex gap-2">
         <button
           type="submit"

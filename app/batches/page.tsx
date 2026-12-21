@@ -1,4 +1,5 @@
 import { requirePageAccess } from "@/app/access/require-access";
+import { databaseBadge } from "@/app/database-badge";
 import { HomeLink } from "@/app/home-link";
 import { Suspense } from "react";
 import Link from "next/link";
@@ -16,8 +17,9 @@ import { MoveSeveral } from "./move-several-form";
 import { PopSeeds } from "./pop-seeds-form";
 import { SplitBatch } from "./split-form";
 import { ageOf } from "./stage-lengths";
-import { AutoflowerAge, StageDay } from "./stage-day";
+import { AutoflowerAge, RootedTag, StageDay } from "./stage-day";
 import { tagClass } from "./tag-class";
+import { TestDatabaseProvider } from "./test-database";
 import { Unarchive } from "./unarchive-button";
 import { UndoSplit } from "./undo-split-button";
 import { VoidEvent } from "./void-event-form";
@@ -30,6 +32,8 @@ async function NewBatch() {
     loadStrains(),
     getRoomOptions(),
   ]);
+
+  const isTestDatabase = databaseBadge(process.env) === "dev";
 
   // Popping seeds makes its own phenos, so any strain will do.
   const popSeeds = allStrains.length > 0 && roomOptions.length > 0 && (
@@ -49,7 +53,7 @@ async function NewBatch() {
   if (allPhenos.length === 0 || roomOptions.length === 0) {
     return (
       <div className="flex flex-col gap-1 text-zinc-500">
-        {popSeeds}
+        <TestDatabaseProvider isOn={isTestDatabase}>{popSeeds}</TestDatabaseProvider>
         <p>Before you can add a batch:</p>
         {allPhenos.length === 0 && (
           <Link href="/strains" className="underline">
@@ -66,11 +70,13 @@ async function NewBatch() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      {popSeeds}
-      <AddExistingBatch strains={options} rooms={roomOptions} />
-      <BatchForm strains={options} rooms={roomOptions} />
-    </div>
+    <TestDatabaseProvider isOn={isTestDatabase}>
+      <div className="flex flex-col gap-4">
+        {popSeeds}
+        <AddExistingBatch strains={options} rooms={roomOptions} />
+        <BatchForm strains={options} rooms={roomOptions} />
+      </div>
+    </TestDatabaseProvider>
   );
 }
 
@@ -123,7 +129,7 @@ async function BatchList() {
           startedAt={b.stageStartedAt}
           isEstimated={b.isStageStartEstimated}
         />
-        {b.isRooted && <span className={tagClass}>Rooted</span>}
+        {b.isRooted && <RootedTag rooted={b.rooted} isMother={b.isMother} />}
         {b.isMother && <span className={tagClass}>Mother</span>}
       </div>
       {b.sown && (
@@ -204,43 +210,45 @@ async function BatchList() {
   );
 
   return (
-    <RememberListView>
-      <div className="flex flex-col gap-6">
-        {current.some((b) => b.stage === "Flower" || b.stage === "Drying") && (
-          <Link href="/weigh" className="self-start underline">
-            Weigh harvest or dry weights
-          </Link>
-        )}
-        {current.length >= 2 && (
-          <MoveSeveral batches={rows} others={others} rooms={roomOptions} />
-        )}
-        {/* Not only while something is in flower: it shows what was saved after the last harvest. */}
-        {current.length > 0 && (
-          <HarvestSeveral batches={rows} others={others} rooms={roomOptions} />
-        )}
-        {current.length + split.length + archived.length === 0 ? (
-          <p className="text-zinc-500">No current batches.</p>
-        ) : (
-          <BatchViewList
-            batches={current.map((b) => ({
-              ...phenoRef(b),
-              id: b.id,
-              stage: b.stage,
-              stageStartedAt: b.stageStartedAt,
-              isMother: b.isMother,
-              zoneId: b.zoneId,
-              plantCount: b.plantCount,
-              age: ageOf(b.history),
-              showsAge: b.sown !== undefined,
-              card: currentCard(b),
-            }))}
-            split={split.map((b) => ({ ...phenoRef(b), id: b.id, card: splitCard(b) }))}
-            archived={archived.map((b) => ({ ...phenoRef(b), id: b.id, card: archivedCard(b) }))}
-            rooms={roomOptions}
-          />
-        )}
-      </div>
-    </RememberListView>
+    <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
+      <RememberListView>
+        <div className="flex flex-col gap-6">
+          {current.some((b) => b.stage === "Flower" || b.stage === "Drying") && (
+            <Link href="/weigh" className="self-start underline">
+              Weigh harvest or dry weights
+            </Link>
+          )}
+          {current.length >= 2 && (
+            <MoveSeveral batches={rows} others={others} rooms={roomOptions} />
+          )}
+          {/* Not only while something is in flower: it shows what was saved after the last harvest. */}
+          {current.length > 0 && (
+            <HarvestSeveral batches={rows} others={others} rooms={roomOptions} />
+          )}
+          {current.length + split.length + archived.length === 0 ? (
+            <p className="text-zinc-500">No current batches.</p>
+          ) : (
+            <BatchViewList
+              batches={current.map((b) => ({
+                ...phenoRef(b),
+                id: b.id,
+                stage: b.stage,
+                stageStartedAt: b.stageStartedAt,
+                isMother: b.isMother,
+                zoneId: b.zoneId,
+                plantCount: b.plantCount,
+                age: ageOf(b.history),
+                showsAge: b.sown !== undefined,
+                card: currentCard(b),
+              }))}
+              split={split.map((b) => ({ ...phenoRef(b), id: b.id, card: splitCard(b) }))}
+              archived={archived.map((b) => ({ ...phenoRef(b), id: b.id, card: archivedCard(b) }))}
+              rooms={roomOptions}
+            />
+          )}
+        </div>
+      </RememberListView>
+    </TestDatabaseProvider>
   );
 }
 
