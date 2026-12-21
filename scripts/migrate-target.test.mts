@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { migrateUrl } from "./migrate-target.mts";
+import { migrateUrl, migrationReport } from "./migrate-target.mts";
 
 describe("migrateUrl", () => {
   it("skips local builds and preview builds", () => {
@@ -54,5 +54,29 @@ describe("migrateUrl", () => {
     expect(() => migrateUrl({ VERCEL_ENV: "production" }, false)).toThrow(/DATABASE_URL is not set/);
     expect(() => migrateUrl({ VERCEL_ENV: "production", DATABASE_URL: " " }, false)).toThrow(/not set/);
     expect(() => migrateUrl({ VERCEL_ENV: "production", DATABASE_URL_UNPOOLED: direct }, false)).toThrow(/not set/);
+  });
+});
+
+describe("migrationReport", () => {
+  const journal = [
+    { when: 100, tag: "0000_create_users" },
+    { when: 200, tag: "0001_default_user" },
+    { when: 300, tag: "0002_rooms" },
+  ];
+
+  it("names the migrations this deploy applied, oldest first", () => {
+    expect(migrationReport(journal, ["100"], ["300", "100", "200"])).toBe(
+      "Applied 2: 0001_default_user, 0002_rooms. 3 migrations applied in total.",
+    );
+  });
+
+  it("says when there were none", () => {
+    expect(migrationReport(journal, ["100", "200"], ["100", "200"])).toBe(
+      "No new migrations. 2 migrations applied in total.",
+    );
+  });
+
+  it("still reports one that isn't in the journal", () => {
+    expect(migrationReport(journal, [], [400])).toMatch(/^Applied 1: one from 1970/);
   });
 });

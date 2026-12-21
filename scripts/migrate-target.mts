@@ -33,3 +33,26 @@ export function migrateUrl(env: Record<string, string | undefined>, hasEnvLocal:
   }
   return unpooled;
 }
+
+/** One entry of drizzle/meta/_journal.json: `when` is saved as `created_at` once it's applied. */
+export type JournalEntry = { when: number; tag: string };
+
+/**
+ * What the build log says about this deploy's migrations (T13c16), so checking that a merge applied
+ * its migration doesn't need the count from before. `before` and `after` are the `created_at` of
+ * every applied migration, read before and after migrating.
+ */
+export function migrationReport(
+  journal: JournalEntry[],
+  before: (string | number)[],
+  after: (string | number)[],
+): string {
+  const had = new Set(before.map(Number));
+  const applied = after.map(Number).filter((when) => !had.has(when));
+  const total = `${after.length} migrations applied in total.`;
+  if (applied.length === 0) return `No new migrations. ${total}`;
+  const names = applied
+    .toSorted((a, b) => a - b)
+    .map((when) => journal.find((e) => e.when === when)?.tag ?? `one from ${new Date(when).toISOString()}`);
+  return `Applied ${applied.length}: ${names.join(", ")}. ${total}`;
+}
