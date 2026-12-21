@@ -201,8 +201,10 @@ function PopSeedsForm({
         </label>
       )}
 
-      {numbers && typeof numbers !== "string" && (
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">{popPreview(numbers)}</p>
+      {numbers && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          {typeof numbers === "string" ? numbers : popPreview(numbers)}
+        </p>
       )}
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
 

@@ -49,7 +49,7 @@ import {
   type Transaction,
 } from "./saved-events";
 import { insertBatches } from "./new-batches";
-import { numberList, popAdded, popNumbers } from "./pop-numbers";
+import { popAdded, popNumbers, popPreview } from "./pop-numbers";
 import {
   asksForHarvest,
   beforeFlowerError,
@@ -483,7 +483,7 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
       const all = [...numbers.reused, ...numbers.made];
       if (all.join(",") !== shown) {
         return {
-          error: `This strain's phenos changed since the form opened, so it would use ${numbers.reused.length > 0 ? "" : "new "}${all.length === 1 ? "pheno" : "phenos"} ${numberList(all)} now. Nothing was saved. Check and save again.`,
+          error: `This strain's phenos changed since the form opened. Nothing was saved. ${popPreview(numbers)} Check and save again.`,
           phenosChanged: true,
         };
       }
