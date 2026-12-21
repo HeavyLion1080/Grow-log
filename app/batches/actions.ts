@@ -178,6 +178,10 @@ export type FixZoneState = {
   hasLaterMove?: boolean;
 };
 
+// Moves, events and splits on an archived batch (T60). Unarchive, edits and fixes still work.
+const ARCHIVED_ERROR =
+  "This batch is archived, so nothing new can be logged on it. Unarchive it first, on its page or under Archived batches on the Batches page.";
+
 // Saved as the reason when the app changes a date by itself. The grower's own reason stays on the
 // event they picked.
 const WENT_WITH_START = "Date went along with the start.";
@@ -307,13 +311,19 @@ function placeAmong(
   };
 }
 
-/** Locks a batch and works out where a new event on the picked day fits among its events. */
+/**
+ * Locks a batch and works out where a new event on the picked day fits among its events. Refuses an
+ * archived batch (T60): a page left open from before it was archived can still send one.
+ */
 async function placeEvent(
   tx: Transaction,
   { batchId, ...placement }: Placement & { batchId: string },
 ) {
   const batch = await lockBatch(tx, batchId);
   if (batch.error !== undefined) return { error: batch.error };
+  if (batchStatus(batch.startingPlantCount, batch.logged).stage === "Archived") {
+    return { error: ARCHIVED_ERROR };
+  }
   const placed = placeAmong(batch.logged, batch.splitAt, placement);
   if (placed.error !== undefined) return { error: placed.error };
 
