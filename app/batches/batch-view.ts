@@ -32,6 +32,7 @@ export const SORTS = {
   newest: "Newest added",
   days: "Most days in stage",
   age: "Oldest first",
+  rooted: "Rooted longest ago",
   label: "Label",
   strain: "Strain",
   breeder: "Breeder",
@@ -87,6 +88,8 @@ export type ViewBatch = FilterBatch & {
   isMother: boolean;
   plantCount: number;
   age?: BatchAge;
+  /** When it rooted, only while it's still a clone (T55). */
+  rootedAt?: Date;
 };
 
 type Named = { id: string; name: string };
@@ -339,6 +342,21 @@ function byAge(clock: Clock | undefined) {
   };
 }
 
+/**
+ * Clones that rooted first on top, to see which are ready to transplant or go to veg (T152). Then
+ * clones that haven't rooted yet, longest cut first, then mothers, which stay rooted, and then the
+ * rest, by most days in stage.
+ */
+function byRooted(a: ViewBatch, b: ViewBatch): number {
+  const rank = (x: ViewBatch) =>
+    x.stage !== "Clone" ? 3 : x.isMother ? 2 : x.rootedAt ? 0 : 1;
+  return (
+    rank(a) - rank(b) ||
+    (a.rootedAt && b.rootedAt ? a.rootedAt.getTime() - b.rootedAt.getTime() : 0) ||
+    byDaysInStage(a, b)
+  );
+}
+
 function sorter(sort: SortBy, clock: Clock | undefined): (a: ViewBatch, b: ViewBatch) => number {
   const byName = (a: ViewBatch, b: ViewBatch) => byStrain(a, b) || a.phenoNumber - b.phenoNumber;
   switch (sort) {
@@ -348,6 +366,8 @@ function sorter(sort: SortBy, clock: Clock | undefined): (a: ViewBatch, b: ViewB
       return byDaysInStage;
     case "age":
       return byAge(clock);
+    case "rooted":
+      return byRooted;
     case "label":
       return (a, b) => compareText(a.label, b.label) || byName(a, b);
     case "strain":

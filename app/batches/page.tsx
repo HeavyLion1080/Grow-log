@@ -237,6 +237,7 @@ async function BatchList() {
                 zoneId: b.zoneId,
                 plantCount: b.plantCount,
                 age: ageOf(b.history),
+                rootedAt: b.rooted?.occurredAt,
                 showsAge: b.sown !== undefined,
                 card: currentCard(b),
               }))}
