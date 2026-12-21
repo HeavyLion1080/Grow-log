@@ -315,15 +315,19 @@ function placeAmong(
 
 /**
  * Locks a batch and works out where a new event on the picked day fits among its events. Refuses an
- * archived batch (T60): a page left open from before it was archived can still send one.
+ * archived batch (T60): a page left open from before it was archived can still send one. A note is
+ * the exception (T155), since it never changes the stage, zone or plant count.
  */
 async function placeEvent(
   tx: Transaction,
-  { batchId, ...placement }: Placement & { batchId: string },
+  { batchId, allowArchived = false, ...placement }: Placement & {
+    batchId: string;
+    allowArchived?: boolean;
+  },
 ) {
   const batch = await lockBatch(tx, batchId);
   if (batch.error !== undefined) return { error: batch.error };
-  if (batchStatus(batch.startingPlantCount, batch.logged).stage === "Archived") {
+  if (!allowArchived && batchStatus(batch.startingPlantCount, batch.logged).stage === "Archived") {
     return { error: ARCHIVED_ERROR };
   }
   const placed = placeAmong(batch.logged, batch.splitAt, placement);
@@ -983,7 +987,14 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   try {
     result = await db.transaction(async (tx): Promise<LogEventState> => {
       const what = type === "note" ? "note" : "event";
-      const placed = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what });
+      const placed = await placeEvent(tx, {
+        batchId,
+        day,
+        timeZone,
+        pickedAt,
+        what,
+        allowArchived: type === "note",
+      });
       if (placed.error !== undefined) return { error: placed.error };
       const { phenoId, startingPlantCount, occurredAt, movedStart, logged, before, after } = placed;
 

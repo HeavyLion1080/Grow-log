@@ -141,7 +141,13 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               )}
             </>
           )}
-          {isArchivedBatch(batch) && <Unarchive batchId={batch.id} />}
+          {isArchivedBatch(batch) && (
+            <>
+              <Unarchive batchId={batch.id} />
+              {/* E.g. how the cure went, without unarchiving (T155). */}
+              <AddNote batchId={batch.id} />
+            </>
+          )}
           {batch.splitInto && (
             <UndoSplit batchId={batch.id} splitInto={batch.splitInto.map((n) => n.label)} />
           )}
