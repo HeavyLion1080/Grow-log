@@ -1,18 +1,21 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { zoneName } from "../rooms/zone-names";
-import { plantCountLabel } from "./batch-count";
+import { useState, type ReactNode } from "react";
+import { tableName, zoneName } from "../rooms/zone-names";
+import { batchCount, plantCountLabel } from "./batch-count";
 import type { RoomOption } from "./batch-form";
 import type { Stage } from "./batch-status";
+import {
+  groupItems,
+  tableStartsOpen,
+  tickState,
+  zonesStartOpen,
+  type GroupItem,
+} from "./checklist-groups";
 import { StageDay } from "./stage-day";
 import { tagClass } from "./tag-class";
 
-export type ChecklistItem = {
-  /** Sent as the checkbox's value. */
-  value: string;
-  /** Where the batch is now. Batches with none go under "No zone yet". */
-  zoneId?: string;
+export type ChecklistItem = GroupItem & {
   /** What the row says, e.g. the batch's name and label. */
   content: ReactNode;
 };
@@ -24,54 +27,180 @@ type Props = {
   name: string;
   ticked: ReadonlySet<string>;
   onTick: (values: string[], isTicked: boolean) => void;
+  /** Starts with every table and zone open, for a list that's already ticked. */
+  startsOpen?: boolean;
 };
 
 /**
- * Batches to tick, grouped by zone in the order of the zone list (A2 before A10), each zone with
- * Tick all. Used by Move several and by a date fix on several batches.
+ * Batches to tick, folded by table and by zone inside it (T109), each with Tick all. Used by Move
+ * several, Harvest several and a date fix on several batches. Folded rows are only hidden, so
+ * their ticks are still sent.
  */
-export function BatchChecklist({ items, rooms, name, ticked, onTick }: Props) {
-  const groups = rooms
-    .flatMap((r) =>
-      r.tables.flatMap((t) =>
-        t.zones.map((z) => ({
-          key: z.id,
-          name: zoneName(r.name, t.name, z.label),
-          inZone: items.filter((b) => b.zoneId === z.id),
-        })),
-      ),
-    )
-    .concat({ key: "none", name: "No zone yet", inZone: items.filter((b) => !b.zoneId) })
-    .filter((g) => g.inZone.length > 0);
+export function BatchChecklist({ items, rooms, name, ticked, onTick, startsOpen = false }: Props) {
+  // Only what was opened or closed by hand, so it stays that way when the filter changes.
+  const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const groups = groupItems(items, rooms);
+  const isOneTable = tableStartsOpen(groups);
 
-  return groups.map(({ key, name: groupName, inZone }) => {
-    const allTicked = inZone.every((b) => ticked.has(b.value));
-    return (
-      <fieldset key={key} className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm font-medium">{groupName}</legend>
+  const fold = (id: string, isOpenAtFirst: boolean) => {
+    const isOpen = toggled.get(id) ?? isOpenAtFirst;
+    return { isOpen, onToggle: () => setToggled((prev) => new Map(prev).set(id, !isOpen)) };
+  };
+  const rows = (inZone: ChecklistItem[]) => (
+    <div className="flex flex-col gap-2">
+      {inZone.map((b) => (
+        <label key={b.value} className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            name={name}
+            value={b.value}
+            checked={ticked.has(b.value)}
+            onChange={(e) => onTick([b.value], e.target.checked)}
+            // So the bar at the bottom doesn't cover it when tabbing through the list.
+            className="scroll-mb-36"
+          />
+          <span>{b.content}</span>
+        </label>
+      ))}
+    </div>
+  );
+
+  return groups.map((room) => (
+    <section key={room.id} className="flex flex-col gap-1">
+      {room.name && <h3 className="text-sm font-medium">{room.name}</h3>}
+      {room.tables.map((table) => {
+        const [zone, ...otherZones] = table.zones;
+        // With batches in only one zone, the table's row names it instead of folding it again.
+        const isOneZone = otherZones.length === 0;
+        const title = isOneZone && zone.label ? `${table.name} · ${zone.label}` : table.name;
+        return (
+          <TickFold
+            key={table.id}
+            title={title}
+            fullName={room.name ? tableName(room.name, title) : title}
+            items={table.items}
+            ticked={ticked}
+            onTick={onTick}
+            {...fold(table.id, startsOpen || isOneTable)}
+          >
+            {isOneZone
+              ? rows(zone.items)
+              : table.zones.map((z) => (
+                  <TickFold
+                    key={z.id}
+                    title={z.label}
+                    fullName={zoneName(room.name, table.name, z.label)}
+                    items={z.items}
+                    ticked={ticked}
+                    onTick={onTick}
+                    {...fold(z.id, startsOpen || zonesStartOpen(table))}
+                  >
+                    {rows(z.items)}
+                  </TickFold>
+                ))}
+          </TickFold>
+        );
+      })}
+    </section>
+  ));
+}
+
+/** A table or zone that folds. Its counts and Tick all also work while it's folded. */
+function TickFold({
+  title,
+  fullName,
+  items,
+  ticked,
+  onTick,
+  isOpen,
+  onToggle,
+  children,
+}: {
+  title: string;
+  /** With its room and table, since every table can have an A1. */
+  fullName: string;
+  items: ChecklistItem[];
+  ticked: ReadonlySet<string>;
+  onTick: Props["onTick"];
+  isOpen: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  const { tickedCount, motherCount, leftOutCount, isAllTicked, values } = tickState(items, ticked);
+  const verb = isAllTicked ? "Untick all" : leftOutCount > 0 ? "Tick all but dried" : "Tick all";
+  const details = [
+    `${batchCount(items.length)}, ${tickedCount} ticked`,
+    motherCount > 0 && `${motherCount} ${motherCount === 1 ? "mother" : "mothers"}`,
+    leftOutCount > 0 && `${leftOutCount} dried`,
+  ].filter(Boolean);
+
+  return (
+    <Fold
+      title={title}
+      details={details.join(" · ")}
+      isOpen={isOpen}
+      onToggle={onToggle}
+      action={
+        values.length > 0 && (
+          <button
+            type="button"
+            aria-label={`${verb} in ${fullName}`}
+            onClick={() => onTick(values, !isAllTicked)}
+            className="min-h-11 shrink-0 text-sm underline"
+          >
+            {verb}
+          </button>
+        )
+      }
+    >
+      {children}
+    </Fold>
+  );
+}
+
+/** A row that opens and closes what's under it, with an optional button next to it. */
+export function Fold({
+  title,
+  details,
+  isOpen,
+  onToggle,
+  action,
+  children,
+}: {
+  title: string;
+  details?: string;
+  isOpen: boolean;
+  onToggle: () => void;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div>
+      <div className="flex items-center gap-3">
         <button
           type="button"
-          aria-label={`${allTicked ? "Untick" : "Tick"} all in ${groupName}`}
-          onClick={() => onTick(inZone.map((b) => b.value), !allTicked)}
-          className="self-start text-sm underline"
+          aria-expanded={isOpen}
+          onClick={onToggle}
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-sm"
         >
-          {allTicked ? "Untick all" : "Tick all"} ({inZone.length})
+          <span aria-hidden className={isOpen ? "rotate-90" : undefined}>
+            ▸
+          </span>
+          <span className="min-w-0 wrap-anywhere">
+            {title}
+            {details && (
+              <span className="block text-zinc-600 dark:text-zinc-400">{details}</span>
+            )}
+          </span>
         </button>
-        {inZone.map((b) => (
-          <label key={b.value} className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              name={name}
-              value={b.value}
-              checked={ticked.has(b.value)}
-              onChange={(e) => onTick([b.value], e.target.checked)}
-            />
-            <span>{b.content}</span>
-          </label>
-        ))}
-      </fieldset>
-    );
-  });
+        {action}
+      </div>
+      {/* Hidden, not removed, so the ticks in it are still sent. */}
+      <div hidden={!isOpen} className="pt-1 pb-3 pl-5">
+        {children}
+      </div>
+    </div>
+  );
 }
 
 export type RowBatch = {

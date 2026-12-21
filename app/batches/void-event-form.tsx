@@ -475,6 +475,8 @@ function VoidForm({
                 }))}
                 rooms={rooms}
                 name="alsoEventId"
+                // All ticked already, so what changes along is in sight.
+                startsOpen
                 // Every listed one starts ticked, so only the unticked ones are kept.
                 ticked={new Set(alsoTicked.map((e) => e.eventId))}
                 onTick={(ids, isTicked) =>

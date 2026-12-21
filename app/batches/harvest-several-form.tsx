@@ -3,10 +3,19 @@
 import Link from "next/link";
 import { startTransition, useActionState, useState } from "react";
 import { harvestBatches, type HarvestBatchesState } from "./actions";
-import { BatchChecklist, BatchRow, MotherNote, tickedWith, type RowBatch } from "./batch-checklist";
+import {
+  BatchChecklist,
+  BatchRow,
+  Fold,
+  MotherNote,
+  tickedWith,
+  type RowBatch,
+} from "./batch-checklist";
 import { batchAndPlantCount, batchCount, plantTotal } from "./batch-count";
 import type { RoomOption } from "./batch-form";
 import type { FilterBatch, PhenoRef } from "./batch-view";
+import { NO_ZONE } from "./checklist-groups";
+import { FormBar, KeepInView } from "./form-bar";
 import { harvestCheck, strainsOf } from "./harvest";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { HiddenTicks, useListFilter } from "./list-filter";
@@ -23,7 +32,8 @@ type Props = {
 /** What was saved, and in which room, since the room leaves the list once it's all harvested. */
 type FormState = HarvestBatchesState & { roomId?: string; roomName?: string; hiddenCount?: number };
 
-const NO_ZONE = "none";
+/** With more strains than this in the room, "By strain" starts folded. */
+const FEW_STRAINS = 4;
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
@@ -33,12 +43,21 @@ const inputClass =
  */
 export function HarvestSeveral(props: Props) {
   const [isOpen, setIsOpen] = useState(false);
+  const [wasOpen, setWasOpen] = useState(false);
 
   if (isOpen) {
-    return <HarvestSeveralForm {...props} onClose={() => setIsOpen(false)} />;
+    return (
+      <HarvestSeveralForm
+        {...props}
+        onClose={() => {
+          setIsOpen(false);
+          setWasOpen(true);
+        }}
+      />
+    );
   }
   if (props.batches.filter((b) => harvestCheck(b) === "harvest").length < 2) return null;
-  return (
+  const button = (
     <button
       type="button"
       onClick={() => setIsOpen(true)}
@@ -47,6 +66,8 @@ export function HarvestSeveral(props: Props) {
       Harvest several
     </button>
   );
+  // Not when the page opens, only after the form was closed.
+  return wasOpen ? <KeepInView>{button}</KeepInView> : button;
 }
 
 function HarvestSeveralForm({ batches, others, rooms, onClose }: Props & { onClose: () => void }) {
@@ -54,6 +75,7 @@ function HarvestSeveralForm({ batches, others, rooms, onClose }: Props & { onClo
   // Every batch listed in the room when it was picked. One that gets there later, e.g. moved in on another
   // phone or hidden by the filter until then, stays unticked, so it's never harvested unseen.
   const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(new Set());
+  const [strainsOpen, setStrainsOpen] = useState<boolean>();
   const [pickedDate, setPickedDate] = useState<string>();
   const today = useToday();
   const { matching, isFiltered, filterName } = useListFilter(batches, others, rooms);
@@ -99,158 +121,188 @@ function HarvestSeveralForm({ batches, others, rooms, onClose }: Props & { onClo
 
   if (state.saved) {
     return (
-      <Saved
-        saved={state.saved}
-        roomName={state.roomName}
-        hiddenCount={state.hiddenCount ?? 0}
-        onClose={onClose}
-      />
+      <KeepInView key="saved">
+        <Saved
+          saved={state.saved}
+          roomName={state.roomName}
+          hiddenCount={state.hiddenCount ?? 0}
+          onClose={onClose}
+        />
+      </KeepInView>
     );
   }
 
   return (
-    <form
-      // Not action={save}: React clears the form after an action, even a failed one.
-      onSubmit={(e) => {
-        e.preventDefault();
-        const formData = new FormData(e.currentTarget);
-        formData.set("timeZone", deviceTimeZone());
-        if (roomId !== NO_ZONE) {
-          formData.set("roomName", options.find((r) => r.id === roomId)?.name ?? "");
-        }
-        startTransition(() => save(formData));
-      }}
-      className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
-    >
-      <p className="font-medium">Harvest several batches</p>
+    <KeepInView key="form">
+      <form
+        // Not action={save}: React clears the form after an action, even a failed one.
+        onSubmit={(e) => {
+          e.preventDefault();
+          const formData = new FormData(e.currentTarget);
+          formData.set("timeZone", deviceTimeZone());
+          if (roomId !== NO_ZONE) {
+            formData.set("roomName", options.find((r) => r.id === roomId)?.name ?? "");
+          }
+          startTransition(() => save(formData));
+        }}
+        className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
+      >
+        <p className="font-medium">Harvest several batches</p>
 
-      {isFiltered && (
-        <p className="text-sm text-zinc-600 wrap-anywhere dark:text-zinc-400">
-          {options.some((r) => r.size > 0)
-            ? `Only batches matching ${filterName} are listed.`
-            : `No batches in flower match ${filterName}. Change the search or filters below to list some.`}
-        </p>
-      )}
-
-      <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">Room</span>
-        <select
-          required
-          value={isRoomPicked ? roomId : ""}
-          onChange={(e) => {
-            setRoomId(e.target.value);
-            setTickedIds(new Set(inRoom(e.target.value, "harvest").map((b) => b.id)));
-          }}
-          disabled={pending}
-          className={inputClass}
-        >
-          <option value="">Pick a room</option>
-          {options.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name} ({isFiltered ? `${r.size} of ${r.total}` : r.size} in flower)
-            </option>
-          ))}
-        </select>
-      </label>
-
-      {isRoomPicked && (
-        // A tick changed while saving wouldn't count.
-        <fieldset disabled={pending} className="contents">
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            {listed.length === 0
-              ? "The search or filters hide every batch in flower here."
-              : "The batches listed when you picked the room are ticked. Untick the ones you're not cutting."}
-            {listed.length > 0 &&
-              isFiltered &&
-              " Any that show up when you change the search or filters start unticked."}
-            {emptyCount > 0 && ` ${batchCount(emptyCount)} with no plants left ${emptyCount === 1 ? "isn't" : "aren't"} listed.`}
+        {isFiltered && (
+          <p className="text-sm text-zinc-600 wrap-anywhere dark:text-zinc-400">
+            {options.some((r) => r.size > 0)
+              ? `Only batches matching ${filterName} are listed.`
+              : `No batches in flower match ${filterName}. Change the search or filters below to list some.`}
           </p>
+        )}
 
-          {strains.length > 1 && (
-            <fieldset className="flex flex-col gap-2">
-              <legend className="mb-1 text-sm font-medium">By strain</legend>
-              {strains.map((s) => {
-                const tickedCount = s.batchIds.filter((id) => ticked.has(id)).length;
-                const isAll = tickedCount === s.batchIds.length;
-                return (
-                  <label key={s.id} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={isAll}
-                      ref={(el) => {
-                        if (el) el.indeterminate = tickedCount > 0 && !isAll;
-                      }}
-                      onChange={() => tick(s.batchIds, !isAll)}
-                    />
-                    <span>
-                      {s.name}{" "}
-                      <span className="text-zinc-500">
-                        {tickedCount} of {s.batchIds.length} ticked
-                      </span>
-                    </span>
-                  </label>
-                );
-              })}
-            </fieldset>
-          )}
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">Room</span>
+          <select
+            required
+            value={isRoomPicked ? roomId : ""}
+            onChange={(e) => {
+              setRoomId(e.target.value);
+              setTickedIds(new Set(inRoom(e.target.value, "harvest").map((b) => b.id)));
+            }}
+            disabled={pending}
+            className={inputClass}
+          >
+            <option value="">Pick a room</option>
+            {options.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name} ({isFiltered ? `${r.size} of ${r.total}` : r.size} in flower)
+              </option>
+            ))}
+          </select>
+        </label>
 
-          <BatchChecklist
-            items={listed.map((b) => ({
-              value: b.id,
-              zoneId: b.zoneId,
-              content: <BatchRow batch={b} />,
-            }))}
-            rooms={rooms}
-            name="batchId"
-            ticked={ticked}
-            onTick={tick}
-          />
+        {isRoomPicked && (
+          // A tick changed while saving wouldn't count.
+          <fieldset disabled={pending} className="contents">
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-medium">Date harvested</span>
+              <input
+                name="date"
+                type="date"
+                required
+                max={today || undefined}
+                value={pickedDate ?? today}
+                onChange={(e) => setPickedDate(e.target.value)}
+                className={`${inputClass} self-start`}
+              />
+            </label>
 
-          <label className="flex flex-col gap-1">
-            <span className="text-sm font-medium">Date harvested</span>
-            <input
-              name="date"
-              type="date"
-              required
-              max={today || undefined}
-              value={pickedDate ?? today}
-              onChange={(e) => setPickedDate(e.target.value)}
-              className={`${inputClass} self-start`}
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-medium">Notes (optional)</span>
+              <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
+              <span className="text-xs text-zinc-500">Saved on every batch you harvest.</span>
+            </label>
+
+            <p className="text-sm font-medium">Which batches?</p>
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              {listed.length === 0
+                ? "The search or filters hide every batch in flower here."
+                : "The batches listed when you picked the room are ticked. Untick the ones you're not cutting."}
+              {listed.length > 0 &&
+                isFiltered &&
+                " Any that show up when you change the search or filters start unticked."}
+              {emptyCount > 0 && ` ${batchCount(emptyCount)} with no plants left ${emptyCount === 1 ? "isn't" : "aren't"} listed.`}
+            </p>
+
+            {listed.length > 1 && (
+              <button
+                type="button"
+                onClick={() => tick(listed.map((b) => b.id), ticked.size < listed.length)}
+                className="min-h-11 self-start text-sm underline"
+              >
+                {ticked.size < listed.length ? "Tick" : "Untick"} all {listed.length} listed
+              </button>
+            )}
+
+            {strains.length > 1 && (
+              <Fold
+                title="By strain"
+                details={`${strains.length} strains`}
+                isOpen={strainsOpen ?? strains.length <= FEW_STRAINS}
+                onToggle={() => setStrainsOpen(!(strainsOpen ?? strains.length <= FEW_STRAINS))}
+              >
+                <div className="flex flex-col gap-2">
+                  {strains.map((s) => {
+                    const tickedCount = s.batchIds.filter((id) => ticked.has(id)).length;
+                    const isAll = tickedCount === s.batchIds.length;
+                    return (
+                      <label key={s.id} className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={isAll}
+                          ref={(el) => {
+                            if (el) el.indeterminate = tickedCount > 0 && !isAll;
+                          }}
+                          onChange={() => tick(s.batchIds, !isAll)}
+                        />
+                        <span>
+                          {s.name}{" "}
+                          <span className="text-zinc-500">
+                            {tickedCount} of {s.batchIds.length} ticked
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </Fold>
+            )}
+
+            <BatchChecklist
+              items={listed.map((b) => ({
+                value: b.id,
+                zoneId: b.zoneId,
+                isMother: b.isMother,
+                content: <BatchRow batch={b} />,
+              }))}
+              rooms={rooms}
+              name="batchId"
+              ticked={ticked}
+              onTick={tick}
             />
-          </label>
+          </fieldset>
+        )}
 
-          <label className="flex flex-col gap-1">
-            <span className="text-sm font-medium">Notes (optional)</span>
-            <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
-            <span className="text-xs text-zinc-500">Saved on every batch you harvest.</span>
-          </label>
-
+        {/* Outside the fieldset, so Cancel is there before a room is picked. */}
+        <FormBar
+          buttons={
+            <>
+              <button
+                type="submit"
+                disabled={pending || ticked.size === 0}
+                className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+              >
+                {pending
+                  ? "Harvesting…"
+                  : ticked.size > 0
+                    ? `Harvest ${batchAndPlantCount(ticked.size, plantCount)}`
+                    : isRoomPicked
+                      ? "Tick some batches"
+                      : "Pick a room"}
+              </button>
+              <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
+                Cancel
+              </button>
+            </>
+          }
+        >
+          {state.error && !pending && state.roomId === roomId && (
+            <p role="alert" className="text-sm text-red-600">
+              {state.error}
+            </p>
+          )}
           <MotherNote count={motherCount} />
           <HiddenTicks count={hiddenCount} verb="harvested" />
-        </fieldset>
-      )}
-
-      {state.error && !pending && state.roomId === roomId && <p className="text-sm text-red-600">{state.error}</p>}
-
-      <div className="flex gap-2">
-        <button
-          type="submit"
-          disabled={pending || ticked.size === 0}
-          className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-        >
-          {pending
-            ? "Harvesting…"
-            : ticked.size > 0
-              ? `Harvest ${batchAndPlantCount(ticked.size, plantCount)}`
-              : isRoomPicked
-                ? "Tick some batches"
-                : "Pick a room"}
-        </button>
-        <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
-          Cancel
-        </button>
-      </div>
-    </form>
+        </FormBar>
+      </form>
+    </KeepInView>
   );
 }
 
