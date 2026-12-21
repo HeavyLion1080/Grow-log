@@ -13,6 +13,7 @@ if (!process.env.DATABASE_URL) {
 // `next dev` (NODE_ENV is "development" only there), and under `next start`, since a computer has an
 // .env.local and Vercel never does. VERCEL and VERCEL_ENV can't tell: `vercel env pull` writes them
 // into .env.local.
+// Relative to the working folder, which is the project root under `next dev` and `next start`.
 if (isOnComputer(process.env, existsSync(".env.local"))) {
   const refused = devUrlRefusal(
     process.env,

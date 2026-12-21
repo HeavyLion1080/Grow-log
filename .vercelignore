@@ -1,0 +1,3 @@
+# Never upload a computer's settings with a Vercel CLI deploy: live would refuse its own database
+# (T13c13) and skip migrating (migrateUrl).
+.env*.local
