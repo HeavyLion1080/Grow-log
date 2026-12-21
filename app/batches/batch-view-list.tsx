@@ -91,8 +91,14 @@ export function BatchViewList({ batches, split, archived, rooms }: Props) {
     readView(new URLSearchParams(window.location.search), [...batches, ...others], rooms);
   const pick = (change: Partial<BatchView>) => show(changeView(latestView(), change));
 
-  const card = (b: ListedBatch, isHidden = false) => (
-    <li key={b.id} id={cardId(b.id)} hidden={isHidden} className={cardClass}>
+  const card = (b: ListedBatch, isHidden = false, isDried = false) => (
+    <li
+      key={b.id}
+      id={cardId(b.id)}
+      hidden={isHidden}
+      data-folded={isDried && isHidden ? "dried" : undefined}
+      className={cardClass}
+    >
       {list.stale.has(b.id) && (
         <p className="text-sm text-amber-700 dark:text-amber-500">
           {list.stale.get(b.id) === "dried"
@@ -132,6 +138,7 @@ export function BatchViewList({ batches, split, archived, rooms }: Props) {
         <button
           type="button"
           aria-expanded={isDriedOpen}
+          data-unfold="dried"
           onClick={() => setIsDriedOpen(!isDriedOpen)}
           className={`${summaryClass} min-h-11`}
         >
@@ -139,7 +146,7 @@ export function BatchViewList({ batches, split, archived, rooms }: Props) {
         </button>
       </li>
     ),
-    ...list.dried.map((b) => card(b, !isDriedOpen)),
+    ...list.dried.map((b) => card(b, !isDriedOpen, true)),
     ...list.hidden.map((b) => card(b, true)),
   ];
 

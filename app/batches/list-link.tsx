@@ -65,6 +65,10 @@ export function RememberListView({ children }: { children: ReactNode }) {
     if (read(RETURN_KEY) !== "1") return;
     save("", RETURN_KEY);
     const card = document.getElementById(cardId(read(OPENED_KEY)));
+    // Under Dried batches, which start folded. React updates the list during the click.
+    if (card?.dataset.folded === "dried") {
+      document.querySelector<HTMLElement>('[data-unfold="dried"]')?.click();
+    }
     if (!card || card.hidden) return;
     // Under Split or Archived batches, which start folded.
     const folded = card.closest("details");
@@ -77,6 +81,9 @@ export function RememberListView({ children }: { children: ReactNode }) {
 
 /** On a page that also links to batches: from there, "Back to Batches" goes to the whole list. */
 export function ForgetListView() {
-  useEffect(() => save(""), []);
+  useEffect(() => {
+    save("");
+    save("", RETURN_KEY);
+  }, []);
   return null;
 }
