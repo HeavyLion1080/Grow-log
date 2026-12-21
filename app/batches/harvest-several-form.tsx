@@ -11,7 +11,7 @@ import {
   tickedWith,
   type RowBatch,
 } from "./batch-checklist";
-import { batchAndPlantCount, batchCount, plantTotal } from "./batch-count";
+import { batchAndPlantCount, batchCount, plantCountLabel, plantTotal } from "./batch-count";
 import type { RoomOption } from "./batch-form";
 import type { FilterBatch, PhenoRef } from "./batch-view";
 import { NO_ZONE } from "./checklist-groups";
@@ -19,6 +19,7 @@ import { FormBar, KeepInView } from "./form-bar";
 import { harvestCheck, strainsOf } from "./harvest";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { HiddenTicks, useListFilter } from "./list-filter";
+import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 
 type Props = {
@@ -104,7 +105,7 @@ function HarvestSeveralForm({ batches, others, rooms, onClose }: Props & { onClo
   const hiddenCount =
     inRoom(roomId, "harvest", batches).filter((b) => tickedIds.has(b.id)).length - ticked.size;
   const plantCount = plantTotal(listed.filter((b) => ticked.has(b.id)));
-  const motherCount = listed.filter((b) => b.isMother && ticked.has(b.id)).length;
+  const mothers = listed.filter((b) => b.isMother && ticked.has(b.id));
   const strains = strainsOf(listed);
   const tick = (ids: string[], isTicked: boolean) =>
     setTickedIds((prev) => tickedWith(prev, ids, isTicked));
@@ -231,6 +232,8 @@ function HarvestSeveralForm({ batches, others, rooms, onClose }: Props & { onClo
                 <div className="flex flex-col gap-2">
                   {strains.map((s) => {
                     const tickedCount = s.batchIds.filter((id) => ticked.has(id)).length;
+                    const inStrain = listed.filter((b) => b.strainId === s.id);
+                    const tickedPlants = plantTotal(inStrain.filter((b) => ticked.has(b.id)));
                     const isAll = tickedCount === s.batchIds.length;
                     return (
                       <label key={s.id} className="flex items-center gap-2 text-sm">
@@ -245,7 +248,8 @@ function HarvestSeveralForm({ batches, others, rooms, onClose }: Props & { onClo
                         <span>
                           {s.name}{" "}
                           <span className="text-zinc-500">
-                            {tickedCount} of {s.batchIds.length} ticked
+                            {tickedCount} of {s.batchIds.length} ticked ({tickedPlants} of{" "}
+                            {plantCountLabel(plantTotal(inStrain))})
                           </span>
                         </span>
                       </label>
@@ -260,6 +264,7 @@ function HarvestSeveralForm({ batches, others, rooms, onClose }: Props & { onClo
                 value: b.id,
                 zoneId: b.zoneId,
                 isMother: b.isMother,
+                plantCount: b.plantCount,
                 content: <BatchRow batch={b} />,
               }))}
               rooms={rooms}
@@ -298,7 +303,8 @@ function HarvestSeveralForm({ batches, others, rooms, onClose }: Props & { onClo
               {state.error}
             </p>
           )}
-          <MotherNote count={motherCount} />
+          <MotherNote mothers={mothers} />
+          <TestDatabaseNote />
           <HiddenTicks count={hiddenCount} verb="harvested" />
         </FormBar>
       </form>

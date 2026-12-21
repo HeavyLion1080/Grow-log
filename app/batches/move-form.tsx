@@ -5,6 +5,7 @@ import { moveBatch, type MoveBatchState } from "./actions";
 import type { RoomOption } from "./batch-form";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { MovedStartNote } from "./moved-start-note";
+import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { ZoneOptions } from "./zone-options";
 
@@ -82,6 +83,7 @@ function MoveForm({
 
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
 
+      <TestDatabaseNote />
       <div className="flex gap-2">
         <button
           type="submit"

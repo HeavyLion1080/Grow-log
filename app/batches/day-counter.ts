@@ -156,6 +156,17 @@ export function dayNumber(startedAt: Date, { today, timeZone }: Clock): number {
 }
 
 /**
+ * How long ago a clone rooted, e.g. "Rooted 6 days ago". Said as "ago", since it's a length of time
+ * and not a stage day: the day it rooted is "today", not day 1.
+ */
+export function rootedLabel(rootedAt: Date, { today, timeZone }: Clock): string {
+  const days = daysBetween(dayIn(timeZone, rootedAt), today);
+  // Noon UTC can be tomorrow in some time zones.
+  if (days <= 0) return "Rooted today";
+  return `Rooted ${days} ${days === 1 ? "day" : "days"} ago`;
+}
+
+/**
  * Days from cloned to rooted, or undefined for seed batches and clones that haven't rooted.
  * It's a length of time, so the first day isn't counted: cloned on the 1st, rooted on the 11th is 10.
  */

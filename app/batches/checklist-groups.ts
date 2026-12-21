@@ -6,6 +6,8 @@ export type GroupItem = {
   value: string;
   zoneId?: string;
   isMother?: boolean;
+  /** The plants left now. Left out where only batches are counted. */
+  plantCount?: number;
   /** Left out of "Tick all", e.g. a dried batch. It can still be ticked by hand. */
   isLeftOut?: boolean;
 };
@@ -73,6 +75,10 @@ export function tickState(items: GroupItem[], ticked: ReadonlySet<string>) {
     tickable.length > 0 ? tickable.every((i) => ticked.has(i.value)) : tickedCount > 0;
   return {
     tickedCount,
+    /** The plants in all of them, ticked or not. Undefined where they aren't counted. */
+    plantCount: items.some((i) => i.plantCount !== undefined)
+      ? items.reduce((sum, i) => sum + (i.plantCount ?? 0), 0)
+      : undefined,
     motherCount: items.filter((i) => i.isMother).length,
     leftOutCount: items.length - tickable.length,
     isAllTicked,

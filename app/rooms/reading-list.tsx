@@ -3,7 +3,7 @@
 import { formatDay } from "../batches/moved-start-note";
 import { deviceTimeZone, useToday } from "../batches/use-today";
 import { removeReading } from "./reading-actions";
-import { readingDay, valuesText, type RoomReading } from "./readings";
+import { readingDay, spotText, valuesText, type RoomReading } from "./readings";
 import { RemoveButton } from "./remove-button";
 
 const timeText = (d: Date) =>
@@ -21,7 +21,7 @@ function linesOf(list: RoomReading[]): Line[] {
     .filter((r) => r.kind === "spot")
     .map((r) => ({
       id: r.id,
-      text: `${timeText(r.takenAt)} · ${valuesText(r)}`,
+      text: `${timeText(r.takenAt)} · ${spotText(r)}`,
       sortKey: r.takenAt.getTime(),
     }));
   const pair = low ?? high;
@@ -87,8 +87,8 @@ export function ReadingList({ readings }: { readings: RoomReading[] }) {
 }
 
 /**
- * A room's newest reading in one line, e.g. "Latest: Dec 31, 3:15 PM · 64.2°F · 58%". A day's low
- * and high show together.
+ * A room's newest reading in one line, e.g. "Latest: Dec 31, 3:15 PM · 64.2°F · 58% · dew point
+ * 49.1°F". A day's low and high show together.
  */
 export function LatestReading({ readings }: { readings: RoomReading[] }) {
   const today = useToday();
@@ -97,7 +97,7 @@ export function LatestReading({ readings }: { readings: RoomReading[] }) {
   const day = dayText(readingDay(newest, deviceTimeZone()));
   const text =
     newest.kind === "spot"
-      ? `${day}, ${timeText(newest.takenAt)} · ${valuesText(newest)}`
+      ? `${day}, ${timeText(newest.takenAt)} · ${spotText(newest)}`
       : `${day}, ${linesOf(readings.filter((r) => r.kind !== "spot"))
           .map((l) => l.text.replace(/^Day: /, ""))
           .join("")}`;

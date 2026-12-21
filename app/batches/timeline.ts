@@ -31,6 +31,16 @@ export type TimelineBatch = BatchLink & {
  */
 export type FixKind = "date" | "zone" | "weight" | "type" | "mistake";
 
+/** The event logged in place of a fixed one: what the fix changed it to. */
+export type Replacement = {
+  type: EventType;
+  occurredAt: Date;
+  isEstimated: boolean;
+  zoneName?: string;
+  weightGrams: number | null;
+  weighedAs: WeighedAs | null;
+};
+
 export type TimelineItem = {
   id: string;
   type: EventType;
@@ -46,7 +56,7 @@ export type TimelineItem = {
   /** Set if it was logged on another batch, before this one was split off. */
   loggedOn?: BatchLink;
   /** Set if it was voided, also when it was logged again with another date, zone or type. */
-  voided?: { fix: FixKind; reason: string | null };
+  voided?: { fix: FixKind; reason: string | null; replacement?: Replacement };
   /** The batches a split made, if it was this batch that was split. */
   splitInto?: SplitPartLink[];
 };
@@ -101,6 +111,7 @@ export function timelineOf(
         if (!lossesOn.some((other) => other.id === id)) lossesOn.push({ id, label });
         continue;
       }
+      const replacement = replacements.get(event.id);
       items.push({
         id: event.id,
         type: event.type,
@@ -114,8 +125,19 @@ export function timelineOf(
         notes: event.notes,
         loggedOn: isOwn ? undefined : { id, label },
         voided: voidedBy && {
-          fix: fixKind(event, replacements.get(event.id)),
+          fix: fixKind(event, replacement),
           reason: voidedBy.notes,
+          replacement: replacement && {
+            type: replacement.type,
+            occurredAt: replacement.occurredAt,
+            isEstimated: replacement.isEstimated,
+            zoneName:
+              replacement.type === "moved" && replacement.zoneId
+                ? zoneName(replacement.zoneId)
+                : undefined,
+            weightGrams: replacement.weightGrams,
+            weighedAs: replacement.weighedAs,
+          },
         },
         splitInto: event.type === "split" && isOwn && !voidedBy ? splitInto : undefined,
       });

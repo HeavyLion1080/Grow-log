@@ -1,4 +1,5 @@
 import { requirePageAccess } from "@/app/access/require-access";
+import { databaseBadge } from "@/app/database-badge";
 import { HomeAndBack } from "@/app/home-link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
@@ -12,10 +13,12 @@ import { countedFrom } from "../guess-preview";
 import { AddNote, LogEvent } from "../log-event-form";
 import { MoveBatch } from "../move-form";
 import { SplitBatch } from "../split-form";
-import { AutoflowerAge, StageDay } from "../stage-day";
+import { AutoflowerAge, RootedTag, StageDay } from "../stage-day";
 import { tagClass } from "../tag-class";
 import { timelineOf } from "../timeline";
+import { TestDatabaseProvider } from "../test-database";
 import { Unarchive } from "../unarchive-button";
+import { UndoSplit } from "../undo-split-button";
 import { VoidEvent } from "../void-event-form";
 import { DayCounts } from "./day-counts";
 import { DryConditions } from "./dry-conditions";
@@ -77,7 +80,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   const dry = await dryReadings(dryHistory, roomOptions);
 
   return (
-    <>
+    <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
       <section className="flex flex-col gap-1">
         {title}
         {batch.splitInto ? (
@@ -92,7 +95,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                 startedAt={batch.stageStartedAt}
                 isEstimated={batch.isStageStartEstimated}
               />
-              {batch.isRooted && <span className={tagClass}>Rooted</span>}
+              {batch.isRooted && <RootedTag rooted={batch.rooted} isMother={batch.isMother} />}
               {batch.isMother && <span className={tagClass}>Mother</span>}
             </div>
             {flowerFrom && (
@@ -139,6 +142,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
             </>
           )}
           {isArchivedBatch(batch) && <Unarchive batchId={batch.id} />}
+          {batch.splitInto && <UndoSplit batchId={batch.id} />}
           {/* Not isCurrent: split originals keep "Fix a mistake" too. */}
           {batch.stage !== "Archived" && (
             <VoidEvent
@@ -211,7 +215,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
           </p>
         )}
       </section>
-    </>
+    </TestDatabaseProvider>
   );
 }
 

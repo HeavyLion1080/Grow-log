@@ -1,0 +1,36 @@
+import { WEIGHED_AS_NAMES } from "../../db/weighed-as";
+import { EVENT_NAMES } from "./event-names";
+import { formatDay } from "./moved-start-note";
+import type { TimelineItem } from "./timeline";
+import { formatGrams } from "./weights";
+
+export type FixLabel = {
+  text: string;
+  /** The date it was changed to is a guess. */
+  isEstimated?: boolean;
+};
+
+/**
+ * What a fix changed an event to (T52), e.g. "Date changed to Dec 3, 2026". Undefined if it wasn't
+ * fixed. Only for the browser, since which day it was follows the device.
+ */
+export function fixLabel({ occurredAt, isEstimated, voided }: TimelineItem): FixLabel | undefined {
+  if (!voided) return undefined;
+  const { fix, replacement: to } = voided;
+  if (fix === "mistake" || !to) return { text: "Marked as a mistake" };
+  if (fix === "type") return { text: `Changed to ${EVENT_NAMES[to.type]}` };
+  if (fix === "zone") return { text: to.zoneName ? `Zone changed to ${to.zoneName}` : "Zone changed" };
+  if (fix === "weight") {
+    if (to.weightGrams === null) return { text: "Weight removed" };
+    const how = to.weighedAs ? ` (${WEIGHED_AS_NAMES[to.weighedAs].toLowerCase()})` : "";
+    return { text: `Weight changed to ${formatGrams(to.weightGrams)}${how}` };
+  }
+  const day = formatDay(to.occurredAt);
+  if (day !== formatDay(occurredAt)) {
+    return { text: `Date changed to ${day}`, isEstimated: to.isEstimated };
+  }
+  // The same day again: only how sure it is changed, or where it goes among that day's events.
+  if (isEstimated && !to.isEstimated) return { text: "Date confirmed" };
+  if (!isEstimated && to.isEstimated) return { text: "Date changed to a guess" };
+  return { text: "Logged again on the same day" };
+}

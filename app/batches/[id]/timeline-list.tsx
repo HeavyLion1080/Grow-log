@@ -4,20 +4,13 @@ import { useState } from "react";
 import { BatchLink, SplitParts } from "../batch-links";
 import { EstimatedTag } from "../estimated-tag";
 import { EVENT_NAMES } from "../event-names";
+import { fixLabel } from "../fix-label";
 import { formatDay } from "../moved-start-note";
-import type { FixKind, TimelineItem } from "../timeline";
+import type { TimelineItem } from "../timeline";
 import { useToday } from "../use-today";
 import { formatGrams } from "../weights";
 import { tagClass } from "../tag-class";
 import { WEIGHED_AS_NAMES } from "@/db/weighed-as";
-
-const FIX_NAMES: Record<FixKind, string> = {
-  date: "Date changed",
-  zone: "Zone changed",
-  weight: "Weight changed",
-  type: "Event changed",
-  mistake: "Marked as a mistake",
-};
 
 /** Every event on a batch, newest first. Voided ones are hidden until they're asked for. */
 export function TimelineList({ items }: { items: TimelineItem[] }) {
@@ -59,7 +52,7 @@ export function TimelineList({ items }: { items: TimelineItem[] }) {
               </div>
               {item.voided && (
                 <p className="whitespace-pre-wrap text-zinc-500">
-                  {FIX_NAMES[item.voided.fix]}
+                  <FixText item={item} />
                   {item.voided.reason && `: ${item.voided.reason}`}
                 </p>
               )}
@@ -70,6 +63,16 @@ export function TimelineList({ items }: { items: TimelineItem[] }) {
           ))}
       </ol>
     </div>
+  );
+}
+
+function FixText({ item }: { item: TimelineItem }) {
+  const fix = fixLabel(item);
+  return (
+    <>
+      {fix?.text}
+      {fix?.isEstimated && <EstimatedTag />}
+    </>
   );
 }
 

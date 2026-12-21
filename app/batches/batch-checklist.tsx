@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { tableName, zoneName } from "../rooms/zone-names";
-import { batchCount, plantCountLabel } from "./batch-count";
+import { batchAndPlantCount, batchCount, plantCountLabel, plantTotal } from "./batch-count";
 import type { RoomOption } from "./batch-form";
 import type { Stage } from "./batch-status";
 import {
@@ -126,10 +126,10 @@ function TickFold({
   onToggle: () => void;
   children: ReactNode;
 }) {
-  const { tickedCount, motherCount, leftOutCount, isAllTicked, values } = tickState(items, ticked);
+  const { tickedCount, plantCount, motherCount, leftOutCount, isAllTicked, values } = tickState(items, ticked);
   const verb = isAllTicked ? "Untick all" : leftOutCount > 0 ? "Tick all but dried" : "Tick all";
   const details = [
-    `${batchCount(items.length)}, ${tickedCount} ticked`,
+    `${plantCount === undefined ? batchCount(items.length) : batchAndPlantCount(items.length, plantCount)}, ${tickedCount} ticked`,
     motherCount > 0 && `${motherCount} ${motherCount === 1 ? "mother" : "mothers"}`,
     leftOutCount > 0 && `${leftOutCount} dried`,
   ].filter(Boolean);
@@ -234,11 +234,13 @@ export function BatchRow({ batch: b }: { batch: RowBatch }) {
 }
 
 /** Says how many of the ticked batches are mothers, which usually stay put. */
-export function MotherNote({ count }: { count: number }) {
+export function MotherNote({ mothers }: { mothers: { plantCount: number }[] }) {
+  const count = mothers.length;
   if (count === 0) return null;
+  const plants = plantCountLabel(plantTotal(mothers));
   return (
     <p className="text-sm text-amber-700 dark:text-amber-500">
-      {count === 1 ? "1 ticked batch is a mother." : `${count} ticked batches are mothers.`}
+      {count === 1 ? "1 ticked batch is a mother" : `${count} ticked batches are mothers`} ({plants}).
     </p>
   );
 }

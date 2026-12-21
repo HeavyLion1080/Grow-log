@@ -7,6 +7,7 @@ import {
   dayNumber,
   daysToRoot,
   isStageStartEstimated,
+  rootedLabel,
   stageDayLabel,
   stageStartedAt,
   type Clock,
@@ -280,5 +281,18 @@ describe("an autoflower's age", () => {
     expect(ageStart([guessed, veg])).toBe(guessed);
     expect(ageStart([noted("sown", "2026-11-15", "Start date unknown."), veg])).toBeUndefined();
     expect(ageStart([noted("cloned", "2026-11-01"), veg])).toBeUndefined();
+  });
+});
+
+describe("rootedLabel", () => {
+  const rootedAt = new Date("2026-12-10T12:00:00Z");
+  test("says how long ago it rooted, and today on the day itself", () => {
+    expect(rootedLabel(rootedAt, on("2026-12-10"))).toBe("Rooted today");
+    expect(rootedLabel(rootedAt, on("2026-12-11"))).toBe("Rooted 1 day ago");
+    expect(rootedLabel(rootedAt, on("2026-12-16"))).toBe("Rooted 6 days ago");
+  });
+  test("follows the device's day, not UTC's", () => {
+    const lateEvening = new Date("2026-12-11T03:00:00Z");
+    expect(rootedLabel(lateEvening, on("2026-12-11"))).toBe("Rooted 1 day ago");
   });
 });

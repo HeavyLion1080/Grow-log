@@ -43,6 +43,27 @@ export function valuesText({
     .join(" · ");
 }
 
+/**
+ * The dew point in °C, worked out from temp and humidity with the Magnus formula, never stored
+ * (T87). Undefined without both, or at 0% humidity, which has none.
+ */
+export function dewPointC(tempC: number | null, humidity: number | null): number | undefined {
+  if (tempC === null || humidity === null || humidity <= 0) return undefined;
+  const [a, b] = [17.625, 243.04];
+  const x = Math.log(humidity / 100) + (a * tempC) / (b + tempC);
+  return (b * x) / (a - x);
+}
+
+/**
+ * A spot reading, e.g. "64.2°F · 58% · dew point 49.1°F". Not for a day's low and high: its lowest
+ * temp and lowest humidity rarely come at the same moment, so a dew point from them would be wrong.
+ */
+export function spotText(reading: Pick<RoomReading, "tempC" | "humidity">): string {
+  const dewPoint = dewPointC(reading.tempC, reading.humidity);
+  const values = valuesText(reading);
+  return dewPoint === undefined ? values : `${values} · dew point ${tempText(dewPoint)}`;
+}
+
 /** "64.2–68°F", or one value if low and high are the same. Empty if there's none. */
 export function rangeText(
   range: Range | undefined,

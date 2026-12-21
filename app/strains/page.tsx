@@ -1,4 +1,5 @@
 import { requirePageAccess } from "@/app/access/require-access";
+import { databaseBadge } from "@/app/database-badge";
 import { HomeLink } from "@/app/home-link";
 import { Suspense } from "react";
 import { connection } from "next/server";
@@ -6,6 +7,7 @@ import { asc } from "drizzle-orm";
 import { db } from "@/db";
 import { ORIGIN_LABELS } from "@/db/origins";
 import { phenos, strains } from "@/db/schema";
+import { TestDatabaseProvider } from "../batches/test-database";
 import { AddPhenosForm } from "./add-phenos-form";
 import { EditKeepers } from "./edit-keepers-form";
 import { EditStrain } from "./edit-strain-form";
@@ -49,7 +51,9 @@ async function StrainList() {
                 ? strainPhenos.map((p) => `#${p.number}${p.isKeeper ? " (keeper)" : ""}`).join(", ")
                 : "No phenos"}
             </p>
-            <EditStrain strain={strain} />
+            <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
+              <EditStrain strain={strain} />
+            </TestDatabaseProvider>
             <EditKeepers
               strainId={strain.id}
               phenos={strainPhenos.map(({ id, number, isKeeper }) => ({ id, number, isKeeper }))}

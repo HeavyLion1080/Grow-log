@@ -3,6 +3,7 @@ import { activeEvents, carriedOver } from "../batches/batch-status";
 import {
   cToF,
   dayRangeTime,
+  dewPointC,
   dryConditions,
   dryWindow,
   fToC,
@@ -10,6 +11,7 @@ import {
   readDayRange,
   readTakenAt,
   readValues,
+  spotText,
   type HistoryEvent,
   type RoomReading,
 } from "./readings";
@@ -387,5 +389,22 @@ describe("dryWindow", () => {
       "2027-01-04T12:00:00.000Z",
     );
     expect(dryWindow(grown.slice(0, 3), now)).toBeUndefined();
+  });
+});
+
+describe("dewPointC", () => {
+  it("is the temp itself at 100% humidity, and lower when it's drier", () => {
+    expect(dewPointC(20, 100)).toBeCloseTo(20, 5);
+    // 25°C at 50% is about 13.9°C in published dew point tables.
+    expect(dewPointC(25, 50)).toBeCloseTo(13.9, 1);
+  });
+  it("needs both values, and humidity above 0", () => {
+    expect(dewPointC(null, 50)).toBeUndefined();
+    expect(dewPointC(20, null)).toBeUndefined();
+    expect(dewPointC(20, 0)).toBeUndefined();
+  });
+  it("shows on a spot reading in °F, only when it has both", () => {
+    expect(spotText({ tempC: fToC(64.2), humidity: 58 })).toBe("64.2°F · 58% · dew point 49.1°F");
+    expect(spotText({ tempC: fToC(64.2), humidity: null })).toBe("64.2°F");
   });
 });

@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useState } from "react";
 import type { Strain } from "@/db/schema";
 import { BatchNames } from "../batches/batch-names";
+import { TestDatabaseNote } from "../batches/test-database";
 import { updateStrain, type UpdateStrainState } from "./actions";
 import { StrainFields } from "./strain-fields";
 import { strainValues } from "./strain-values";
@@ -72,6 +73,8 @@ function EditStrainForm({ strain, onClose }: { strain: Strain; onClose: () => vo
         </div>
       )}
 
+      {/* Changing the autoflower checkbox logs flips again, so this form saves events too. */}
+      <TestDatabaseNote />
       <div className="flex gap-2">
         <button
           type="submit"

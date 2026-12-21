@@ -5,6 +5,7 @@ import { logEvent, type LogEventState } from "./actions";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { MovedStartNote } from "./moved-start-note";
 import { stepsFor, type Step } from "./stage-order";
+import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { WeightInput } from "./weight-input";
 import { isWeightType } from "./weights";
@@ -223,6 +224,7 @@ function LogEventForm({
         </p>
       )}
 
+      <TestDatabaseNote />
       <div className="flex gap-2">
         <button type="submit" disabled={pending} className={submitClass}>
           {pending ? "Saving…" : state.warning ? "Log anyway" : "Save"}
