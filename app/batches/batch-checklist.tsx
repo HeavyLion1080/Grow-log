@@ -3,6 +3,9 @@
 import type { ReactNode } from "react";
 import { zoneName } from "../rooms/zone-names";
 import type { RoomOption } from "./batch-form";
+import type { Stage } from "./batch-status";
+import { StageDay } from "./stage-day";
+import { tagClass } from "./tag-class";
 
 export type ChecklistItem = {
   /** Sent as the checkbox's value. */
@@ -68,6 +71,43 @@ export function BatchChecklist({ items, rooms, name, ticked, onTick }: Props) {
       </fieldset>
     );
   });
+}
+
+export type RowBatch = {
+  label: string;
+  strainName: string;
+  phenoNumber: number;
+  stage?: Stage;
+  stageStartedAt?: Date;
+  isStageStartEstimated: boolean;
+  isMother: boolean;
+};
+
+/** A row's content: name and label, then stage, day and Mother tag, so a mother isn't ticked unseen. */
+export function BatchRow({ batch: b }: { batch: RowBatch }) {
+  return (
+    <>
+      {b.strainName} #{b.phenoNumber} <span className="text-zinc-500">{b.label}</span>{" "}
+      <span className="flex flex-wrap items-center gap-x-2 text-zinc-600 dark:text-zinc-400">
+        <StageDay
+          stage={b.stage}
+          startedAt={b.stageStartedAt}
+          isEstimated={b.isStageStartEstimated}
+        />
+        {b.isMother && <span className={tagClass}>Mother</span>}
+      </span>
+    </>
+  );
+}
+
+/** Says how many of the ticked batches are mothers, which usually stay put. */
+export function MotherNote({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <p className="text-sm text-amber-700 dark:text-amber-500">
+      {count === 1 ? "1 of them is a mother." : `${count} of them are mothers.`}
+    </p>
+  );
 }
 
 /** A set of ticked values, with a function that ticks or unticks several at once. */

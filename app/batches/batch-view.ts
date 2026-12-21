@@ -79,12 +79,12 @@ export type BatchAge = {
   isEstimated: boolean;
 };
 
-export type ViewBatch = PhenoRef & {
-  id: string;
-  stage?: Stage;
+/** What a current batch is searched and filtered by. */
+export type FilterBatch = PhenoRef & { id: string; stage?: Stage; zoneId?: string };
+
+export type ViewBatch = FilterBatch & {
   stageStartedAt?: Date;
   isMother: boolean;
-  zoneId?: string;
   plantCount: number;
   age?: BatchAge;
 };
@@ -215,7 +215,7 @@ export function matchesPheno(b: PhenoRef, { search, strain, pheno }: BatchView):
   );
 }
 
-function matchesPlace(b: ViewBatch, { room, table, zone }: BatchView, places: Map<string, Place>) {
+function matchesPlace(b: FilterBatch, { room, table, zone }: BatchView, places: Map<string, Place>) {
   if (!room) return true;
   const place = places.get(b.zoneId ?? "");
   return (
@@ -223,6 +223,29 @@ function matchesPlace(b: ViewBatch, { room, table, zone }: BatchView, places: Ma
     (!table || place.table.id === table) &&
     (!zone || place.zone.id === zone)
   );
+}
+
+/** True if the batch matches the search and every filter. */
+function matchesView(b: FilterBatch, view: BatchView, places: Map<string, Place>): boolean {
+  return (
+    matchesPheno(b, view) &&
+    matchesPlace(b, view, places) &&
+    (!view.stage || b.stage === view.stage)
+  );
+}
+
+/**
+ * The batches that match the search and filters, for Move several and Harvest several (T96): those
+ * the list counts, and the dried ones it has folded. One that only stays on the list after a save
+ * isn't among them.
+ */
+export function matchingBatches<T extends FilterBatch>(
+  batches: T[],
+  view: BatchView,
+  rooms: RoomOption[],
+): T[] {
+  const places = placesOf(rooms);
+  return batches.filter((b) => matchesView(b, view, places));
 }
 
 /** `keywords` can be typed to find it too, e.g. a strain's breeder. */
@@ -234,7 +257,7 @@ export type FilterChoices = Record<"strains" | "phenos" | "stages" | "rooms" | "
  * and split batches, whose strains can be picked too. Two strains with one name show their breeder.
  */
 export function filterChoices(
-  batches: ViewBatch[],
+  batches: FilterBatch[],
   others: PhenoRef[],
   view: BatchView,
   rooms: RoomOption[],
@@ -432,7 +455,7 @@ export function arrange<T extends ViewBatch>(
   clock?: Clock,
 ): Arranged<T> {
   const places = placesOf(rooms);
-  const matches = (b: T) => matchesPheno(b, view) && matchesPlace(b, view, places);
+  const matches = (b: T) => matchesView(b, view, places);
   const isMain = (b: T) => (view.stage ? b.stage === view.stage : b.stage !== "Dried");
 
   const main = batches.filter((b) => isMain(b) && matches(b));
