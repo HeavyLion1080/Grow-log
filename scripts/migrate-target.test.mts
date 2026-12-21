@@ -28,6 +28,15 @@ describe("migrateUrl", () => {
     ).toThrow(/not the app's database/);
   });
 
+  it("names the setting that isn't a valid URL, without the URL", () => {
+    const bad = "postgresql:/u:s3cret@ep-live-main-222222.us-east-2.aws.neon.tech/neondb";
+    const env = { VERCEL_ENV: "production", DATABASE_URL: pooled, DATABASE_URL_UNPOOLED: pooled };
+    expect(() => migrateUrl({ ...env, DATABASE_URL: bad }, false)).toThrow(/^DATABASE_URL is not a valid URL\.$/);
+    expect(() => migrateUrl({ ...env, DATABASE_URL_UNPOOLED: bad }, false)).toThrow(
+      /^DATABASE_URL_UNPOOLED is not a valid URL\.$/,
+    );
+  });
+
   it("refuses a production build on a computer, where .env.local is", () => {
     expect(() => migrateUrl({ VERCEL_ENV: "production", DATABASE_URL: pooled }, true)).toThrow(/on a computer/);
     expect(() =>

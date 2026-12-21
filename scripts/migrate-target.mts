@@ -25,7 +25,7 @@ export function migrateUrl(env: Record<string, string | undefined>, hasEnvLocal:
   const unpooled = env.DATABASE_URL_UNPOOLED?.trim();
   if (!unpooled) return app;
   const appEndpoint = describeDatabase(app).endpoint;
-  const unpooledEndpoint = describeDatabase(unpooled).endpoint;
+  const unpooledEndpoint = describeDatabase(unpooled, "DATABASE_URL_UNPOOLED").endpoint;
   if (appEndpoint !== unpooledEndpoint) {
     throw new Error(
       `DATABASE_URL_UNPOOLED (${unpooledEndpoint}) is not the app's database (${appEndpoint}). Fix or remove it in Vercel.`,

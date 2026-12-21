@@ -8,16 +8,30 @@ export type DatabaseTarget = {
   user: string;
 };
 
-// What the reset will wipe, without the password.
-export function describeDatabase(url: string): DatabaseTarget {
-  const u = new URL(url);
-  const host = u.hostname;
-  return {
-    host,
-    endpoint: host.split(".")[0].replace(/-pooler$/, ""),
-    database: decodeURIComponent(u.pathname.replace(/^\//, "")),
-    user: decodeURIComponent(u.username),
-  };
+// What the reset will wipe, without the password. `name` is the setting the URL came from.
+// A URL that can't be read throws a plain error: the one from new URL() holds the whole URL, password
+// included, and Node would print it, on Vercel into the build log. So it isn't passed on as a cause.
+export function describeDatabase(url: string, name = "DATABASE_URL"): DatabaseTarget {
+  const target = readTarget(url);
+  if (!target) throw new Error(`${name} is not a valid URL.`);
+  return target;
+}
+
+function readTarget(url: string): DatabaseTarget | null {
+  try {
+    const u = new URL(url);
+    const host = u.hostname;
+    // With a slash missing it still parses, but the password ends up in the path.
+    if (!host) return null;
+    return {
+      host,
+      endpoint: host.split(".")[0].replace(/-pooler$/, ""),
+      database: decodeURIComponent(u.pathname.replace(/^\//, "")),
+      user: decodeURIComponent(u.username),
+    };
+  } catch {
+    return null;
+  }
 }
 
 // Why the reset must not run here, or null if it may. It needs someone at a terminal to type the
