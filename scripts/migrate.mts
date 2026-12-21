@@ -25,7 +25,14 @@ async function appliedMigrations(): Promise<string[]> {
   return r.rows.map((row) => String(row.created_at));
 }
 
+// Two production builds can run at once, e.g. two merges close together. The second one waits here
+// until the first is done, then finds nothing left to apply (T13c7). The lock is held on its own
+// connection and ends with it, also if this script dies.
+const MIGRATE_LOCK = 4_120_313; // Any fixed number: only this script takes it.
+const lock = await pool.connect();
 try {
+  console.log("Waiting for any other migration to finish...");
+  await lock.query("SELECT pg_advisory_lock($1)", [MIGRATE_LOCK]);
   const journal: JournalEntry[] = JSON.parse(
     readFileSync("./drizzle/meta/_journal.json", "utf8"),
   ).entries;
@@ -33,5 +40,7 @@ try {
   await migrate(drizzle({ client: pool }), { migrationsFolder: "./drizzle" });
   console.log(`Done. ${migrationReport(journal, before, await appliedMigrations())}`);
 } finally {
+  await lock.query("SELECT pg_advisory_unlock($1)", [MIGRATE_LOCK]).catch(() => {});
+  lock.release();
   await pool.end();
 }
