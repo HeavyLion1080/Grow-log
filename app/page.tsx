@@ -4,6 +4,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { loadBatches } from "./batches/batch-data";
 import { ForgetListView } from "./batches/list-link";
+import { ReloadOnReturn } from "./reload-on-return";
 import { AutoflowerAge, RootedTag, StageDay } from "./batches/stage-day";
 import { stageGroups, type GroupName } from "./batches/stage-groups";
 import { tagClass } from "./batches/tag-class";
@@ -100,6 +101,7 @@ export default function Home() {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-6 p-6">
       <ForgetListView />
+      <ReloadOnReturn />
       <h1 className="text-2xl font-semibold">Grow Log</h1>
       <nav aria-label="Pages" className="flex flex-wrap gap-x-4 gap-y-2">
         <Link href="/batches" className="underline">
