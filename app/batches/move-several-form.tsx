@@ -2,17 +2,26 @@
 
 import { startTransition, useActionState, useState } from "react";
 import { moveBatches, type MoveBatchesState } from "./actions";
-import { BatchChecklist, tickedWith } from "./batch-checklist";
+import { BatchChecklist, BatchRow, MotherNote, tickedWith, type RowBatch } from "./batch-checklist";
 import type { RoomOption } from "./batch-form";
 import { BatchNames } from "./batch-names";
+import type { FilterBatch, PhenoRef } from "./batch-view";
+import { HiddenTicks, useListFilter } from "./list-filter";
 import { MoveFields } from "./move-form";
 import { formatDay } from "./moved-start-note";
 import { deviceTimeZone } from "./use-today";
 
-const initialState: MoveBatchesState = {};
+/** What was saved, and how many ticked batches the filter hid. */
+type FormState = MoveBatchesState & { hiddenCount?: number };
+const initialState: FormState = {};
 
-type BatchOption = { id: string; name: string; label: string; zoneId?: string };
-type Props = { batches: BatchOption[]; rooms: RoomOption[] };
+type Props = {
+  /** Every current batch. Only those that match the page's search and filters are listed (T96). */
+  batches: (FilterBatch & RowBatch)[];
+  /** The archived and split batches, for useListFilter. */
+  others: PhenoRef[];
+  rooms: RoomOption[];
+};
 
 const count = (n: number) => `${n} ${n === 1 ? "batch" : "batches"}`;
 
@@ -48,10 +57,21 @@ function StartFixNote({ batches = [] }: { batches?: MoveBatchesState["needStartF
   );
 }
 
-function MoveSeveralForm({ batches, rooms, onClose }: Props & { onClose: () => void }) {
+function MoveSeveralForm({ batches, others, rooms, onClose }: Props & { onClose: () => void }) {
+  // Also the ones the filter hides now, so a grower can tick one strain, then another.
   const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(new Set());
+  const { matching, isFiltered, filterName, stage } = useListFilter(batches, others, rooms);
+
+  // Only batches still on the list, in case one left it while this was open.
+  const ticked = matching.filter((b) => tickedIds.has(b.id));
+  const tickedCount = ticked.length;
+  const hiddenCount = batches.filter((b) => tickedIds.has(b.id)).length - tickedCount;
+
   const [state, save, pending] = useActionState(
-    (_prev: MoveBatchesState, formData: FormData) => moveBatches(formData),
+    async (_prev: FormState, formData: FormData): Promise<FormState> => ({
+      ...(await moveBatches(formData)),
+      hiddenCount,
+    }),
     initialState,
   );
 
@@ -65,6 +85,7 @@ function MoveSeveralForm({ batches, rooms, onClose }: Props & { onClose: () => v
           {withLaterMove > 0 &&
             ` The current zone didn't change for ${withLaterMove} of them because of a later move.`}
         </p>
+        <HiddenTicks count={state.hiddenCount ?? 0} verb="moved" isSaved />
         <StartFixNote batches={state.needStartFix} />
         {startMovedTo && (
           <p className="text-amber-700 dark:text-amber-500">
@@ -79,8 +100,12 @@ function MoveSeveralForm({ batches, rooms, onClose }: Props & { onClose: () => v
     );
   }
 
-  // Only batches still on the list, in case one left it while this was open.
-  const tickedCount = batches.filter((b) => tickedIds.has(b.id)).length;
+  const tick = (ids: string[], isTicked: boolean) =>
+    setTickedIds((prev) => tickedWith(prev, ids, isTicked));
+  // Dried ones are folded away on the list, so Tick all leaves them out unless that stage is picked.
+  const tickable = matching.filter((b) => stage === "Dried" || b.stage !== "Dried");
+  const isAllTicked = tickable.every((b) => tickedIds.has(b.id));
+  const driedCount = matching.length - tickable.length;
 
   return (
     <form
@@ -95,23 +120,40 @@ function MoveSeveralForm({ batches, rooms, onClose }: Props & { onClose: () => v
     >
       <p className="font-medium">Move several batches</p>
 
+      {isFiltered && (
+        <p className="text-sm text-zinc-600 wrap-anywhere dark:text-zinc-400">
+          {matching.length === 0
+            ? `No batches match ${filterName}. Change the search or filters below to list some.`
+            : `Only batches matching ${filterName} are listed: ${matching.length} of ${batches.length}.`}
+        </p>
+      )}
+      {isFiltered && tickable.length > 1 && (
+        <button
+          type="button"
+          onClick={() => tick(tickable.map((b) => b.id), !isAllTicked)}
+          className="self-start text-sm underline"
+        >
+          {isAllTicked ? "Untick" : "Tick"} all {tickable.length} listed
+          {driedCount > 0 && ` (not the ${driedCount} dried)`}
+        </button>
+      )}
+
       <BatchChecklist
-        items={batches.map((b) => ({
+        items={matching.map((b) => ({
           value: b.id,
           zoneId: b.zoneId,
-          content: (
-            <>
-              {b.name} <span className="text-zinc-500">{b.label}</span>
-            </>
-          ),
+          content: <BatchRow batch={b} />,
         }))}
         rooms={rooms}
         name="batchId"
         ticked={tickedIds}
-        onTick={(ids, isTicked) => setTickedIds((prev) => tickedWith(prev, ids, isTicked))}
+        onTick={tick}
       />
 
       <MoveFields rooms={rooms} />
+
+      <MotherNote count={ticked.filter((b) => b.isMother).length} />
+      <HiddenTicks count={hiddenCount} verb="moved" />
 
       {state.error && !pending && (
         <div className="flex flex-col gap-2 text-sm">

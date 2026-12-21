@@ -95,6 +95,19 @@ async function BatchList() {
   const current = batches.filter(isCurrent);
   const archived = batches.filter(isArchivedBatch);
 
+  // For Move several and Harvest several, which only list what the page's filters show.
+  const rows = current.map((b) => ({
+    ...phenoRef(b),
+    id: b.id,
+    stage: b.stage,
+    stageStartedAt: b.stageStartedAt,
+    isStageStartEstimated: b.isStageStartEstimated,
+    isMother: b.isMother,
+    plantCount: b.plantCount,
+    zoneId: b.zoneId,
+  }));
+  const others = [...split, ...archived].map(phenoRef);
+
   // What each batch shows. BatchViewList puts them in order.
   const currentCard = (b: LoadedBatch) => (
     <>
@@ -199,31 +212,11 @@ async function BatchList() {
           </Link>
         )}
         {current.length >= 2 && (
-          <MoveSeveral
-            batches={current.map((b) => ({
-              id: b.id,
-              name: `${b.strainName} #${b.phenoNumber}`,
-              label: b.label,
-              zoneId: b.zoneId,
-            }))}
-            rooms={roomOptions}
-          />
+          <MoveSeveral batches={rows} others={others} rooms={roomOptions} />
         )}
         {/* Not only while something is in flower: it shows what was saved after the last harvest. */}
         {current.length > 0 && (
-          <HarvestSeveral
-            batches={current.map((b) => ({
-              ...phenoRef(b),
-              id: b.id,
-              stage: b.stage,
-              stageStartedAt: b.stageStartedAt,
-              isStageStartEstimated: b.isStageStartEstimated,
-              isMother: b.isMother,
-              plantCount: b.plantCount,
-              zoneId: b.zoneId,
-            }))}
-            rooms={roomOptions}
-          />
+          <HarvestSeveral batches={rows} others={others} rooms={roomOptions} />
         )}
         {current.length + split.length + archived.length === 0 ? (
           <p className="text-zinc-500">No current batches.</p>

@@ -11,6 +11,7 @@ import {
   findChoices,
   hasFilter,
   matchesSearch,
+  matchingBatches,
   readView,
   viewQuery,
   withoutFilters,
@@ -198,6 +199,45 @@ describe("search", () => {
     expect(findChoices(strains, "gel").map((c) => c.label)).toEqual(["Gelato"]);
     expect(findChoices(strains, "hso dream").map((c) => c.label)).toEqual(["Blue Dream"]);
     expect(findChoices(strains, "zzz")).toEqual([]);
+  });
+});
+
+describe("matchingBatches", () => {
+  const batches = [
+    batch("a"),
+    batch("veg", { stage: "Veg", zoneId: "va1" }),
+    batch("g", gelato),
+    batch("dried", { stage: "Dried" }),
+    batch("no zone", { zoneId: undefined }),
+  ];
+  const match = (v: BatchView) => matchingBatches(batches, v, rooms).map((b) => b.id);
+
+  it("has every batch without a filter", () => {
+    expect(match(view())).toEqual(["a", "veg", "g", "dried", "no zone"]);
+  });
+
+  it("combines the filters, and leaves out a batch with no zone while a room is picked", () => {
+    expect(match(view({ strain: "blue", room: "flower" }))).toEqual(["a", "dried"]);
+    expect(match(view({ strain: "blue", room: "flower", stage: "Flower" }))).toEqual(["a"]);
+    expect(match(view({ search: "nonsense" }))).toEqual([]);
+  });
+
+  it("has what the list counts plus the dried ones, and not one that only stays after a save", () => {
+    const shown: Shown = new Map(batches.map((b) => [b.id, b]));
+    const now = [{ ...batches[0], zoneId: "va1" }, ...batches.slice(1)];
+    for (const v of [view(), view({ room: "flower" }), view({ stage: "Dried" }), view({ strain: "gelato" })]) {
+      const list = lay(now, v, shown);
+      const listed = [...list.groups.flatMap((g) => g.batches), ...list.dried]
+        .filter((b) => !list.stale.has(b.id))
+        .map((b) => b.id);
+      expect(matchingBatches(now, v, rooms).map((b) => b.id).sort()).toEqual(listed.sort());
+    }
+  });
+
+  it("matches nothing for a strain only archived batches have, as long as those are known", () => {
+    const archived = batch("old", { strainId: "og", strainName: "OG" });
+    const link = new URLSearchParams("?strain=og");
+    expect(match(readView(link, [...batches, archived], rooms))).toEqual([]);
   });
 });
 

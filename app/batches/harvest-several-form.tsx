@@ -1,40 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { startTransition, useActionState, useState } from "react";
 import { harvestBatches, type HarvestBatchesState } from "./actions";
-import { BatchChecklist, tickedWith } from "./batch-checklist";
+import { BatchChecklist, BatchRow, MotherNote, tickedWith, type RowBatch } from "./batch-checklist";
 import type { RoomOption } from "./batch-form";
-import type { Stage } from "./batch-status";
+import type { FilterBatch, PhenoRef } from "./batch-view";
 import { harvestCheck, strainsOf } from "./harvest";
 import { MAX_NOTES_LENGTH } from "./limits";
-import { StageDay } from "./stage-day";
-import { tagClass } from "./tag-class";
+import { HiddenTicks, useListFilter } from "./list-filter";
 import { deviceTimeZone, useToday } from "./use-today";
 
-type BatchOption = {
-  id: string;
-  label: string;
-  strainId: string;
-  strainName: string;
-  breeder: string;
-  phenoNumber: number;
-  stage?: Stage;
-  stageStartedAt?: Date;
-  isStageStartEstimated: boolean;
-  isMother: boolean;
-  plantCount: number;
-  zoneId?: string;
-};
 type Props = {
-  /** Every current batch. Only those in flower are listed. */
-  batches: BatchOption[];
+  /** Every current batch. Only those in flower that match the page's search and filters are listed. */
+  batches: (FilterBatch & RowBatch & { plantCount: number })[];
+  /** The archived and split batches, for useListFilter. */
+  others: PhenoRef[];
   rooms: RoomOption[];
 };
 
 /** What was saved, and in which room, since the room leaves the list once it's all harvested. */
-type FormState = HarvestBatchesState & { roomId?: string; roomName?: string };
+type FormState = HarvestBatchesState & { roomId?: string; roomName?: string; hiddenCount?: number };
 
 const NO_ZONE = "none";
 const count = (n: number) => `${n} ${n === 1 ? "batch" : "batches"}`;
@@ -45,13 +31,13 @@ const inputClass =
  * A Harvest several button that logs a harvest on every ticked batch of a room (T91). It stays on
  * the page without its button when nothing is left in flower, so what was saved can still be read.
  */
-export function HarvestSeveral({ batches, rooms }: Props) {
+export function HarvestSeveral(props: Props) {
   const [isOpen, setIsOpen] = useState(false);
 
   if (isOpen) {
-    return <HarvestSeveralForm batches={batches} rooms={rooms} onClose={() => setIsOpen(false)} />;
+    return <HarvestSeveralForm {...props} onClose={() => setIsOpen(false)} />;
   }
-  if (batches.filter((b) => harvestCheck(b) === "harvest").length < 2) return null;
+  if (props.batches.filter((b) => harvestCheck(b) === "harvest").length < 2) return null;
   return (
     <button
       type="button"
@@ -63,43 +49,63 @@ export function HarvestSeveral({ batches, rooms }: Props) {
   );
 }
 
-function HarvestSeveralForm({ batches, rooms, onClose }: Props & { onClose: () => void }) {
+function HarvestSeveralForm({ batches, others, rooms, onClose }: Props & { onClose: () => void }) {
   const [roomId, setRoomId] = useState("");
-  // Every batch in the room when it was picked. One that gets there later, e.g. moved in on another
-  // phone, stays unticked, so it's never harvested unseen.
+  // Every batch listed in the room when it was picked. One that gets there later, e.g. moved in on another
+  // phone or hidden by the filter until then, stays unticked, so it's never harvested unseen.
   const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(new Set());
   const [pickedDate, setPickedDate] = useState<string>();
   const today = useToday();
-  const params = useSearchParams();
-  const isFiltered = ["search", "strain", "stage", "room"].some((name) => params.get(name));
+  const { matching, isFiltered, filterName } = useListFilter(batches, others, rooms);
+
+  const roomOf = new Map(
+    rooms.flatMap((r) => r.tables.flatMap((t) => t.zones.map((z) => [z.id, r.id] as const))),
+  );
+  const inRoom = (id: string, check: ReturnType<typeof harvestCheck>, from = matching) =>
+    from.filter(
+      (b) => (roomOf.get(b.zoneId ?? "") ?? NO_ZONE) === id && harvestCheck(b) === check,
+    );
+  const options = [...rooms, { id: NO_ZONE, name: "No zone yet" }]
+    .map(({ id, name }) => ({
+      id,
+      name,
+      size: inRoom(id, "harvest").length,
+      total: inRoom(id, "harvest", batches).length,
+    }))
+    // The picked room stays while the filter hides all of it, so what's typed isn't lost.
+    .filter((r) => r.size > 0 || (r.id === roomId && r.total > 0));
+  const isRoomPicked = options.some((r) => r.id === roomId);
+  const listed = inRoom(roomId, "harvest");
+  const emptyCount = inRoom(roomId, "no plants").length;
+  const ticked = new Set(listed.map((b) => b.id).filter((id) => tickedIds.has(id)));
+  // Only those that could still be harvested here, not ones another phone harvested or moved.
+  const hiddenCount =
+    inRoom(roomId, "harvest", batches).filter((b) => tickedIds.has(b.id)).length - ticked.size;
+  const motherCount = listed.filter((b) => b.isMother && ticked.has(b.id)).length;
+  const strains = strainsOf(listed);
+  const tick = (ids: string[], isTicked: boolean) =>
+    setTickedIds((prev) => tickedWith(prev, ids, isTicked));
+
   const [state, save, pending] = useActionState(
     async (_prev: FormState, formData: FormData): Promise<FormState> => ({
       ...(await harvestBatches(formData)),
       roomId,
       roomName: String(formData.get("roomName") ?? ""),
+      hiddenCount,
     }),
     {},
   );
 
-  if (state.saved) return <Saved saved={state.saved} roomName={state.roomName} onClose={onClose} />;
-
-  const roomOf = new Map(
-    rooms.flatMap((r) => r.tables.flatMap((t) => t.zones.map((z) => [z.id, r.id] as const))),
-  );
-  const inRoom = (id: string, check: ReturnType<typeof harvestCheck>) =>
-    batches.filter(
-      (b) => (roomOf.get(b.zoneId ?? "") ?? NO_ZONE) === id && harvestCheck(b) === check,
+  if (state.saved) {
+    return (
+      <Saved
+        saved={state.saved}
+        roomName={state.roomName}
+        hiddenCount={state.hiddenCount ?? 0}
+        onClose={onClose}
+      />
     );
-  const options = [...rooms, { id: NO_ZONE, name: "No zone yet" }]
-    .map(({ id, name }) => ({ id, name, size: inRoom(id, "harvest").length }))
-    .filter((r) => r.size > 0);
-  const listed = inRoom(roomId, "harvest");
-  const emptyCount = inRoom(roomId, "no plants").length;
-  const ticked = new Set(listed.map((b) => b.id).filter((id) => tickedIds.has(id)));
-  const motherCount = listed.filter((b) => b.isMother && ticked.has(b.id)).length;
-  const strains = strainsOf(listed);
-  const tick = (ids: string[], isTicked: boolean) =>
-    setTickedIds((prev) => tickedWith(prev, ids, isTicked));
+  }
 
   return (
     <form
@@ -117,11 +123,19 @@ function HarvestSeveralForm({ batches, rooms, onClose }: Props & { onClose: () =
     >
       <p className="font-medium">Harvest several batches</p>
 
+      {isFiltered && (
+        <p className="text-sm text-zinc-600 wrap-anywhere dark:text-zinc-400">
+          {options.some((r) => r.size > 0)
+            ? `Only batches matching ${filterName} are listed.`
+            : `No batches in flower match ${filterName}. Change the search or filters below to list some.`}
+        </p>
+      )}
+
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Room</span>
         <select
           required
-          value={options.some((r) => r.id === roomId) ? roomId : ""}
+          value={isRoomPicked ? roomId : ""}
           onChange={(e) => {
             setRoomId(e.target.value);
             setTickedIds(new Set(inRoom(e.target.value, "harvest").map((b) => b.id)));
@@ -132,18 +146,22 @@ function HarvestSeveralForm({ batches, rooms, onClose }: Props & { onClose: () =
           <option value="">Pick a room</option>
           {options.map((r) => (
             <option key={r.id} value={r.id}>
-              {r.name} ({r.size} in flower)
+              {r.name} ({isFiltered ? `${r.size} of ${r.total}` : r.size} in flower)
             </option>
           ))}
         </select>
       </label>
 
-      {listed.length > 0 && (
+      {isRoomPicked && (
         // A tick changed while saving wouldn't count.
         <fieldset disabled={pending} className="contents">
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            Every batch that was in flower here when you picked the room is ticked. Untick the ones you&apos;re not cutting.
-            {isFiltered && " Batches hidden by the page's search or filters are listed too."}
+            {listed.length === 0
+              ? "The search or filters hide every batch in flower here."
+              : "The batches listed when you picked the room are ticked. Untick the ones you're not cutting."}
+            {listed.length > 0 &&
+              isFiltered &&
+              " Any that show up when you change the search or filters start unticked."}
             {emptyCount > 0 && ` ${count(emptyCount)} with no plants left ${emptyCount === 1 ? "isn't" : "aren't"} listed.`}
           </p>
 
@@ -179,19 +197,7 @@ function HarvestSeveralForm({ batches, rooms, onClose }: Props & { onClose: () =
             items={listed.map((b) => ({
               value: b.id,
               zoneId: b.zoneId,
-              content: (
-                <>
-                  {b.strainName} #{b.phenoNumber} <span className="text-zinc-500">{b.label}</span>{" "}
-                  <span className="flex flex-wrap items-center gap-x-2 text-zinc-600 dark:text-zinc-400">
-                    <StageDay
-                      stage={b.stage}
-                      startedAt={b.stageStartedAt}
-                      isEstimated={b.isStageStartEstimated}
-                    />
-                    {b.isMother && <span className={tagClass}>Mother</span>}
-                  </span>
-                </>
-              ),
+              content: <BatchRow batch={b} />,
             }))}
             rooms={rooms}
             name="batchId"
@@ -218,11 +224,8 @@ function HarvestSeveralForm({ batches, rooms, onClose }: Props & { onClose: () =
             <span className="text-xs text-zinc-500">Saved on every batch you harvest.</span>
           </label>
 
-          {motherCount > 0 && (
-            <p className="text-sm text-amber-700 dark:text-amber-500">
-              {motherCount === 1 ? "1 of them is a mother." : `${motherCount} of them are mothers.`}
-            </p>
-          )}
+          <MotherNote count={motherCount} />
+          <HiddenTicks count={hiddenCount} verb="harvested" />
         </fieldset>
       )}
 
@@ -238,7 +241,7 @@ function HarvestSeveralForm({ batches, rooms, onClose }: Props & { onClose: () =
             ? "Harvesting…"
             : ticked.size > 0
               ? `Harvest ${count(ticked.size)}`
-              : listed.length > 0
+              : isRoomPicked
                 ? "Tick some batches"
                 : "Pick a room"}
         </button>
@@ -253,10 +256,12 @@ function HarvestSeveralForm({ batches, rooms, onClose }: Props & { onClose: () =
 function Saved({
   saved: { harvested, alreadyHarvested, noPlants },
   roomName,
+  hiddenCount,
   onClose,
 }: {
   saved: NonNullable<HarvestBatchesState["saved"]>;
   roomName?: string;
+  hiddenCount: number;
   onClose: () => void;
 }) {
   const isOne = harvested === 1;
@@ -268,6 +273,7 @@ function Saved({
           ` ${alreadyHarvested} ${alreadyHarvested === 1 ? "was" : "were"} already harvested, so nothing was added to ${alreadyHarvested === 1 ? "it" : "them"}.`}
         {noPlants > 0 && ` ${noPlants} had no plants left, so ${noPlants === 1 ? "it wasn't" : "they weren't"} harvested.`}
       </p>
+      <HiddenTicks count={hiddenCount} verb="harvested" isSaved />
       <p>
         <Link href="/weigh" className="underline">
           {isOne ? "Weigh it" : "Weigh them"}
