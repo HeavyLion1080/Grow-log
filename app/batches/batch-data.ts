@@ -204,6 +204,7 @@ export async function loadBatches() {
                 type: e.type,
                 occurredAt: e.occurredAt,
                 isEstimated: e.isEstimated,
+                weightGrams: e.weightGrams,
                 name: `${b.strainName} #${b.phenoNumber}`,
                 label: b.label,
                 zoneId: b.zoneId,

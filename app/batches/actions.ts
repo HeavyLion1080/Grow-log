@@ -57,7 +57,7 @@ import {
   harvestKey,
   type HarvestQuestion,
 } from "./harvest";
-import { groupedWarning, isSharedStep } from "./same-day";
+import { groupedWarning, hasLaterStage, isSharedStep } from "./same-day";
 import { goesAlong } from "./seed-pop";
 import { byName } from "./short-list";
 import { isLaterStep, isStep, orderWarning, stepBlocker, stepsFor } from "./stage-order";
@@ -138,7 +138,14 @@ export type SplitInput = {
 };
 export type SplitState = { error?: string; ok?: boolean };
 
-export type VoidState = { error?: string; ok?: boolean };
+export type VoidState = {
+  error?: string;
+  ok?: boolean;
+  /** Not saved: the batches it couldn't be undone on, and why. */
+  blocked?: { id: string; name: string; reason: string }[];
+  /** How many batches it was undone on, if it was several at once. */
+  batchesUndone?: number;
+};
 export type FixDateState = {
   error?: string;
   ok?: boolean;
@@ -1022,7 +1029,49 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   return result;
 }
 
-/** Voids one event, so it no longer counts towards the batch's stage, zone or plant count. */
+/**
+ * Voids the same stage event on several batches at once (T101): the picked one, and the ticked events
+ * of other batches, which must still be the same event on the same day. If it can't be undone on one
+ * of them, none change. The moves stay as they are.
+ */
+async function voidStepOnBatches(
+  tx: Transaction,
+  { reason, ...ticked }: {
+    batchId: string;
+    eventId: string;
+    alsoEventIds: string[];
+    timeZone: string;
+    reason: string | null;
+  },
+): Promise<VoidState> {
+  const locked = await lockSameStep(tx, ticked);
+  if (locked.error !== undefined) return { error: locked.error };
+  const { rows, blocked, total } = locked;
+
+  for (const { id, name, batch, event } of rows) {
+    const blocker = batch.own.some((e) => e.type === "split")
+      ? "It was split, so the batches split from it would change too. Undo it there by itself."
+      : hasLaterStage(batch.own, event)
+        ? "It has a later stage, so undoing this wouldn't bring back the stage before. Undo that one first."
+        : voidBlocker(event.type, batch.own);
+    if (blocker) blocked.push({ id, name, reason: blocker });
+  }
+  if (blocked.length > 0) {
+    blocked.sort(byName);
+    return {
+      error: `Nothing was changed. It can't be undone on ${blocked.length} of the ${total} batches.`,
+      blocked,
+    };
+  }
+
+  await insertVoids(tx, rows.map(({ event }) => ({ ...event, reason })));
+  return { ok: true, batchesUndone: rows.length };
+}
+
+/**
+ * Voids one event, so it no longer counts towards the batch's stage, zone or plant count. With
+ * `alsoEventId`s, a stage event is voided on those batches too (voidStepOnBatches).
+ */
 export async function voidEvent(formData: FormData): Promise<VoidState> {
   const locked = await accessError();
   if (locked) return { error: locked };
@@ -1030,6 +1079,7 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
   const batchId = String(formData.get("batchId") ?? "");
   const eventId = String(formData.get("eventId") ?? "");
   const notes = String(formData.get("notes") ?? "").trim();
+  const alsoEventIds = [...new Set(formData.getAll("alsoEventId").map((id) => String(id)))];
 
   if (!batchId) return { error: "Pick a batch." };
   if (!eventId) return { error: "Pick an event." };
@@ -1040,6 +1090,16 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
   let result: VoidState;
   try {
     result = await db.transaction(async (tx): Promise<VoidState> => {
+      if (alsoEventIds.length > 0) {
+        const timeZone = String(formData.get("timeZone") ?? "");
+        return voidStepOnBatches(tx, {
+          batchId,
+          eventId,
+          alsoEventIds,
+          timeZone,
+          reason: notes || null,
+        });
+      }
       // Split batches are let in because voidBlocker allows fixing their stage events and notes.
       const batch = await lockBatch(tx, batchId, { allowSplit: true });
       if (batch.error !== undefined) return { error: batch.error };
@@ -1268,32 +1328,22 @@ async function planDateFix(
   return { warning, movedStart, fixed: fixed.map((e) => ({ ...e, occurredAt })) };
 }
 
+type Blocked = { id: string; name: string; reason: string };
+
 /**
- * Changes the date of the same stage event on several batches at once (T57): the picked one, and
- * the ticked events of other batches, which must still be the same event on the same day. Each
- * batch is fixed like on its own. A guess never replaces an exact date (goesAlong, as for a seed
- * pop). If the new date doesn't work for one of them, none change.
+ * Locks the picked batch and those of the ticked events, for changing the same stage event on several
+ * batches at once, and checks that each is still the same event on the same day. `rows` are the
+ * batches that passed, the picked one first, and `blocked` the ones that didn't, and why.
  */
-async function fixStepOnBatches(
+async function lockSameStep(
   tx: Transaction,
-  {
-    batchId,
-    eventId,
-    alsoEventIds,
-    known,
-    timeZone,
-    reason,
-    acceptedWarning,
-  }: {
+  { batchId, eventId, alsoEventIds, timeZone }: {
     batchId: string;
     eventId: string;
     alsoEventIds: string[];
-    known: KnownDate;
     timeZone: string;
-    reason: string | null;
-    acceptedWarning: string;
   },
-): Promise<FixDateState> {
+) {
   const changedSince = "It changed since the form opened. Close the form and open it again.";
   // Which batch each ticked event is on. Read without a lock: an event never moves to another batch.
   const ticked = await tx
@@ -1318,17 +1368,16 @@ async function fixStepOnBatches(
   const picked = pickedBatch.own.find((e) => e.id === eventId);
   if (!picked) return { error: "That event isn't on this batch, or is already voided." };
   if (!isSharedStep(picked.type)) {
-    return { error: "Only stage events can get a new date on several batches at once." };
+    return { error: "Only stage events can be changed on several batches at once." };
   }
   const pickedDay = dayIn(timeZone, picked.occurredAt);
 
-  const plans: Exclude<DateFixPlan, { error: string }>[] = [];
-  const blocked: { id: string; name: string; reason: string }[] = [];
-  const warnings: { name: string; warning: string }[] = [];
+  const rows: { id: string; name: string; batch: LockedBatch; event: ActiveEvent }[] = [];
+  const blocked: Blocked[] = [];
   const seen = new Set<string>();
   for (const pair of pairs) {
     const name = names.get(pair.batchId) ?? "One of the batches";
-    const block = (why: string) => blocked.push({ id: pair.batchId, name, reason: why });
+    const block = (reason: string) => blocked.push({ id: pair.batchId, name, reason });
     if (seen.has(pair.batchId)) {
       block("Only one event per batch can be changed at once.");
       continue;
@@ -1354,6 +1403,43 @@ async function fixStepOnBatches(
       block("It was archived. Unarchive it first, under Archived batches on the Batches page.");
       continue;
     }
+    rows.push({ id: pair.batchId, name, batch, event });
+  }
+  return { picked, rows, blocked, total: pairs.length };
+}
+
+/**
+ * Changes the date of the same stage event on several batches at once (T57): the picked one, and
+ * the ticked events of other batches, which must still be the same event on the same day. Each
+ * batch is fixed like on its own. A guess never replaces an exact date (goesAlong, as for a seed
+ * pop). If the new date doesn't work for one of them, none change.
+ */
+async function fixStepOnBatches(
+  tx: Transaction,
+  {
+    known,
+    reason,
+    acceptedWarning,
+    ...ticked
+  }: {
+    batchId: string;
+    eventId: string;
+    alsoEventIds: string[];
+    known: KnownDate;
+    timeZone: string;
+    reason: string | null;
+    acceptedWarning: string;
+  },
+): Promise<FixDateState> {
+  const { timeZone } = ticked;
+  const locked = await lockSameStep(tx, ticked);
+  if (locked.error !== undefined) return { error: locked.error };
+  const { picked, rows, blocked, total } = locked;
+
+  const plans: Exclude<DateFixPlan, { error: string }>[] = [];
+  const warnings: { name: string; warning: string }[] = [];
+  for (const { id, name, batch, event } of rows) {
+    const block = (why: string) => blocked.push({ id, name, reason: why });
     if (event !== picked && !goesAlong(picked, event, timeZone)) {
       block("It has an exact date, and this one's is only a guess. Untick it.");
       continue;
@@ -1375,7 +1461,7 @@ async function fixStepOnBatches(
   if (blocked.length > 0) {
     blocked.sort(byName);
     return {
-      error: `Nothing was changed. ${blocked.length} of the ${pairs.length} batches can't get the new date.`,
+      error: `Nothing was changed. ${blocked.length} of the ${total} batches can't get the new date.`,
       blocked,
     };
   }

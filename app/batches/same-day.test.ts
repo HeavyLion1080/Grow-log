@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { groupedWarning, isSharedStep, sameDayEvents, type StageEventOption } from "./same-day";
+import {
+  groupedWarning,
+  isSharedStep,
+  sameDayEvents,
+  sameDayToUndo,
+  type StageEventOption,
+} from "./same-day";
 
 const timeZone = "America/New_York";
 
@@ -11,6 +17,7 @@ function flip(batchId: string, at: string, more: Partial<StageEventOption> = {})
     type: "flipped",
     occurredAt: new Date(at),
     isEstimated: true,
+    weightGrams: null,
     name: `Gelato #${batchId}`,
     label: "A",
     isArchived: false,
@@ -103,5 +110,49 @@ describe("groupedWarning", () => {
       warning: "Late.",
     }));
     expect(groupedWarning(warnings)).toBe("G #1, G #2, G #3, G #4, G #5 and 2 more: Late.");
+  });
+});
+
+describe("sameDayToUndo", () => {
+  const at = "2026-12-20T12:00:00Z";
+  const later = "2026-12-21T12:00:00Z";
+  const harvest = (batchId: string, more: Partial<StageEventOption> = {}) =>
+    flip(batchId, at, { type: "harvested", ...more });
+  const picked = harvest("1");
+  const undo = (...others: StageEventOption[]) =>
+    sameDayToUndo([picked, ...others], picked, timeZone);
+
+  test("lists exact and guessed dates, also when the picked one is a guess", () => {
+    const result = undo(harvest("2", { isEstimated: false }), harvest("3"), flip("4", at));
+    expect(ids(result!.listed)).toEqual(["2", "3"]);
+  });
+
+  test("counts archived, split and later-stage batches instead of listing them", () => {
+    const result = undo(
+      harvest("2", { isArchived: true }),
+      harvest("3", { splitInto: 2 }),
+      harvest("4"),
+      flip("4", later, { type: "dry_done" }),
+      harvest("5"),
+    );
+    expect(ids(result!.listed)).toEqual(["5"]);
+    expect(result).toMatchObject({ archived: 1, split: 1, movedOn: 1 });
+  });
+
+  test("goes by the order of the events, since two can have the same time", () => {
+    const result = undo(flip("2", at), harvest("2"), harvest("3"), flip("3", at, { type: "to_veg" }));
+    expect(ids(result!.listed)).toEqual(["2"]);
+  });
+
+  test("rooted never changes the stage, so a later one doesn't matter", () => {
+    const rooted = flip("1", at, { type: "rooted" });
+    const all = [rooted, flip("2", at, { type: "rooted" }), flip("2", later, { type: "to_veg" })];
+    expect(ids(sameDayToUndo(all, rooted, timeZone)!.listed)).toEqual(["2"]);
+  });
+
+  test("isn't offered if the picked batch was split or has a later stage", () => {
+    expect(undo(harvest("2"), flip("1", later, { type: "dry_done" }))).toBeUndefined();
+    const split = harvest("7", { splitInto: 2 });
+    expect(sameDayToUndo([split, harvest("2")], split, timeZone)).toBeUndefined();
   });
 });
