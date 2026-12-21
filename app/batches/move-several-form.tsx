@@ -7,6 +7,7 @@ import { batchAndPlantCount, batchCount, plantTotal } from "./batch-count";
 import type { RoomOption } from "./batch-form";
 import { BatchNames } from "./batch-names";
 import type { FilterBatch, PhenoRef } from "./batch-view";
+import { FormBar, KeepInView } from "./form-bar";
 import { HiddenTicks, useListFilter } from "./list-filter";
 import { MoveFields } from "./move-form";
 import { formatDay } from "./moved-start-note";
@@ -27,9 +28,10 @@ type Props = {
 /** A Move several button that opens a checklist of batches. Closing it clears it. */
 export function MoveSeveral(props: Props) {
   const [isOpen, setIsOpen] = useState(false);
+  const [wasOpen, setWasOpen] = useState(false);
 
   if (!isOpen) {
-    return (
+    const button = (
       <button
         type="button"
         onClick={() => setIsOpen(true)}
@@ -38,8 +40,18 @@ export function MoveSeveral(props: Props) {
         Move several
       </button>
     );
+    // Not when the page opens, only after the form was closed.
+    return wasOpen ? <KeepInView>{button}</KeepInView> : button;
   }
-  return <MoveSeveralForm {...props} onClose={() => setIsOpen(false)} />;
+  return (
+    <MoveSeveralForm
+      {...props}
+      onClose={() => {
+        setIsOpen(false);
+        setWasOpen(true);
+      }}
+    />
+  );
 }
 
 /** Names the batches that weren't moved because of their guessed start, with a link to fix each. */
@@ -77,25 +89,27 @@ function MoveSeveralForm({ batches, others, rooms, onClose }: Props & { onClose:
   if (state.saved) {
     const { moved, plants, skipped, withLaterMove, withMovedStart, startMovedTo } = state.saved;
     return (
-      <div className="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
-        <p className="text-green-700">
-          Moved {batchAndPlantCount(moved, plants)}.
-          {skipped > 0 && ` ${batchCount(skipped)} ${skipped === 1 ? "was" : "were"} already there.`}
-          {withLaterMove > 0 &&
-            ` The current zone didn't change for ${batchCount(withLaterMove)} because of a later move.`}
-        </p>
-        <HiddenTicks count={state.hiddenCount ?? 0} verb="moved" isSaved />
-        <StartFixNote batches={state.needStartFix} />
-        {startMovedTo && (
-          <p className="text-amber-700 dark:text-amber-500">
-            The start date was only a guess for {batchCount(withMovedStart)}, so it moved back to{" "}
-            {formatDay(startMovedTo)} to fit. It&apos;s still tagged as estimated.
+      <KeepInView key="saved">
+        <div className="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
+          <p className="text-green-700">
+            Moved {batchAndPlantCount(moved, plants)}.
+            {skipped > 0 && ` ${batchCount(skipped)} ${skipped === 1 ? "was" : "were"} already there.`}
+            {withLaterMove > 0 &&
+              ` The current zone didn't change for ${batchCount(withLaterMove)} because of a later move.`}
           </p>
-        )}
-        <button type="button" onClick={onClose} className="self-start underline">
-          Close
-        </button>
-      </div>
+          <HiddenTicks count={state.hiddenCount ?? 0} verb="moved" isSaved />
+          <StartFixNote batches={state.needStartFix} />
+          {startMovedTo && (
+            <p className="text-amber-700 dark:text-amber-500">
+              The start date was only a guess for {batchCount(withMovedStart)}, so it moved back to{" "}
+              {formatDay(startMovedTo)} to fit. It&apos;s still tagged as estimated.
+            </p>
+          )}
+          <button type="button" onClick={onClose} className="self-start underline">
+            Close
+          </button>
+        </div>
+      </KeepInView>
     );
   }
 
@@ -107,76 +121,94 @@ function MoveSeveralForm({ batches, others, rooms, onClose }: Props & { onClose:
   const driedCount = matching.length - tickable.length;
 
   return (
-    <form
-      // Not action={save}: React clears the form after an action, even a failed one.
-      onSubmit={(e) => {
-        e.preventDefault();
-        const formData = new FormData(e.currentTarget);
-        formData.set("timeZone", deviceTimeZone());
-        startTransition(() => save(formData));
-      }}
-      className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
-    >
-      <p className="font-medium">Move several batches</p>
+    <KeepInView key="form">
+      <form
+        // Not action={save}: React clears the form after an action, even a failed one.
+        onSubmit={(e) => {
+          e.preventDefault();
+          const formData = new FormData(e.currentTarget);
+          formData.set("timeZone", deviceTimeZone());
+          startTransition(() => save(formData));
+        }}
+        className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
+      >
+        <p className="font-medium">Move several batches</p>
 
-      {isFiltered && (
-        <p className="text-sm text-zinc-600 wrap-anywhere dark:text-zinc-400">
-          {matching.length === 0
-            ? `No batches match ${filterName}. Change the search or filters below to list some.`
-            : `Only batches matching ${filterName} are listed: ${matching.length} of ${batches.length}.`}
-        </p>
-      )}
-      {isFiltered && tickable.length > 1 && (
-        <button
-          type="button"
-          onClick={() => tick(tickable.map((b) => b.id), !isAllTicked)}
-          className="self-start text-sm underline"
+        {/* Too long for the bar, so the page goes to it instead. */}
+        {state.error && !pending && state.needStartFix && (
+          <KeepInView on={state}>
+            <div className="text-sm">
+              <StartFixNote batches={state.needStartFix} />
+            </div>
+          </KeepInView>
+        )}
+
+        <p className="text-sm font-medium">Move to</p>
+        <MoveFields rooms={rooms} />
+
+        <p className="text-sm font-medium">Which batches?</p>
+
+        {isFiltered && (
+          <p className="text-sm text-zinc-600 wrap-anywhere dark:text-zinc-400">
+            {matching.length === 0
+              ? `No batches match ${filterName}. Change the search or filters below to list some.`
+              : `Only batches matching ${filterName} are listed: ${matching.length} of ${batches.length}.`}
+          </p>
+        )}
+        {isFiltered && tickable.length > 1 && (
+          <button
+            type="button"
+            onClick={() => tick(tickable.map((b) => b.id), !isAllTicked)}
+            className="min-h-11 self-start text-sm underline"
+          >
+            {isAllTicked ? "Untick" : "Tick"} all {tickable.length} listed
+            {driedCount > 0 && ` (not the ${driedCount} dried)`}
+          </button>
+        )}
+
+        <BatchChecklist
+          items={matching.map((b) => ({
+            value: b.id,
+            zoneId: b.zoneId,
+            isMother: b.isMother,
+            isLeftOut: stage !== "Dried" && b.stage === "Dried",
+            content: <BatchRow batch={b} />,
+          }))}
+          rooms={rooms}
+          name="batchId"
+          ticked={tickedIds}
+          onTick={tick}
+        />
+
+        <FormBar
+          buttons={
+            <>
+              <button
+                type="submit"
+                disabled={pending || tickedCount === 0}
+                className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+              >
+                {pending
+                  ? "Moving…"
+                  : tickedCount === 0
+                    ? "Tick some batches"
+                    : `Move ${batchAndPlantCount(tickedCount, plantTotal(ticked))}`}
+              </button>
+              <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
+                Cancel
+              </button>
+            </>
+          }
         >
-          {isAllTicked ? "Untick" : "Tick"} all {tickable.length} listed
-          {driedCount > 0 && ` (not the ${driedCount} dried)`}
-        </button>
-      )}
-
-      <BatchChecklist
-        items={matching.map((b) => ({
-          value: b.id,
-          zoneId: b.zoneId,
-          content: <BatchRow batch={b} />,
-        }))}
-        rooms={rooms}
-        name="batchId"
-        ticked={tickedIds}
-        onTick={tick}
-      />
-
-      <MoveFields rooms={rooms} />
-
-      <MotherNote count={ticked.filter((b) => b.isMother).length} />
-      <HiddenTicks count={hiddenCount} verb="moved" />
-
-      {state.error && !pending && (
-        <div className="flex flex-col gap-2 text-sm">
-          <p className="text-red-600">{state.error}</p>
-          <StartFixNote batches={state.needStartFix} />
-        </div>
-      )}
-
-      <div className="flex gap-2">
-        <button
-          type="submit"
-          disabled={pending || tickedCount === 0}
-          className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-        >
-          {pending
-            ? "Moving…"
-            : tickedCount === 0
-              ? "Tick some batches"
-              : `Move ${batchAndPlantCount(tickedCount, plantTotal(ticked))}`}
-        </button>
-        <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
-          Cancel
-        </button>
-      </div>
-    </form>
+          {state.error && !pending && (
+            <p role="alert" className="text-sm text-red-600">
+              {state.error}
+            </p>
+          )}
+          <MotherNote count={ticked.filter((b) => b.isMother).length} />
+          <HiddenTicks count={hiddenCount} verb="moved" />
+        </FormBar>
+      </form>
+    </KeepInView>
   );
 }
