@@ -8,7 +8,12 @@ import type { RoomOption } from "./batch-form";
 import { BatchNames } from "./batch-names";
 import type { FilterBatch, PhenoRef } from "./batch-view";
 import { FormBar, KeepInView } from "./form-bar";
-import { addHarvestAnswer, HarvestAnswers, HarvestQuestionText } from "./harvest-question";
+import {
+  addHarvestAnswer,
+  HarvestAnswers,
+  HarvestQuestionText,
+  keepEnterFromAnswering,
+} from "./harvest-question";
 import { HiddenTicks, useListFilter } from "./list-filter";
 import { MoveFields } from "./move-form";
 import { formatDay } from "./moved-start-note";
@@ -144,6 +149,7 @@ function MoveSeveralForm({ batches, others, rooms, onClose }: Props & { onClose:
           startTransition(() => save(formData));
         }}
         onChange={() => setChangedAfter(state)}
+        onKeyDown={(e) => keepEnterFromAnswering(e, question)}
         className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
       >
         <p className="font-medium">Move several batches</p>

@@ -3,7 +3,12 @@
 import { startTransition, useActionState, useState } from "react";
 import { moveBatch, type MoveBatchState } from "./actions";
 import type { RoomOption } from "./batch-form";
-import { addHarvestAnswer, HarvestAnswers, HarvestQuestionText } from "./harvest-question";
+import {
+  addHarvestAnswer,
+  HarvestAnswers,
+  HarvestQuestionText,
+  keepEnterFromAnswering,
+} from "./harvest-question";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { MovedStartNote } from "./moved-start-note";
 import { TestDatabaseNote } from "./test-database";
@@ -84,6 +89,7 @@ function MoveForm({
         startTransition(() => save(formData));
       }}
       onChange={() => setChangedAfter(state)}
+      onKeyDown={(e) => keepEnterFromAnswering(e, question)}
       className="mt-3 flex w-full flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
     >
       <MoveFields rooms={rooms} />

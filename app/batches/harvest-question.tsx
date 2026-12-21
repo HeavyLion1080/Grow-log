@@ -1,5 +1,6 @@
 "use client";
 
+import type { KeyboardEvent } from "react";
 import { batchAndPlantCount, plantCountLabel } from "./batch-count";
 import type { HarvestQuestion } from "./harvest";
 import { formatDay } from "./moved-start-note";
@@ -51,6 +52,17 @@ export function HarvestAnswers({ isMany, disabled }: { isMany: boolean; disabled
       </button>
     </>
   );
+}
+
+/**
+ * Enter in a field presses a form's first save button, which would be "Harvest and move". So while the
+ * question shows, only a tap on an answer (or Enter on it) counts.
+ */
+export function keepEnterFromAnswering(
+  e: KeyboardEvent<HTMLFormElement>,
+  question: HarvestQuestion | undefined,
+) {
+  if (question && e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault();
 }
 
 /** Adds the clicked answer to the form that's sent. */
