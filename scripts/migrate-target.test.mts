@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { migrateUrl, migrationReport } from "./migrate-target.mts";
+import { directUrl, migrateUrl, migrationReport } from "./migrate-target.mts";
 
 describe("migrateUrl", () => {
   it("skips local builds and preview builds", () => {
@@ -78,5 +78,14 @@ describe("migrationReport", () => {
 
   it("still reports one that isn't in the journal", () => {
     expect(migrationReport(journal, [], [400])).toMatch(/^Applied 1: one from 1970/);
+  });
+});
+
+describe("directUrl", () => {
+  it("takes the pooler out of the host, and leaves a direct URL as it is", () => {
+    const pooled = "postgresql://u:p@ep-live-main-222222-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require";
+    const direct = "postgresql://u:p@ep-live-main-222222.us-east-2.aws.neon.tech/neondb?sslmode=require";
+    expect(directUrl(pooled)).toBe(direct);
+    expect(directUrl(direct)).toBe(direct);
   });
 });
