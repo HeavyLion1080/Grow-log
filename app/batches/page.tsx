@@ -9,6 +9,7 @@ import { isArchivedBatch, isCurrent } from "./batch-status";
 import { BatchViewList } from "./batch-view-list";
 import { AddExistingBatch } from "./existing-batch";
 import { RememberListView } from "./list-link";
+import { HarvestSeveral } from "./harvest-several-form";
 import { LogEvent } from "./log-event-form";
 import { MoveBatch } from "./move-form";
 import { MoveSeveral } from "./move-several-form";
@@ -203,6 +204,22 @@ async function BatchList() {
               id: b.id,
               name: `${b.strainName} #${b.phenoNumber}`,
               label: b.label,
+              zoneId: b.zoneId,
+            }))}
+            rooms={roomOptions}
+          />
+        )}
+        {/* Not only while something is in flower: it shows what was saved after the last harvest. */}
+        {current.length > 0 && (
+          <HarvestSeveral
+            batches={current.map((b) => ({
+              ...phenoRef(b),
+              id: b.id,
+              stage: b.stage,
+              stageStartedAt: b.stageStartedAt,
+              isStageStartEstimated: b.isStageStartEstimated,
+              isMother: b.isMother,
+              plantCount: b.plantCount,
               zoneId: b.zoneId,
             }))}
             rooms={roomOptions}

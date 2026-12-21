@@ -49,6 +49,7 @@ import {
   type Transaction,
 } from "./saved-events";
 import { insertBatches } from "./new-batches";
+import { beforeFlowerError, harvestCheck } from "./harvest";
 import { groupedWarning, isSharedStep } from "./same-day";
 import { goesAlong } from "./seed-pop";
 import { byName } from "./short-list";
@@ -82,6 +83,17 @@ export type MoveBatchesState = {
     withMovedStart: number;
     /** When those starts moved back to. The same for all of them, since the move's date is. */
     startMovedTo?: Date;
+  };
+};
+export type HarvestBatchesState = {
+  error?: string;
+  /** Set once saved. */
+  saved?: {
+    harvested: number;
+    /** Harvested already, maybe on another phone, so nothing was saved for them. */
+    alreadyHarvested: number;
+    /** They had lost every plant, so nothing was saved for them. */
+    noPlants: number;
   };
 };
 export type LogEventState = {
@@ -618,18 +630,129 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
 }
 
 /**
- * Asks before a note moves a guessed start back, since a comment isn't expected to change a
- * plant's age. Names the day, so picking another early day asks again.
+ * Harvests several batches on one day (T91): a "harvested" event for each, all or nothing, without
+ * a weight, which is added on the weighing screen later. Batches that were harvested already are
+ * skipped, so two phones can't harvest one twice, and so are those with no plants left.
  */
-function noteWarning(day: string, movedStart: Replacement[]): string | undefined {
-  if (movedStart.length === 0) return undefined;
-  const date = new Date(day).toLocaleDateString("en-US", {
+export async function harvestBatches(formData: FormData): Promise<HarvestBatchesState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  // Always locked in ID order, like moveBatches, so two bulk saves can't wait on each other.
+  const batchIds = [
+    ...new Set(formData.getAll("batchId").map((id) => String(id).toLowerCase())),
+  ].sort();
+  const day = String(formData.get("date") ?? "");
+  const timeZone = String(formData.get("timeZone") ?? "");
+  const notes = String(formData.get("notes") ?? "").trim();
+  const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
+
+  if (batchIds.length === 0) return { error: "Tick at least one batch." };
+  if (dateError !== undefined) return { error: dateError };
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `Notes can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  // Set if a batch isn't how the page showed it, so the list is loaded again.
+  let isStale = false;
+  let result: HarvestBatchesState;
+  try {
+    result = await db.transaction(async (tx): Promise<HarvestBatchesState> => {
+      const refuse = async (batchId: string, reason: string) => ({
+        error: `Nothing was harvested. ${await batchName(tx, batchId)}: ${reason}`,
+      });
+      const harvests: { batchId: string; occurredAt: Date }[] = [];
+      let alreadyHarvested = 0;
+      let noPlants = 0;
+
+      for (const batchId of batchIds) {
+        const batch = await lockBatch(tx, batchId);
+        if (batch.error !== undefined) {
+          isStale = true;
+          return refuse(batchId, batch.error);
+        }
+        const check = harvestCheck(batchStatus(batch.startingPlantCount, batch.logged));
+        if (check !== "harvest") isStale = true;
+        if (check === "not in flower") {
+          return refuse(batchId, "it's not in flower any more. The list is up to date again, so check the ticks before you save.");
+        }
+        if (check === "already harvested") {
+          alreadyHarvested++;
+          continue;
+        }
+        if (check === "no plants") {
+          noPlants++;
+          continue;
+        }
+
+        const placed = placeAmong(batch.logged, batch.splitAt, {
+          day,
+          timeZone,
+          pickedAt,
+          what: "harvest",
+        });
+        if (placed.error !== undefined) return refuse(batchId, placed.error);
+        // It's in flower now, so a later stage event is the one that started it, or one before
+        // that. This also means a guessed start never has to move back for a harvest.
+        if (placed.after.some((e) => changesStage(e.type))) {
+          const flower = batch.logged.findLast((e) => changesStage(e.type))!;
+          return refuse(
+            batchId,
+            beforeFlowerError(formatDay(dayIn(timeZone, flower.occurredAt)), flower.isEstimated),
+          );
+        }
+        harvests.push({ batchId, occurredAt: placed.occurredAt });
+      }
+
+      if (harvests.length === 0) {
+        return {
+          error:
+            noPlants === 0
+              ? "Every ticked batch was already harvested. Nothing was saved."
+              : "Every ticked batch was already harvested or has no plants left. Nothing was saved.",
+        };
+      }
+      await tx.insert(events).values(
+        harvests.map(({ batchId, occurredAt }) => ({
+          id: crypto.randomUUID(),
+          type: "harvested" as const,
+          occurredAt,
+          batchId,
+          userId: DEFAULT_USER_ID,
+          notes: notes || null,
+          // The real clock, not now(), which is from before any wait for the locks above.
+          createdAt: sql`clock_timestamp()`,
+        })),
+      );
+      return { saved: { harvested: harvests.length, alreadyHarvested, noPlants } };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("harvestBatches failed", err);
+    return { error: "Couldn't save the harvest. Nothing was harvested. Please try again." };
+  }
+
+  if (result.saved || isStale) refresh();
+  return result;
+}
+
+/** A calendar day (YYYY-MM-DD) as it's written in messages, e.g. "Dec 2, 2026". */
+function formatDay(day: string): string {
+  return new Date(day).toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
     timeZone: "UTC",
   });
-  return `${date} is before this batch's start date, which is only a guess. The start would move back to fit the note, and day counts from it would change.`;
+}
+
+/**
+ * Asks before a note moves a guessed start back, since a comment isn't expected to change a
+ * plant's age. Names the day, so picking another early day asks again.
+ */
+function noteWarning(day: string, movedStart: Replacement[]): string | undefined {
+  if (movedStart.length === 0) return undefined;
+  return `${formatDay(day)} is before this batch's start date, which is only a guess. The start would move back to fit the note, and day counts from it would change.`;
 }
 
 /** Why the weighing screen won't take a batch: it already has this event, maybe from another phone. */
