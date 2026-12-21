@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 /** Shorter trips away don't load the page again: a glance at another app shouldn't cost data. */
-const MIN_AWAY_MS = 15_000;
+const MIN_AWAY_MS = 5_000;
 
 /**
  * Loads the page's data again when the grower comes back to the tab or the home-screen app, so a
