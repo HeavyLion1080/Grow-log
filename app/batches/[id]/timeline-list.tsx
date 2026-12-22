@@ -75,7 +75,7 @@ export function TimelineList({ items }: { items: TimelineItem[] }) {
   );
 }
 
-/** When a fix was made (T53), e.g. "Dec 22, 6:40 PM", in the device's time zone. */
+/** When a fix was made (T53), e.g. "Dec 22, 2026, 6:40 PM", in the device's time zone. */
 function fixedAt(at: Date): string {
   const time = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   return `${formatDay(at)}, ${time}`;
