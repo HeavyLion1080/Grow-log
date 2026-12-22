@@ -232,7 +232,8 @@ function VoidForm({
         !result.popChanged &&
         !result.batchesChanged &&
         !result.batchesUndone &&
-        !result.hasLaterMove
+        !result.hasLaterMove &&
+        !result.wasSplit
       ) {
         onClose();
       }
@@ -243,6 +244,19 @@ function VoidForm({
   // An error or warning is only about what was picked then.
   const state = latest.ok || latest.pickedFor === pickedKey ? latest : initialState;
 
+  if (state.ok && state.wasSplit) {
+    return (
+      <div className="mt-3 flex w-full flex-col gap-2 text-sm">
+        <p className="text-green-700">
+          Zone changed. The batches split from this one show it in their history, and their
+          readings for those days follow it. Where they are now didn&apos;t change.
+        </p>
+        <button type="button" onClick={onClose} className="self-start underline">
+          Close
+        </button>
+      </div>
+    );
+  }
   if (state.ok && state.hasLaterMove) {
     return (
       <div className="mt-3 flex w-full flex-col gap-2 text-sm">
@@ -280,6 +294,13 @@ function VoidForm({
         <p className="text-green-700">
           {fix === "zone" ? "Zone" : "Date"} changed for {state.batchesChanged} batches.
         </p>
+        {fix === "zone" && (state.splitOriginals ?? 0) > 0 && (
+          <p>
+            {state.splitOriginals === 1
+              ? "1 of them was split, so only the history of the batches split from it changed."
+              : `${state.splitOriginals} of them were split, so only the history of the batches split from them changed.`}
+          </p>
+        )}
         {fix === "zone" && (state.movedAgain ?? 0) > 0 && (
           <p>
             {state.movedAgain === 1
@@ -339,7 +360,10 @@ function VoidForm({
 
   function explanation() {
     if (fix === "zone") {
-      return "The old move stays saved but no longer counts. The same move is logged with the right zone, and keeps its date and notes.";
+      const along = isSplit
+        ? " The batches split from this one show the new zone in their history; where they are now doesn't change."
+        : "";
+      return `The old move stays saved but no longer counts. The same move is logged with the right zone, and keeps its date and notes.${along}`;
     }
     if (fix === "text" && isNote) {
       return `The old text stays saved under "Show fixes" on the batch's page. The note is logged again with the right text, and keeps its date and place.`;
@@ -669,13 +693,6 @@ function VoidForm({
                 <p className="text-zinc-600 dark:text-zinc-400">
                   Batches moved there at another time that day may not have been part of the same
                   save, so they start unticked. Tick them if they were.
-                </p>
-              )}
-              {sameMoves && sameMoves.split > 0 && (
-                <p className="text-zinc-600 dark:text-zinc-400">
-                  {sameMoves.split === 1
-                    ? "1 batch that was split isn't listed, since the moves on a split batch can't get another zone yet."
-                    : `${sameMoves.split} batches that were split aren't listed, since the moves on a split batch can't get another zone yet.`}
                 </p>
               )}
               {sameDay && sameDay.staying.length > 0 && (

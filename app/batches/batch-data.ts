@@ -188,7 +188,7 @@ export async function loadBatches() {
           // What the server refuses on an archived batch, so the form shows it too (T162).
           voidBlocker: archivedFixBlocker(e.type, status.stage) ?? voidBlocker(e.type, own),
           dateFixBlocker: archivedFixBlocker(e.type, status.stage) ?? dateFixBlocker(e.type, own),
-          zoneFixBlocker: archivedFixBlocker(e.type, status.stage) ?? zoneFixBlocker(e.type, own),
+          zoneFixBlocker: archivedFixBlocker(e.type, status.stage) ?? zoneFixBlocker(e.type),
           weightFixBlocker:
             archivedFixBlocker(e.type, status.stage, "weight") ?? voidBlocker(e.type, own),
           textFixBlocker: archivedFixBlocker(e.type, status.stage, "text") ?? textFixBlocker(e.type),
@@ -242,7 +242,6 @@ export async function loadBatches() {
                 label: b.label,
                 currentZoneId: b.zoneId ?? undefined,
                 hasLaterMove: own.slice(i + 1).some((later) => later.type === "moved"),
-                isSplit: b.splitInto !== undefined,
                 isArchived: b.stage === "Archived",
               },
             ]

@@ -67,7 +67,7 @@ import { goesAlong } from "./seed-pop";
 import { byName } from "./short-list";
 import { isLaterStep, isStep, orderWarning, stepBlocker, stepsFor } from "./stage-order";
 import { formatGrams, isWeightType, parseWeight, readWeighedAs } from "./weights";
-import { sameZoneWarning, zoneFixPlace } from "./zone-fix";
+import { sameZoneWarning, zoneFixOutcome, zoneFixPlace } from "./zone-fix";
 
 /** `strainChanged`: the form asked for a flip but the strain is an autoflower now, or the other way. */
 export type CreateBatchState = { error?: string; ok?: boolean; strainChanged?: boolean };
@@ -187,6 +187,10 @@ export type FixZoneState = {
   batchesChanged?: number;
   /** Of those, how many had moved again since, so their current zone didn't change. */
   movedAgain?: number;
+  /** Of those, how many were split originals (T51): only the history of their new batches changed. */
+  splitOriginals?: number;
+  /** One batch, a split original (T51): only the history of the batches split from it changed. */
+  wasSplit?: boolean;
   /** The batches that kept the whole save from going through, and why. */
   blocked?: { id: string; name: string; reason: string }[];
 };
@@ -1639,11 +1643,6 @@ async function zoneNamed(tx: Transaction, zoneId: string): Promise<string | unde
   return zone && zoneName(zone.room, zone.table, zone.label);
 }
 
-/** True if the batch moved again after this move, so its current zone doesn't change. */
-function hasLaterMove(batch: LockedBatch, move: ActiveEvent): boolean {
-  return batch.own.slice(batch.own.indexOf(move) + 1).some((e) => e.type === "moved");
-}
-
 /**
  * Voids a move and logs it again with another zone (T41), keeping its date, notes and "estimated"
  * tag, in its place among the batch's other events (zoneFixPlace).
@@ -1706,9 +1705,9 @@ async function fixZoneOnBatches(
   const fixes: { batch: LockedBatch; move: ActiveEvent }[] = [];
   const warnings: { name: string; warning: string }[] = [];
   for (const { id, name: batchName, batch, event } of rows) {
-    // The picked one too: split originals are let in by lockSameStep, and this keeps them out.
+    // The picked one too. Split originals are let in (T51), archived batches aren't.
     const blocker =
-      archivedFixBlocker(event.type, archivedStage(batch)) ?? zoneFixBlocker(event.type, batch.own);
+      archivedFixBlocker(event.type, archivedStage(batch)) ?? zoneFixBlocker(event.type);
     if (blocker) {
       blocked.push({ id, name: batchName, reason: blocker });
       continue;
@@ -1733,10 +1732,12 @@ async function fixZoneOnBatches(
   if (warning && warning !== acceptedWarning) return { warning };
 
   for (const { batch, move } of fixes) await replaceMoveZone(tx, batch, move, zoneId, reason);
+  const outcomes = fixes.map(({ batch, move }) => zoneFixOutcome(batch.own, move));
   return {
     ok: true,
     batchesChanged: fixes.length,
-    movedAgain: fixes.filter(({ batch, move }) => hasLaterMove(batch, move)).length,
+    movedAgain: outcomes.filter((o) => o === "movedAgain").length,
+    splitOriginals: outcomes.filter((o) => o === "split").length,
   };
 }
 
@@ -1782,14 +1783,14 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
           acceptedWarning,
         });
       }
-      // Split batches are let in so zoneFixBlocker can say why their moves are locked.
+      // Split originals are let in: a move's zone can be fixed there too (T51).
       const batch = await lockBatch(tx, batchId, { allowSplit: true });
       if (batch.error !== undefined) return { error: batch.error };
 
       const move = batch.own.find((e) => e.id === eventId);
       if (!move) return { error: "That event isn't on this batch, or is already voided." };
       const blocker =
-        archivedFixBlocker(move.type, archivedStage(batch)) ?? zoneFixBlocker(move.type, batch.own);
+        archivedFixBlocker(move.type, archivedStage(batch)) ?? zoneFixBlocker(move.type);
       if (blocker) return { error: blocker };
       if (move.zoneId === zoneId) return { error: "The move already goes to that zone." };
 
@@ -1797,7 +1798,8 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
       if (warning && warning !== acceptedWarning) return { warning };
 
       await replaceMoveZone(tx, batch, move, zoneId, notes || null);
-      return { ok: true, hasLaterMove: hasLaterMove(batch, move) };
+      const outcome = zoneFixOutcome(batch.own, move);
+      return { ok: true, hasLaterMove: outcome === "movedAgain", wasSplit: outcome === "split" };
     });
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.

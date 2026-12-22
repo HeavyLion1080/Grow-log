@@ -171,7 +171,6 @@ describe("sameDayMoves (T41b)", () => {
     name: "Gelato #1",
     label: batchId,
     hasLaterMove: false,
-    isSplit: false,
     isArchived: false,
     ...more,
   });
@@ -208,14 +207,14 @@ describe("sameDayMoves (T41b)", () => {
     expect(ids(result.listed)).toEqual(["same", "last"]);
   });
 
-  test("archived batches and split originals are only counted", () => {
+  test("archived batches are only counted", () => {
     const result = sameDayMoves(
-      [picked, move("a", "b1", { isArchived: true }), move("s", "b2", { isSplit: true }), move("ok", "b3")],
+      [picked, move("a", "b1", { isArchived: true }), move("ok", "b3")],
       picked,
       timeZone,
     );
     expect(ids(result.listed)).toEqual(["ok"]);
-    expect(result).toMatchObject({ archived: 1, split: 1 });
+    expect(result).toMatchObject({ archived: 1 });
   });
 
   test("the day follows the device: late evening is still that day", () => {

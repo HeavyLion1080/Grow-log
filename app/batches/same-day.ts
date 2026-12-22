@@ -149,8 +149,6 @@ export type MoveOption = {
   currentZoneId?: string;
   /** It moved again after this, so its current zone won't change. */
   hasLaterMove: boolean;
-  /** A split original: its moves can't get another zone (T51). */
-  isSplit: boolean;
   isArchived: boolean;
 };
 
@@ -159,8 +157,9 @@ type PickedMove = Pick<MoveOption, "eventId" | "batchId" | "occurredAt" | "zoneI
 /**
  * The other batches' moves into the same zone on the same day as the picked one, in the device's
  * time zone (T41b). Nothing links moves saved together, but a pop's first moves and one Move
- * several all have the same time, so those are `together` and start ticked; other moves into that
- * zone that day are listed too, unticked. Archived batches and split originals are only counted.
+ * several usually have the same time, so those are `together` and start ticked; other moves into
+ * that zone that day are listed too, unticked. Archived batches are only counted. Split originals
+ * are listed since T51.
  * The picked batch is left out, also another move of its own that day.
  */
 export function sameDayMoves(all: MoveOption[], picked: PickedMove, timeZone: string) {
@@ -175,7 +174,7 @@ export function sameDayMoves(all: MoveOption[], picked: PickedMove, timeZone: st
   // One move per batch, since only one can change at once: the one at the picked time, else the latest.
   const isPickedTime = (e: MoveOption) => e.occurredAt.getTime() === picked.occurredAt.getTime();
   const perBatch = new Map<string, MoveOption>();
-  for (const e of kept.filter((e) => !e.isSplit)) {
+  for (const e of kept) {
     const other = perBatch.get(e.batchId);
     if (!other || (!isPickedTime(other) && (isPickedTime(e) || e.occurredAt >= other.occurredAt))) {
       perBatch.set(e.batchId, e);
@@ -186,6 +185,5 @@ export function sameDayMoves(all: MoveOption[], picked: PickedMove, timeZone: st
     listed,
     together: listed.filter((e) => e.occurredAt.getTime() === picked.occurredAt.getTime()),
     archived: matches.length - kept.length,
-    split: kept.filter((e) => e.isSplit).length,
   };
 }

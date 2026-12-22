@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { EventType } from "@/db/event-types";
 import type { WeighedAs } from "@/db/weighed-as";
 import { WENT_WITH_START, STRAIN_NOW_AUTOFLOWER, MOVED_BACK, isAppReason } from "./app-reasons";
+import { activeEvents, batchStatus, carriedOver } from "./batch-status";
 import { fixCount, timelineOf, type TimelineBatch } from "./timeline";
 
 const event = (id: string, type: EventType, day: number, more = {}) => ({
@@ -371,5 +372,61 @@ describe("a note whose text was fixed says so (T164)", () => {
     const child: TimelineBatch = { id: "c", label: "C", logged: [], splitFrom: original };
     const items = timelineOf(child, (id) => (id === "o" ? original : undefined), () => undefined).items;
     expect(items.find((i) => i.id === "n2")?.isEdited).toBe(true);
+  });
+});
+
+describe("a zone fixed on a split original (T51)", () => {
+  // The original moved to the wrong zone on day 2, was split on day 8 into a child, and the child
+  // into a grandchild on day 9. Each new batch logged its own move at its split.
+  const original: TimelineBatch = {
+    id: "o",
+    label: "O",
+    logged: [
+      event("seed", "sown", 1),
+      event("m1", "moved", 2, { zoneId: "wrong" }),
+      event("split", "split", 8),
+      event("v1", "voided", 10, { voidsEventId: "m1" }),
+      event("m2", "moved", 2, { zoneId: "right", replacesEventId: "m1" }),
+    ],
+    splitInto: [{ id: "c", label: "C", startingPlantCount: 2 }],
+  };
+  const child: TimelineBatch = {
+    id: "c",
+    label: "C",
+    logged: [event("c-move", "moved", 8, { zoneId: "tent" }), event("c-split", "split", 9)],
+    splitFrom: original,
+    splitInto: [{ id: "g", label: "G", startingPlantCount: 1 }],
+  };
+  const grandchild: TimelineBatch = {
+    id: "g",
+    label: "G",
+    logged: [event("g-move", "moved", 9, { zoneId: "rack" })],
+    splitFrom: child,
+  };
+  const byId = (id: string) => ({ o: original, c: child, g: grandchild })[id];
+  const names = (zoneId: string) => zoneId.toUpperCase();
+
+  test("the new batches show the right zone in their history, not the wrong one", () => {
+    for (const batch of [child, grandchild]) {
+      const items = timelineOf(batch, byId, names).items;
+      expect(items.find((i) => i.id === "m2")?.zoneName).toBe("RIGHT");
+      expect(items.some((i) => i.id === "m1")).toBe(false);
+      // The fix was made on the original: its void only shows there, so it isn't counted here.
+      expect(fixCount(items)).toBe(0);
+    }
+    expect(fixCount(timelineOf(original, byId, names).items)).toBe(1);
+  });
+
+  test("where the new batches are now doesn't change", () => {
+    const carried = carriedOver(activeEvents(original.logged));
+    const childHistory = [...carried, ...activeEvents(child.logged)];
+    const grandHistory = [...carriedOver(childHistory), ...activeEvents(grandchild.logged)];
+    expect(batchStatus(2, childHistory).zoneId).toBe("tent");
+    expect(batchStatus(1, grandHistory).zoneId).toBe("rack");
+    expect(grandHistory.filter((e) => e.type === "moved").map((e) => e.zoneId)).toEqual([
+      "right",
+      "tent",
+      "rack",
+    ]);
   });
 });

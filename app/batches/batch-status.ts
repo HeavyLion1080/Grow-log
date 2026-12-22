@@ -51,8 +51,9 @@ export function carriedOver<T extends { type: EventType }>(active: T[]): T[] {
   return active.filter((e) => e.type !== "loss" && e.type !== "split");
 }
 
-// What can still be fixed on a batch after it was split. Moves and losses can't, since that
-// would change where the plants were or how many there were to split.
+// What can still be fixed on a batch after it was split. Moves and losses can't be voided or
+// re-dated, since that would change where the plants were or how many there were to split. A
+// move's zone is the exception (T51, zoneFixBlocker), and any event's notes (T163).
 const FIXABLE_AFTER_SPLIT: EventType[] = [
   "rooted",
   "to_veg",
@@ -137,14 +138,13 @@ export function canBeSplit(active: { type: EventType }[]): boolean {
   return !active.some((e) => e.type === "harvested" || e.type === "dry_done");
 }
 
-/** Why an event can't get another zone, or undefined if it can. A batch's only move can. */
-export function zoneFixBlocker(
-  type: EventType,
-  active: { type: EventType }[],
-): string | undefined {
-  if (type !== "moved") return "Only moves have a zone.";
-  if (active.some((e) => e.type === "split")) return "A move's zone can't be changed after a split.";
-  return undefined;
+/**
+ * Why an event can't get another zone, or undefined if it can. A batch's only move can, and so can
+ * a move on a split original (T51): each new batch logged its own move at the split, so where they
+ * are now never changes, only the history they carry over from it.
+ */
+export function zoneFixBlocker(type: EventType): string | undefined {
+  return type === "moved" ? undefined : "Only moves have a zone.";
 }
 
 export type StatusEvent = { type: EventType; zoneId: string | null; lossCount: number | null };
