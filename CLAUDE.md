@@ -16,10 +16,12 @@ A grow-tracking app for cannabis cultivation. Tracks plants from clone to harves
 - `npm run build` – make sure the app compiles. On Vercel's production build it then migrates the live database (`scripts/migrate.mts`). Everywhere else it skips that.
 - `npx drizzle-kit generate` – create a migration after changing the schema. drizzle-kit only runs on the dev branch, like `npm run dev`.
 - `npx drizzle-kit migrate` – apply migrations to the database in `.env.local` (the dev branch)
-- `npm run db:reset` – wipe the database in `DATABASE_URL` and rerun every migration (`scripts/reset-db.mts`). Deletes all data. Only runs on the dev branch: the endpoint must match `DEV_DATABASE_ENDPOINT` in `.env.local`. It shows the database and asks you to type its Neon endpoint ID, so run it yourself in a terminal. Never part of a build or deploy. Needs Node 22.18 or later, which runs TypeScript directly.
+- `npm run db:reset` – wipe the database in `DATABASE_URL` and rerun every migration (`scripts/reset-db.mts`). Deletes all data. Only runs on the dev branch: the endpoint must match `DEV_DATABASE_ENDPOINT` in `.env.local`. It shows the database and asks you to type its Neon endpoint ID, so run it yourself in a terminal. Never part of a build or deploy. Needs Node 24, which runs TypeScript directly.
 - `npm run db:backup` – save a dump of the live database to `backups/` (`scripts/backup-db.mts`). Asks for live's direct connection string at a hidden prompt. Needs Docker Desktop running. Run it yourself in a terminal. See "Backups" below.
 - `npm run db:restore-check backups/<file>.dump` – restore a dump into a throwaway Neon branch and check its rows match (`scripts/restore-check.mts`). Never restores into live or dev.
 - `npm run db:import -- backups/<file>.xlsx` – one-time import of the T14 entry sheet (`scripts/import-grow.mts`, T14a). Asks for the connection string at a hidden prompt and shows what would be added. Add `--save` to save it, all in one transaction, after typing the endpoint ID. Refuses unless the database holds only the proof room and its first table. Run it yourself in a terminal: dev first, then live.
+
+Node is pinned to 24 (T13c6): `engines.node` is `24.x` in `package.json` and `package-lock.json`, and `.nvmrc` says 24. The production build runs `scripts/migrate.mts` with plain `node`, which needs Node's built-in TypeScript stripping, so change these together, with the Vercel project's Node.js Version setting, never one alone. npm only warns about engines, so each computer needs Node 24 installed by hand (`node -v`).
 
 Run lint, tests and build before every commit.
 
