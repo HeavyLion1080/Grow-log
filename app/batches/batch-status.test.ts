@@ -105,6 +105,8 @@ describe("textFixBlocker (T163)", () => {
 
   test("an archived batch takes a notes fix on any event", () => {
     expect(archivedFixBlocker("harvested", "Archived", "text")).toBeUndefined();
+    // The page doesn't offer a flip's notes there, but the server takes them: harmless.
+    expect(archivedFixBlocker("flipped", "Archived", "text")).toBeUndefined();
     expect(archivedFixBlocker("harvested", "Archived")).toMatch(/only its weight/);
   });
 });
