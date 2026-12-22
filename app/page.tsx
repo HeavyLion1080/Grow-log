@@ -7,21 +7,31 @@ import { ForgetListView } from "./batches/list-link";
 import { ReloadOnReturn } from "./reload-on-return";
 import { phenoNumbers } from "./batches/seed-pop";
 import { AutoflowerAge, RootedTag, StageDay, StageDayRange } from "./batches/stage-day";
+import { roomGroups } from "./batches/room-groups";
 import { homeLines, stageGroups, type GroupName } from "./batches/stage-groups";
 import { tagClass } from "./batches/tag-class";
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const sectionId = (name: GroupName) => name.toLowerCase().replaceAll(" ", "-");
 
-async function Dashboard() {
+type View = "stage" | "room";
+
+/** Home's view from its link (T46): `?by=room`, and anything else is by stage. Never saved. */
+function readView(by: string | string[] | undefined): View {
+  return by === "room" ? "room" : "stage";
+}
+
+async function Dashboard({ params }: { params: Promise<{ by?: string | string[] }> }) {
   await connection();
   await requirePageAccess();
 
-  const { batches, zoneNames } = await loadBatches();
+  const view = readView((await params).by);
+  const { batches, zoneNames, roomOptions } = await loadBatches();
   const { groups, driedCount } = stageGroups(batches);
 
   return (
     <div className="flex flex-col gap-8">
+      {groups.length > 0 && <ViewSwitch view={view} />}
       {groups.length === 0 ? (
         <p className="text-zinc-500">
           Nothing growing right now.{" "}
@@ -29,7 +39,7 @@ async function Dashboard() {
             Add a batch
           </Link>
         </p>
-      ) : (
+      ) : view === "stage" ? (
         <nav aria-label="Stages" className="flex flex-wrap gap-x-4 gap-y-2">
           {groups.map((g) => (
             <a key={g.name} href={`#${sectionId(g.name)}`} className="underline">
@@ -37,7 +47,7 @@ async function Dashboard() {
             </a>
           ))}
         </nav>
-      )}
+      ) : null}
 
       {groups.some((g) => g.name === "Flower" || g.name === "Drying") && (
         <Link href="/weigh" className="self-start underline">
@@ -45,31 +55,19 @@ async function Dashboard() {
         </Link>
       )}
 
-      {groups.map((g) => (
-        <section key={g.name} id={sectionId(g.name)} className="flex scroll-mt-4 flex-col gap-2">
-          <div className="flex flex-wrap items-baseline gap-x-2">
-            <h2 className="text-lg font-medium">{g.name}</h2>
-            <span className="text-sm text-zinc-500">
-              {counted(g.batches.length, "batch", "batches")} ·{" "}
-              {counted(g.plantCount, "plant", "plants")}
-            </span>
-          </div>
-          <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
-            {homeLines(g.batches).map((line) =>
-              line.kind === "batch" ? (
-                <li key={line.batch.id} className="py-2">
-                  <BatchRow b={line.batch} zoneNames={zoneNames} />
-                </li>
-              ) : (
-                // Keyed by the pop, so a reload on return keeps an opened one open.
-                <li key={`pop-${line.seedPopId}`} className="py-2">
-                  <PopLine batches={line.batches} zoneNames={zoneNames} />
-                </li>
-              ),
-            )}
-          </ul>
-        </section>
-      ))}
+      {view === "room" ? (
+        <RoomView onHome={groups.flatMap((g) => g.batches)} rooms={roomOptions} zoneNames={zoneNames} />
+      ) : (
+        groups.map((g) => (
+          <section key={g.name} id={sectionId(g.name)} className="flex scroll-mt-4 flex-col gap-2">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <h2 className="text-lg font-medium">{g.name}</h2>
+              <span className="text-sm text-zinc-500">{totals(g.batches.length, g.plantCount)}</span>
+            </div>
+            <Lines batches={g.batches} zoneNames={zoneNames} />
+          </section>
+        ))
+      )}
 
       {driedCount > 0 && (
         <p className="text-sm text-zinc-500">
@@ -86,6 +84,115 @@ async function Dashboard() {
 
 type HomeBatch = Awaited<ReturnType<typeof loadBatches>>["batches"][number];
 type ZoneNames = Map<string, string>;
+type RoomOptions = Awaited<ReturnType<typeof loadBatches>>["roomOptions"];
+
+const totals = (batches: number, plants: number) =>
+  `${counted(batches, "batch", "batches")} · ${counted(plants, "plant", "plants")}`;
+
+/** "By stage" and "By room", the one showing not a link (T46). */
+function ViewSwitch({ view }: { view: View }) {
+  const views = [
+    { view: "stage", label: "By stage", href: "/" },
+    { view: "room", label: "By room", href: "/?by=room" },
+  ] as const;
+  return (
+    <nav aria-label="View" className="flex gap-4 text-sm">
+      {views.map((v) =>
+        v.view === view ? (
+          <span key={v.view} aria-current="page" className="font-medium">
+            {v.label}
+          </span>
+        ) : (
+          <Link key={v.view} href={v.href} className="underline">
+            {v.label}
+          </Link>
+        ),
+      )}
+    </nav>
+  );
+}
+
+/** A group's batches, with each seed pop in a stage folded into one line (T48). */
+function Lines({ batches, zoneNames }: { batches: HomeBatch[]; zoneNames: ZoneNames }) {
+  return (
+    <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
+      {homeLines(batches).map((line) =>
+        line.kind === "batch" ? (
+          <li key={line.batch.id} className="py-2">
+            <BatchRow b={line.batch} zoneNames={zoneNames} />
+          </li>
+        ) : (
+          // Keyed by the pop and its stage, so a reload on return keeps an opened one open.
+          <li key={`pop-${line.key}`} className="py-2">
+            <PopLine batches={line.batches} zoneNames={zoneNames} />
+          </li>
+        ),
+      )}
+    </ul>
+  );
+}
+
+/**
+ * Home by room (T46): the same batches as by stage, room by room, then table by table, for a walk
+ * through the grow. Rooms with nothing growing are named at the end.
+ */
+function RoomView({
+  onHome,
+  rooms,
+  zoneNames,
+}: {
+  onHome: HomeBatch[];
+  rooms: RoomOptions;
+  zoneNames: ZoneNames;
+}) {
+  const { rooms: groups, noZone, empty } = roomGroups(onHome, rooms);
+  const noZonePlants = noZone.reduce((sum, b) => sum + b.plantCount, 0);
+  return (
+    <>
+      <nav aria-label="Rooms" className="flex flex-wrap gap-x-4 gap-y-2">
+        {groups.map((r) => (
+          <a key={r.id} href={`#room-${r.id}`} className="underline">
+            {r.name} {r.batchCount}
+          </a>
+        ))}
+        {noZone.length > 0 && (
+          <a href="#no-zone" className="underline">
+            No zone yet {noZone.length}
+          </a>
+        )}
+      </nav>
+      {groups.map((r) => (
+        <section key={r.id} id={`room-${r.id}`} className="flex scroll-mt-4 flex-col gap-3">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <h2 className="text-lg font-medium">{r.name}</h2>
+            <span className="text-sm text-zinc-500">{totals(r.batchCount, r.plantCount)}</span>
+          </div>
+          {r.tables.map((t) => (
+            <div key={t.id} className="flex flex-col gap-1">
+              <div className="flex flex-wrap items-baseline gap-x-2">
+                <h3 className="font-medium">{t.name}</h3>
+                <span className="text-sm text-zinc-500">{totals(t.batches.length, t.plantCount)}</span>
+              </div>
+              <Lines batches={t.batches} zoneNames={zoneNames} />
+            </div>
+          ))}
+        </section>
+      ))}
+      {noZone.length > 0 && (
+        <section id="no-zone" className="flex scroll-mt-4 flex-col gap-2">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <h2 className="text-lg font-medium">No zone yet</h2>
+            <span className="text-sm text-zinc-500">{totals(noZone.length, noZonePlants)}</span>
+          </div>
+          <Lines batches={noZone} zoneNames={zoneNames} />
+        </section>
+      )}
+      {empty.length > 0 && (
+        <p className="text-sm text-zinc-500">Nothing growing in {empty.map((r) => r.name).join(", ")}.</p>
+      )}
+    </>
+  );
+}
 
 /** One batch on Home: its name, stage day and where it is. */
 function BatchRow({ b, zoneNames }: { b: HomeBatch; zoneNames: ZoneNames }) {
@@ -164,7 +271,7 @@ function PopLine({ batches, zoneNames }: { batches: HomeBatch[]; zoneNames: Zone
   );
 }
 
-export default function Home() {
+export default function Home({ searchParams }: { searchParams: Promise<{ by?: string | string[] }> }) {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-6 p-6">
       <ForgetListView />
@@ -182,7 +289,7 @@ export default function Home() {
         </Link>
       </nav>
       <Suspense fallback={<p className="text-zinc-500">Loading batches…</p>}>
-        <Dashboard />
+        <Dashboard params={searchParams} />
       </Suspense>
     </main>
   );

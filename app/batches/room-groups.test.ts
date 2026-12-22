@@ -1,0 +1,121 @@
+import { describe, expect, test } from "vitest";
+import type { Stage } from "./batch-status";
+import { roomGroups } from "./room-groups";
+import { homeLines, stageGroups } from "./stage-groups";
+
+const batch = (id: string, stage: Stage | undefined, zoneId: string | null, day = 1, more = {}) => ({
+  id,
+  stage,
+  zoneId,
+  stageStartedAt: stage && new Date(Date.UTC(2026, 10, day, 12)),
+  isMother: false,
+  isKeeper: false,
+  seedPopId: null as string | null,
+  isSplitUndone: false,
+  splitInto: undefined as unknown[] | undefined,
+  plantCount: 2,
+  ...more,
+});
+
+const zones = (...labels: string[]) => labels.map((label) => ({ id: label, label }));
+const rooms = [
+  {
+    id: "veg",
+    name: "Veg room",
+    tables: [
+      { id: "t1", name: "Bench 1", zones: zones("A1", "A2", "A10") },
+      { id: "t2", name: "Bench 2", zones: zones("B1") },
+    ],
+  },
+  { id: "flower", name: "Flower room", tables: [{ id: "t3", name: "Table", zones: zones("F1") }] },
+  { id: "empty", name: "Empty room", tables: [{ id: "t4", name: "Rack", zones: zones("E1") }] },
+];
+
+/** Each room's name, then each table's name and its batch ids. */
+const layout = (result: ReturnType<typeof roomGroups<ReturnType<typeof batch>>>) =>
+  result.rooms.map((r) => [r.name, ...r.tables.map((t) => [t.name, ...t.batches.map((b) => b.id)])]);
+
+describe("roomGroups (T46)", () => {
+  test("goes by the Rooms page's order of rooms, tables and zones, A2 before A10", () => {
+    const result = roomGroups(
+      [
+        batch("f", "Flower", "F1"),
+        batch("a10", "Veg", "A10"),
+        batch("b1", "Veg", "B1"),
+        batch("a2", "Veg", "A2"),
+        batch("a1", "Veg", "A1"),
+      ],
+      rooms,
+    );
+    expect(layout(result)).toEqual([
+      ["Veg room", ["Bench 1", "a1", "a2", "a10"], ["Bench 2", "b1"]],
+      ["Flower room", ["Table", "f"]],
+    ]);
+    expect(result.empty).toEqual([{ id: "empty", name: "Empty room" }]);
+  });
+
+  test("in one zone, grow order first, then most days in the stage", () => {
+    const result = roomGroups(
+      [
+        batch("flower", "Flower", "A1", 20),
+        batch("vegNew", "Veg", "A1", 15),
+        batch("vegOld", "Veg", "A1", 1),
+        batch("seedling", "Seedling", "A1", 25),
+      ],
+      rooms,
+    );
+    expect(layout(result)[0]).toEqual(["Veg room", ["Bench 1", "seedling", "vegOld", "vegNew", "flower"]]);
+  });
+
+  test("a batch with no move yet, or a zone not on a room, goes under no zone", () => {
+    const result = roomGroups(
+      [batch("none", "Seedling", null), batch("gone", "Veg", "deleted"), batch("a1", "Veg", "A1")],
+      rooms,
+    );
+    expect(result.noZone.map((b) => b.id)).toEqual(["none", "gone"]);
+    expect(layout(result)).toEqual([["Veg room", ["Bench 1", "a1"]]]);
+  });
+
+  test("counts the same batches and plants as by stage, given what stageGroups put on Home", () => {
+    const all = [
+      batch("veg", "Veg", "A1"),
+      batch("flower", "Flower", "F1", 1, { plantCount: 5 }),
+      batch("none", "Seedling", null),
+      batch("dried", "Dried", "A2"),
+      batch("archived", "Archived", "A2"),
+      batch("split", "Veg", "B1", 1, { splitInto: [{}] }),
+      batch("undone", "Veg", "B1", 1, { isSplitUndone: true }),
+    ];
+    const { groups } = stageGroups(all);
+    const onHome = groups.flatMap((g) => g.batches);
+    const result = roomGroups(onHome, rooms);
+    const ids = [...result.rooms.flatMap((r) => r.tables.flatMap((t) => t.batches)), ...result.noZone];
+    expect(ids.map((b) => b.id).sort()).toEqual(["flower", "none", "veg"]);
+    const plants = (n: number[]) => n.reduce((a, b) => a + b, 0);
+    expect(
+      plants(result.rooms.map((r) => r.plantCount)) + plants(result.noZone.map((b) => b.plantCount)),
+    ).toBe(plants(groups.map((g) => g.plantCount)));
+    expect(result.rooms.map((r) => r.batchCount)).toEqual([1, 1]);
+  });
+
+  test("a pop in veg and flower on one table folds into a line for each stage", () => {
+    const pop = { seedPopId: "pop" };
+    const result = roomGroups(
+      [
+        batch("v1", "Veg", "A1", 1, pop),
+        batch("f1", "Flower", "A1", 1, pop),
+        batch("v2", "Veg", "A2", 1, pop),
+        batch("f2", "Flower", "A2", 1, pop),
+      ],
+      rooms,
+    );
+    const lines = homeLines(result.rooms[0].tables[0].batches);
+    expect(
+      lines.map((l) => (l.kind === "pop" ? l.batches.map((b) => b.id) : l.batch.id)),
+    ).toEqual([
+      ["v1", "v2"],
+      ["f1", "f2"],
+    ]);
+    expect(new Set(lines.map((l) => l.kind === "pop" && l.key)).size).toBe(2);
+  });
+});
