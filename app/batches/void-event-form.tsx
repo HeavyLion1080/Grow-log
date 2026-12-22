@@ -23,6 +23,7 @@ import { isStart } from "./batch-status";
 import { stillStartsStage, type StageStart } from "./day-counter";
 import { EstimatedTag } from "./estimated-tag";
 import { EVENT_NAMES } from "./event-names";
+import { fixBlocker, type Fix } from "./fix-blockers";
 import { StepDateField } from "./existing-fields";
 import { moveSavedOnStage, splitNotes } from "./existing-steps";
 import { MAX_NOTES_LENGTH } from "./limits";
@@ -36,7 +37,6 @@ import { WeightInput } from "./weight-input";
 import { formatGrams, isWeightType } from "./weights";
 
 /** What was wrong with the event. */
-type Fix = "date" | "zone" | "weight" | "text" | "void";
 const FIXES = [
   ["date", "Wrong date"],
   ["zone", "Wrong zone"],
@@ -72,7 +72,10 @@ export type VoidChoice = {
   dateFixBlocker?: string;
   /** Why this event can't get another zone, if it can't. */
   zoneFixBlocker?: string;
-  /** Why this event can't get another weight, if it can't (T162). Like voiding if left out. */
+  /**
+   * Why this event can't get another weight, if it can't (T162): like voiding, except on an
+   * archived batch. `loadBatches` always works it out.
+   */
   weightFixBlocker?: string;
 };
 
@@ -132,20 +135,7 @@ function VoidForm({
   const [pickedId, setPickedId] = useState("");
   const [isPopTicked, setIsPopTicked] = useState(true);
   const [pickedZoneId, setPickedZoneId] = useState("");
-  const blockerOf = (e: VoidChoice) =>
-    ({
-      date: e.dateFixBlocker,
-      zone: e.zoneFixBlocker,
-      // Like voiding: fixWeight voids it and logs it again.
-      weight: isWeightType(e.type)
-        ? "weightFixBlocker" in e
-          ? e.weightFixBlocker
-          : e.voidBlocker
-        : "Only a harvest or dry done has a weight.",
-      // Like voiding: fixNoteText voids it and logs it again (T58).
-      text: e.type === "note" ? e.voidBlocker : "Only a note's text can be changed.",
-      void: e.voidBlocker,
-    })[fix];
+  const blockerOf = (e: VoidChoice) => fixBlocker(fix, e);
   // Nothing is picked if switching to another fix blocked the event.
   const picked = events.find((e) => e.id === pickedId && !blockerOf(e));
   const isNote = picked?.type === "note";
