@@ -1,6 +1,7 @@
 "use client";
 
 import type { KeyboardEvent } from "react";
+import { DEFAULT_WEIGHED_AS, WEIGHED_AS, WEIGHED_AS_NAMES } from "@/db/weighed-as";
 import { batchAndPlantCount, plantCountLabel } from "./batch-count";
 import type { HarvestQuestion } from "./harvest";
 import { formatDay } from "./moved-start-note";
@@ -25,12 +26,61 @@ export function HarvestQuestionText({ question }: { question: HarvestQuestion })
       <p>
         {which}, and this is a drying room. Log the harvest on {on} too?
       </p>
-      <p className="font-medium">
-        The harvest is saved with no weight. Add it later on the weighing screen, today if you
-        want a wet weight, since {batches === 1 ? "it loses" : "they lose"} water from now on.
-      </p>
+      {batches === 1 ? (
+        <HarvestWeight />
+      ) : (
+        <p className="font-medium">
+          The harvest is saved with no weight. Add it later on the weighing screen, today if you
+          want a wet weight, since they lose water from now on.
+        </p>
+      )}
     </div>
   );
+}
+
+const inputClass =
+  "rounded border border-zinc-300 px-3 py-2 text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
+
+/**
+ * The wet weight, optional, when the question is about one batch. Typing in it doesn't take the
+ * question away (`isHarvestWeightChange`).
+ */
+function HarvestWeight() {
+  return (
+    <div data-harvest-weight className="flex flex-col gap-2">
+      <p className="font-medium">
+        Type the wet weight now, or leave it blank and add it later on the weighing screen. Today is
+        best for a wet weight, since it loses water from now on.
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1">
+          <span>Wet weight (g, optional)</span>
+          <input
+            name="harvestWeight"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="452.5"
+            className={`${inputClass} w-32`}
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span>Weighed as</span>
+          <select name="harvestWeighedAs" defaultValue={DEFAULT_WEIGHED_AS} className={inputClass}>
+            {WEIGHED_AS.map((w) => (
+              <option key={w} value={w}>
+                {WEIGHED_AS_NAMES[w]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+    </div>
+  );
+}
+
+/** A change in the weight box under the question, which shouldn't take the question away. */
+export function isHarvestWeightChange(e: { target: EventTarget | null }): boolean {
+  return e.target instanceof Element && e.target.closest("[data-harvest-weight]") !== null;
 }
 
 /** The answers, in place of the form's save button. The one that's clicked is sent with the form. */

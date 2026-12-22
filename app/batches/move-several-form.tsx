@@ -12,6 +12,7 @@ import {
   addHarvestAnswer,
   HarvestAnswers,
   HarvestQuestionText,
+  isHarvestWeightChange,
   keepEnterFromAnswering,
 } from "./harvest-question";
 import { HiddenTicks, useListFilter } from "./list-filter";
@@ -172,7 +173,9 @@ function MoveSeveralForm({
           setAskedFor(tickedKey);
           startTransition(() => save(formData));
         }}
-        onChange={() => setChangedAfter(state)}
+        onChange={(e) => {
+          if (!isHarvestWeightChange(e)) setChangedAfter(state);
+        }}
         onKeyDown={(e) => keepEnterFromAnswering(e, question)}
         className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
       >

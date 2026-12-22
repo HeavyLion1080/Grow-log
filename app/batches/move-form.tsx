@@ -7,6 +7,7 @@ import {
   addHarvestAnswer,
   HarvestAnswers,
   HarvestQuestionText,
+  isHarvestWeightChange,
   keepEnterFromAnswering,
 } from "./harvest-question";
 import { MAX_NOTES_LENGTH } from "./limits";
@@ -88,7 +89,9 @@ function MoveForm({
         addHarvestAnswer(formData, (e.nativeEvent as SubmitEvent).submitter, question);
         startTransition(() => save(formData));
       }}
-      onChange={() => setChangedAfter(state)}
+      onChange={(e) => {
+        if (!isHarvestWeightChange(e)) setChangedAfter(state);
+      }}
       onKeyDown={(e) => keepEnterFromAnswering(e, question)}
       className="mt-3 flex w-full flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
     >

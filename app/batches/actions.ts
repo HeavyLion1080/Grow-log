@@ -501,9 +501,22 @@ function readMoveFields(formData: FormData) {
   if (notes.length > MAX_NOTES_LENGTH) {
     return { error: `Notes can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }
+  // The optional wet weight typed under the harvest question, when it's about one batch.
+  const weight = parseWeight(String(formData.get("harvestWeight") ?? ""));
+  if (weight.error !== undefined) return { error: weight.error };
+  const weighedAs = readWeighedAs("harvested", weight.grams, formData.get("harvestWeighedAs"));
+  if (weighedAs.error !== undefined) return { error: weighedAs.error };
+  if (weight.grams !== null && formData.get("harvestToo") !== "yes") {
+    return {
+      error:
+        "A weight was typed, but the harvest isn't being logged. Clear the weight, or pick Harvest and move.",
+    };
+  }
   return {
     zoneId,
     day,
+    harvestGrams: weight.grams,
+    harvestWeighedAs: weighedAs.weighedAs,
     timeZone,
     pickedAt,
     notes: notes || null,
@@ -553,13 +566,18 @@ type PreparedMove = Exclude<Awaited<ReturnType<typeof prepareMove>>, { error: st
 /**
  * Saves moves, all to the same zone. If that zone is in a drying room, batches still in flower were
  * probably cut the same day, so it asks first whether to log their harvest too (T79). Nothing is
- * saved until that's answered. The harvest gets no weight, which the weighing screen adds.
+ * saved until that's answered. The harvest can have a wet weight only when it's about one batch;
+ * otherwise the weighing screen adds them.
  */
 async function saveMoves(
   tx: Transaction,
   moves: PreparedMove[],
-  { zoneId, day, harvestToo, harvestKey: answeredKey }: MoveFields,
-): Promise<{ askHarvest: HarvestQuestion } | { askHarvest?: undefined; harvested: number }> {
+  { zoneId, day, harvestToo, harvestKey: answeredKey, harvestGrams, harvestWeighedAs }: MoveFields,
+): Promise<
+  | { askHarvest: HarvestQuestion; error?: undefined }
+  | { error: string; askHarvest?: undefined }
+  | { askHarvest?: undefined; error?: undefined; harvested: number }
+> {
   const [room] = await tx
     .select({ type: rooms.type })
     .from(zones)
@@ -584,8 +602,19 @@ async function saveMoves(
     }
   }
 
-  for (const { event, movedStart } of moves) await replaceEvents(tx, event.batchId, movedStart);
   const harvests = harvestToo === "yes" ? inFlower : [];
+  // A weight is one batch's, so it's only offered when the question is about one (T79). Checked
+  // before anything is saved.
+  if (harvestGrams !== null && harvests.length === 0) {
+    return {
+      error:
+        "This batch isn't being harvested any more, e.g. it was harvested on another phone, so the weight wasn't saved. Clear the weight to move it.",
+    };
+  }
+  if (harvestGrams !== null && harvests.length > 1) {
+    return { error: "A weight can only go with one batch. Weigh them on the weighing screen." };
+  }
+  for (const { event, movedStart } of moves) await replaceEvents(tx, event.batchId, movedStart);
   if (harvests.length > 0) {
     // At the same time as the move, but saved before it, so its createdAt puts it first.
     await tx.insert(events).values(
@@ -595,6 +624,8 @@ async function saveMoves(
         occurredAt: event.occurredAt,
         batchId: event.batchId,
         userId: DEFAULT_USER_ID,
+        weightGrams: harvestGrams,
+        weighedAs: harvestWeighedAs,
         createdAt: sql`clock_timestamp()`,
       })),
     );
@@ -631,6 +662,7 @@ export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
 
       const saved = await saveMoves(tx, [move], fields);
       if (saved.askHarvest) return { askHarvest: saved.askHarvest };
+      if (saved.error !== undefined) return { error: saved.error };
       return {
         ok: true,
         hasLaterMove: move.hasLaterMove,
@@ -693,6 +725,7 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
 
       const saved = await saveMoves(tx, moves, fields);
       if (saved.askHarvest) return { askHarvest: saved.askHarvest };
+      if (saved.error !== undefined) return { error: saved.error };
       return {
         needStartFix,
         saved: {
