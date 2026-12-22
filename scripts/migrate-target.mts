@@ -67,3 +67,14 @@ export function directUrl(url: string): string {
   parsed.hostname = parsed.hostname.replace(/^([^.]+)-pooler\./, "$1.");
   return parsed.toString();
 }
+
+/**
+ * Migrations drizzle would skip without a word (T157): not applied, but older than the newest one
+ * that is, e.g. after two branches each made one and were merged out of order. Drizzle only applies
+ * migrations newer than the newest applied one. `applied` is the `created_at` of every applied one.
+ */
+export function skippedMigrations(journal: JournalEntry[], applied: (string | number)[]): string[] {
+  const done = new Set(applied.map(Number));
+  const newest = Math.max(0, ...done);
+  return journal.filter((e) => e.when < newest && !done.has(e.when)).map((e) => e.tag);
+}
