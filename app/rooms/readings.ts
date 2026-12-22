@@ -207,6 +207,36 @@ export function rangesOf(list: Pick<RoomReading, "tempC" | "humidity">[]) {
   };
 }
 
+/**
+ * The lowest and highest dew point of some readings, in °C (T151). Spot readings with both temp
+ * and humidity only: a day's low and high never count, since its lowest temp and lowest humidity
+ * rarely come at the same moment.
+ */
+export function dewPointRange(
+  list: Pick<RoomReading, "kind" | "tempC" | "humidity">[],
+): Range | undefined {
+  return rangeOf(
+    list
+      .filter((r) => r.kind === "spot")
+      .map((r) => dewPointC(r.tempC, r.humidity) ?? null),
+  );
+}
+
+/** "60–64°F, 55–62%, dew point 45–47.1°F", or whichever was read. Dew point from spot readings only. */
+export function conditionsText(
+  list: Pick<RoomReading, "kind" | "tempC" | "humidity">[],
+): string {
+  const { temp, humidity } = rangesOf(list);
+  const dewPoint = dewPointRange(list);
+  return [
+    rangeText(temp, "temp"),
+    rangeText(humidity, "humidity"),
+    dewPoint ? `dew point ${rangeText(dewPoint, "temp")}` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
 /** The day after a calendar day (YYYY-MM-DD). */
 function nextDay(day: string): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000)
@@ -265,6 +295,8 @@ export type DryConditions = {
   rooms: { roomId: string; roomName: string }[];
   temp?: Range;
   humidity?: Range;
+  /** From spot readings only, never from a day's low and high (dewPointRange). */
+  dewPoint?: Range;
   daysWithReadings: number;
 };
 
@@ -345,6 +377,7 @@ export function dryConditions(
     days,
     rooms,
     ...rangesOf(all),
+    dewPoint: dewPointRange(all),
     daysWithReadings: days.filter((d) =>
       d.rooms.some((r) => r.readings.length > 0),
     ).length,

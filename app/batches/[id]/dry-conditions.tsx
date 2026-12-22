@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { dayText } from "../../rooms/reading-list";
 import {
+  conditionsText,
   dryConditions,
-  rangesOf,
   rangeText,
   type HistoryEvent,
   type RoomReading,
@@ -20,14 +20,6 @@ const roomNames = (names: string[]) =>
   names.length <= 1
     ? names.join("")
     : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-
-/** "60–64°F, 55–62%", or whichever was read. */
-function rangesText(list: RoomReading[]): string {
-  const { temp, humidity } = rangesOf(list);
-  return [rangeText(temp, "temp"), rangeText(humidity, "humidity")]
-    .filter(Boolean)
-    .join(", ");
-}
 
 /**
  * The temp and humidity of the rooms a batch was in during its latest dry (T28b), by its moves.
@@ -72,11 +64,14 @@ export function DryConditions({
       ) : (
         <>
           <p>
-            {dry.temp && <>Temp {rangeText(dry.temp, "temp")}</>}
-            {dry.temp && dry.humidity && " · "}
-            {dry.humidity && (
-              <>Humidity {rangeText(dry.humidity, "humidity")}</>
-            )}
+            {[
+              dry.temp && `Temp ${rangeText(dry.temp, "temp")}`,
+              dry.humidity && `Humidity ${rangeText(dry.humidity, "humidity")}`,
+              // Spot readings only (T151), so a dry with only daily lows and highs has none.
+              dry.dewPoint && `Dew point ${rangeText(dry.dewPoint, "temp")}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
           <p className="text-zinc-600 dark:text-zinc-400">
             Readings on {dry.daysWithReadings} of the{" "}
@@ -107,7 +102,7 @@ export function DryConditions({
                       {room.isEstimated && <EstimatedTag />}
                       {": "}
                       {room.readings.length > 0 ? (
-                        rangesText(room.readings)
+                        conditionsText(room.readings)
                       ) : (
                         <span className="text-zinc-500">no readings</span>
                       )}
