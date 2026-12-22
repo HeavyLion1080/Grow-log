@@ -1,10 +1,11 @@
 import type { EventType } from "@/db/event-types";
+import { changesStage } from "./batch-status";
 import { dayIn } from "./event-time";
 import { goesAlong } from "./seed-pop";
 
 // Shared by the form (browser) and the server action. No server-only imports.
 
-/** Stage events whose date can be changed on several batches at once (T57). Not the archive. */
+/** Stage events that can get another date (T57) or be undone (T101) on several batches at once. Not the archive. */
 const SHARED_STEPS = [
   "rooted",
   "to_veg",
@@ -19,7 +20,10 @@ export function isSharedStep(type: unknown): type is SharedStep {
   return SHARED_STEPS.some((step) => step === type);
 }
 
-/** One stage event on one batch, for the "also change other batches" list. */
+/**
+ * One stage event on one batch, for the "other batches" list. A batch's own are in the order they
+ * happened (occurredAt, then createdAt), which hasLaterStage relies on: never re-sort them by stage.
+ */
 export type StageEventOption = {
   eventId: string;
   batchId: string;
@@ -29,6 +33,8 @@ export type StageEventOption = {
   /** Strain and pheno, e.g. "Gelato #4". */
   name: string;
   label: string;
+  /** Harvests and dry dones only, if weighed. */
+  weightGrams: number | null;
   /** Where the batch is now, to group the list by zone. */
   zoneId?: string;
   /** Split originals only: how many batches it was split into. They follow its new date. */
@@ -60,6 +66,51 @@ export function sameDayEvents(all: StageEventOption[], picked: Picked, timeZone:
     staying: listed.filter((e) => !goesAlong(picked, e, timeZone)),
     archived: matches.length - listed.length,
   };
+}
+
+/**
+ * The other batches' events of the same type on the same day as the picked one, to undo along with
+ * it (T101). Whether a date is a guess doesn't matter here. Left out and only counted: archived
+ * batches, split originals (the batches split from them would change too), and batches with a later
+ * stage, which undoing this one wouldn't bring back to the stage before. Undefined if the picked
+ * batch is a split original or has a later stage itself, so it can only be undone by itself.
+ */
+export function sameDayToUndo(all: StageEventOption[], picked: Picked, timeZone: string) {
+  const byBatch = new Map<string, StageEventOption[]>();
+  for (const e of all) byBatch.set(e.batchId, [...(byBatch.get(e.batchId) ?? []), e]);
+  const own = (e: { batchId: string }) => byBatch.get(e.batchId) ?? [];
+  const isSplit = (e: { batchId: string }) => own(e).some((o) => o.splitInto);
+  const pickedOne = own(picked).find((e) => e.eventId === picked.eventId);
+  if (!pickedOne || isSplit(pickedOne) || hasLaterStage(own(pickedOne), pickedOne)) return undefined;
+
+  const day = dayIn(timeZone, picked.occurredAt);
+  const matches = all.filter(
+    (e) =>
+      e.batchId !== picked.batchId &&
+      e.type === picked.type &&
+      dayIn(timeZone, e.occurredAt) === day,
+  );
+  const kept = matches.filter((e) => !e.isArchived);
+  const whole = kept.filter((e) => !isSplit(e));
+  const listed = whole.filter((e) => !hasLaterStage(own(e), e));
+  return {
+    listed,
+    archived: matches.length - kept.length,
+    split: kept.length - whole.length,
+    movedOn: whole.length - listed.length,
+  };
+}
+
+/**
+ * Whether a batch got another stage after this event, so undoing it doesn't bring back the stage
+ * before. Rooted never changes the stage, so it doesn't matter there. `own` is the batch's events,
+ * in order, with this one in it.
+ */
+export function hasLaterStage<T extends { type: EventType }>(own: T[], event: T): boolean {
+  return (
+    changesStage(event.type) &&
+    own.slice(own.indexOf(event) + 1).some((e) => changesStage(e.type))
+  );
 }
 
 /**
