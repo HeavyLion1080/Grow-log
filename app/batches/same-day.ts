@@ -134,7 +134,7 @@ export function groupedWarning(warnings: { name: string; warning: string }[]): s
 
 /**
  * One move on one batch, for fixing the zone of several batches at once (T41b). Only a batch's own
- * moves: the ones carried over from before a split belong to the original, whose moves are locked.
+ * moves: the ones carried over from before a split belong to the original, and are fixed there.
  */
 export type MoveOption = {
   eventId: string;
@@ -149,6 +149,8 @@ export type MoveOption = {
   currentZoneId?: string;
   /** It moved again after this, so its current zone won't change. */
   hasLaterMove: boolean;
+  /** Split originals only: how many batches it was split into. Its plants are in those (T51). */
+  splitInto?: number;
   isArchived: boolean;
 };
 

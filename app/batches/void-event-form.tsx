@@ -297,8 +297,8 @@ function VoidForm({
         {fix === "zone" && (state.splitOriginals ?? 0) > 0 && (
           <p>
             {state.splitOriginals === 1
-              ? "1 of them was split, so only the history of the batches split from it changed."
-              : `${state.splitOriginals} of them were split, so only the history of the batches split from them changed.`}
+              ? "1 of them was split, so where the batches split from it are now didn't change."
+              : `${state.splitOriginals} of them were split, so where the batches split from them are now didn't change.`}
           </p>
         )}
         {fix === "zone" && (state.movedAgain ?? 0) > 0 && (

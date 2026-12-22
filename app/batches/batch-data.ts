@@ -242,6 +242,7 @@ export async function loadBatches() {
                 label: b.label,
                 currentZoneId: b.zoneId ?? undefined,
                 hasLaterMove: own.slice(i + 1).some((later) => later.type === "moved"),
+                splitInto: b.splitInto?.length,
                 isArchived: b.stage === "Archived",
               },
             ]
