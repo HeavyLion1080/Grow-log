@@ -219,6 +219,8 @@ export async function loadBatches() {
                 splitInto: b.splitInto?.length,
                 isArchived: b.stage === "Archived",
                 harvestMoveId: moveSavedWithHarvest(activeByBatch.get(b.id) ?? [], e)?.id,
+                isHarvestMoveOnly:
+                  (activeByBatch.get(b.id) ?? []).filter((m) => m.type === "moved").length <= 1,
               },
             ]
           : [],

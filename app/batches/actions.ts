@@ -1452,7 +1452,8 @@ const CHANGED_SINCE = "It changed since the form opened. Close the form and open
 
 /**
  * Which harvest moves the grower left ticked to go along (T154), by harvest event ID, as the form
- * showed them: the move's ID, or "" if it showed none. Undefined if the box was unticked.
+ * showed them: the move's ID, "" if it showed none, or "-" to leave that batch's move, which is
+ * its only one, as it is in a bulk undo. Undefined if the box was unticked.
  */
 function readHarvestMoves(formData: FormData): Map<string, string> | undefined {
   if (formData.get("withHarvestMoves") !== "on") return undefined;
@@ -1464,9 +1465,11 @@ function readHarvestMoves(formData: FormData): Map<string, string> | undefined {
   );
 }
 
-/** The move a harvest's form showed, for planDateFix, or undefined if "also the move" is off. */
+/** The move a harvest's form showed, for planDateFix, or undefined if it stays where it is. */
 function shownMove(harvestMoves: Map<string, string> | undefined, eventId: string) {
-  return harvestMoves && { shownId: harvestMoves.get(eventId) || undefined };
+  const shown = harvestMoves?.get(eventId);
+  if (!harvestMoves || shown === "-") return undefined;
+  return { shownId: shown || undefined };
 }
 
 /**

@@ -89,7 +89,15 @@ export type VoidChoice = {
 /** One other batch in the "also" list: a stage event (T57, T101) or a move (T41b). */
 type AlsoItem = Pick<
   StageEventOption,
-  "eventId" | "zoneId" | "name" | "label" | "splitInto" | "weightGrams" | "isEstimated" | "harvestMoveId"
+  | "eventId"
+  | "zoneId"
+  | "name"
+  | "label"
+  | "splitInto"
+  | "weightGrams"
+  | "isEstimated"
+  | "harvestMoveId"
+  | "isHarvestMoveOnly"
 > & {
   /** A move saved at another time than the picked one, so it starts unticked. */
   isApart?: boolean;
@@ -218,9 +226,13 @@ function VoidForm({
   const othersWithMove = picked?.type === "harvested" ? alsoTicked.filter((e) => e.harvestMoveId) : [];
   const offersHarvestMove = harvestMove !== undefined || othersWithMove.length > 0;
   const [isHarvestMoveTicked, setIsHarvestMoveTicked] = useState(true);
-  // Undoing the batch's only move isn't possible, so then only the harvest is undone.
+  // Undoing a batch's only move isn't possible, so then only its harvest is undone.
   const harvestMoveBlocker = fix === "void" ? harvestMove?.voidBlocker : undefined;
-  const takesHarvestMoves = offersHarvestMove && isHarvestMoveTicked && !harvestMoveBlocker;
+  const keepsOnlyMove = (e: AlsoItem) => fix === "void" && e.isHarvestMoveOnly === true;
+  const othersMovable = othersWithMove.filter((e) => !keepsOnlyMove(e));
+  const canTakeMoves = (harvestMove !== undefined && !harvestMoveBlocker) || othersMovable.length > 0;
+  const takesHarvestMoves = offersHarvestMove && isHarvestMoveTicked && canTakeMoves;
+  const onlyMoves = (harvestMoveBlocker ? 1 : 0) + othersWithMove.length - othersMovable.length;
   // Batches listed but left out on the last save, for the message after it.
   const [leftOut, setLeftOut] = useState(0);
   // What was undone on them, since a voided event is no longer in the list after the save.
@@ -730,8 +742,8 @@ function VoidForm({
           <label className="flex items-start gap-2">
             <input
               type="checkbox"
-              checked={isHarvestMoveTicked && !harvestMoveBlocker}
-              disabled={harvestMoveBlocker !== undefined}
+              checked={isHarvestMoveTicked && canTakeMoves}
+              disabled={!canTakeMoves}
               onChange={(e) => setIsHarvestMoveTicked(e.target.checked)}
               className="mt-1"
             />
@@ -744,21 +756,27 @@ function VoidForm({
                 `${harvestMove ? ", and" : " on"} ${othersWithMove.length === 1 ? "1 other batch" : `${othersWithMove.length} other batches`} that have one`}
             </span>
           </label>
-          {harvestMoveBlocker && (
+          {onlyMoves > 0 && (
             <p className="text-zinc-600 dark:text-zinc-400">
-              It&apos;s the batch&apos;s only move, so it stays.
+              {onlyMoves === 1
+                ? "1 of these moves is its batch's only move, so it stays."
+                : `${onlyMoves} of these moves are their batch's only move, so they stay.`}
             </p>
           )}
           {takesHarvestMoves && (
             <>
               <input type="hidden" name="withHarvestMoves" value="on" />
-              <input type="hidden" name="harvestMove" value={`${picked.id}:${harvestMove?.id ?? ""}`} />
+              <input
+                type="hidden"
+                name="harvestMove"
+                value={`${picked.id}:${harvestMoveBlocker ? "-" : (harvestMove?.id ?? "")}`}
+              />
               {alsoTicked.map((e) => (
                 <input
                   key={e.eventId}
                   type="hidden"
                   name="harvestMove"
-                  value={`${e.eventId}:${e.harvestMoveId ?? ""}`}
+                  value={`${e.eventId}:${keepsOnlyMove(e) ? "-" : (e.harvestMoveId ?? "")}`}
                 />
               ))}
             </>

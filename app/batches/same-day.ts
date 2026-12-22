@@ -43,6 +43,8 @@ export type StageEventOption = {
   isArchived: boolean;
   /** Harvests only: the move saved with it, which can go along (T154). */
   harvestMoveId?: string;
+  /** That move is the batch's only one, so it can't be undone with the harvest. */
+  isHarvestMoveOnly?: boolean;
 };
 
 type Picked = Pick<StageEventOption, "eventId" | "batchId" | "type" | "occurredAt" | "isEstimated">;
