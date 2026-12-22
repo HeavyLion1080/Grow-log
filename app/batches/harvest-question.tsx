@@ -21,10 +21,15 @@ export function HarvestQuestionText({ question }: { question: HarvestQuestion })
         ? `All ${batchAndPlantCount(batches, plants)} are still in flower`
         : `${batchAndPlantCount(batches, plants)} of the ${moving} ${are} still in flower`;
   return (
-    <p role="alert" className="text-sm text-amber-700 dark:text-amber-500">
-      {which}, and this is a drying room. Log the harvest on {on} too? The weight can be added
-      later.
-    </p>
+    <div role="alert" className="flex flex-col gap-1 text-sm text-amber-700 dark:text-amber-500">
+      <p>
+        {which}, and this is a drying room. Log the harvest on {on} too?
+      </p>
+      <p className="font-medium">
+        The harvest is saved with no weight. Add it later on the weighing screen, today if you
+        want a wet weight, since {batches === 1 ? "it loses" : "they lose"} water from now on.
+      </p>
+    </div>
   );
 }
 
