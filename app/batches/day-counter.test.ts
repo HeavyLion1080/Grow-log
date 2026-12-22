@@ -9,6 +9,7 @@ import {
   isStageStartEstimated,
   rootedLabel,
   stageDayLabel,
+  stageDayRangeLabel,
   stageStartedAt,
   type Clock,
   type NotedEvent,
@@ -294,5 +295,21 @@ describe("rootedLabel", () => {
   test("follows the device's day, not UTC's", () => {
     const lateEvening = new Date("2026-12-11T03:00:00Z");
     expect(rootedLabel(lateEvening, on("2026-12-11"))).toBe("Rooted 1 day ago");
+  });
+});
+
+describe("stageDayRangeLabel (T48)", () => {
+  test("one day when they're all on it, with the week in veg and flower", () => {
+    expect(stageDayRangeLabel("Seedling", [9, 9])).toBe("Seedling day 9");
+    expect(stageDayRangeLabel("Veg", [12])).toBe("Veg day 12 (week 2)");
+  });
+  test("a range, with one week or a range of weeks", () => {
+    expect(stageDayRangeLabel("Veg", [12, 14, 13])).toBe("Veg day 12 to 14 (week 2)");
+    expect(stageDayRangeLabel("Flower", [23, 20])).toBe("Flower day 20 to 23 (weeks 3 to 4)");
+    expect(stageDayRangeLabel("Seedling", [8, 9])).toBe("Seedling day 8 to 9");
+  });
+  test("says the start is unknown when no day is known", () => {
+    expect(stageDayRangeLabel("Seedling", [])).toBe("Seedling (start date unknown)");
+    expect(stageDayRangeLabel("Dried", [3])).toBe("Dried");
   });
 });

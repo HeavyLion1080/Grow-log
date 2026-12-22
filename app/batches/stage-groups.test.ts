@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Stage } from "./batch-status";
-import { stageGroups } from "./stage-groups";
+import { homeLines, stageGroups } from "./stage-groups";
 
 const batch = (id: string, stage: Stage | undefined, day: number, more = {}) => ({
   id,
@@ -123,5 +123,42 @@ describe("stageGroups", () => {
     ]);
     expect(groups[0].plantCount).toBe(5);
     expect(groups[0].batches).toHaveLength(2);
+  });
+});
+
+describe("homeLines (T48)", () => {
+  const b = (id: string, seedPopId: string | null, more = {}) => ({
+    id,
+    seedPopId,
+    isMother: false,
+    isKeeper: false,
+    ...more,
+  });
+  const shape = (lines: ReturnType<typeof homeLines<ReturnType<typeof b>>>) =>
+    lines.map((l) => (l.kind === "batch" ? l.batch.id : `pop:${l.batches.map((x) => x.id).join(",")}`));
+
+  test("a pop of 30 takes one line, where its first batch was", () => {
+    const pop = Array.from({ length: 30 }, (_, i) => b(`p${i}`, "pop"));
+    const lines = homeLines([b("before", null), ...pop, b("after", null)]);
+    expect(lines).toHaveLength(3);
+    expect(shape(lines)[0]).toBe("before");
+    expect(lines[1].kind === "pop" && lines[1].batches).toHaveLength(30);
+    expect(shape(lines)[2]).toBe("after");
+  });
+
+  test("keeps the order, with two pops mixed together", () => {
+    const lines = homeLines([b("a1", "a"), b("b1", "b"), b("a2", "a"), b("c", null), b("b2", "b")]);
+    expect(shape(lines)).toEqual(["pop:a1,a2", "pop:b1,b2", "c"]);
+  });
+
+  test("a lone batch of a pop, mothers and keepers stay on their own lines", () => {
+    const lines = homeLines([
+      b("lone", "x"),
+      b("m", "y", { isMother: true }),
+      b("k", "y", { isKeeper: true }),
+      b("y1", "y"),
+      b("y2", "y"),
+    ]);
+    expect(shape(lines)).toEqual(["lone", "m", "k", "pop:y1,y2"]);
   });
 });

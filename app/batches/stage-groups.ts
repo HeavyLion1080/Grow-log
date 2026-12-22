@@ -61,3 +61,38 @@ function longestFirst({ stageStartedAt: a }: StageDays, { stageStartedAt: b }: S
   if (!a || !b) return Number(!a) - Number(!b);
   return a.getTime() - b.getTime();
 }
+
+/** A line on Home: one batch, or a seed pop folded into one (T48). */
+export type HomeLine<T> = { kind: "batch"; batch: T } | { kind: "pop"; seedPopId: string; batches: T[] };
+
+/**
+ * A stage group's batches as Home lists them (T48): 2 or more batches of one seed pop fold into
+ * one line, where its first one was, so the group's order stays. Mothers and keepers' batches stay
+ * on their own lines, since those are the ones a grower watches. Clones have no seed pop, so they
+ * never fold (T168).
+ */
+export function homeLines<T extends { seedPopId: string | null; isMother: boolean; isKeeper: boolean }>(
+  batches: T[],
+): HomeLine<T>[] {
+  const folds = (b: T) => b.seedPopId !== null && !b.isMother && !b.isKeeper;
+  const counts = new Map<string, number>();
+  for (const b of batches) if (folds(b)) counts.set(b.seedPopId!, (counts.get(b.seedPopId!) ?? 0) + 1);
+
+  const lines: HomeLine<T>[] = [];
+  const pops = new Map<string, T[]>();
+  for (const b of batches) {
+    if (!folds(b) || counts.get(b.seedPopId!)! < 2) {
+      lines.push({ kind: "batch", batch: b });
+      continue;
+    }
+    const pop = pops.get(b.seedPopId!);
+    if (pop) {
+      pop.push(b);
+      continue;
+    }
+    const first = [b];
+    pops.set(b.seedPopId!, first);
+    lines.push({ kind: "pop", seedPopId: b.seedPopId!, batches: first });
+  }
+  return lines;
+}

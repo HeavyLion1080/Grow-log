@@ -128,6 +128,23 @@ export function stageDayLabel(stage: Stage, day: number): string {
   return `${stage} day ${day}${hasWeek ? ` (week ${weekNumber(day)})` : ""}`;
 }
 
+/**
+ * The day of a stage several batches are in, e.g. a seed pop folded into one line on Home (T48):
+ * "Seedling day 9" if they're all on it, else "Veg day 12 to 14 (week 2)", or "Flower day 20 to
+ * 23 (weeks 3 to 4)" across a week. Veg and flower show the week, like `stageDayLabel`. `days`
+ * leaves out batches whose start date is unknown; with none left, it says the start is unknown.
+ */
+export function stageDayRangeLabel(stage: Stage, days: number[]): string {
+  if (!hasDayCount(stage)) return stage;
+  if (days.length === 0) return `${stage} (start date unknown)`;
+  const [low, high] = [Math.min(...days), Math.max(...days)];
+  if (low === high) return stageDayLabel(stage, low);
+  const range = `${stage} day ${low} to ${high}`;
+  if (stage !== "Veg" && stage !== "Flower") return range;
+  const [first, last] = [weekNumber(low), weekNumber(high)];
+  return `${range} (${first === last ? `week ${first}` : `weeks ${first} to ${last}`})`;
+}
+
 /** An autoflower's total age, e.g. "Day 60 since sown (week 9)". The day it was sown is day 1. */
 export function ageLabel(day: number): string {
   return `Day ${day} since sown (week ${weekNumber(day)})`;
