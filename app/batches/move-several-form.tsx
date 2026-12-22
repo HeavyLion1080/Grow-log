@@ -8,6 +8,13 @@ import type { RoomOption } from "./batch-form";
 import { BatchNames } from "./batch-names";
 import type { FilterBatch, PhenoRef } from "./batch-view";
 import { FormBar, KeepInView } from "./form-bar";
+import {
+  addHarvestAnswer,
+  HarvestAnswers,
+  HarvestQuestionText,
+  isHarvestWeightChange,
+  keepEnterFromAnswering,
+} from "./harvest-question";
 import { HiddenTicks, useListFilter } from "./list-filter";
 import { MoveFields } from "./move-form";
 import { formatDay } from "./moved-start-note";
@@ -26,10 +33,25 @@ type Props = {
   rooms: RoomOption[];
 };
 
-/** A Move several button that opens a checklist of batches. Closing it clears it. */
-export function MoveSeveral(props: Props) {
+/** Batches to open the form with, already ticked, e.g. the ones Harvest several just harvested. */
+export type MoveStart = {
+  batchIds: string[];
+  /** Counts up on each start, so the same batches can open it again. */
+  n: number;
+};
+
+/**
+ * A Move several button that opens a checklist of batches. Closing it clears it. A new `start`
+ * opens it again with only those batches ticked.
+ */
+export function MoveSeveral({ start, ...props }: Props & { start?: MoveStart }) {
   const [isOpen, setIsOpen] = useState(false);
   const [wasOpen, setWasOpen] = useState(false);
+  const [openedWith, setOpenedWith] = useState(start);
+  if (start !== openedWith) {
+    setOpenedWith(start);
+    if (start) setIsOpen(true);
+  }
 
   if (!isOpen) {
     const button = (
@@ -46,7 +68,10 @@ export function MoveSeveral(props: Props) {
   }
   return (
     <MoveSeveralForm
+      // A new start replaces what was ticked or typed before.
+      key={openedWith?.n ?? 0}
       {...props}
+      startIds={openedWith?.batchIds}
       onClose={() => {
         setIsOpen(false);
         setWasOpen(true);
@@ -69,9 +94,15 @@ function StartFixNote({ batches = [] }: { batches?: MoveBatchesState["needStartF
   );
 }
 
-function MoveSeveralForm({ batches, others, rooms, onClose }: Props & { onClose: () => void }) {
+function MoveSeveralForm({
+  batches,
+  others,
+  rooms,
+  startIds,
+  onClose,
+}: Props & { startIds?: string[]; onClose: () => void }) {
   // Also the ones the filter hides now, so a grower can tick one strain, then another.
-  const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(new Set());
+  const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(() => new Set(startIds));
   const { matching, isFiltered, filterName, stage } = useListFilter(batches, others, rooms);
 
   // Only batches still on the list, in case one left it while this was open.
@@ -87,13 +118,22 @@ function MoveSeveralForm({ batches, others, rooms, onClose }: Props & { onClose:
     initialState,
   );
 
+  // The question is about these batches and what was picked then, so changing anything takes it away.
+  const tickedKey = ticked.map((b) => b.id).join(" ");
+  const [changedAfter, setChangedAfter] = useState<FormState>();
+  const [askedFor, setAskedFor] = useState("");
+  const question =
+    changedAfter === state || askedFor !== tickedKey ? undefined : state.askHarvest;
+
   if (state.saved) {
-    const { moved, plants, skipped, withLaterMove, withMovedStart, startMovedTo } = state.saved;
+    const { harvested, moved, plants, skipped, withLaterMove, withMovedStart, startMovedTo } = state.saved;
     return (
       <KeepInView key="saved">
         <div className="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
           <p className="text-green-700">
             Moved {batchAndPlantCount(moved, plants)}.
+            {harvested > 0 &&
+              ` Harvested ${harvested === moved ? (moved === 1 ? "it" : "all of them") : `${harvested} of them`} too, with no weight yet. Add it under "Weigh harvest or dry weights".`}
             {skipped > 0 && ` ${batchCount(skipped)} ${skipped === 1 ? "was" : "were"} already there.`}
             {withLaterMove > 0 &&
               ` The current zone didn't change for ${batchCount(withLaterMove)} because of a later move.`}
@@ -129,8 +169,14 @@ function MoveSeveralForm({ batches, others, rooms, onClose }: Props & { onClose:
           e.preventDefault();
           const formData = new FormData(e.currentTarget);
           formData.set("timeZone", deviceTimeZone());
+          addHarvestAnswer(formData, (e.nativeEvent as SubmitEvent).submitter, question);
+          setAskedFor(tickedKey);
           startTransition(() => save(formData));
         }}
+        onChange={(e) => {
+          if (!isHarvestWeightChange(e)) setChangedAfter(state);
+        }}
+        onKeyDown={(e) => keepEnterFromAnswering(e, question)}
         className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
       >
         <p className="font-medium">Move several batches</p>
@@ -185,17 +231,21 @@ function MoveSeveralForm({ batches, others, rooms, onClose }: Props & { onClose:
         <FormBar
           buttons={
             <>
-              <button
-                type="submit"
-                disabled={pending || tickedCount === 0}
-                className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-              >
-                {pending
-                  ? "Moving…"
-                  : tickedCount === 0
-                    ? "Tick some batches"
-                    : `Move ${batchAndPlantCount(tickedCount, plantTotal(ticked))}`}
-              </button>
+              {question ? (
+                <HarvestAnswers isMany={question.moving > 1} disabled={pending} />
+              ) : (
+                <button
+                  type="submit"
+                  disabled={pending || tickedCount === 0}
+                  className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+                >
+                  {pending
+                    ? "Moving…"
+                    : tickedCount === 0
+                      ? "Tick some batches"
+                      : `Move ${batchAndPlantCount(tickedCount, plantTotal(ticked))}`}
+                </button>
+              )}
               <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
                 Cancel
               </button>
@@ -207,6 +257,7 @@ function MoveSeveralForm({ batches, others, rooms, onClose }: Props & { onClose:
               {state.error}
             </p>
           )}
+          {question && <HarvestQuestionText question={question} />}
           <MotherNote mothers={ticked.filter((b) => b.isMother)} />
           <TestDatabaseNote />
           <HiddenTicks count={hiddenCount} verb="moved" />

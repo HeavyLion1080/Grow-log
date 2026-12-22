@@ -50,7 +50,13 @@ import {
   type Transaction,
 } from "./saved-events";
 import { insertBatches } from "./new-batches";
-import { beforeFlowerError, harvestCheck } from "./harvest";
+import {
+  asksForHarvest,
+  beforeFlowerError,
+  harvestCheck,
+  harvestKey,
+  type HarvestQuestion,
+} from "./harvest";
 import { groupedWarning, isSharedStep } from "./same-day";
 import { goesAlong } from "./seed-pop";
 import { byName } from "./short-list";
@@ -68,14 +74,20 @@ export type MoveBatchState = {
   hasLaterMove?: boolean;
   /** The start was a guess and moved back to this time, to fit an earlier event. */
   startMovedTo?: Date;
+  /** Not saved: it's still in flower and going into a drying room, so it asks about the harvest. */
+  askHarvest?: HarvestQuestion;
 };
 export type MoveBatchesState = {
   error?: string;
+  /** Not saved: some are still in flower and going into a drying room (T79). */
+  askHarvest?: HarvestQuestion;
   /** Not moved, because their guessed start is later than the move. */
   needStartFix?: { id: string; name: string }[];
   /** Set once saved. */
   saved?: {
     moved: number;
+    /** Harvested along with the move into a drying room. */
+    harvested: number;
     /** The plants left now in the moved batches, like on the page, also for a backdated move. */
     plants: number;
     /** Already in that zone on that date, so nothing was saved for them. */
@@ -99,6 +111,8 @@ export type HarvestBatchesState = {
     alreadyHarvested: number;
     /** They had lost every plant, so nothing was saved for them. */
     noPlants: number;
+    /** The batches harvested now, so Move several can open with them ticked. */
+    batchIds: string[];
   };
 };
 export type LogEventState = {
@@ -487,7 +501,29 @@ function readMoveFields(formData: FormData) {
   if (notes.length > MAX_NOTES_LENGTH) {
     return { error: `Notes can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }
-  return { zoneId, day, timeZone, pickedAt, notes: notes || null };
+  // The optional wet weight typed under the harvest question, when it's about one batch.
+  const weight = parseWeight(String(formData.get("harvestWeight") ?? ""));
+  if (weight.error !== undefined) return { error: weight.error };
+  const weighedAs = readWeighedAs("harvested", weight.grams, formData.get("harvestWeighedAs"));
+  if (weighedAs.error !== undefined) return { error: weighedAs.error };
+  if (weight.grams !== null && formData.get("harvestToo") !== "yes") {
+    return {
+      error:
+        "A weight was typed, but the harvest isn't being logged. Clear the weight, or pick Harvest and move.",
+    };
+  }
+  return {
+    zoneId,
+    day,
+    harvestGrams: weight.grams,
+    harvestWeighedAs: weighedAs.weighedAs,
+    timeZone,
+    pickedAt,
+    notes: notes || null,
+    // The answer to HarvestQuestion, if it was asked. It only counts for the question it was given on.
+    harvestToo: formData.get("harvestToo"),
+    harvestKey: formData.get("harvestKey"),
+  };
 }
 
 type MoveFields = Exclude<ReturnType<typeof readMoveFields>, { error: string }>;
@@ -499,6 +535,8 @@ async function prepareMove(tx: Transaction, batchId: string, fields: MoveFields)
   if (placed.error !== undefined) return { error: placed.error };
   const { startingPlantCount, logged, occurredAt, movedStart, before, after } = placed;
   const isInZone = batchStatus(startingPlantCount, before).zoneId === zoneId;
+  // From every event, not just those before the move, so a later loss counts.
+  const now = batchStatus(startingPlantCount, logged);
 
   return {
     movedStart,
@@ -507,8 +545,8 @@ async function prepareMove(tx: Transaction, batchId: string, fields: MoveFields)
     // start date that's wrong.
     needsStartFix: isInZone && movedStart.length > 0,
     hasLaterMove: after.some((e) => e.type === "moved"),
-    // From every event, not just those before the move, so a later loss counts.
-    plantCount: batchStatus(startingPlantCount, logged).plantCount,
+    plantCount: now.plantCount,
+    asksForHarvest: asksForHarvest(now, startingPlantCount, before, after),
     event: {
       id: crypto.randomUUID(),
       type: "moved" as const,
@@ -521,6 +559,79 @@ async function prepareMove(tx: Transaction, batchId: string, fields: MoveFields)
       createdAt: sql`clock_timestamp()`,
     },
   };
+}
+
+type PreparedMove = Exclude<Awaited<ReturnType<typeof prepareMove>>, { error: string }>;
+
+/**
+ * Saves moves, all to the same zone. If that zone is in a drying room, batches still in flower were
+ * probably cut the same day, so it asks first whether to log their harvest too (T79). Nothing is
+ * saved until that's answered. The harvest can have a wet weight only when it's about one batch;
+ * otherwise the weighing screen adds them.
+ */
+async function saveMoves(
+  tx: Transaction,
+  moves: PreparedMove[],
+  { zoneId, day, harvestToo, harvestKey: answeredKey, harvestGrams, harvestWeighedAs }: MoveFields,
+): Promise<
+  | { askHarvest: HarvestQuestion; error?: undefined }
+  | { error: string; askHarvest?: undefined }
+  | { askHarvest?: undefined; error?: undefined; harvested: number }
+> {
+  const [room] = await tx
+    .select({ type: rooms.type })
+    .from(zones)
+    .innerJoin(tables, eq(zones.tableId, tables.id))
+    .innerJoin(rooms, eq(tables.roomId, rooms.id))
+    .where(eq(zones.id, zoneId));
+  const inFlower = room?.type === "drying" ? moves.filter((m) => m.asksForHarvest) : [];
+
+  if (inFlower.length > 0) {
+    const key = harvestKey(day, inFlower.map((m) => m.event.batchId));
+    const isAnswered = (harvestToo === "yes" || harvestToo === "no") && answeredKey === key;
+    if (!isAnswered) {
+      return {
+        askHarvest: {
+          key,
+          day,
+          batches: inFlower.length,
+          plants: plantTotal(inFlower),
+          moving: moves.length,
+        },
+      };
+    }
+  }
+
+  const harvests = harvestToo === "yes" ? inFlower : [];
+  // A weight is one batch's, so it's only offered when the question is about one (T79). Checked
+  // before anything is saved.
+  if (harvestGrams !== null && harvests.length === 0) {
+    return {
+      error:
+        "This batch isn't being harvested any more, e.g. it was harvested on another phone, so the weight wasn't saved. Clear the weight to move it.",
+    };
+  }
+  if (harvestGrams !== null && harvests.length > 1) {
+    return { error: "A weight can only go with one batch. Weigh them on the weighing screen." };
+  }
+  for (const { event, movedStart } of moves) await replaceEvents(tx, event.batchId, movedStart);
+  if (harvests.length > 0) {
+    // At the same time as the move, but saved before it, so its createdAt puts it first.
+    await tx.insert(events).values(
+      harvests.map(({ event }) => ({
+        id: crypto.randomUUID(),
+        type: "harvested" as const,
+        occurredAt: event.occurredAt,
+        batchId: event.batchId,
+        userId: DEFAULT_USER_ID,
+        weightGrams: harvestGrams,
+        weighedAs: harvestWeighedAs,
+        createdAt: sql`clock_timestamp()`,
+      })),
+    );
+  }
+  await tx.insert(events).values(moves.map((m) => m.event));
+  return { harvested: harvests.length };
 }
 
 /** Saves a "moved" event. The batch's current zone is worked out from its latest move. */
@@ -549,8 +660,9 @@ export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
         };
       }
 
-      await replaceEvents(tx, batchId, move.movedStart);
-      await tx.insert(events).values(move.event);
+      const saved = await saveMoves(tx, [move], fields);
+      if (saved.askHarvest) return { askHarvest: saved.askHarvest };
+      if (saved.error !== undefined) return { error: saved.error };
       return {
         ok: true,
         hasLaterMove: move.hasLaterMove,
@@ -611,14 +723,14 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
         return { error: "Every ticked batch was already in that zone on that date." };
       }
 
-      for (const { event, movedStart } of moves) {
-        await replaceEvents(tx, event.batchId, movedStart);
-      }
-      await tx.insert(events).values(moves.map((m) => m.event));
+      const saved = await saveMoves(tx, moves, fields);
+      if (saved.askHarvest) return { askHarvest: saved.askHarvest };
+      if (saved.error !== undefined) return { error: saved.error };
       return {
         needStartFix,
         saved: {
           moved: moves.length,
+          harvested: saved.harvested,
           plants: plantTotal(moves),
           skipped,
           withLaterMove: moves.filter((m) => m.hasLaterMove).length,
@@ -743,6 +855,7 @@ export async function harvestBatches(formData: FormData): Promise<HarvestBatches
           plants: plantTotal(harvests),
           alreadyHarvested,
           noPlants,
+          batchIds: harvests.map((h) => h.batchId),
         },
       };
     });

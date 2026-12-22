@@ -10,7 +10,8 @@ it("puts the note in every form that saves an event", () => {
   const forms = readdirSync(__dirname, { recursive: true, encoding: "utf8" })
     .filter((name) => name.endsWith(".tsx"))
     .map((name) => ({ name, text: read(name) }))
-    .filter((f) => f.text.includes('type="submit"'));
+    // Not harvest-question.tsx, which only has buttons for the move forms.
+    .filter((f) => f.text.includes('type="submit"') && f.text.includes("<form"));
   expect(forms.length).toBeGreaterThanOrEqual(9);
   // Its autoflower checkbox logs flips again.
   forms.push({ name: "edit-strain-form", text: read("../strains/edit-strain-form.tsx") });

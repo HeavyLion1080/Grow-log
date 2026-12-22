@@ -1,6 +1,7 @@
-import type { Stage } from "./batch-status";
+import { batchStatus, changesStage, type Stage, type StatusEvent } from "./batch-status";
 
-// What Harvest several (T91) does with each ticked batch. Used in the browser and on the server.
+// What Harvest several (T91) does with each ticked batch, and when a move into a drying room asks
+// about a harvest (T79). Used in the browser and on the server.
 
 type Standing = { stage?: Stage; plantCount: number };
 
@@ -18,6 +19,39 @@ export function harvestCheck({ stage, plantCount }: Standing): HarvestCheck {
   if (stage === "Drying" || stage === "Dried") return "already harvested";
   if (stage !== "Flower") return "not in flower";
   return plantCount === 0 ? "no plants" : "harvest";
+}
+
+/**
+ * Whether a move into a drying room asks to log the harvest too (T79): the batch is still in flower
+ * now, and was on the day of the move. `before` and `after` are its events around the move.
+ */
+export function asksForHarvest(
+  now: Standing,
+  startingPlantCount: number,
+  before: StatusEvent[],
+  after: StatusEvent[],
+): boolean {
+  return (
+    harvestCheck(now) === "harvest" &&
+    batchStatus(startingPlantCount, before).stage === "Flower" &&
+    !after.some((e) => changesStage(e.type))
+  );
+}
+
+/** The question a move into a drying room asks. `moving` is every batch that would move. */
+export type HarvestQuestion = {
+  /** Which batches it's about and the day. Sent back with the answer, so a different one asks again. */
+  key: string;
+  /** The day of the move, YYYY-MM-DD. */
+  day: string;
+  batches: number;
+  plants: number;
+  moving: number;
+};
+
+/** The question's key, the same for the same batches in any order. */
+export function harvestKey(day: string, batchIds: string[]): string {
+  return [day, ...batchIds.toSorted()].join(" ");
 }
 
 /** Why a batch can't be harvested on the picked day: its flower stage only started after it. */
