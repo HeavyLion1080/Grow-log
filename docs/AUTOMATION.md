@@ -100,6 +100,7 @@ The 3A limits for fans and pumps are my own safe limit, since the plug's maker o
 
 - **Dehumidifier:** first check for its own humidistat or remote connection. Using that avoids cutting power to the compressor, and may save the $82 switch.
 - **Hub:** keep it outside the humid room if the signal reaches.
+- **When power comes back (decided Dec 22):** the hub picks up control by itself right away, no waiting for Abdul. It goes back to what the schedule and targets say now, not to what was on before: lights stay off if it's their dark period, and missed waterings aren't caught up. AC and dehumidifier wait a few minutes first, so their compressors aren't restarted too soon.
 - **After a power cut:** a dehumidifier, heater or humidifier only works on a switch if it starts again by itself when power comes back. Test it: unplug it while it runs, then plug it in. If it stays off, it can't be controlled this way.
 - **LED lights and switches:** LEDs pull a short burst when they turn on, and I found no figure for it on 800W lights. The 4-light controllers were made for older HID lights. Ask the light's maker before buying the switch.
 - **AC:** use its remote signal, never cut its power. The hub can't be sure the AC heard it, so alert if the temperature doesn't fall.
@@ -111,7 +112,7 @@ The 3A limits for fans and pumps are my own safe limit, since the plug's maker o
 
 ### Abdul's flower room
 
-From Dec 21: 4 lights of 800W, 2 circulation pumps, 2 pumps that fill the flood tables, 6 fans, a dehumidifier of about 125 pints a day, a small heater of about 600W, a small humidifier, a 14,000 BTU portable AC. Two 50-gallon reservoirs. Peat now, maybe coco later. Athena Pro. Assumed: 2 reservoirs and 2 tables.
+From Dec 21: 4 lights of 800W, 2 circulation pumps, 2 pumps that fill the flood tables, 6 fans, a VEVOR 125-pint dehumidifier (125 is at saturation; listings say about 60 pints a day at AHAM test conditions, model OL60D, 575W and 5A on its label, starts again by itself when power comes back), a small heater of about 600W, a small humidifier, a Whynter ARC-1230WN portable AC (12,000 BTU SACC, 1,298W, has a remote and Wi-Fi). Two 50-gallon reservoirs (confirmed Dec 22). Peat now, maybe coco later. Athena Pro. 2 flood tables, each fed by its own reservoir.
 
 | What | System | Price |
 |---|---|---|
@@ -119,7 +120,7 @@ From Dec 21: 4 lights of 800W, 2 circulation pumps, 2 pumps that fill the flood 
 | 2 temp and humidity spots | 2 sensors | $30 |
 | 4 lights on 120V | 4 plugs, one per light | $80 |
 | 6 fans | 2 groups of 3, so one failed plug doesn't stop them all | $40 |
-| Portable AC | 1 remote sender, if it has a remote | $12 |
+| Portable AC | 1 remote sender | $12 |
 | Dehumidifier | 1 big motor switch, plus an electrician | $82 |
 | Heater and humidifier | 2 plugs | $40 |
 | 2 circulation pumps | 2 plugs | $40 |
@@ -132,9 +133,10 @@ From Dec 21: 4 lights of 800W, 2 circulation pumps, 2 pumps that fill the flood 
 | **Everything, 1 reservoir dosed** | | **$1,667** |
 | **Everything, 2 reservoirs dosed** | | **$2,447** |
 
-- **Lights:** on 120V, on a power strip timer today (probably BN-LINK). At full power the four draw about 27A, so they need at least two 20A circuits with 2 lights each, or four 15A circuits with 1 each, and nothing else big on them. The plugs replace the timer: each goes straight into a wall outlet, never into a power strip. Still to check: how many lights are on the strip, its rating, and which breakers they're on.
-- **Dehumidifier:** similar 125-pint models use about 830W (7A). Check the label.
-- **AC:** 14,000 BTU, portable. At full power the lights make about 10,900 BTU an hour and the dehumidifier about 2,800, so about 13,700 before fans and pumps. That's nearly all the AC is rated for, and portables often cool less than the big number on the box. Look for the lower "SACC" or "DOE" number on its label. A second AC may be needed, as Abdul already prefers. It should also have its own circuit.
+- **Lights:** on 120V, on two power strip timers today (probably BN-LINK), 2 lights on each. At full power the four draw about 27A, about 13.5A per strip. Each strip is on its own 20A breaker (limit 16A), believed to have nothing else on it, which leaves about 2.5A spare. Confirm once: switch off each breaker and check only its two lights go out. The plugs replace the timers: each goes straight into a wall outlet, never into a power strip.
+- **Dehumidifier:** the VEVOR OL60D is 575W (5A, 5.9A at most), less than the 830W guessed before. That may be small enough for a plain smart plug rated for motors instead of the $82 switch: check the plug's motor rating before buying.
+- **AC:** Whynter ARC-1230WN, chosen Dec 22 over the ARC-14S (9,500 BTU SACC). About 12,000 BTU SACC is the most a consumer portable gets. At full power the lights make about 10,900 BTU an hour and the dehumidifier about 2,000, so about 12,900 before fans and pumps: still more than it cools, so a second, smaller AC is needed, as Abdul already prefers. At 1,298W (about 11A) it needs its own circuit: it has one, a 20A breaker (limit 16A).
+- **Any AC, not just this one:** the app should control any AC through whatever the hub can reach: an IR remote sender for any AC with a remote, or its Wi-Fi where Home Assistant supports it (the ARC-1230WN uses the NetHome Plus app). The ARC-1230WN is only the one used for testing.
 - **Flood tables:** the overflow sensors matter most here, since a pump that stays on floods the room. Each fill plug also gets its own time limit, and the table's overflow drain stays in place.
 - **pH target:** Athena's chart gives peat a slightly higher range than coco (about 5.9 to 6.2 against 5.5 to 5.8 in one version). Versions differ, so set it from the current chart, and make it a setting per medium.
 - **Athena Pro:** a powder, so it has to be mixed into two liquid concentrates before pumps can dose it: Core, and Grow or Bloom. That fits the two EC pumps, with the second one switched from Grow to Bloom. Follow Athena's own instructions for the concentrate. Every extra product dosed needs another $95 pump.
@@ -166,7 +168,8 @@ Watch out for:
 
 ## Still to decide
 
-1. **Abdul's room:** which breakers the lights and AC are on, how many lights are on the timer strip, the AC's SACC number, and whether it has a remote.
+1. **Abdul's room:** whether the heater and humidifier restart after a power cut, and the second AC.
+2. **IPM misting:** a small tank that fills, doses IPM, mixes, then sprays through misters above the canopy, on the same pump parts as watering. Misting in flower risks bud rot, so it probably stops at flip or soon after.
 
 ## Where the prices come from
 
@@ -186,6 +189,7 @@ Watch out for:
 - Atlas dosing pump: https://www.robotshop.com/products/atlas-scientific-ezo-pmp-embedded-dosing-pump-blue
 - 4-light controllers: https://growace.com/collections/ltl-controls-light-controller and https://www.nehydro.com/autopilot-hid-controller-4x-4000w-30a/
 - 800W light amps: https://cdn.shopify.com/s/files/1/0075/3975/3045/files/AK800-Spec-Page.pdf
+- Whynter ARC-1230WN: https://www.globalindustrial.com/p/-arc-1230wn-portable-air-conditioner-dehumidifier-dual-hose-cooling-14000-btu-115v-white
 - Dehumidifier watts: https://www.amazon.com/Airecoler-Commercial-Dehumidifier-Industrial-Restoration/dp/B0CVS5G92Z
 - Atlas isolated board: https://atlas-scientific.com/carrier-boards/electrically-isolated-ezo-carrier-board-gen-2/
 - Atlas EC kit: https://www.robotshop.com/products/atlas-scientific-conductivity-sensor-k-10-kit
