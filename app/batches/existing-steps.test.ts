@@ -1,3 +1,4 @@
+import type { EventType } from "@/db/event-types";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { activeEvents, batchStatus } from "./batch-status";
 import { dayNumber, daysToRoot, stageStartedAt } from "./day-counter";
@@ -8,7 +9,9 @@ import {
   keepsMoveOrder,
   knownDate,
   moveFollowsStart,
+  moveAlong,
   moveSavedOnStage,
+  moveSavedWithHarvest,
   moveWithStart,
   readStepDates,
   startMovedBack,
@@ -407,5 +410,53 @@ describe("withOwnText (T58)", () => {
     const fixed = events.map((e) => (e === move ? emptied : e));
     const flip = fixed.find((e) => e.type === "flipped")!;
     expect(moveSavedOnStage(fixed, flip, timeZone)).toBe(emptied);
+  });
+});
+
+describe("the move saved with a harvest (T154)", () => {
+  const at = (day: number, hour = 12) => new Date(Date.UTC(2026, 11, day, hour));
+  const e = (type: EventType, occurredAt: Date, more = {}) => ({
+    type,
+    occurredAt,
+    isEstimated: false,
+    notes: null as string | null,
+    ...more,
+  });
+  const harvest = e("harvested", at(10));
+  const hang = e("moved", at(10));
+
+  test("is the next event, a move at the exact same time", () => {
+    expect(moveSavedWithHarvest([e("flipped", at(1)), harvest, hang], harvest)).toBe(hang);
+  });
+
+  test("also when logged on their own for the same past day, since they share its time", () => {
+    // pickedTime gives a backdated move the time of the batch's latest event that day.
+    const loggedLater = e("moved", at(10), { notes: "Hung in the dry room" });
+    expect(moveSavedWithHarvest([harvest, loggedLater], harvest)).toBe(loggedLater);
+  });
+
+  test("not a move at another time, after another event, or with an event that isn't a harvest", () => {
+    expect(moveSavedWithHarvest([harvest, e("moved", at(11))], harvest)).toBeUndefined();
+    const note = e("note", at(10), { notes: "Smells great" });
+    expect(moveSavedWithHarvest([harvest, note, hang], harvest)).toBeUndefined();
+    const flip = e("flipped", at(10));
+    expect(moveSavedWithHarvest([flip, hang], flip)).toBeUndefined();
+  });
+
+  test("is still found after the move's zone was fixed, which keeps its time", () => {
+    const fixed = { ...hang, zoneId: "right" };
+    expect(moveSavedWithHarvest([harvest, fixed], harvest)).toBe(fixed);
+  });
+
+  test("goes along only if ticked, while a move saved on its stage always does", () => {
+    expect(moveAlong([harvest, hang], harvest, timeZone, true)).toEqual({
+      move: hang,
+      isHarvestMove: true,
+    });
+    expect(moveAlong([harvest, hang], harvest, timeZone, false)).toBeUndefined();
+    const events = eventsFor("Flower", "clone", { to_veg: ago(20), flower: ago(20) });
+    const flip = events.find((x) => x.type === "flipped")!;
+    expect(moveAlong(events, flip, timeZone, false)?.isHarvestMove).toBe(false);
+    expect(moveAlong(events, flip, timeZone, false)?.move.type).toBe("moved");
   });
 });

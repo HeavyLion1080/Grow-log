@@ -25,7 +25,7 @@ import { EstimatedTag } from "./estimated-tag";
 import { EVENT_NAMES } from "./event-names";
 import { fixBlocker, type Fix } from "./fix-blockers";
 import { StepDateField } from "./existing-fields";
-import { moveSavedOnStage, splitNotes } from "./existing-steps";
+import { moveSavedOnStage, moveSavedWithHarvest, splitNotes } from "./existing-steps";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { ZoneFields } from "./move-form";
 import { formatDay, MovedStartNote } from "./moved-start-note";
@@ -89,7 +89,7 @@ export type VoidChoice = {
 /** One other batch in the "also" list: a stage event (T57, T101) or a move (T41b). */
 type AlsoItem = Pick<
   StageEventOption,
-  "eventId" | "zoneId" | "name" | "label" | "splitInto" | "weightGrams" | "isEstimated"
+  "eventId" | "zoneId" | "name" | "label" | "splitInto" | "weightGrams" | "isEstimated" | "harvestMoveId"
 > & {
   /** A move saved at another time than the picked one, so it starts unticked. */
   isApart?: boolean;
@@ -210,6 +210,17 @@ function VoidForm({
     ? alsoTicked.filter((e) => e.weightGrams !== null).length + (picked?.weightGrams != null ? 1 : 0)
     : 0;
   const isMulti = alsoTicked.length > 0;
+  // The move saved with a harvest, to change or undo along with it (T154). Listed newest first.
+  const harvestMove =
+    picked?.type === "harvested" && (isDateFix || fix === "void")
+      ? moveSavedWithHarvest(events.toReversed(), picked)
+      : undefined;
+  const othersWithMove = picked?.type === "harvested" ? alsoTicked.filter((e) => e.harvestMoveId) : [];
+  const offersHarvestMove = harvestMove !== undefined || othersWithMove.length > 0;
+  const [isHarvestMoveTicked, setIsHarvestMoveTicked] = useState(true);
+  // Undoing the batch's only move isn't possible, so then only the harvest is undone.
+  const harvestMoveBlocker = fix === "void" ? harvestMove?.voidBlocker : undefined;
+  const takesHarvestMoves = offersHarvestMove && isHarvestMoveTicked && !harvestMoveBlocker;
   // Batches listed but left out on the last save, for the message after it.
   const [leftOut, setLeftOut] = useState(0);
   // What was undone on them, since a voided event is no longer in the list after the save.
@@ -709,6 +720,47 @@ function VoidForm({
                     : `${archivedCount} archived batches with this event aren't listed. Unarchive them first, under Archived batches on the Batches page, to change them too.`}
                 </p>
               )}
+            </>
+          )}
+        </div>
+      )}
+
+      {offersHarvestMove && picked && (
+        <div className="flex flex-col gap-1 text-sm">
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              checked={isHarvestMoveTicked && !harvestMoveBlocker}
+              disabled={harvestMoveBlocker !== undefined}
+              onChange={(e) => setIsHarvestMoveTicked(e.target.checked)}
+              className="mt-1"
+            />
+            <span>
+              {fix === "void" ? "Also undo" : "Also give the new date to"}{" "}
+              {harvestMove
+                ? `the move to ${harvestMove.zoneName ?? "its zone"}, saved with the harvest`
+                : "the move saved with the harvest"}
+              {othersWithMove.length > 0 &&
+                `${harvestMove ? ", and" : " on"} ${othersWithMove.length === 1 ? "1 other batch" : `${othersWithMove.length} other batches`} that have one`}
+            </span>
+          </label>
+          {harvestMoveBlocker && (
+            <p className="text-zinc-600 dark:text-zinc-400">
+              It&apos;s the batch&apos;s only move, so it stays.
+            </p>
+          )}
+          {takesHarvestMoves && (
+            <>
+              <input type="hidden" name="withHarvestMoves" value="on" />
+              <input type="hidden" name="harvestMove" value={`${picked.id}:${harvestMove?.id ?? ""}`} />
+              {alsoTicked.map((e) => (
+                <input
+                  key={e.eventId}
+                  type="hidden"
+                  name="harvestMove"
+                  value={`${e.eventId}:${e.harvestMoveId ?? ""}`}
+                />
+              ))}
             </>
           )}
         </div>

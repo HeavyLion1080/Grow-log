@@ -17,6 +17,7 @@ import {
   zoneFixBlocker,
 } from "./batch-status";
 import { ageStart, currentStageStart, isStageStartEstimated, stageStartedAt } from "./day-counter";
+import { moveSavedWithHarvest } from "./existing-steps";
 import { isSharedStep, type MoveOption, type StageEventOption } from "./same-day";
 import type { PopStart } from "./seed-pop";
 
@@ -217,6 +218,7 @@ export async function loadBatches() {
                 zoneId: b.zoneId,
                 splitInto: b.splitInto?.length,
                 isArchived: b.stage === "Archived",
+                harvestMoveId: moveSavedWithHarvest(activeByBatch.get(b.id) ?? [], e)?.id,
               },
             ]
           : [],

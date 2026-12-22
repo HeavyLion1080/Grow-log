@@ -208,6 +208,41 @@ export function startMovedBack<T extends DatedEvent>(
 }
 
 /**
+ * The move that goes with a harvest (T154): the batch's next event, a move at the exact same time.
+ * "Harvest and move" (T79) saves them that way, but so can a harvest and a move logged separately
+ * for the same past day, since a backdated event takes the time of the batch's latest event that
+ * day (`pickedTime`). Either way they happened together, so the grower is asked, never assumed.
+ * `own` is the batch's events that still count, oldest first.
+ */
+export function moveSavedWithHarvest<T extends { type: string; occurredAt: Date }>(
+  own: T[],
+  harvest: T,
+): T | undefined {
+  if (harvest.type !== "harvested") return undefined;
+  const next = own[own.indexOf(harvest) + 1];
+  return next?.type === "moved" && next.occurredAt.getTime() === harvest.occurredAt.getTime()
+    ? next
+    : undefined;
+}
+
+/**
+ * The move that takes a stage event's new date along with it, and why (T154): a move with no date
+ * saved on that stage always does (`moveSavedOnStage`), and a harvest's move only if the grower
+ * left it ticked (`withHarvestMove`).
+ */
+export function moveAlong<T extends DatedEvent>(
+  own: T[],
+  stageEvent: T,
+  timeZone: string,
+  withHarvestMove: boolean,
+): { move: T; isHarvestMove: boolean } | undefined {
+  const onStage = moveSavedOnStage(own, stageEvent, timeZone);
+  if (onStage) return { move: onStage, isHarvestMove: false };
+  const withHarvest = withHarvestMove ? moveSavedWithHarvest(own, stageEvent) : undefined;
+  return withHarvest && { move: withHarvest, isHarvestMove: true };
+}
+
+/**
  * The move with no known date that was saved on this stage event's day, if there is one. It goes
  * along when the stage event gets a new date. `own` is every event on the batch that still
  * counts, oldest first.

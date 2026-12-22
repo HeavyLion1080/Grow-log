@@ -8,7 +8,13 @@ import { isUniqueViolation } from "@/db/errors";
 import { isOrigin, type Origin } from "@/db/origins";
 import { batches, DEFAULT_USER_ID, events, phenos, rooms, strains, tables, zones } from "@/db/schema";
 import { zoneName } from "../rooms/zone-names";
-import { MOVED_BACK, WENT_WITH_STAGE, WENT_WITH_START } from "./app-reasons";
+import {
+  MOVED_BACK,
+  UNDONE_WITH_HARVEST,
+  WENT_WITH_HARVEST,
+  WENT_WITH_STAGE,
+  WENT_WITH_START,
+} from "./app-reasons";
 import { batchCount, plantTotal } from "./batch-count";
 import {
   archivedFixBlocker,
@@ -29,7 +35,8 @@ import {
   keepsMoveOrder,
   knownDate,
   moveFollowsStart,
-  moveSavedOnStage,
+  moveAlong,
+  moveSavedWithHarvest,
   moveWithStart,
   readStepDate,
   readStepDates,
@@ -1087,25 +1094,29 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
  */
 async function voidStepOnBatches(
   tx: Transaction,
-  { reason, ...ticked }: {
+  { reason, harvestMoves, ...ticked }: {
     batchId: string;
     eventId: string;
     alsoEventIds: string[];
     timeZone: string;
     reason: string | null;
+    harvestMoves?: Map<string, string>;
   },
 ): Promise<VoidState> {
   const locked = await lockSameStep(tx, ticked);
   if (locked.error !== undefined) return { error: locked.error };
   const { rows, blocked, total } = locked;
 
+  const movesToo: ActiveEvent[] = [];
   for (const { id, name, batch, event } of rows) {
+    const along = harvestMoveToUndo(batch, event, harvestMoves);
     const blocker = batch.own.some((e) => e.type === "split")
       ? "It was split, so the batches split from it would change too. Undo it there by itself."
       : hasLaterStage(batch.own, event)
         ? "It has a later stage, so undoing this wouldn't bring back the stage before. Undo that one first."
-        : voidBlocker(event.type, batch.own);
+        : (voidBlocker(event.type, batch.own) ?? along.error);
     if (blocker) blocked.push({ id, name, reason: blocker });
+    if (along.move) movesToo.push(along.move);
   }
   if (blocked.length > 0) {
     blocked.sort(byName);
@@ -1115,8 +1126,29 @@ async function voidStepOnBatches(
     };
   }
 
-  await insertVoids(tx, rows.map(({ event }) => ({ ...event, reason })));
+  await insertVoids(tx, [
+    ...rows.map(({ event }) => ({ ...event, reason })),
+    ...movesToo.map((move) => ({ ...move, reason: UNDONE_WITH_HARVEST })),
+  ]);
   return { ok: true, batchesUndone: rows.length };
+}
+
+/**
+ * The move saved with a harvest, to undo along with it (T154), if the grower left that ticked and
+ * the batch still has the move the form showed. The batch's only move can't be undone.
+ */
+function harvestMoveToUndo(
+  batch: LockedBatch,
+  event: ActiveEvent,
+  harvestMoves: Map<string, string> | undefined,
+): { move?: ActiveEvent; error?: string } {
+  const shown = shownMove(harvestMoves, event.id);
+  if (!shown) return {};
+  const move = moveSavedWithHarvest(batch.own, event);
+  if (move?.id !== shown.shownId) return { error: CHANGED_SINCE };
+  if (!move) return {};
+  const blocker = voidBlocker(move.type, batch.own);
+  return blocker ? { error: `${blocker} Untick the move to undo only the harvest.` } : { move };
 }
 
 /**
@@ -1131,6 +1163,7 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
   const eventId = String(formData.get("eventId") ?? "");
   const notes = String(formData.get("notes") ?? "").trim();
   const alsoEventIds = [...new Set(formData.getAll("alsoEventId").map((id) => String(id)))];
+  const harvestMoves = readHarvestMoves(formData);
 
   if (!batchId) return { error: "Pick a batch." };
   if (!eventId) return { error: "Pick an event." };
@@ -1149,6 +1182,7 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
           alsoEventIds,
           timeZone,
           reason: notes || null,
+          harvestMoves,
         });
       }
       // Split batches are let in because voidBlocker allows fixing their stage events and notes.
@@ -1160,8 +1194,13 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
       const blocker =
         archivedFixBlocker(event.type, archivedStage(batch)) ?? voidBlocker(event.type, batch.own);
       if (blocker) return { error: blocker };
+      const along = harvestMoveToUndo(batch, event, harvestMoves);
+      if (along.error) return { error: along.error };
 
-      await insertVoids(tx, [{ ...event, reason: notes || null }]);
+      await insertVoids(tx, [
+        { ...event, reason: notes || null },
+        ...(along.move ? [{ ...along.move, reason: UNDONE_WITH_HARVEST }] : []),
+      ]);
       return { ok: true };
     });
   } catch (err) {
@@ -1325,6 +1364,11 @@ async function planDateFix(
   { day, pickedAt, guess }: KnownDate,
   timeZone: string,
   reason: string | null,
+  /**
+   * The grower left "also the move" ticked on a harvest (T154): the move it showed, or undefined
+   * if it showed none. Left out if unticked, so the harvest's move stays.
+   */
+  harvestMove?: { shownId: string | undefined },
 ): Promise<DateFixPlan> {
   const { type } = event;
   const split = batch.own.find((e) => e.type === "split");
@@ -1361,10 +1405,21 @@ async function planDateFix(
     return { ...placed, others, occurredAt };
   };
 
-  // Moves stay locked after a split.
-  let move = isStep(type) && !split ? moveSavedOnStage(batch.own, event, timeZone) : undefined;
+  if (harvestMove && moveSavedWithHarvest(batch.own, event)?.id !== harvestMove.shownId) {
+    return { error: CHANGED_SINCE };
+  }
+  // Moves stay locked after a split, and a harvested batch is never split.
+  const along =
+    isStep(type) && !split ? moveAlong(batch.own, event, timeZone, harvestMove !== undefined) : undefined;
+  let move = along?.move;
   let placed = place(move);
   if (placed.error !== undefined) return { error: placed.error };
+  if (move && along?.isHarvestMove && !keepsMoveOrder(batch.own, move, placed.occurredAt)) {
+    return {
+      error:
+        "The move saved with the harvest can't go along: it would pass another move. Untick it, or fix that move first.",
+    };
+  }
   if (move && !keepsMoveOrder(batch.own, move, placed.occurredAt)) {
     // It stays where it is, so the event has to fit around it.
     move = undefined;
@@ -1387,11 +1442,32 @@ async function planDateFix(
   }
 
   const fixed: Replacement[] = [{ ...withGuess(event, guess), reason }];
-  if (move) fixed.push({ ...move, reason: WENT_WITH_STAGE });
+  if (move) fixed.push({ ...move, reason: along?.isHarvestMove ? WENT_WITH_HARVEST : WENT_WITH_STAGE });
   return { warning, movedStart, fixed: fixed.map((e) => ({ ...e, occurredAt })) };
 }
 
 type Blocked = { id: string; name: string; reason: string };
+
+const CHANGED_SINCE = "It changed since the form opened. Close the form and open it again.";
+
+/**
+ * Which harvest moves the grower left ticked to go along (T154), by harvest event ID, as the form
+ * showed them: the move's ID, or "" if it showed none. Undefined if the box was unticked.
+ */
+function readHarvestMoves(formData: FormData): Map<string, string> | undefined {
+  if (formData.get("withHarvestMoves") !== "on") return undefined;
+  return new Map(
+    formData.getAll("harvestMove").map((pair) => {
+      const [eventId, moveId = ""] = String(pair).split(":");
+      return [eventId, moveId];
+    }),
+  );
+}
+
+/** The move a harvest's form showed, for planDateFix, or undefined if "also the move" is off. */
+function shownMove(harvestMoves: Map<string, string> | undefined, eventId: string) {
+  return harvestMoves && { shownId: harvestMoves.get(eventId) || undefined };
+}
 
 /**
  * Locks the picked batch and those of the ticked events, for changing the same stage event on several
@@ -1409,7 +1485,7 @@ async function lockSameStep(
     kind?: "step" | "move";
   },
 ) {
-  const changedSince = "It changed since the form opened. Close the form and open it again.";
+  const changedSince = CHANGED_SINCE;
   // Which batch each ticked event is on. Read without a lock: an event never moves to another batch.
   const ticked = await tx
     .select({ id: events.id, batchId: events.batchId })
@@ -1490,6 +1566,7 @@ async function fixStepOnBatches(
     known,
     reason,
     acceptedWarning,
+    harvestMoves,
     ...ticked
   }: {
     batchId: string;
@@ -1499,6 +1576,7 @@ async function fixStepOnBatches(
     timeZone: string;
     reason: string | null;
     acceptedWarning: string;
+    harvestMoves?: Map<string, string>;
   },
 ): Promise<FixDateState> {
   const { timeZone } = ticked;
@@ -1519,7 +1597,15 @@ async function fixStepOnBatches(
       block(blocker);
       continue;
     }
-    const plan = await planDateFix(tx, batch, event, known, timeZone, reason);
+    const plan = await planDateFix(
+      tx,
+      batch,
+      event,
+      known,
+      timeZone,
+      reason,
+      shownMove(harvestMoves, event.id),
+    );
     if (plan.error !== undefined) {
       block(plan.error);
       continue;
@@ -1578,6 +1664,7 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
     return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }
   const alsoEventIds = [...new Set(formData.getAll("alsoEventId").map((id) => String(id)))];
+  const harvestMoves = readHarvestMoves(formData);
 
   let result: FixDateState;
   try {
@@ -1591,6 +1678,7 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
           timeZone,
           reason: notes || null,
           acceptedWarning,
+          harvestMoves,
         });
       }
       if (formData.get("wholePop") === "on") {
@@ -1613,7 +1701,15 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
         await replaceEvents(tx, batchId, placed.fixed);
         return { ok: true };
       }
-      const planned = await planDateFix(tx, batch, event, known, timeZone, notes || null);
+      const planned = await planDateFix(
+        tx,
+        batch,
+        event,
+        known,
+        timeZone,
+        notes || null,
+        shownMove(harvestMoves, eventId),
+      );
       if (planned.error !== undefined) return { error: planned.error };
       const { warning, movedStart, fixed } = planned;
       if (warning && warning !== acceptedWarning) return { warning };

@@ -7,6 +7,10 @@
 export const WENT_WITH_START = "Date went along with the start.";
 /** A move with no date of its own, taking its stage event's new date. */
 export const WENT_WITH_STAGE = "Date went along with the stage it was saved on.";
+/** A move saved with a harvest, taking the harvest's new date (T154). */
+export const WENT_WITH_HARVEST = "Date went along with the harvest it was saved with.";
+/** The same move, undone along with its harvest (T154). */
+export const UNDONE_WITH_HARVEST = "Undone along with the harvest it was saved with.";
 /** A guessed start, moved back to fit an earlier event. */
 export const MOVED_BACK = "Date moved back to fit an earlier event.";
 /** Flips and starts of flowering, after a strain's autoflower checkbox changed (T13e). */
@@ -19,6 +23,8 @@ export const BATCH_NO_LONGER_AUTOFLOWER = "The batch was changed to a strain tha
 const APP_REASONS: ReadonlySet<string> = new Set([
   WENT_WITH_START,
   WENT_WITH_STAGE,
+  WENT_WITH_HARVEST,
+  UNDONE_WITH_HARVEST,
   MOVED_BACK,
   STRAIN_NOW_AUTOFLOWER,
   STRAIN_NO_LONGER_AUTOFLOWER,

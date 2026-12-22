@@ -1,7 +1,14 @@
 import { describe, expect, test } from "vitest";
 import type { EventType } from "@/db/event-types";
 import type { WeighedAs } from "@/db/weighed-as";
-import { WENT_WITH_START, STRAIN_NOW_AUTOFLOWER, MOVED_BACK, isAppReason } from "./app-reasons";
+import {
+  WENT_WITH_START,
+  STRAIN_NOW_AUTOFLOWER,
+  MOVED_BACK,
+  UNDONE_WITH_HARVEST,
+  WENT_WITH_HARVEST,
+  isAppReason,
+} from "./app-reasons";
 import { activeEvents, batchStatus, carriedOver } from "./batch-status";
 import { fixCount, timelineOf, type TimelineBatch } from "./timeline";
 
@@ -281,6 +288,9 @@ describe("counting the grower's own fixes (T54)", () => {
   test("a void with no reason, like Unarchive or Undo split, is the grower's", () => {
     expect(isAppReason(null)).toBe(false);
     expect(isAppReason("Wrong day")).toBe(false);
+    // A harvest's move that went along or was undone with it (T154) is the app's.
+    expect(isAppReason(WENT_WITH_HARVEST)).toBe(true);
+    expect(isAppReason(UNDONE_WITH_HARVEST)).toBe(true);
     const list = items([
       event("seed", "sown", 1),
       event("archive", "archived", 5),

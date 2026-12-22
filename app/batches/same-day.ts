@@ -41,6 +41,8 @@ export type StageEventOption = {
   splitInto?: number;
   /** Archived batches have no Fix a mistake button, so they're only counted. */
   isArchived: boolean;
+  /** Harvests only: the move saved with it, which can go along (T154). */
+  harvestMoveId?: string;
 };
 
 type Picked = Pick<StageEventOption, "eventId" | "batchId" | "type" | "occurredAt" | "isEstimated">;
