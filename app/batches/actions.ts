@@ -1796,7 +1796,7 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
       const blocker =
         archivedFixBlocker(event.type, archivedStage(batch)) ?? voidBlocker(event.type, batch.own);
       if (blocker) return { error: blocker };
-      if (splitNotes(event).own === text) return { error: "The note already says that." };
+      if (splitNotes(event).own?.trim() === text) return { error: "The note already says that." };
       // With the line on how its date was guessed, which the grower doesn't type.
       const newNotes = withOwnText(event, text);
       if (newNotes.length > MAX_NOTES_LENGTH) {
