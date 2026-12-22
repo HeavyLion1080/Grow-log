@@ -658,7 +658,7 @@ function VoidForm({
             <span>
               {sameMoves
                 ? `Also change other batches moved to ${picked.zoneName ?? "this zone"} on ${formatDay(picked.occurredAt)} (${alsoListed.length})`
-                : `Also ${toUndo ? "undo it on" : "change"} other batches with ${EVENT_NAMES[picked.type]} on ${sameDay?.nearby.length ? "or near " : ""}${formatDay(picked.occurredAt)} (${alsoListed.length})`}
+                : `Also ${toUndo ? "undo it on" : "change"} other batches with ${EVENT_NAMES[picked.type]} on ${sameDay?.nearby.length ? "or near " : ""}${formatDay(picked.occurredAt)} (${sameDay?.nearby.length ? `${sameDay.goesAlong.length} that day, ${sameDay.nearby.length} nearby` : alsoListed.length})`}
             </span>
           </label>
           {isAlso && (
@@ -693,7 +693,7 @@ function VoidForm({
                 }))}
                 rooms={rooms}
                 name="alsoEventId"
-                // All ticked already, so what changes along is in sight.
+                // Open, so what changes along is in sight, and the unticked ones can be ticked.
                 startsOpen
                 // Every listed one starts ticked, so only the unticked ones are kept.
                 ticked={new Set(alsoTicked.map((e) => e.eventId))}
