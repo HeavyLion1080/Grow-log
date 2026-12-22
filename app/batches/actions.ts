@@ -111,6 +111,8 @@ export type HarvestBatchesState = {
     alreadyHarvested: number;
     /** They had lost every plant, so nothing was saved for them. */
     noPlants: number;
+    /** The batches harvested now, so Move several can open with them ticked. */
+    batchIds: string[];
   };
 };
 export type LogEventState = {
@@ -820,6 +822,7 @@ export async function harvestBatches(formData: FormData): Promise<HarvestBatches
           plants: plantTotal(harvests),
           alreadyHarvested,
           noPlants,
+          batchIds: harvests.map((h) => h.batchId),
         },
       };
     });

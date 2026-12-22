@@ -32,10 +32,25 @@ type Props = {
   rooms: RoomOption[];
 };
 
-/** A Move several button that opens a checklist of batches. Closing it clears it. */
-export function MoveSeveral(props: Props) {
+/** Batches to open the form with, already ticked, e.g. the ones Harvest several just harvested. */
+export type MoveStart = {
+  batchIds: string[];
+  /** Counts up on each start, so the same batches can open it again. */
+  n: number;
+};
+
+/**
+ * A Move several button that opens a checklist of batches. Closing it clears it. A new `start`
+ * opens it again with only those batches ticked.
+ */
+export function MoveSeveral({ start, ...props }: Props & { start?: MoveStart }) {
   const [isOpen, setIsOpen] = useState(false);
   const [wasOpen, setWasOpen] = useState(false);
+  const [openedWith, setOpenedWith] = useState(start);
+  if (start !== openedWith) {
+    setOpenedWith(start);
+    if (start) setIsOpen(true);
+  }
 
   if (!isOpen) {
     const button = (
@@ -52,7 +67,10 @@ export function MoveSeveral(props: Props) {
   }
   return (
     <MoveSeveralForm
+      // A new start replaces what was ticked or typed before.
+      key={openedWith?.n ?? 0}
       {...props}
+      startIds={openedWith?.batchIds}
       onClose={() => {
         setIsOpen(false);
         setWasOpen(true);
@@ -75,9 +93,15 @@ function StartFixNote({ batches = [] }: { batches?: MoveBatchesState["needStartF
   );
 }
 
-function MoveSeveralForm({ batches, others, rooms, onClose }: Props & { onClose: () => void }) {
+function MoveSeveralForm({
+  batches,
+  others,
+  rooms,
+  startIds,
+  onClose,
+}: Props & { startIds?: string[]; onClose: () => void }) {
   // Also the ones the filter hides now, so a grower can tick one strain, then another.
-  const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(new Set());
+  const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(() => new Set(startIds));
   const { matching, isFiltered, filterName, stage } = useListFilter(batches, others, rooms);
 
   // Only batches still on the list, in case one left it while this was open.

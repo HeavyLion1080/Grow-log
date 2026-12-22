@@ -10,11 +10,10 @@ import { isArchivedBatch, isCurrent } from "./batch-status";
 import { BatchViewList } from "./batch-view-list";
 import { AddExistingBatch } from "./existing-batch";
 import { RememberListView } from "./list-link";
-import { HarvestSeveral } from "./harvest-several-form";
 import { LogEvent } from "./log-event-form";
 import { MoveBatch } from "./move-form";
-import { MoveSeveral } from "./move-several-form";
 import { PopSeeds } from "./pop-seeds-form";
+import { SeveralForms } from "./several-forms";
 import { SplitBatch } from "./split-form";
 import { ageOf } from "./stage-lengths";
 import { AutoflowerAge, RootedTag, StageDay } from "./stage-day";
@@ -218,13 +217,14 @@ async function BatchList() {
               Weigh harvest or dry weights
             </Link>
           )}
-          {current.length >= 2 && (
-            <MoveSeveral batches={rows} others={others} rooms={roomOptions} />
-          )}
-          {/* Not only while something is in flower: it shows what was saved after the last harvest. */}
-          {current.length > 0 && (
-            <HarvestSeveral batches={rows} others={others} rooms={roomOptions} />
-          )}
+          {/* Harvest several not only while something is in flower: it shows what was saved after the last harvest. */}
+          <SeveralForms
+            batches={rows}
+            others={others}
+            rooms={roomOptions}
+            showMove={current.length >= 2}
+            showHarvest={current.length > 0}
+          />
           {current.length + split.length + archived.length === 0 ? (
             <p className="text-zinc-500">No current batches.</p>
           ) : (

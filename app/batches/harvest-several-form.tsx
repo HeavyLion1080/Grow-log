@@ -28,6 +28,8 @@ type Props = {
   /** The archived and split batches, for useListFilter. */
   others: PhenoRef[];
   rooms: RoomOption[];
+  /** Opens Move several with these batches ticked, from the message after saving. */
+  onMoveThese?: (batchIds: string[]) => void;
 };
 
 /** What was saved, and in which room, since the room leaves the list once it's all harvested. */
@@ -71,7 +73,13 @@ export function HarvestSeveral(props: Props) {
   return wasOpen ? <KeepInView>{button}</KeepInView> : button;
 }
 
-function HarvestSeveralForm({ batches, others, rooms, onClose }: Props & { onClose: () => void }) {
+function HarvestSeveralForm({
+  batches,
+  others,
+  rooms,
+  onMoveThese,
+  onClose,
+}: Props & { onClose: () => void }) {
   const [roomId, setRoomId] = useState("");
   // Every batch listed in the room when it was picked. One that gets there later, e.g. moved in on another
   // phone or hidden by the filter until then, stays unticked, so it's never harvested unseen.
@@ -125,6 +133,7 @@ function HarvestSeveralForm({ batches, others, rooms, onClose }: Props & { onClo
       <KeepInView key="saved">
         <Saved
           saved={state.saved}
+          onMoveThese={onMoveThese}
           roomName={state.roomName}
           hiddenCount={state.hiddenCount ?? 0}
           onClose={onClose}
@@ -313,12 +322,14 @@ function HarvestSeveralForm({ batches, others, rooms, onClose }: Props & { onClo
 }
 
 function Saved({
-  saved: { harvested, plants, alreadyHarvested, noPlants },
+  saved: { harvested, plants, alreadyHarvested, noPlants, batchIds },
   roomName,
   hiddenCount,
+  onMoveThese,
   onClose,
 }: {
   saved: NonNullable<HarvestBatchesState["saved"]>;
+  onMoveThese?: (batchIds: string[]) => void;
   roomName?: string;
   hiddenCount: number;
   onClose: () => void;
@@ -343,7 +354,17 @@ function Saved({
         {roomName
           ? `${isOne ? "It's" : "They're"} still in ${roomName}.`
           : `${isOne ? "It hasn't" : "They haven't"} been moved.`}{" "}
-        To move {isOne ? "it" : "them"} to a drying room, use Move{isOne ? "" : " several"}.
+        To move {isOne ? "it" : "them"} to a drying room, use{" "}
+        {onMoveThese ? (
+          <>
+            <button type="button" onClick={() => onMoveThese(batchIds)} className="underline">
+              Move several
+            </button>
+            , with {isOne ? "it" : "them"} already ticked.
+          </>
+        ) : (
+          `Move${isOne ? "" : " several"}.`
+        )}
       </p>
       <button type="button" onClick={onClose} className="self-start underline">
         Close
