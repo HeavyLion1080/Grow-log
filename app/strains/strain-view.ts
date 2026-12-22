@@ -27,7 +27,7 @@ export const STRAIN_SORTS = {
 } as const;
 export type StrainSort = keyof typeof STRAIN_SORTS;
 
-export const KIND_FILTERS = { auto: "Autoflowers", photo: "Not autoflowers" } as const;
+export const KIND_FILTERS = { auto: "Autoflowers", photo: "Photoperiod" } as const;
 export type KindFilter = keyof typeof KIND_FILTERS;
 
 export const GROWING_FILTERS = { yes: "Growing or drying now", no: "Not growing now" } as const;
