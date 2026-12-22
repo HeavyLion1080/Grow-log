@@ -152,6 +152,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                   batchId={batch.id}
                   events={archivedFixChoices(batch.voidChoices)}
                   rooms={roomOptions}
+                  splitFrom={batch.splitFrom}
                   notesOnly
                 />
               )}

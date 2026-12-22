@@ -1454,7 +1454,7 @@ async function lockSameStep(
     }
     // An archived batch's Fix a mistake only has its notes (T158), so it's never listed, and a
     // form left open from before it was archived is refused, the picked batch too.
-    if (batchStatus(batch.startingPlantCount, batch.own).stage === "Archived") {
+    if (archivedStage(batch) === "Archived") {
       block("It was archived. Unarchive it first, under Archived batches on the Batches page.");
       continue;
     }
