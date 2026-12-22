@@ -80,7 +80,16 @@ async function NewBatch() {
 
 type LoadedBatch = Awaited<ReturnType<typeof loadBatches>>["batches"][number];
 
-const phenoRef = ({ label, strainId, strainName, breeder, phenoId, phenoNumber }: LoadedBatch) => ({
+const phenoRef = ({
+  label,
+  strainId,
+  strainName,
+  breeder,
+  phenoId,
+  phenoNumber,
+  isKeeper,
+}: LoadedBatch) => ({
+  isKeeper,
   label,
   strainId,
   strainName,
