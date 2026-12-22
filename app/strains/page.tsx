@@ -10,7 +10,7 @@ import { ORIGIN_LABELS } from "@/db/origins";
 import { phenos, strains } from "@/db/schema";
 import { loadBatches } from "../batches/batch-data";
 import { isCurrent } from "../batches/batch-status";
-import { isKeptMother } from "../batches/stage-groups";
+import { hasMotherOf, lastHarvestOf } from "./strain-facts";
 import { LastHarvest } from "./last-harvest";
 import { TestDatabaseProvider } from "../batches/test-database";
 import { AddPhenosForm } from "./add-phenos-form";
@@ -43,20 +43,8 @@ async function StrainList() {
     // The Batches page only filters by a strain it lists a batch of: current, split or archived,
     // not one from an undone split.
     const hasBatches = strainBatches.some((b) => !b.isSplitUndone);
-    // A mother to take cuts from, like Home's kept mothers: current, in clone or veg, plants left.
-    const hasMother = strainBatches.some(
-      (b) => isCurrent(b) && isKeptMother(b) && b.plantCount > 0,
-    );
-    // The latest harvest that counts. Archived batches count; undone splits don't. A harvested
-    // batch can't be split, so no harvest is carried over twice. On the same time, the later saved.
-    let lastHarvest: { at: number; isEstimated: boolean } | undefined;
-    for (const b of strainBatches.filter((b) => !b.isSplitUndone)) {
-      for (const e of b.history) {
-        if (e.type !== "harvested") continue;
-        const at = e.occurredAt.getTime();
-        if (!lastHarvest || at >= lastHarvest.at) lastHarvest = { at, isEstimated: e.isEstimated };
-      }
-    }
+    const hasMother = hasMotherOf(strainBatches);
+    const lastHarvest = lastHarvestOf(strainBatches);
     return {
       id: strain.id,
       name: strain.name,
