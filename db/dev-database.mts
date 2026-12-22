@@ -44,3 +44,10 @@ export function devUrlRefusal(env: Record<string, string | undefined>, onlyDev: 
   if (!endpoint) return "DATABASE_URL in .env.local is not a valid URL.";
   return devRefusal(endpoint, env, onlyDev);
 }
+
+// Whether the app must stick to the dev branch: under `next dev`, and on any computer, which has an
+// .env.local, also `npm start` after `npm run build` (T13c13). Vercel's builds and servers never
+// have .env.local (it's gitignored), so live is unaffected. The same signal as scripts/migrate.mts.
+export function isOnComputer(env: Record<string, string | undefined>, hasEnvLocal: boolean): boolean {
+  return env.NODE_ENV === "development" || hasEnvLocal;
+}

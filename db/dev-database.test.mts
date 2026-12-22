@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { databaseEndpoint, devRefusal, devUrlRefusal } from "./dev-database.mts";
+import { databaseEndpoint, devRefusal, devUrlRefusal, isOnComputer } from "./dev-database.mts";
 
 const devPooled = "postgresql://u:s3cret@ep-dev-branch-111111-pooler.us-east-2.aws.neon.tech/neondb";
 const devDirect = "postgresql://u:s3cret@ep-dev-branch-111111.us-east-2.aws.neon.tech/neondb";
@@ -73,5 +73,16 @@ describe("devUrlRefusal", () => {
 
   it("refuses without DEV_DATABASE_ENDPOINT, even for a good URL", () => {
     expect(devUrlRefusal({ DATABASE_URL: devPooled }, "x")).toMatch(/DEV_DATABASE_ENDPOINT is not set/);
+  });
+});
+
+describe("isOnComputer", () => {
+  it("is true under next dev, and under next start with an .env.local", () => {
+    expect(isOnComputer({ NODE_ENV: "development" }, false)).toBe(true);
+    expect(isOnComputer({ NODE_ENV: "production" }, true)).toBe(true);
+  });
+
+  it("is false on Vercel, which never has an .env.local, also with what vercel env pull writes", () => {
+    expect(isOnComputer({ NODE_ENV: "production", VERCEL: "1", VERCEL_ENV: "production" }, false)).toBe(false);
   });
 });
