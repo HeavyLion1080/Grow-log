@@ -304,7 +304,7 @@ function VoidForm({
       return `The events stay saved but no longer count, and each batch goes back to how it was before.${weights} Moves stay as they are. This can't be undone, but you can log the event again. If it doesn't work for one batch, none change.`;
     }
     if (fix === "void" && picked?.weightGrams != null) {
-      return `The event and its weight (${formatGrams(picked.weightGrams)}) stay saved but no longer count. This can't be undone, but you can log the event again.`;
+      return `The event and its weight, ${formatGrams(picked.weightGrams)}, stay saved but no longer count. This can't be undone, but you can log the event again.`;
     }
     if (fix === "void") {
       return isSplit

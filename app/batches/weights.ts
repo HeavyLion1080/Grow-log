@@ -49,7 +49,7 @@ export function readWeighedAs(
   return { weighedAs: raw };
 }
 
-/** "452 g" or "1,240.5 g". */
+/** "452 g (15.9 oz)" or "1,240.5 g (43.8 oz)": grams, then ounces (T83). */
 export function formatGrams(grams: number): string {
   return `${grams.toLocaleString("en-US", { maximumFractionDigits: 1 })} g (${formatOunces(grams)})`;
 }

@@ -4,7 +4,7 @@ import { batchWeights, formatGrams, type Weight } from "../weights";
 
 type Events = Parameters<typeof batchWeights>[0];
 
-/** "452 g · 2 harvests · 226 g per plant", or what's missing. */
+/** "452 g (15.9 oz) · 2 harvests · 226 g (7.97 oz) per plant", or what's missing. */
 function weightText(weight: Weight, many: string): string {
   if (weight.weighed === 0) return "Not weighed";
   const parts = [formatGrams(weight.grams)];

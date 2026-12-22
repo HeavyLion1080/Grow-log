@@ -65,7 +65,6 @@ function HarvestWeight() {
             onChange={(e) => setTyped(e.target.value)}
             className={`${inputClass} w-32`}
           />
-          <OuncesHint typed={typed} />
         </label>
         <label className="flex flex-col gap-1">
           <span>Weighed as</span>
@@ -78,6 +77,8 @@ function HarvestWeight() {
           </select>
         </label>
       </div>
+      {/* Under the row, so the boxes and buttons beside it stay in line. */}
+      <OuncesHint typed={typed} />
     </div>
   );
 }

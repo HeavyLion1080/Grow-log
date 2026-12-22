@@ -26,24 +26,26 @@ export function WeightInput({
   // Starts from the weight passed in, e.g. the one Wrong weight is fixing.
   const [typed, setTyped] = useState(defaultValue ?? "");
   return (
-    <div className="flex flex-wrap items-end gap-3">
-      <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">
-          {WEIGHT_LABELS[type]}, in grams{isRequired ? "" : " (optional)"}
-        </span>
-        <input
-          name="weight"
-          type="text"
-          inputMode="decimal"
-          autoComplete="off"
-          required={isRequired}
-          defaultValue={defaultValue}
-          onChange={(e) => setTyped(e.target.value)}
-          className={`${inputClass} w-32`}
-        />
-        <OuncesHint typed={typed} />
-      </label>
-      {type === "harvested" && <WeighedAsSelect defaultValue={defaultWeighedAs ?? undefined} />}
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">
+            {WEIGHT_LABELS[type]}, in grams{isRequired ? "" : " (optional)"}
+          </span>
+          <input
+            name="weight"
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            required={isRequired}
+            defaultValue={defaultValue}
+            onChange={(e) => setTyped(e.target.value)}
+            className={`${inputClass} w-32`}
+          />
+        </label>
+        {type === "harvested" && <WeighedAsSelect defaultValue={defaultWeighedAs ?? undefined} />}
+      </div>
+      <OuncesHint typed={typed} />
     </div>
   );
 }
@@ -78,10 +80,10 @@ export function WeighedAsSelect({
   );
 }
 
-/** The weight being typed, in ounces (T83). An empty line keeps the form from jumping. */
+/** The weight being typed, in ounces (T83). Goes under the row, not in the label, so it's not read as the box's name. */
 export function OuncesHint({ typed }: { typed: string }) {
   return (
-    <span aria-live="polite" className="min-h-5 text-sm text-zinc-600 dark:text-zinc-400">
+    <span aria-live="polite" className="text-sm text-zinc-600 dark:text-zinc-400">
       {typedOunces(typed)}
     </span>
   );

@@ -395,7 +395,6 @@ function RowItem({
             }}
             className={`${inputClass} w-32`}
           />
-          <OuncesHint typed={typed} />
         </label>
         <button type="submit" disabled={pending || isSavingAll} className={submitClass}>
           {pending ? "Saving…" : state.warning ? "Save anyway" : "Save"}
@@ -407,6 +406,8 @@ function RowItem({
           </button>
         )}
       </div>
+      {/* Under the row, so the boxes and buttons beside it stay in line. */}
+      <OuncesHint typed={typed} />
       {hasNote && (
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium">Notes (optional)</span>
