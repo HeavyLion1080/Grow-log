@@ -7,7 +7,10 @@ import { ForgetListView } from "./batches/list-link";
 import { ReloadOnReturn } from "./reload-on-return";
 import { phenoNumbers } from "./batches/seed-pop";
 import { AutoflowerAge, RootedTag, StageDay, StageDayRange } from "./batches/stage-day";
+import { viewQuery } from "./batches/batch-view";
 import { roomGroups } from "./batches/room-groups";
+import { loadLatestReadings } from "./rooms/reading-data";
+import { LatestReading } from "./rooms/reading-list";
 import { homeLines, stageGroups, type GroupName } from "./batches/stage-groups";
 import { tagClass } from "./batches/tag-class";
 
@@ -26,7 +29,11 @@ async function Dashboard({ searchParams }: { searchParams: Promise<{ by?: string
   await requirePageAccess();
 
   const view = readView((await searchParams).by);
-  const { batches, zoneNames, roomOptions } = await loadBatches();
+  const [{ batches, zoneNames, roomOptions }, latest] = await Promise.all([
+    loadBatches(),
+    // Only the room view shows readings (T169).
+    view === "room" ? loadLatestReadings() : undefined,
+  ]);
   const { groups, driedCount } = stageGroups(batches);
 
   return (
@@ -56,7 +63,14 @@ async function Dashboard({ searchParams }: { searchParams: Promise<{ by?: string
       )}
 
       {view === "room" ? (
-        <RoomView onHome={groups.flatMap((g) => g.batches)} rooms={roomOptions} zoneNames={zoneNames} />
+        <RoomView
+          onHome={groups.flatMap((g) => g.batches)}
+          // Off Home, but still in their zones, so those tables aren't free (T169).
+          dried={batches.filter((b) => !b.isSplitUndone && !b.splitInto && b.stage === "Dried")}
+          rooms={roomOptions}
+          readings={latest ?? new Map()}
+          zoneNames={zoneNames}
+        />
       ) : (
         groups.map((g) => (
           <section key={g.name} id={sectionId(g.name)} className="flex scroll-mt-4 flex-col gap-2">
@@ -88,6 +102,16 @@ type RoomOptions = Awaited<ReturnType<typeof loadBatches>>["roomOptions"];
 
 const totals = (batches: number, plants: number) =>
   `${counted(batches, "batch", "batches")} · ${counted(plants, "plant", "plants")}`;
+
+/**
+ * A room's type as a small label, e.g. "flower room" (T169). Left out when the name already says
+ * it, like "Flower 1" or "Dry room", so it doesn't read twice.
+ */
+function roomTypeLabel(room: RoomOptions[number] | undefined): string | undefined {
+  if (!room?.type) return undefined;
+  const word = room.type === "drying" ? "dry" : room.type;
+  return room.name.toLowerCase().includes(word) ? undefined : `${room.type} room`;
+}
 
 /** "By stage" and "By room", the one showing not a link (T46). */
 function ViewSwitch({ view }: { view: View }) {
@@ -138,14 +162,19 @@ function Lines({ batches, zoneNames }: { batches: HomeBatch[]; zoneNames: ZoneNa
  */
 function RoomView({
   onHome,
+  dried,
   rooms,
+  readings,
   zoneNames,
 }: {
   onHome: HomeBatch[];
+  dried: HomeBatch[];
   rooms: RoomOptions;
+  readings: Awaited<ReturnType<typeof loadLatestReadings>>;
   zoneNames: ZoneNames;
 }) {
-  const { rooms: groups, noZone, empty } = roomGroups(onHome, rooms);
+  const { rooms: groups, noZone, empty } = roomGroups(onHome, rooms, dried);
+  const typeOf = (id: string) => roomTypeLabel(rooms.find((r) => r.id === id));
   const noZonePlants = noZone.reduce((sum, b) => sum + b.plantCount, 0);
   return (
     <>
@@ -164,9 +193,19 @@ function RoomView({
       {groups.map((r) => (
         <section key={r.id} id={`room-${r.id}`} className="flex scroll-mt-4 flex-col gap-3">
           <div className="flex flex-wrap items-baseline gap-x-2">
-            <h2 className="text-lg font-medium">{r.name}</h2>
+            <h2 className="text-lg font-medium">
+              {/* The Batches page filtered to this room, grouped by table. */}
+              <Link
+                href={`/batches${viewQuery({ room: r.id, group: "table", sort: "newest" })}`}
+                className="underline"
+              >
+                {r.name}
+              </Link>
+            </h2>
+            {typeOf(r.id) && <span className={tagClass}>{typeOf(r.id)}</span>}
             <span className="text-sm text-zinc-500">{totals(r.batchCount, r.plantCount)}</span>
           </div>
+          <LatestReading readings={readings.get(r.id) ?? []} />
           {r.tables.map((t) => (
             <div key={t.id} className="flex flex-col gap-1">
               <div className="flex flex-wrap items-baseline gap-x-2">
@@ -176,6 +215,11 @@ function RoomView({
               <Lines batches={t.batches} zoneNames={zoneNames} />
             </div>
           ))}
+          {r.emptyTables.length > 0 && (
+            <p className="text-sm text-zinc-500">
+              Empty: {r.emptyTables.map((t) => (t.hasDried ? `${t.name} (only dried batches)` : t.name)).join(", ")}
+            </p>
+          )}
         </section>
       ))}
       {noZone.length > 0 && (
@@ -188,7 +232,17 @@ function RoomView({
         </section>
       )}
       {empty.length > 0 && (
-        <p className="text-sm text-zinc-500">Nothing growing or drying in {empty.map((r) => r.name).join(", ")}.</p>
+        <p className="text-sm text-zinc-500">
+          Nothing growing or drying in{" "}
+          {empty
+            .map((r) => {
+              const type = typeOf(r.id);
+              const what = [type, r.hasDried && "only dried batches"].filter(Boolean).join(", ");
+              return what ? `${r.name} (${what})` : r.name;
+            })
+            .join(", ")}
+          .
+        </p>
       )}
     </>
   );

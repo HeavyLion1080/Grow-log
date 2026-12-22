@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useRef, useState } from "react";
 import { ORIGIN_LABELS, ORIGINS, type Origin } from "@/db/origins";
+import type { RoomType } from "@/db/room-types";
 import { createBatch, type CreateBatchState } from "./actions";
 import { ExistingFields } from "./existing-fields";
 import { CURRENT_STAGES } from "./existing-steps";
@@ -20,6 +21,8 @@ export type StrainOption = {
 export type RoomOption = {
   id: string;
   name: string;
+  /** What the room is used for (T56). Only a label: Home's room view shows it (T169). */
+  type?: RoomType;
   tables: { id: string; name: string; zones: { id: string; label: string }[] }[];
 };
 

@@ -29,7 +29,12 @@ import type { PopStart } from "./seed-pop";
  */
 export async function getRoomOptions(): Promise<RoomOption[]> {
   return (await loadRooms())
-    .map(({ id, name, tables }) => ({ id, name, tables: tables.filter((t) => t.zones.length > 0) }))
+    .map(({ id, name, type, tables }) => ({
+      id,
+      name,
+      type,
+      tables: tables.filter((t) => t.zones.length > 0),
+    }))
     .filter((r) => r.tables.length > 0);
 }
 
