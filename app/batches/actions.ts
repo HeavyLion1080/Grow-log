@@ -69,7 +69,15 @@ import {
   harvestKey,
   type HarvestQuestion,
 } from "./harvest";
-import { groupedWarning, hasLaterStage, isSharedStep } from "./same-day";
+import {
+  daysApart,
+  goesAlongNearby,
+  groupedWarning,
+  hasLaterStage,
+  isSharedStep,
+  NEARBY_DAYS,
+  takesNearby,
+} from "./same-day";
 import { goesAlong } from "./seed-pop";
 import { byName } from "./short-list";
 import { isLaterStep, isStep, orderWarning, stepBlocker, stepsFor } from "./stage-order";
@@ -1480,12 +1488,17 @@ function shownMove(harvestMoves: Map<string, string> | undefined, eventId: strin
  */
 async function lockSameStep(
   tx: Transaction,
-  { batchId, eventId, alsoEventIds, timeZone, kind = "step" }: {
+  { batchId, eventId, alsoEventIds, timeZone, kind = "step", nearby = false }: {
     batchId: string;
     eventId: string;
     alsoEventIds: string[];
     timeZone: string;
     kind?: "step" | "move";
+    /**
+     * Only the date fix passes this (T85): a harvest or dry done on a nearby day is let in too. A
+     * bulk undo or zone fix never is.
+     */
+    nearby?: boolean;
   },
 ) {
   const changedSince = CHANGED_SINCE;
@@ -1517,7 +1530,7 @@ async function lockSameStep(
   if (kind === "move" && picked.type !== "moved") {
     return { error: "Only moves can get another zone." };
   }
-  const pickedDay = dayIn(timeZone, picked.occurredAt);
+  const window = nearby && takesNearby(picked.type) ? NEARBY_DAYS : 0;
 
   const rows: { id: string; name: string; batch: LockedBatch; event: ActiveEvent }[] = [];
   const blocked: Blocked[] = [];
@@ -1540,7 +1553,7 @@ async function lockSameStep(
     if (
       !event ||
       event.type !== picked.type ||
-      dayIn(timeZone, event.occurredAt) !== pickedDay ||
+      daysApart(timeZone, event.occurredAt, picked.occurredAt) > window ||
       (kind === "move" && event.zoneId !== picked.zoneId)
     ) {
       block(changedSince);
@@ -1583,7 +1596,7 @@ async function fixStepOnBatches(
   },
 ): Promise<FixDateState> {
   const { timeZone } = ticked;
-  const locked = await lockSameStep(tx, ticked);
+  const locked = await lockSameStep(tx, { ...ticked, nearby: true });
   if (locked.error !== undefined) return { error: locked.error };
   const { picked, rows, blocked, total } = locked;
 
@@ -1591,7 +1604,7 @@ async function fixStepOnBatches(
   const warnings: { name: string; warning: string }[] = [];
   for (const { id, name, batch, event } of rows) {
     const block = (why: string) => blocked.push({ id, name, reason: why });
-    if (event !== picked && !goesAlong(picked, event, timeZone)) {
+    if (event !== picked && !goesAlongNearby(picked, event, timeZone)) {
       block("It has an exact date, and this one's is only a guess. Untick it.");
       continue;
     }

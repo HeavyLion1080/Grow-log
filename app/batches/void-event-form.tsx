@@ -101,6 +101,8 @@ type AlsoItem = Pick<
 > & {
   /** A move saved at another time than the picked one, so it starts unticked. */
   isApart?: boolean;
+  /** The same event on a nearby day (T85), so it starts unticked. */
+  isNearby?: boolean;
   occurredAt?: Date;
   hasLaterMove?: boolean;
 };
@@ -203,7 +205,11 @@ function VoidForm({
       weightGrams: null,
       isApart: !togetherIds.has(e.eventId),
     })) ??
-    sameDay?.goesAlong ??
+    (sameDay && [
+      ...sameDay.goesAlong,
+      // On a nearby day (T85): listed with its day, unticked until the grower ticks it.
+      ...sameDay.nearby.map((e) => ({ ...e, isNearby: true })),
+    ]) ??
     toUndo?.listed ??
     [];
   // Which event and fix the "also" box was ticked for, and the batches unticked since. With the fix,
@@ -339,7 +345,7 @@ function VoidForm({
         )}
         {fix !== "zone" && leftOut > 0 && (
           <p>
-            {leftOut === 1 ? "1 batch" : `${leftOut} batches`} with the same event on the same day
+            {leftOut === 1 ? "1 batch" : `${leftOut} batches`} with the same event on or near that day
             kept {leftOut === 1 ? "its" : "their"} date.
           </p>
         )}
@@ -644,7 +650,7 @@ function VoidForm({
                 // A weighed one probably did happen, so it's only undone if it's ticked by hand.
                 const weighed = toUndo?.listed.filter((o) => o.weightGrams !== null) ?? [];
                 // A move saved at another time wasn't part of the same save, so it starts unticked.
-                const apart = alsoListed.filter((o) => o.isApart);
+                const apart = alsoListed.filter((o) => o.isApart || o.isNearby);
                 setUntickedIds(new Set([...weighed, ...apart].map((o) => o.eventId)));
               }}
               className="mt-1"
@@ -652,7 +658,7 @@ function VoidForm({
             <span>
               {sameMoves
                 ? `Also change other batches moved to ${picked.zoneName ?? "this zone"} on ${formatDay(picked.occurredAt)} (${alsoListed.length})`
-                : `Also ${toUndo ? "undo it on" : "change"} other batches with ${EVENT_NAMES[picked.type]} on ${formatDay(picked.occurredAt)} (${alsoListed.length})`}
+                : `Also ${toUndo ? "undo it on" : "change"} other batches with ${EVENT_NAMES[picked.type]} on ${sameDay?.nearby.length ? "or near " : ""}${formatDay(picked.occurredAt)} (${alsoListed.length})`}
             </span>
           </label>
           {isAlso && (
@@ -678,6 +684,9 @@ function VoidForm({
                         </span>
                       )}
                       {e.hasLaterMove && <span className="text-zinc-500"> · moved again since</span>}
+                      {e.isNearby && e.occurredAt && (
+                        <span className="text-zinc-500"> · {formatDay(e.occurredAt)}</span>
+                      )}
                       {e.isEstimated && <EstimatedTag />}
                     </>
                   ),
@@ -716,6 +725,19 @@ function VoidForm({
                 <p className="text-zinc-600 dark:text-zinc-400">
                   Batches moved there at another time that day may not have been part of the same
                   save, so they start unticked. Tick them if they were.
+                </p>
+              )}
+              {sameDay && sameDay.nearby.length > 0 && (
+                <p className="text-zinc-600 dark:text-zinc-400">
+                  Batches with it on a day close to this one start unticked. Tick the ones that should
+                  be on the same day: every ticked batch gets the one new date.
+                </p>
+              )}
+              {sameDay && sameDay.nearbyStaying > 0 && (
+                <p className="text-zinc-600 dark:text-zinc-400">
+                  {sameDay.nearbyStaying === 1
+                    ? "1 batch on a nearby day has an exact date of its own and stays as it is, since this one's is only a guess."
+                    : `${sameDay.nearbyStaying} batches on nearby days have an exact date of their own and stay as they are, since this one's is only a guess.`}
                 </p>
               )}
               {sameDay && sameDay.staying.length > 0 && (

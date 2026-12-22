@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  daysApart,
   sameDayMoves,
   type MoveOption,
   groupedWarning,
@@ -221,5 +222,77 @@ describe("sameDayMoves (T41b)", () => {
     const evening = move("p", "b0", { occurredAt: at(11, 3) });
     const result = sameDayMoves([move("x", "b1", { occurredAt: at(10, 15) })], evening, timeZone);
     expect(ids(result.listed)).toEqual(["x"]);
+  });
+});
+
+describe("nearby days for a harvest or dry done (T85)", () => {
+  const tz = "America/New_York";
+  const day = (d: number, hour = 17) => new Date(Date.UTC(2026, 10, d, hour));
+  const opt = (eventId: string, batchId: string, d: number, more: Partial<StageEventOption> = {}) =>
+    ({
+      eventId,
+      batchId,
+      type: "harvested",
+      occurredAt: day(d),
+      isEstimated: false,
+      name: "Gelato #1",
+      label: batchId,
+      weightGrams: null,
+      isArchived: false,
+      ...more,
+    }) as StageEventOption;
+  const picked = opt("p", "b0", 10);
+  const ids = (list: StageEventOption[]) => list.map((e) => e.eventId);
+
+  test("lists other days up to 2 away, not 3, and not the same day twice", () => {
+    const result = sameDayEvents(
+      [picked, opt("same", "b1", 10), opt("next", "b2", 11), opt("two", "b3", 8), opt("three", "b4", 13)],
+      picked,
+      tz,
+    );
+    expect(ids(result.goesAlong)).toEqual(["same"]);
+    expect(ids(result.nearby)).toEqual(["next", "two"]);
+  });
+
+  test("an exact date goes along from an exact one, never from a guess", () => {
+    const all = [opt("exact", "b1", 11), opt("guess", "b2", 11, { isEstimated: true })];
+    expect(ids(sameDayEvents(all, picked, tz).nearby)).toEqual(["exact", "guess"]);
+    const guessed = { ...picked, isEstimated: true };
+    const result = sameDayEvents(all, guessed, tz);
+    expect(ids(result.nearby)).toEqual(["guess"]);
+    expect(result.nearbyStaying).toBe(1);
+  });
+
+  test("one per batch, the closest, and archived ones left out", () => {
+    const result = sameDayEvents(
+      [opt("far", "b1", 12), opt("close", "b1", 11), opt("archived", "b2", 11, { isArchived: true })],
+      picked,
+      tz,
+    );
+    expect(ids(result.nearby)).toEqual(["close"]);
+  });
+
+  test("a batch with it on the same day isn't listed again for a nearby one", () => {
+    const result = sameDayEvents([opt("same", "b1", 10), opt("again", "b1", 11)], picked, tz);
+    expect(ids(result.goesAlong)).toEqual(["same"]);
+    expect(result.nearby).toEqual([]);
+  });
+
+  test("undoing it on several batches still only lists the same day", () => {
+    const result = sameDayToUndo([picked, opt("same", "b1", 10), opt("next", "b2", 11)], picked, tz);
+    expect(result?.listed.map((e) => e.eventId)).toEqual(["same"]);
+  });
+
+  test("only harvests and dry dones look at nearby days", () => {
+    const flip = { ...picked, type: "flipped" as const };
+    const result = sameDayEvents([opt("next", "b1", 11, { type: "flipped" })], flip, tz);
+    expect(result.nearby).toEqual([]);
+  });
+
+  test("days apart follow the calendar, across a clock change", () => {
+    // Clocks go back on Nov 1, 2026 in New York.
+    const late = new Date(Date.UTC(2026, 10, 1, 3, 30)); // Oct 31, 11:30 pm
+    expect(daysApart(tz, late, new Date(Date.UTC(2026, 10, 3, 4, 30)))).toBe(2); // Nov 2, 11:30 pm
+    expect(daysApart(tz, late, new Date(Date.UTC(2026, 10, 3, 5, 30)))).toBe(3); // Nov 3, 12:30 am
   });
 });

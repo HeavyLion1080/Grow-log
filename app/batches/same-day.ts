@@ -49,26 +49,67 @@ export type StageEventOption = {
 
 type Picked = Pick<StageEventOption, "eventId" | "batchId" | "type" | "occurredAt" | "isEstimated">;
 
+/** How far a harvest or dry done looks for the same event on other days (T85). */
+export const NEARBY_DAYS = 2;
+
+/**
+ * A room is chopped or bucked over 1 to 3 days, so a harvest or dry done also lists other batches'
+ * on nearby days (T85). A flip happens on one day, so the rest only list the same day.
+ */
+export function takesNearby(type: EventType): boolean {
+  return type === "harvested" || type === "dry_done";
+}
+
+/** Whole days between two moments in the device's calendar, so a clock change never counts. */
+export function daysApart(timeZone: string, a: Date, b: Date): number {
+  const day = (d: Date) => Date.parse(`${dayIn(timeZone, d)}T00:00:00Z`);
+  return Math.round(Math.abs(day(a) - day(b)) / 86_400_000);
+}
+
+type Dated = Pick<Picked, "occurredAt" | "isEstimated">;
+
+/**
+ * True if another batch's event gets the picked one's new date. On the same day, the seed pop rule
+ * (T40, `goesAlong`). On a nearby day (T85), a guess always can and an exact date only if the
+ * picked one is exact too, so a guess never overwrites an exact date; nearby ones start unticked.
+ */
+export function goesAlongNearby(picked: Dated, other: Dated, timeZone: string): boolean {
+  if (daysApart(timeZone, picked.occurredAt, other.occurredAt) === 0) {
+    return goesAlong(picked, other, timeZone);
+  }
+  return other.isEstimated || !picked.isEstimated;
+}
+
 /**
  * The other batches' events of the same type on the same day as the picked one, in the device's
  * time zone. `goesAlong` follows the seed pop rule (T40): if the picked date is a guess, an exact
  * date stays as it is. Archived batches are only counted. The picked batch is left out, also a
- * second event of its own on that day.
+ * second event of its own on that day. A harvest or dry done also has `nearby`: other batches'
+ * within NEARBY_DAYS days, one per batch, the closest (T85), with the same guess rule.
  */
 export function sameDayEvents(all: StageEventOption[], picked: Picked, timeZone: string) {
-  const day = dayIn(timeZone, picked.occurredAt);
-  const matches = all.filter(
-    (e) =>
-      e.batchId !== picked.batchId &&
-      e.type === picked.type &&
-      dayIn(timeZone, e.occurredAt) === day,
-  );
+  const others = all.filter((e) => e.batchId !== picked.batchId && e.type === picked.type);
+  const apart = (e: StageEventOption) => daysApart(timeZone, picked.occurredAt, e.occurredAt);
+  const matches = others.filter((e) => apart(e) === 0);
   const listed = matches.filter((e) => !e.isArchived);
+  const sameDayBatches = new Set(listed.map((e) => e.batchId));
+  const closest = new Map<string, StageEventOption>();
+  if (takesNearby(picked.type)) {
+    for (const e of others) {
+      const days = apart(e);
+      if (days === 0 || days > NEARBY_DAYS || e.isArchived || sameDayBatches.has(e.batchId)) continue;
+      const other = closest.get(e.batchId);
+      if (!other || days < apart(other)) closest.set(e.batchId, e);
+    }
+  }
+  const near = [...closest.values()];
   return {
     goesAlong: listed.filter((e) => goesAlong(picked, e, timeZone)),
     /** Exact dates of their own, while the picked one is a guess. */
     staying: listed.filter((e) => !goesAlong(picked, e, timeZone)),
     archived: matches.length - listed.length,
+    nearby: near.filter((e) => goesAlongNearby(picked, e, timeZone)),
+    nearbyStaying: near.filter((e) => !goesAlongNearby(picked, e, timeZone)).length,
   };
 }
 
