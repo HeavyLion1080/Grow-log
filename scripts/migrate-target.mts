@@ -56,3 +56,14 @@ export function migrationReport(
     .map((when) => journal.find((e) => e.when === when)?.tag ?? `one from ${new Date(when).toISOString()}`);
   return `Applied ${applied.length}: ${names.join(", ")}. ${total}`;
 }
+
+/**
+ * The direct URL of a Neon database: the same one without "-pooler" in its host. The migration lock
+ * (T13c7) is a session lock, which Neon's pooler doesn't keep: the lock and the unlock could land
+ * on different connections, and a lock left behind would stall every later deploy.
+ */
+export function directUrl(url: string): string {
+  const parsed = new URL(url);
+  parsed.hostname = parsed.hostname.replace(/^([^.]+)-pooler\./, "$1.");
+  return parsed.toString();
+}
