@@ -21,11 +21,11 @@ function readView(by: string | string[] | undefined): View {
   return by === "room" ? "room" : "stage";
 }
 
-async function Dashboard({ params }: { params: Promise<{ by?: string | string[] }> }) {
+async function Dashboard({ searchParams }: { searchParams: Promise<{ by?: string | string[] }> }) {
   await connection();
   await requirePageAccess();
 
-  const view = readView((await params).by);
+  const view = readView((await searchParams).by);
   const { batches, zoneNames, roomOptions } = await loadBatches();
   const { groups, driedCount } = stageGroups(batches);
 
@@ -188,7 +188,7 @@ function RoomView({
         </section>
       )}
       {empty.length > 0 && (
-        <p className="text-sm text-zinc-500">Nothing growing in {empty.map((r) => r.name).join(", ")}.</p>
+        <p className="text-sm text-zinc-500">Nothing growing or drying in {empty.map((r) => r.name).join(", ")}.</p>
       )}
     </>
   );
@@ -289,7 +289,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ by?: st
         </Link>
       </nav>
       <Suspense fallback={<p className="text-zinc-500">Loading batches…</p>}>
-        <Dashboard params={searchParams} />
+        <Dashboard searchParams={searchParams} />
       </Suspense>
     </main>
   );
