@@ -308,6 +308,25 @@ describe("sorting", () => {
     expect(onServer.groups[0].batches.map((b) => b.id)).toEqual(["cut at 9", "growing 29", "growing 20", "unknown"]);
   });
 
+  it("puts the clones that rooted first on top, then unrooted clones, mothers and the rest", () => {
+    const clone = { stage: "Clone" as const };
+    const batches = [
+      batch("veg", { stage: "Veg", stageStartedAt: nov(1) }),
+      batch("rooted 5", { ...clone, stageStartedAt: nov(1), rootedAt: nov(5) }),
+      batch("mother", { ...clone, stageStartedAt: nov(1), isMother: true, rootedAt: nov(2) }),
+      batch("not rooted", { ...clone, stageStartedAt: nov(3) }),
+      batch("rooted 3", { ...clone, stageStartedAt: nov(2), rootedAt: nov(3) }),
+    ];
+    expect(ids(batches, view({ sort: "rooted" }))).toEqual([
+      "rooted 3",
+      "rooted 5",
+      "not rooted",
+      "mother",
+      "veg",
+    ]);
+    expect(viewQuery(read("sort=rooted"))).toBe("?sort=rooted");
+  });
+
   it("reads numbers in labels and phenos", () => {
     const batches = [
       batch("Clone 10", { phenoNumber: 2 }),
