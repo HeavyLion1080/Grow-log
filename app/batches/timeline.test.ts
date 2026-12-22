@@ -269,3 +269,78 @@ describe("counting the grower's own fixes (T54)", () => {
     expect(fixCount(list)).toBe(1);
   });
 });
+
+describe("a note whose text was fixed says so (T164)", () => {
+  const GUESS = "Estimated as 3 days before 2026-11-20.";
+  const editedOf = (logged: ReturnType<typeof event>[], id: string) =>
+    timelineOf({ id: "b", label: "B", logged }, () => undefined, () => undefined).items.find(
+      (i) => i.id === id,
+    );
+  const start = event("seed", "sown", 1);
+
+  test("a text fix marks the new note, not the old one", () => {
+    const logged = [
+      start,
+      event("n1", "note", 5, { notes: "Gnats" }),
+      event("v1", "voided", 6, { voidsEventId: "n1" }),
+      event("n2", "note", 5, { notes: "Fungus gnats", replacesEventId: "n1" }),
+    ];
+    expect(editedOf(logged, "n2")?.isEdited).toBe(true);
+    expect(editedOf(logged, "n1")?.isEdited).toBeUndefined();
+  });
+
+  test("a date fix alone doesn't, nor a guessed date made exact", () => {
+    expect(
+      editedOf(
+        [
+          start,
+          event("n1", "note", 5, { notes: "Gnats" }),
+          event("v1", "voided", 6, { voidsEventId: "n1" }),
+          event("n2", "note", 4, { notes: "Gnats", replacesEventId: "n1" }),
+        ],
+        "n2",
+      )?.isEdited,
+    ).toBeUndefined();
+    expect(
+      editedOf(
+        [
+          start,
+          event("n1", "note", 5, { notes: `Gnats\n${GUESS}`, isEstimated: true }),
+          event("v1", "voided", 6, { voidsEventId: "n1" }),
+          event("n2", "note", 5, { notes: "Gnats", replacesEventId: "n1" }),
+        ],
+        "n2",
+      )?.isEdited,
+    ).toBeUndefined();
+  });
+
+  test("a text fix, then a date fix, still says edited", () => {
+    const logged = [
+      start,
+      event("n1", "note", 5, { notes: "Gnats" }),
+      event("v1", "voided", 6, { voidsEventId: "n1" }),
+      event("n2", "note", 5, { notes: "Fungus gnats", replacesEventId: "n1" }),
+      event("v2", "voided", 7, { voidsEventId: "n2" }),
+      event("n3", "note", 3, { notes: "Fungus gnats", replacesEventId: "n2" }),
+    ];
+    expect(editedOf(logged, "n3")?.isEdited).toBe(true);
+  });
+
+  test("a note fixed on the original after a split shows edited on the new batch", () => {
+    const original: TimelineBatch = {
+      id: "o",
+      label: "O",
+      logged: [
+        start,
+        event("n1", "note", 5, { notes: "Gnats" }),
+        event("split", "split", 8),
+        event("v1", "voided", 9, { voidsEventId: "n1" }),
+        event("n2", "note", 5, { notes: "Fungus gnats", replacesEventId: "n1" }),
+      ],
+      splitInto: [{ id: "c", label: "C", startingPlantCount: 2 }],
+    };
+    const child: TimelineBatch = { id: "c", label: "C", logged: [], splitFrom: original };
+    const items = timelineOf(child, (id) => (id === "o" ? original : undefined), () => undefined).items;
+    expect(items.find((i) => i.id === "n2")?.isEdited).toBe(true);
+  });
+});

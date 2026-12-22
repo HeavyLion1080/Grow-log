@@ -67,6 +67,8 @@ export type TimelineItem = {
   };
   /** The batches a split made, if it was this batch that was split. */
   splitInto?: SplitPartLink[];
+  /** A note that counts, whose text was fixed at some point (T164). */
+  isEdited?: true;
 };
 
 /**
@@ -85,6 +87,23 @@ function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixK
   const isReweighed =
     event.weightGrams !== replacement.weightGrams || event.weighedAs !== replacement.weighedAs;
   return isReweighed ? "weight" : "date";
+}
+
+/**
+ * True if the note's text was fixed at some point (T164): one of the fixes it went through, back
+ * along its links, was a text fix. A note only given another date, or whose guessed date was
+ * confirmed, wasn't. `byId` is every event logged on its batch.
+ */
+function wasTextFixed(note: LoggedEvent, byId: Map<string, LoggedEvent>): boolean {
+  // Each event replaces at most one, on the same batch, so this ends. The count guards a bad row.
+  let newer = note;
+  for (let steps = 0; newer.replacesEventId && steps < byId.size; steps++) {
+    const older = byId.get(newer.replacesEventId);
+    if (!older) return false;
+    if (fixKind(older, newer) === "text") return true;
+    newer = older;
+  }
+  return false;
 }
 
 /**
@@ -112,6 +131,7 @@ export function timelineOf(
     const isOwn = source === batch;
     const voids = new Map(logged.map((e) => [e.voidsEventId, e]));
     const replacements = new Map(logged.map((e) => [e.replacesEventId, e]));
+    const byId = new Map(logged.map((e) => [e.id, e]));
     for (const event of logged) {
       const voidedBy = voids.get(event.id);
       // A void shows on the event it voids.
@@ -152,6 +172,7 @@ export function timelineOf(
           },
         },
         splitInto: event.type === "split" && isOwn && !voidedBy ? splitInto : undefined,
+        isEdited: event.type === "note" && !voidedBy && wasTextFixed(event, byId) ? true : undefined,
       });
     }
   }

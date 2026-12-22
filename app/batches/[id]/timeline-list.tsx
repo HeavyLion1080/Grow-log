@@ -46,6 +46,8 @@ export function TimelineList({ items }: { items: TimelineItem[] }) {
                 </span>
                 {today && ` · ${formatDay(item.occurredAt)}`}
                 {item.isEstimated && <EstimatedTag />}
+                {/* Its text was fixed (T164). The old text is under Show fixes. */}
+                {item.isEdited && <span className={`${tagClass} ml-1`}>edited</span>}
                 {item.notes && (
                   <p className="whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">
                     {item.notes}
