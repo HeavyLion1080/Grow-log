@@ -1,7 +1,7 @@
 import type { EventType } from "@/db/event-types";
 import type { WeighedAs } from "@/db/weighed-as";
 import { isAppReason } from "./app-reasons";
-import { splitNotes } from "./existing-steps";
+import { notesAdded, splitNotes } from "./existing-steps";
 
 type LoggedEvent = {
   id: string;
@@ -69,6 +69,8 @@ export type TimelineItem = {
      */
     at: Date;
     replacement?: Replacement;
+    /** A notes fix that only added text under them (T172, "Add to notes"). */
+    isAddedTo?: true;
   };
   /** The batches a split made, if it was this batch that was split. */
   splitInto?: SplitPartLink[];
@@ -171,6 +173,10 @@ export function timelineOf(
           reason: voidedBy.notes,
           isAppChange: isAppReason(voidedBy.notes),
           at: voidedBy.occurredAt,
+          isAddedTo:
+            replacement && fixKind(event, replacement) === "text" && notesAdded(event, replacement)
+              ? true
+              : undefined,
           replacement: replacement && {
             type: replacement.type,
             occurredAt: replacement.occurredAt,

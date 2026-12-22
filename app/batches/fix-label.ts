@@ -21,6 +21,9 @@ export function fixLabel({ type, occurredAt, isEstimated, voided }: TimelineItem
   if (fix === "type") return { text: `Changed to ${EVENT_NAMES[to.type]}` };
   if (fix === "zone") return { text: to.zoneName ? `Zone changed to ${to.zoneName}` : "Zone changed" };
   // The new text is on the event that replaced it, right on the timeline.
+  if (fix === "text" && voided.isAddedTo) {
+    return { text: type === "note" ? "Text added to" : "Notes added to" };
+  }
   if (fix === "text") return { text: type === "note" ? "Text changed" : "Notes changed" };
   if (fix === "weight") {
     if (to.weightGrams === null) return { text: "Weight removed" };

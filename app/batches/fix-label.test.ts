@@ -11,7 +11,14 @@ const label = (fix: FixKind, to: Partial<Replacement> | null, from: Partial<Time
     lossCount: null,
     notes: null,
     ...from,
-    voided: { fix, reason: null, isAppChange: false, at: day(2), replacement: to ? { ...base, ...to } : undefined },
+    voided: {
+      fix,
+      reason: null,
+      isAppChange: false,
+      at: day(2),
+      replacement: to ? { ...base, ...to } : undefined,
+      ...from.voided,
+    },
   });
 };
 
@@ -51,5 +58,13 @@ describe("a note's text (T58)", () => {
 
   it("says the notes changed on any other event (T163)", () => {
     expect(label("text", { type: "flipped" })?.text).toBe("Notes changed");
+  });
+});
+
+describe("notes added to (T172)", () => {
+  it("says the notes or text were added to", () => {
+    const added = { voided: { isAddedTo: true } } as unknown as Partial<TimelineItem>;
+    expect(label("text", {}, added)?.text).toBe("Notes added to");
+    expect(label("text", { type: "note" }, { type: "note", ...added })?.text).toBe("Text added to");
   });
 });

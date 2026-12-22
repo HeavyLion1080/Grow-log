@@ -18,6 +18,8 @@ import {
   type StepDate,
   type StepDates,
   withGuess,
+  notesAdded,
+  withAddedText,
   withOwnText,
 } from "./existing-steps";
 import { stageLengths } from "./stage-lengths";
@@ -458,5 +460,31 @@ describe("the move saved with a harvest (T154)", () => {
     const flip = events.find((x) => x.type === "flipped")!;
     expect(moveAlong(events, flip, timeZone, false)?.isHarvestMove).toBe(false);
     expect(moveAlong(events, flip, timeZone, false)?.move.type).toBe("moved");
+  });
+});
+
+describe("withAddedText and notesAdded (T172)", () => {
+  const guess = "Estimated as 3 days before 2026-11-20.";
+
+  test("adds under the grower's text, and keeps the guess line last", () => {
+    const flip = { isEstimated: true, notes: `Defoliated\n${guess}` };
+    expect(withAddedText(flip, "Took it well")).toBe(`Defoliated\nTook it well\n${guess}`);
+    expect(withAddedText({ isEstimated: false, notes: "Gnats" }, "Gone")).toBe("Gnats\nGone");
+  });
+
+  test("with no text of its own, the added text is all of it", () => {
+    expect(withAddedText({ isEstimated: false, notes: null }, "Gone")).toBe("Gone");
+    expect(withAddedText({ isEstimated: true, notes: guess }, "Gone")).toBe(`Gone\n${guess}`);
+  });
+
+  test("tells an addition from a change", () => {
+    const before = { isEstimated: true, notes: `Gnats\n${guess}` };
+    const added = { isEstimated: true, notes: `Gnats\nGone\n${guess}` };
+    expect(notesAdded(before, added)).toBe(true);
+    expect(notesAdded(before, { isEstimated: true, notes: `Fungus gnats\n${guess}` })).toBe(false);
+    expect(notesAdded(before, { isEstimated: true, notes: `Gnats2\n${guess}` })).toBe(false);
+    expect(notesAdded({ isEstimated: false, notes: null }, { isEstimated: false, notes: "Gone" })).toBe(
+      false,
+    );
   });
 });

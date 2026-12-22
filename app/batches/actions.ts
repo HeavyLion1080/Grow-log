@@ -43,6 +43,7 @@ import {
   splitNotes,
   startMovedBack,
   withGuess,
+  withAddedText,
   withOwnText,
   type ExistingEvent,
   type KnownDate,
@@ -2002,11 +2003,15 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
   // TODO: check the logged-in user once logins exist.
   const batchId = String(formData.get("batchId") ?? "");
   const eventId = String(formData.get("eventId") ?? "");
-  const text = String(formData.get("text") ?? "").trim();
+  // One kind of line break, so an addition is found as one on the timeline (T172).
+  const text = String(formData.get("text") ?? "").replaceAll("\r\n", "\n").trim();
   const notes = String(formData.get("notes") ?? "").trim();
+  // "add" puts the text under the event's notes instead of in their place (T172).
+  const isAdd = formData.get("mode") === "add";
 
   if (!batchId) return { error: "Pick a batch." };
   if (!eventId) return { error: "Pick an event." };
+  if (isAdd && !text) return { error: "Type what to add." };
   if (notes.length > MAX_NOTES_LENGTH) {
     return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }
@@ -2019,6 +2024,12 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
       if (batch.error !== undefined) return { error: batch.error };
 
       const event = batch.own.find((e) => e.id === eventId);
+      if (!event && isAdd) {
+        // Fixed on another device since the form opened, so it was logged again under a new ID.
+        return {
+          error: "These notes changed on another device. Close this and open it again to add to them.",
+        };
+      }
       if (!event) return { error: "That event isn't on this batch, or is already voided." };
       const isNote = event.type === "note";
       // A note is only its text, so it can't be emptied. Other events' notes are optional (T163).
@@ -2026,6 +2037,22 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
       const blocker =
         archivedFixBlocker(event.type, archivedStage(batch), "text") ?? textFixBlocker(event.type);
       if (blocker) return { error: blocker };
+      if (isAdd) {
+        const newNotes = withAddedText(event, text);
+        if (newNotes && newNotes.length > MAX_NOTES_LENGTH) {
+          const room = MAX_NOTES_LENGTH - (newNotes.length - text.length);
+          return {
+            error:
+              room > 0
+                ? `You can add up to ${room} more characters.`
+                : "There's no room left in these notes. Change them with \"Wrong notes\" instead.",
+          };
+        }
+        await replaceEvents(tx, batchId, [
+          { ...event, notes: newNotes, reason: notes || null, keepsCreatedAt: true },
+        ]);
+        return { ok: true };
+      }
       if ((splitNotes(event).own ?? "").trim() === text) {
         if (isNote) return { error: "The note already says that." };
         return { error: text ? "Those notes are already there." : "This has no notes to take off." };

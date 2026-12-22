@@ -43,12 +43,17 @@ import { deviceTimeZone } from "./use-today";
 import { WeightInput } from "./weight-input";
 import { formatGrams, isWeightType } from "./weights";
 
+/** "Dec 24", the device's day, to start a follow-up with (T172). */
+const shortDay = (at: Date) => at.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
 /** What was wrong with the event. */
 const FIXES = [
   ["date", "Wrong date"],
   ["zone", "Wrong zone"],
   ["weight", "Wrong weight"],
   ["text", "Wrong text"],
+  // Not a mistake, but saved like one: a follow-up under the notes (T172).
+  ["add", "Add to notes"],
   ["void", "Didn't happen"],
 ] as const;
 
@@ -251,6 +256,7 @@ function VoidForm({
         zone: fixMoveZone,
         weight: fixWeight,
         text: fixNoteText,
+        add: fixNoteText,
         void: voidEvent,
       }[fix];
       const result: FixState = await action(formData);
@@ -401,6 +407,10 @@ function VoidForm({
       const along = isSplit ? " The batches split from this one show the new notes too." : "";
       return `The old notes stay saved under "Show fixes" on the batch's page. The event is logged again with the right notes, and keeps its date, place, zone and weight. Leave them empty to take them off.${along}`;
     }
+    if (fix === "add") {
+      const along = isSplit ? " The batches split from this one show it too." : "";
+      return `Goes under ${isNote ? "the note's text" : "the notes"}, which stay as they are, and keeps the date, zone and weight. The timeline says it was added to, and the version before stays under "Show fixes".${along}`;
+    }
     if (fix === "weight") {
       return "The old event stays saved but no longer counts. The same event is logged with the right weight, and keeps its date and notes. Leave the weight empty to take it off.";
     }
@@ -449,6 +459,7 @@ function VoidForm({
     if (fix === "zone") return isMulti ? `Change zone for ${alsoTicked.length + 1} batches` : "Change zone";
     if (fix === "weight") return "Change weight";
     if (fix === "text") return isNote || !picked ? "Change text" : "Change notes";
+    if (fix === "add") return isNote ? "Add to note" : "Add to notes";
     if (isMulti) return `Change date for ${alsoTicked.length + 1} batches`;
     return isPopFix ? `Change date for ${wholePop.count} batches` : "Change date";
   }
@@ -542,7 +553,9 @@ function VoidForm({
               ? "Remove note"
               : value === "text" && picked && !isNote
                 ? "Wrong notes"
-                : label}
+                : value === "add" && isNote
+                  ? "Add to note"
+                  : label}
           </label>
         ))}
       </fieldset>
@@ -606,6 +619,34 @@ function VoidForm({
             className={inputClass}
           />
         </label>
+      )}
+
+      {fix === "add" && picked && (
+        <>
+          <input type="hidden" name="mode" value="add" />
+          {splitNotes(picked).own && (
+            <div className="flex flex-col gap-1 text-sm">
+              <span className="font-medium">{isNote ? "The note now" : "The notes now"}</span>
+              <p className="whitespace-pre-line text-zinc-600 dark:text-zinc-400">
+                {splitNotes(picked).own}
+              </p>
+            </div>
+          )}
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium">Add</span>
+            <textarea
+              // Starts with today's date, since the event's date is what the timeline shows: a
+              // follow-up from days later shouldn't read as written that day. It can be changed.
+              key={picked.id}
+              name="text"
+              rows={3}
+              required
+              maxLength={MAX_NOTES_LENGTH}
+              defaultValue={`${shortDay(new Date())}: `}
+              className={inputClass}
+            />
+          </label>
+        </>
       )}
 
       {wholePop && (

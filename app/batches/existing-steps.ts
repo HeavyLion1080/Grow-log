@@ -141,6 +141,25 @@ export function withOwnText(event: Noted, text: string): string | null {
   return guess ? `${text}\n${guess}` : text;
 }
 
+/**
+ * An event's notes with a follow-up added under the grower's own text (T172), e.g. how the plants
+ * took a feed a few days later. The line on how its date was guessed stays last.
+ */
+export function withAddedText(event: Noted, added: string): string | null {
+  const { own } = splitNotes(event);
+  return withOwnText(event, own ? `${own}\n${added}` : added);
+}
+
+/**
+ * True if `after`'s own text is `before`'s with more added under it (T172), so a fix only added to
+ * the notes. Not when there was no text before: that's the first text, not an addition.
+ */
+export function notesAdded(before: Noted, after: Noted): boolean {
+  const old = splitNotes(before).own;
+  const now = splitNotes(after).own;
+  return !!old && !!now && now.length > old.length + 1 && now.startsWith(`${old}\n`);
+}
+
 /** True if the grower didn't know when the batch started, so its date only stands in for one. */
 export function isStartUnknown(start: Noted): boolean {
   return splitNotes(start).guess === UNKNOWN_START;

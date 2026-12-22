@@ -460,3 +460,51 @@ describe("when a fix was made (T53)", () => {
     expect(byId("f3")).toBeUndefined();
   });
 });
+
+describe("notes added to (T172)", () => {
+  const voidedOf = (from: ReturnType<typeof event>, to: ReturnType<typeof event>) => {
+    const logged = [
+      event("cloned", "cloned", 1),
+      from,
+      event("void", "voided", 20, { voidsEventId: from.id }),
+      { ...to, replacesEventId: from.id },
+    ];
+    const batch: TimelineBatch = { id: "b", label: "B", logged };
+    return timelineOf(batch, () => undefined, () => undefined).items.find((i) => i.id === from.id)
+      ?.voided;
+  };
+
+  test("text added under the notes is marked as an addition, still a text fix", () => {
+    const voided = voidedOf(
+      event("f", "flipped", 5, { notes: "Defoliated" }),
+      event("f2", "flipped", 5, { notes: "Defoliated\nDec 8: took it well" }),
+    );
+    expect(voided?.fix).toBe("text");
+    expect(voided?.isAddedTo).toBe(true);
+  });
+
+  test("changed notes, or a date fix, aren't an addition", () => {
+    expect(
+      voidedOf(
+        event("f", "flipped", 5, { notes: "Defoliated" }),
+        event("f2", "flipped", 5, { notes: "Defoliated lightly" }),
+      )?.isAddedTo,
+    ).toBeUndefined();
+    expect(
+      voidedOf(
+        event("f", "flipped", 5, { notes: "Defoliated" }),
+        event("f2", "flipped", 7, { notes: "Defoliated\nmore" }),
+      )?.isAddedTo,
+    ).toBeUndefined();
+  });
+
+  test("a Wrong notes fix that only adds a line is called an addition too", () => {
+    // Nothing tells the two apart, and it's what happened to the notes.
+    expect(
+      voidedOf(
+        event("n", "note", 5, { notes: "Gnats" }),
+        event("n2", "note", 5, { notes: "Gnats\nSprayed" }),
+      )?.isAddedTo,
+    ).toBe(true);
+  });
+});
