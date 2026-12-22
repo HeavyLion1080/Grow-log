@@ -129,6 +129,7 @@ function popPlace(batches: HomeBatch[], zoneNames: ZoneNames): string {
  * batch and plant totals above count each batch, as before.
  */
 function PopLine({ batches, zoneNames }: { batches: HomeBatch[]; zoneNames: ZoneNames }) {
+  // homeLines only folds 2 or more, so there's always a first.
   const [first] = batches;
   const isOneStrain = batches.every((b) => b.strainId === first.strainId);
   const range = phenoNumbers(batches);
@@ -152,7 +153,8 @@ function PopLine({ batches, zoneNames }: { batches: HomeBatch[]; zoneNames: Zone
         </span>
       </summary>
       <ul className="mt-2 ml-3 divide-y divide-zinc-200 border-l-2 border-zinc-200 pl-3 dark:divide-zinc-800 dark:border-zinc-800">
-        {batches.map((b) => (
+        {/* By pheno number, the way a hunt is walked: #1, #2, #3. */}
+        {batches.toSorted((a, b) => a.phenoNumber - b.phenoNumber).map((b) => (
           <li key={b.id} className="py-2">
             <BatchRow b={b} zoneNames={zoneNames} />
           </li>
