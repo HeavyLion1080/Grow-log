@@ -193,6 +193,21 @@ describe("sameDayMoves (T41b)", () => {
     expect(ids(result.together)).toEqual(["same", "moved-on"]);
   });
 
+  test("one move per batch: the one at the picked time, else the latest", () => {
+    const result = sameDayMoves(
+      [
+        move("early", "b1", { occurredAt: at(10, 14) }),
+        move("same", "b1"),
+        move("late", "b1", { occurredAt: at(10, 20) }),
+        move("first", "b2", { occurredAt: at(10, 14) }),
+        move("last", "b2", { occurredAt: at(10, 21) }),
+      ],
+      picked,
+      timeZone,
+    );
+    expect(ids(result.listed)).toEqual(["same", "last"]);
+  });
+
   test("archived batches and split originals are only counted", () => {
     const result = sameDayMoves(
       [picked, move("a", "b1", { isArchived: true }), move("s", "b2", { isSplit: true }), move("ok", "b3")],

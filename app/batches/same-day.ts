@@ -172,11 +172,20 @@ export function sameDayMoves(all: MoveOption[], picked: PickedMove, timeZone: st
       dayIn(timeZone, e.occurredAt) === day,
   );
   const kept = matches.filter((e) => !e.isArchived);
-  const listed = kept.filter((e) => !e.isSplit);
+  // One move per batch, since only one can change at once: the one at the picked time, else the latest.
+  const isPickedTime = (e: MoveOption) => e.occurredAt.getTime() === picked.occurredAt.getTime();
+  const perBatch = new Map<string, MoveOption>();
+  for (const e of kept.filter((e) => !e.isSplit)) {
+    const other = perBatch.get(e.batchId);
+    if (!other || (!isPickedTime(other) && (isPickedTime(e) || e.occurredAt >= other.occurredAt))) {
+      perBatch.set(e.batchId, e);
+    }
+  }
+  const listed = [...perBatch.values()];
   return {
     listed,
     together: listed.filter((e) => e.occurredAt.getTime() === picked.occurredAt.getTime()),
     archived: matches.length - kept.length,
-    split: kept.length - listed.length,
+    split: kept.filter((e) => e.isSplit).length,
   };
 }

@@ -93,6 +93,7 @@ type AlsoItem = Pick<
 > & {
   /** A move saved at another time than the picked one, so it starts unticked. */
   isApart?: boolean;
+  occurredAt?: Date;
   hasLaterMove?: boolean;
 };
 
@@ -622,7 +623,13 @@ function VoidForm({
                       {toUndo && e.weightGrams !== null && (
                         <span className="text-zinc-500"> · {formatGrams(e.weightGrams)}</span>
                       )}
-                      {e.isApart && <span className="text-zinc-500"> · moved at another time</span>}
+                      {e.isApart && e.occurredAt && (
+                        <span className="text-zinc-500">
+                          {" "}
+                          · moved at{" "}
+                          {e.occurredAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+                        </span>
+                      )}
                       {e.hasLaterMove && <span className="text-zinc-500"> · moved again since</span>}
                       {e.isEstimated && <EstimatedTag />}
                     </>
@@ -660,8 +667,8 @@ function VoidForm({
               )}
               {sameMoves && alsoListed.some((e) => e.isApart) && (
                 <p className="text-zinc-600 dark:text-zinc-400">
-                  Batches moved there at another time that day weren&apos;t part of the same save,
-                  so they start unticked.
+                  Batches moved there at another time that day may not have been part of the same
+                  save, so they start unticked. Tick them if they were.
                 </p>
               )}
               {sameMoves && sameMoves.split > 0 && (
