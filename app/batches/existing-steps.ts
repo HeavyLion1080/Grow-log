@@ -155,9 +155,18 @@ export function withAddedText(event: Noted, added: string): string | null {
  * the notes. Not when there was no text before: that's the first text, not an addition.
  */
 export function notesAdded(before: Noted, after: Noted): boolean {
-  const old = splitNotes(before).own;
-  const now = splitNotes(after).own;
+  // Notes saved before T172 may have Windows line breaks.
+  const old = splitNotes(before).own?.replaceAll("\r\n", "\n");
+  const now = splitNotes(after).own?.replaceAll("\r\n", "\n");
   return !!old && !!now && now.length > old.length + 1 && now.startsWith(`${old}\n`);
+}
+
+/**
+ * True if a follow-up is only the date the "Add" box starts with, e.g. "Dec 24:", so nothing was
+ * typed (T172).
+ */
+export function isOnlyDayPrefix(text: string): boolean {
+  return /^[A-Z][a-z]{2} \d{1,2}:?$/.test(text.trim());
 }
 
 /** True if the grower didn't know when the batch started, so its date only stands in for one. */

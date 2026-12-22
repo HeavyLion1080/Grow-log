@@ -40,6 +40,7 @@ import {
   moveWithStart,
   readStepDate,
   readStepDates,
+  isOnlyDayPrefix,
   splitNotes,
   startMovedBack,
   withGuess,
@@ -2011,7 +2012,8 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
 
   if (!batchId) return { error: "Pick a batch." };
   if (!eventId) return { error: "Pick an event." };
-  if (isAdd && !text) return { error: "Type what to add." };
+  // The box starts with today's date, so that alone is nothing typed.
+  if (isAdd && (!text || isOnlyDayPrefix(text))) return { error: "Type what to add." };
   if (notes.length > MAX_NOTES_LENGTH) {
     return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }

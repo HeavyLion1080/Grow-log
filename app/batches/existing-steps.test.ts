@@ -18,6 +18,7 @@ import {
   type StepDate,
   type StepDates,
   withGuess,
+  isOnlyDayPrefix,
   notesAdded,
   withAddedText,
   withOwnText,
@@ -487,4 +488,17 @@ describe("withAddedText and notesAdded (T172)", () => {
       false,
     );
   });
+});
+
+test("a follow-up that's only the date it starts with is nothing typed (T172)", () => {
+  expect(isOnlyDayPrefix("Dec 24:")).toBe(true);
+  expect(isOnlyDayPrefix(" Dec 4: ")).toBe(true);
+  expect(isOnlyDayPrefix("Dec 24: took it well")).toBe(false);
+  expect(isOnlyDayPrefix("Gnats")).toBe(false);
+});
+
+test("an addition to notes with Windows line breaks is still an addition (T172)", () => {
+  expect(
+    notesAdded({ isEstimated: false, notes: "a\r\nb" }, { isEstimated: false, notes: "a\nb\nc" }),
+  ).toBe(true);
 });
