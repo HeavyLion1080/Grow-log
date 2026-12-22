@@ -32,13 +32,10 @@ export async function getRoomOptions(): Promise<RoomOption[]> {
 
 /** Every strain and pheno, and `options` for the forms to pick from: strains with a pheno. */
 export async function loadStrains() {
-  const [allStrains, allPhenos, used] = await Promise.all([
+  const [allStrains, allPhenos] = await Promise.all([
     db.select().from(strains).orderBy(asc(strains.name), asc(strains.breeder)),
     db.select().from(phenos).orderBy(asc(phenos.number)),
-    // Every batch counts, also archived ones and those from an undone split, like in popSeeds.
-    db.selectDistinct({ phenoId: batches.phenoId }).from(batches),
   ]);
-  const usedPhenoIds = new Set(used.map((b) => b.phenoId));
   // Only pass what the forms show.
   const options: StrainOption[] = allStrains
     .map(({ id, name, breeder, isAutoflower }) => ({
@@ -51,7 +48,7 @@ export async function loadStrains() {
         .map((p) => ({ id: p.id, number: p.number, isKeeper: p.isKeeper })),
     }))
     .filter((s) => s.phenos.length > 0);
-  return { allStrains, allPhenos, usedPhenoIds, options };
+  return { allStrains, allPhenos, options };
 }
 
 /**

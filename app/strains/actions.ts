@@ -18,13 +18,14 @@ import {
 import { byName } from "../batches/short-list";
 import { readKeeperChanges } from "./keepers";
 import { insertStrain } from "./new-strain";
-import { phenoRange } from "./pheno-range";
+import { farWarning, numberList, phenoNumbers, takenError } from "./pheno-range";
 import { checkPhenoRows, checkStrainFields } from "./strain-checks";
 import { strainValues } from "./strain-values";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type CreateStrainState = { error?: string; ok?: boolean };
+/** `warning`: not saved, a pheno number is far past the next one. Send it back as acceptedWarning to save. */
+export type CreateStrainState = { error?: string; ok?: boolean; warning?: string };
 
 /** Reads and checks the fields that adding and editing a strain have in common. */
 function readStrainFields(formData: FormData) {
@@ -57,6 +58,11 @@ export async function createStrain(
 
   const checked = checkPhenoRows(rows);
   if (checked.error !== undefined) return { error: checked.error };
+  const warning = farWarning(
+    checked.phenoRows.map((p) => p.number),
+    0,
+  );
+  if (warning && warning !== String(formData.get("acceptedWarning") ?? "")) return { warning };
 
   try {
     await db.transaction(async (tx) => {
@@ -66,7 +72,9 @@ export async function createStrain(
     if (isUniqueViolation(err, "strains_name_breeder_unique")) {
       return { error: `"${name}" from ${breeder} already exists.` };
     }
-    throw err;
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("createStrain failed", err);
+    return { error: "Couldn't save the strain. Nothing was added. Please try again." };
   }
 
   refresh();
@@ -192,9 +200,13 @@ export async function updateStrain(formData: FormData): Promise<UpdateStrainStat
   return result;
 }
 
-export type AddPhenosState = { error?: string; added?: string };
+/** `warning`: not saved, a number is far past the next one. Send it back as acceptedWarning to save. */
+export type AddPhenosState = { error?: string; added?: string; warning?: string };
 
-/** Adds a run of phenos (e.g. a second seed pack) to an existing strain. */
+/**
+ * Adds phenos to an existing strain, as a range (a second seed pack) or a list (cuts that come
+ * with their own numbers, T92). A number the strain already has is refused: it's another plant.
+ */
 export async function addPhenos(
   _prev: AddPhenosState,
   formData: FormData,
@@ -204,34 +216,46 @@ export async function addPhenos(
   // TODO: check the logged-in user once logins exist.
   const strainId = String(formData.get("strainId") ?? "");
   if (!UUID.test(strainId)) return { error: "Unknown strain." };
-  const numbers = phenoRange(Number(formData.get("start")), Number(formData.get("count")));
+  const numbers = phenoNumbers(String(formData.get("numbers") ?? ""));
   if (typeof numbers === "string") return { error: numbers };
+  const acceptedWarning = String(formData.get("acceptedWarning") ?? "");
 
-  const taken = await db
-    .select({ number: phenos.number })
-    .from(phenos)
-    .where(and(eq(phenos.strainId, strainId), inArray(phenos.number, numbers)))
-    .orderBy(phenos.number);
-  if (taken.length > 0) {
-    const list = taken.map((p) => `#${p.number}`).join(", ");
-    return { error: `${list} already ${taken.length === 1 ? "exists" : "exist"}. Nothing was added.` };
-  }
-
+  let result: AddPhenosState;
   try {
-    await db
-      .insert(phenos)
-      .values(numbers.map((number) => ({ id: crypto.randomUUID(), strainId, number })));
+    result = await db.transaction(async (tx): Promise<AddPhenosState> => {
+      // Like Pop seeds, so the two can't pick the same number at once.
+      const [strain] = await tx
+        .select({ name: strains.name })
+        .from(strains)
+        .where(eq(strains.id, strainId))
+        .for("update");
+      if (!strain) return { error: "That strain doesn't exist." };
+      const have = new Set(
+        (
+          await tx.select({ number: phenos.number }).from(phenos).where(eq(phenos.strainId, strainId))
+        ).map((p) => p.number),
+      );
+      const taken = numbers.filter((n) => have.has(n));
+      if (taken.length > 0) return { error: takenError(strain.name, taken) };
+      const warning = farWarning(numbers, Math.max(0, ...have));
+      if (warning && warning !== acceptedWarning) return { warning };
+
+      await tx
+        .insert(phenos)
+        .values(numbers.map((number) => ({ id: crypto.randomUUID(), strainId, number })));
+      return { added: `Added ${numberList(numbers)}.` };
+    });
   } catch (err) {
     if (isUniqueViolation(err, "phenos_strain_id_number_unique")) {
       return { error: "Some of those pheno numbers already exist. Nothing was added." };
     }
-    throw err;
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("addPhenos failed", err);
+    return { error: "Couldn't save the phenos. Nothing was added. Please try again." };
   }
 
-  refresh();
-  const first = numbers[0];
-  const last = numbers[numbers.length - 1];
-  return { added: first === last ? `Added #${first}.` : `Added #${first}–#${last}.` };
+  if (result.added) refresh();
+  return result;
 }
 
 export type UpdateKeepersState = { error?: string; ok?: boolean };

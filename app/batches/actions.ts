@@ -2,7 +2,7 @@
 
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
-import { asc, eq, inArray, or, sql } from "drizzle-orm";
+import { asc, eq, inArray, max, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { isOrigin, type Origin } from "@/db/origins";
@@ -70,7 +70,7 @@ export type PopSeedsState = {
   error?: string;
   added?: string;
   strainChanged?: boolean;
-  /** Not saved: the strain's empty phenos changed since the form opened, so it would use others. */
+  /** Not saved: the strain got new phenos since the form opened, so the numbers would change. */
   phenosChanged?: boolean;
 };
 export type MoveBatchState = {
@@ -435,7 +435,6 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
   const count = Number(formData.get("count"));
   const label = String(formData.get("label") ?? "").trim();
   const zoneId = String(formData.get("zoneId") ?? "");
-  const useEmpty = formData.get("useEmpty") === "on";
   // The numbers the form said it would use, so a pop never lands on others without asking.
   const shown = String(formData.get("numbers") ?? "");
 
@@ -456,51 +455,28 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
       const firstSteps = readFirstEvents(formData, "seed", strain.isAutoflower);
       if (firstSteps.error !== undefined) return firstSteps;
 
-      // Locked in ID order, so a pheno can't become a keeper before its seed is saved (T92).
-      const strainPhenos = await tx
-        .select({ id: phenos.id, number: phenos.number, isKeeper: phenos.isKeeper })
+      // After the highest number, also one with no batch: a number never goes to another plant (T92).
+      const [{ highest }] = await tx
+        .select({ highest: max(phenos.number) })
         .from(phenos)
-        .where(eq(phenos.strainId, strainId))
-        .orderBy(asc(phenos.id))
-        .for("no key update");
-      // A batch from an undone split, or one moved to another pheno, still counts as one.
-      const used = new Set(
-        strainPhenos.length === 0
-          ? []
-          : (
-              await tx
-                .selectDistinct({ phenoId: batches.phenoId })
-                .from(batches)
-                .where(inArray(batches.phenoId, strainPhenos.map((p) => p.id)))
-            ).map((b) => b.phenoId),
-      );
-      const numbers = popNumbers(
-        strainPhenos.map((p) => ({ number: p.number, isEmpty: !p.isKeeper && !used.has(p.id) })),
-        count,
-        useEmpty,
-      );
+        .where(eq(phenos.strainId, strainId));
+      const numbers = popNumbers(highest ?? 0, count);
       if (typeof numbers === "string") return { error: numbers };
-      const all = [...numbers.reused, ...numbers.made];
-      if (all.join(",") !== shown) {
+      if (numbers.join(",") !== shown) {
         return {
-          error: `This strain's phenos changed since the form opened. Nothing was saved. ${popPreview(numbers)} Check and save again.`,
+          error: `This strain got new phenos since the form opened. Nothing was saved. ${popPreview(numbers)} Check and save again.`,
           phenosChanged: true,
         };
       }
 
-      const idOf = new Map(strainPhenos.map((p) => [p.number, p.id]));
-      const seeds = all.map((number) => ({
+      const seeds = numbers.map((number) => ({
         number,
-        phenoId: idOf.get(number) ?? crypto.randomUUID(),
-        isNew: !idOf.has(number),
+        phenoId: crypto.randomUUID(),
         batchId: crypto.randomUUID(),
       }));
-      const newPhenos = seeds.filter((s) => s.isNew);
-      if (newPhenos.length > 0) {
-        await tx
-          .insert(phenos)
-          .values(newPhenos.map((s) => ({ id: s.phenoId, strainId, number: s.number })));
-      }
+      await tx
+        .insert(phenos)
+        .values(seeds.map((s) => ({ id: s.phenoId, strainId, number: s.number })));
       // Links the batches, so their sown date can be fixed in one go.
       const seedPopId = crypto.randomUUID();
       await insertBatches(

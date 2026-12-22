@@ -5,7 +5,7 @@ import { MAX_PHENOS_PER_ADD } from "../strains/pheno-range";
 import { popSeeds, type PopSeedsState } from "./actions";
 import type { RoomOption } from "./batch-form";
 import { ExistingFields } from "./existing-fields";
-import { emptyNumbers, numberList, popNumbers, popPreview, type PopPheno } from "./pop-numbers";
+import { popNumbers, popPreview } from "./pop-numbers";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { ZoneOptions } from "./zone-options";
@@ -15,8 +15,8 @@ export type PopStrainOption = {
   name: string;
   breeder: string;
   isAutoflower: boolean;
-  /** Its phenos, to use the empty ones first (T92). */
-  phenos: PopPheno[];
+  /** Its highest pheno number, or 0. A pop goes on after it (T92). */
+  highest: number;
 };
 
 const SEED_STAGES = ["Seedling", "Veg", "Flower"] as const;
@@ -70,7 +70,6 @@ function PopSeedsForm({
   const [strainId, setStrainId] = useState("");
   const [count, setCount] = useState("");
   const [isExisting, setIsExisting] = useState(false);
-  const [useEmpty, setUseEmpty] = useState(true);
   const [pickedDate, setPickedDate] = useState<string>();
   const today = useToday();
 
@@ -84,10 +83,7 @@ function PopSeedsForm({
   );
 
   const strain = strains.find((s) => s.id === strainId);
-  const empty = strain ? emptyNumbers(strain.phenos) : [];
-  const numbers =
-    strain && count ? popNumbers(strain.phenos, Number(count), useEmpty && empty.length > 0) : undefined;
-  const isUsingEmpty = useEmpty && empty.length > 0;
+  const numbers = strain && count ? popNumbers(strain.highest, Number(count)) : undefined;
 
   return (
     <form
@@ -96,10 +92,7 @@ function PopSeedsForm({
         e.preventDefault();
         const formData = new FormData(e.currentTarget);
         formData.set("timeZone", deviceTimeZone());
-        if (isUsingEmpty) formData.set("useEmpty", "on");
-        if (numbers && typeof numbers !== "string") {
-          formData.set("numbers", [...numbers.reused, ...numbers.made].join(","));
-        }
+        if (Array.isArray(numbers)) formData.set("numbers", numbers.join(","));
         startTransition(() => save(formData));
       }}
       className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
@@ -152,24 +145,6 @@ function PopSeedsForm({
           <ZoneOptions rooms={rooms} />
         </select>
       </label>
-
-      {empty.length > 0 && (
-        <label className="flex items-start gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={useEmpty}
-            onChange={(e) => setUseEmpty(e.target.checked)}
-            className="mt-1"
-          />
-          <span>
-            Use the phenos with no batch yet first ({numberList(empty)})
-            <span className="block text-zinc-600 dark:text-zinc-400">
-              Untick this if those numbers stand for plants you grew before, so the new seeds get new
-              numbers.
-            </span>
-          </span>
-        </label>
-      )}
 
       <label className="flex items-center gap-2 text-sm">
         <input

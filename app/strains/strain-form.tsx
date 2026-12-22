@@ -1,25 +1,32 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { startTransition, useActionState, useRef, useState } from "react";
 import { createStrain, type CreateStrainState } from "./actions";
-import { phenoRange } from "./pheno-range";
+import { phenoNumbers } from "./pheno-range";
 import { StrainFields } from "./strain-fields";
 
 const initialState: CreateStrainState = {};
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
-// The number inputs are uncontrolled; a row only carries its starting value.
+// The number inputs are uncontrolled; a row only carries its starting value. A new strain starts
+// with no phenos (T92): Pop seeds makes them when the seeds are sown.
 type Row = { key: number; number?: number };
-const emptyRows: Row[] = [{ key: 0 }];
+const emptyRows: Row[] = [];
 
 export function StrainForm() {
-  const [state, action, pending] = useActionState(createStrain, initialState);
-  const [rows, setRows] = useState<Row[]>(emptyRows);
-  const [seeds, setSeeds] = useState("");
-  const [start, setStart] = useState("1");
-  const [rangeError, setRangeError] = useState<string>();
   const formRef = useRef<HTMLFormElement>(null);
+  const [state, save, pending] = useActionState(
+    async (prev: CreateStrainState, formData: FormData) => {
+      const result = await createStrain(prev, formData);
+      if (result.ok) formRef.current?.reset();
+      return result;
+    },
+    initialState,
+  );
+  const [rows, setRows] = useState<Row[]>(emptyRows);
+  const [typed, setTyped] = useState("");
+  const [rangeError, setRangeError] = useState<string>();
 
   // After a strain is saved, go back to a single empty row.
   const [lastState, setLastState] = useState(state);
@@ -27,15 +34,14 @@ export function StrainForm() {
     setLastState(state);
     if (state.ok) {
       setRows(emptyRows);
-      setSeeds("");
-      setStart("1");
+      setTyped("");
     }
   }
 
   const nextKey = () => Math.max(-1, ...rows.map((r) => r.key)) + 1;
 
   function addRange() {
-    const numbers = phenoRange(Number(start), Number(seeds));
+    const numbers = phenoNumbers(typed);
     if (typeof numbers === "string") {
       setRangeError(numbers);
       return;
@@ -47,13 +53,18 @@ export function StrainForm() {
     const keep = onlyEmptyRow ? [] : rows;
     const base = nextKey();
     setRows([...keep, ...numbers.map((number, i) => ({ key: base + i, number }))]);
-    setStart(String(numbers[numbers.length - 1] + 1));
+    setTyped("");
   }
 
   return (
     <form
       ref={formRef}
-      action={action}
+      // Not action={save}: React clears the form after an action, even a failed one.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const formData = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
+        startTransition(() => save(formData));
+      }}
       className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
     >
       <StrainFields />
@@ -61,38 +72,25 @@ export function StrainForm() {
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium">Phenos</legend>
 
-        {/* Quick add. These inputs have no name, so they aren't submitted. */}
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          Leave this empty for a new seed pack: Pop seeds makes the phenos when you sow. For a cut,
+          add its number, e.g. 33.
+        </p>
+
+        {/* Quick add. This input has no name, so it isn't submitted. */}
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span>Phenos</span>
           <input
-            type="number"
-            min={1}
-            value={seeds}
-            onChange={(e) => setSeeds(e.target.value)}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
                 addRange();
               }
             }}
-            placeholder="10"
-            aria-label="Number of phenos"
-            className={`${inputClass} w-20`}
-          />
-          <span>starting at #</span>
-          <input
-            type="number"
-            min={1}
-            value={start}
-            onChange={(e) => setStart(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                addRange();
-              }
-            }}
-            aria-label="Starting pheno number"
-            className={`${inputClass} w-20`}
+            placeholder="1 to 10, or 1, 7, 17"
+            aria-label="Pheno numbers"
+            className={`${inputClass} w-48`}
           />
           <button type="button" onClick={addRange} className="rounded border px-3 py-2">
             Add
@@ -134,7 +132,12 @@ export function StrainForm() {
         </button>
       </fieldset>
 
-      {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.warning && !pending && (
+        <div role="alert" className="flex flex-col gap-2 text-sm text-amber-700 dark:text-amber-500">
+          <p>{state.warning}</p>
+        </div>
+      )}
       {state.ok && !pending && <p className="text-sm text-green-700">Strain added.</p>}
 
       <button
@@ -144,6 +147,18 @@ export function StrainForm() {
       >
         {pending ? "Adding…" : "Add strain"}
       </button>
+      {/* After Add strain, so Enter in a field asks again instead of saying yes. Sent with the
+          warning, so the server only saves what was asked about. */}
+      {state.warning && !pending && (
+        <button
+          type="submit"
+          name="acceptedWarning"
+          value={state.warning}
+          className="self-start rounded border px-3 py-2 text-sm"
+        >
+          Add strain anyway
+        </button>
+      )}
     </form>
   );
 }

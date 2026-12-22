@@ -1,5 +1,5 @@
 import { isOrigin, type Origin } from "../../db/origins";
-import { MAX_PHENOS_PER_ADD } from "./pheno-range";
+import { MAX_PHENOS_PER_ADD, phenoNumberError } from "./pheno-range";
 
 // The checks for a new strain and its phenos. Pure, so the server actions and the one-time import
 // (scripts/import-grow.mts) share them, and they can be tested.
@@ -40,10 +40,10 @@ export function checkPhenoRows(
   const phenoRows: PhenoRow[] = [];
   for (const { raw, isKeeper } of rows) {
     if (!raw) continue; // blank rows are ignored
-    const number = Number(raw);
-    if (!Number.isInteger(number) || number < 1) {
-      return { error: `Pheno number "${raw}" must be a whole number of 1 or more.` };
-    }
+    // Digits only, so "1e3" or "0x10" isn't saved as another number.
+    const number = /^#?\d+$/.test(raw) ? Number(raw.replace("#", "")) : NaN;
+    const error = phenoNumberError(number, raw);
+    if (error) return { error };
     if (phenoRows.some((p) => p.number === number)) {
       return { error: `Pheno #${number} is listed twice.` };
     }
