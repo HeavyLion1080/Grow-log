@@ -288,13 +288,13 @@ function VoidForm({
       return "The old move stays saved but no longer counts. The same move is logged with the right zone, and keeps its date and notes.";
     }
     if (fix === "text") {
-      return `The old text stays saved under "Show fixed mistakes" on the batch's page. The note is logged again with the right text, and keeps its date and place.`;
+      return `The old text stays saved under "Show fixes" on the batch's page. The note is logged again with the right text, and keeps its date and place.`;
     }
     if (fix === "weight") {
       return "The old event stays saved but no longer counts. The same event is logged with the right weight, and keeps its date and notes. Leave the weight empty to take it off.";
     }
     if (fix === "void" && isNote) {
-      return `The note stays saved under "Show fixed mistakes" on the batch's page. This can't be undone, but you can log it again${isSplit ? " on the new batches" : ""}.`;
+      return `The note stays saved under "Show fixes" on the batch's page. This can't be undone, but you can log it again${isSplit ? " on the new batches" : ""}.`;
     }
     if (fix === "void" && isMulti) {
       const weights =

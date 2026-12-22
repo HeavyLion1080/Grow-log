@@ -6,6 +6,7 @@ import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { batches, DEFAULT_USER_ID, events, phenos, strains } from "@/db/schema";
+import { BATCH_NO_LONGER_AUTOFLOWER, BATCH_NOW_AUTOFLOWER } from "./app-reasons";
 import { batchValues, editText, editWarning, originalCounts, phenoNames } from "./batch-edit";
 import { batchStatus } from "./batch-status";
 import { changeFlowerEvents } from "./flower-event";
@@ -249,9 +250,7 @@ export async function updateBatch(formData: FormData): Promise<UpdateBatchState>
               events: changeFlowerEvents(
                 b.own,
                 newPheno.isAutoflower,
-                newPheno.isAutoflower
-                  ? "The batch was changed to an autoflower strain."
-                  : "The batch was changed to a strain that isn't an autoflower.",
+                newPheno.isAutoflower ? BATCH_NOW_AUTOFLOWER : BATCH_NO_LONGER_AUTOFLOWER,
               ),
             }))
             .filter((c) => c.events.length > 0)

@@ -6,7 +6,7 @@ import { EstimatedTag } from "../estimated-tag";
 import { EVENT_NAMES } from "../event-names";
 import { fixLabel } from "../fix-label";
 import { formatDay } from "../moved-start-note";
-import type { TimelineItem } from "../timeline";
+import { fixCount, type TimelineItem } from "../timeline";
 import { useToday } from "../use-today";
 import { formatGrams } from "../weights";
 import { tagClass } from "../tag-class";
@@ -17,17 +17,19 @@ export function TimelineList({ items }: { items: TimelineItem[] }) {
   const [showVoided, setShowVoided] = useState(false);
   // Empty on the server, which doesn't know the device's time zone, so dates are filled in later.
   const today = useToday();
-  const voidedCount = items.filter((i) => i.voided).length;
+  const hasVoided = items.some((i) => i.voided);
+  // The grower's own fixes only (T54): what the app changed along with them shows, uncounted.
+  const ownFixes = fixCount(items);
 
   return (
     <div className="flex flex-col gap-3">
-      {voidedCount > 0 && (
+      {hasVoided && (
         <button
           type="button"
           onClick={() => setShowVoided(!showVoided)}
           className="self-start text-sm underline"
         >
-          {showVoided ? "Hide" : "Show"} fixed mistakes ({voidedCount})
+          {showVoided ? "Hide" : "Show"} fixes{ownFixes > 0 && ` (${ownFixes})`}
         </button>
       )}
       <ol className="flex flex-col gap-3">

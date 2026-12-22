@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { EventType } from "@/db/event-types";
 import type { WeighedAs } from "@/db/weighed-as";
-import { timelineOf, type TimelineBatch } from "./timeline";
+import { WENT_WITH_START, STRAIN_NOW_AUTOFLOWER, MOVED_BACK, isAppReason } from "./app-reasons";
+import { fixCount, timelineOf, type TimelineBatch } from "./timeline";
 
 const event = (id: string, type: EventType, day: number, more = {}) => ({
   id,
@@ -57,7 +58,7 @@ describe("timelineOf", () => {
     const { items, lossesOn } = timeline(first);
     expect(items.map((i) => i.id)).toEqual(["split-1", "veg", "loss", "wrong-veg", "cloned"]);
     expect(items.filter((i) => i.voided).map((i) => [i.id, i.voided])).toEqual([
-      ["wrong-veg", { fix: "mistake", reason: "Wrong day" }],
+      ["wrong-veg", { fix: "mistake", reason: "Wrong day", isAppChange: false }],
     ]);
     expect(items[0].splitInto).toEqual(first.splitInto);
     expect(lossesOn).toEqual([]);
@@ -224,5 +225,47 @@ describe("what a note's fix was (T58)", () => {
   test("a fix with no link is still a mistake, and another kind of event still says so", () => {
     expect(fixOf(event("n", "note", 5, { notes: "Gnats" }), undefined)).toBe("mistake");
     expect(fixOf(event("f", "flipped", 5), event("f2", "flowering", 5))).toBe("type");
+  });
+});
+
+describe("counting the grower's own fixes (T54)", () => {
+  const items = (logged: ReturnType<typeof event>[]) =>
+    timelineOf({ id: "b", label: "B", logged }, () => undefined, () => undefined).items;
+
+  test("a start fix that took the first move along counts as 1, and the move still shows", () => {
+    const list = items([
+      event("seed", "sown", 1),
+      event("move", "moved", 1, { zoneId: "a1" }),
+      event("void-seed", "voided", 9, { voidsEventId: "seed", notes: "Typo" }),
+      event("void-move", "voided", 9, { voidsEventId: "move", notes: WENT_WITH_START }),
+      event("seed2", "sown", 2, { replacesEventId: "seed" }),
+      event("move2", "moved", 2, { zoneId: "a1", replacesEventId: "move" }),
+    ]);
+    expect(fixCount(list)).toBe(1);
+    expect(list.find((i) => i.id === "move")?.voided?.isAppChange).toBe(true);
+  });
+
+  test("changes made along with a strain or a moved-back start don't count", () => {
+    const list = items([
+      event("seed", "sown", 3, { isEstimated: true }),
+      event("flip", "flipped", 5),
+      event("void-seed", "voided", 9, { voidsEventId: "seed", notes: MOVED_BACK }),
+      event("void-flip", "voided", 9, { voidsEventId: "flip", notes: STRAIN_NOW_AUTOFLOWER }),
+      event("seed2", "sown", 1, { isEstimated: true, replacesEventId: "seed" }),
+      event("flower", "flowering", 5, { replacesEventId: "flip" }),
+    ]);
+    expect(list.filter((i) => i.voided)).toHaveLength(2);
+    expect(fixCount(list)).toBe(0);
+  });
+
+  test("a void with no reason, like Unarchive or Undo split, is the grower's", () => {
+    expect(isAppReason(null)).toBe(false);
+    expect(isAppReason("Wrong day")).toBe(false);
+    const list = items([
+      event("seed", "sown", 1),
+      event("archive", "archived", 5),
+      event("void", "voided", 6, { voidsEventId: "archive" }),
+    ]);
+    expect(fixCount(list)).toBe(1);
   });
 });

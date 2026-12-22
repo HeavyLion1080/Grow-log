@@ -11,7 +11,7 @@ const label = (fix: FixKind, to: Partial<Replacement> | null, from: Partial<Time
     lossCount: null,
     notes: null,
     ...from,
-    voided: { fix, reason: null, replacement: to ? { ...base, ...to } : undefined },
+    voided: { fix, reason: null, isAppChange: false, replacement: to ? { ...base, ...to } : undefined },
   });
 };
 

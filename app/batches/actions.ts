@@ -8,6 +8,7 @@ import { isUniqueViolation } from "@/db/errors";
 import { isOrigin, type Origin } from "@/db/origins";
 import { batches, DEFAULT_USER_ID, events, phenos, rooms, strains, tables, zones } from "@/db/schema";
 import { zoneName } from "../rooms/zone-names";
+import { MOVED_BACK, WENT_WITH_STAGE, WENT_WITH_START } from "./app-reasons";
 import { batchCount, plantTotal } from "./batch-count";
 import {
   archivedFixBlocker,
@@ -187,11 +188,6 @@ export type FixZoneState = {
 const ARCHIVED_ERROR =
   "This batch is archived, so nothing new can be logged on it. Unarchive it first, on its page or under Archived batches on the Batches page.";
 
-// Saved as the reason when the app changes a date by itself. The grower's own reason stays on the
-// event they picked.
-const WENT_WITH_START = "Date went along with the start.";
-const WENT_WITH_STAGE = "Date went along with the stage it was saved on.";
-const MOVED_BACK = "Date moved back to fit an earlier event.";
 
 /**
  * Reads the history a batch carries on from the batch it was split from, and from the one

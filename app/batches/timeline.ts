@@ -1,5 +1,6 @@
 import type { EventType } from "@/db/event-types";
 import type { WeighedAs } from "@/db/weighed-as";
+import { isAppReason } from "./app-reasons";
 import { splitNotes } from "./existing-steps";
 
 type LoggedEvent = {
@@ -57,7 +58,13 @@ export type TimelineItem = {
   /** Set if it was logged on another batch, before this one was split off. */
   loggedOn?: BatchLink;
   /** Set if it was voided, also when it was logged again with another date, zone or type. */
-  voided?: { fix: FixKind; reason: string | null; replacement?: Replacement };
+  voided?: {
+    fix: FixKind;
+    reason: string | null;
+    /** The app changed it by itself, along with a fix or change of the grower's (T54). */
+    isAppChange: boolean;
+    replacement?: Replacement;
+  };
   /** The batches a split made, if it was this batch that was split. */
   splitInto?: SplitPartLink[];
 };
@@ -131,6 +138,7 @@ export function timelineOf(
         voided: voidedBy && {
           fix: fixKind(event, replacement),
           reason: voidedBy.notes,
+          isAppChange: isAppReason(voidedBy.notes),
           replacement: replacement && {
             type: replacement.type,
             occurredAt: replacement.occurredAt,
@@ -148,4 +156,12 @@ export function timelineOf(
     }
   }
   return { items: items.reverse(), lossesOn };
+}
+
+/**
+ * How many of the timeline's fixes the grower made (T54). Changes the app made along with one,
+ * e.g. a first move that went along with its start, show but aren't counted.
+ */
+export function fixCount(items: Pick<TimelineItem, "voided">[]): number {
+  return items.filter((i) => i.voided && !i.voided.isAppChange).length;
 }
