@@ -1724,7 +1724,8 @@ export async function fixWeight(formData: FormData): Promise<VoidState> {
       if (!event) return { error: "That event isn't on this batch, or is already voided." };
       if (!isWeightType(event.type)) return { error: "Only a harvest or dry done has a weight." };
       const blocker =
-        archivedFixBlocker(event.type, archivedStage(batch)) ?? voidBlocker(event.type, batch.own);
+        archivedFixBlocker(event.type, archivedStage(batch), "weight") ??
+        voidBlocker(event.type, batch.own);
       if (blocker) return { error: blocker };
       const weighed = readWeighedAs(event.type, weight.grams, formData.get("weighedAs"));
       if (weighed.error !== undefined) return { error: weighed.error };

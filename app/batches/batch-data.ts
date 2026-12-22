@@ -5,6 +5,7 @@ import { loadRooms } from "../rooms/room-data";
 import { zoneName } from "../rooms/zone-names";
 import type { RoomOption, StrainOption } from "./batch-form";
 import {
+  archivedFixBlocker,
   activeEvents,
   batchStatus,
   canBeSplit,
@@ -183,9 +184,12 @@ export async function loadBatches() {
           weightGrams: e.weightGrams,
           weighedAs: e.weighedAs,
           notes: e.notes,
-          voidBlocker: voidBlocker(e.type, own),
-          dateFixBlocker: dateFixBlocker(e.type, own),
-          zoneFixBlocker: zoneFixBlocker(e.type, own),
+          // What the server refuses on an archived batch, so the form shows it too (T162).
+          voidBlocker: archivedFixBlocker(e.type, status.stage) ?? voidBlocker(e.type, own),
+          dateFixBlocker: archivedFixBlocker(e.type, status.stage) ?? dateFixBlocker(e.type, own),
+          zoneFixBlocker: archivedFixBlocker(e.type, status.stage) ?? zoneFixBlocker(e.type, own),
+          weightFixBlocker:
+            archivedFixBlocker(e.type, status.stage, "weight") ?? voidBlocker(e.type, own),
         }))
         .reverse(),
     };

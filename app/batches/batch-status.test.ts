@@ -60,23 +60,35 @@ describe("isCurrent and isArchivedBatch", () => {
   });
 });
 
-describe("fixes on an archived batch (T158)", () => {
-  test("only its notes can be fixed", () => {
+describe("fixes on an archived batch (T158, T162)", () => {
+  test("its notes can be fixed any way", () => {
     expect(archivedFixBlocker("note", "Archived")).toBeUndefined();
-    for (const type of ["sown", "moved", "harvested", "dry_done", "loss", "archived"] as EventType[]) {
-      expect(archivedFixBlocker(type, "Archived")).toMatch(/only its notes/);
+    expect(archivedFixBlocker("note", "Archived", "weight")).toBeUndefined();
+  });
+
+  test("a harvest or dry done can only get another weight", () => {
+    expect(archivedFixBlocker("harvested", "Archived", "weight")).toBeUndefined();
+    expect(archivedFixBlocker("dry_done", "Archived", "weight")).toBeUndefined();
+    expect(archivedFixBlocker("harvested", "Archived")).toMatch(/only its weight/);
+  });
+
+  test("nothing else, also not by Wrong weight", () => {
+    for (const type of ["sown", "moved", "loss", "archived", "flipped"] as EventType[]) {
+      expect(archivedFixBlocker(type, "Archived")).toMatch(/only its notes and weights/);
+      expect(archivedFixBlocker(type, "Archived", "weight")).toMatch(/only its notes and weights/);
     }
   });
 
   test("anything can be fixed on a batch that isn't archived, as before", () => {
     expect(archivedFixBlocker("harvested", "Dried")).toBeUndefined();
     expect(archivedFixBlocker("moved", undefined)).toBeUndefined();
+    expect(archivedFixBlocker("harvested", "Drying", "weight")).toBeUndefined();
   });
 
-  test("lists its notes only, never the archive, edits or stage events", () => {
-    const choices = (["archived", "note", "edited", "dry_done", "note", "moved"] as EventType[]).map(
+  test("lists its notes, harvests and dry dones, never the archive, edits or other events", () => {
+    const choices = (["archived", "note", "edited", "dry_done", "harvested", "moved"] as EventType[]).map(
       (type, i) => ({ id: String(i), type }),
     );
-    expect(archivedFixChoices(choices).map((c) => c.id)).toEqual(["1", "4"]);
+    expect(archivedFixChoices(choices).map((c) => c.id)).toEqual(["1", "3", "4"]);
   });
 });

@@ -147,14 +147,14 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               <Unarchive batchId={batch.id} />
               {/* E.g. how the cure went, without unarchiving (T155). */}
               <AddNote batchId={batch.id} />
-              {/* Its notes only, so a cure note can be removed or re-dated without unarchiving (T158). */}
+              {/* Its notes and weights only, e.g. a cure note or a forgotten tare, without unarchiving (T158, T162). */}
               {archivedFixChoices(batch.voidChoices).length > 0 && (
                 <VoidEvent
                   batchId={batch.id}
                   events={archivedFixChoices(batch.voidChoices)}
                   rooms={roomOptions}
                   splitFrom={batch.splitFrom}
-                  notesOnly
+                  isArchived
                 />
               )}
             </>

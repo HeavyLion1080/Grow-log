@@ -72,6 +72,8 @@ export type VoidChoice = {
   dateFixBlocker?: string;
   /** Why this event can't get another zone, if it can't. */
   zoneFixBlocker?: string;
+  /** Why this event can't get another weight, if it can't (T162). Like voiding if left out. */
+  weightFixBlocker?: string;
 };
 
 type Props = {
@@ -88,8 +90,11 @@ type Props = {
   isSplit?: boolean;
   /** The batch this one was split from, where its earlier events are. */
   splitFrom?: { id: string; label: string };
-  /** An archived batch: `events` are its notes, which can be removed or re-dated (T158). */
-  notesOnly?: boolean;
+  /**
+   * An archived batch: `events` are its notes, which can be fixed any way (T158), and its harvests
+   * and dry dones, which can only get another weight (T162).
+   */
+  isArchived?: boolean;
 };
 
 /** A Fix a mistake button that lists the batch's events, and fixes or voids the one picked. */
@@ -119,7 +124,7 @@ function VoidForm({
   stageEvents = [],
   isSplit = false,
   splitFrom,
-  notesOnly = false,
+  isArchived = false,
   onClose,
 }: Props & { onClose: () => void }) {
   const [fix, setFix] = useState<Fix>("date");
@@ -132,7 +137,11 @@ function VoidForm({
       date: e.dateFixBlocker,
       zone: e.zoneFixBlocker,
       // Like voiding: fixWeight voids it and logs it again.
-      weight: isWeightType(e.type) ? e.voidBlocker : "Only a harvest or dry done has a weight.",
+      weight: isWeightType(e.type)
+        ? "weightFixBlocker" in e
+          ? e.weightFixBlocker
+          : e.voidBlocker
+        : "Only a harvest or dry done has a weight.",
       // Like voiding: fixNoteText voids it and logs it again (T58).
       text: e.type === "note" ? e.voidBlocker : "Only a note's text can be changed.",
       void: e.voidBlocker,
@@ -405,15 +414,16 @@ function VoidForm({
         </p>
       )}
 
-      {notesOnly && (
+      {isArchived && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          This batch is archived, so only its notes can be fixed. Unarchive it to fix anything else.
+          This batch is archived, so only its notes and weights can be fixed. Unarchive it to fix
+          anything else. For a weight, pick Wrong weight.
         </p>
       )}
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium">What was wrong?</legend>
-        {FIXES.filter(([value]) => !notesOnly || value === "date" || value === "text" || value === "void").map(([value, label]) => (
+        {FIXES.filter(([value]) => !isArchived || value !== "zone").map(([value, label]) => (
           <label key={value} className="flex items-center gap-2 text-sm">
             <input
               type="radio"
