@@ -7,6 +7,7 @@ import { zoneName } from "../rooms/zone-names";
 import {
   fixEventDate,
   fixMoveZone,
+  fixNoteText,
   fixWeight,
   voidEvent,
   type FixDateState,
@@ -23,7 +24,7 @@ import { stillStartsStage, type StageStart } from "./day-counter";
 import { EstimatedTag } from "./estimated-tag";
 import { EVENT_NAMES } from "./event-names";
 import { StepDateField } from "./existing-fields";
-import { moveSavedOnStage } from "./existing-steps";
+import { moveSavedOnStage, splitNotes } from "./existing-steps";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { ZoneFields } from "./move-form";
 import { formatDay, MovedStartNote } from "./moved-start-note";
@@ -35,11 +36,12 @@ import { WeightInput } from "./weight-input";
 import { formatGrams, isWeightType } from "./weights";
 
 /** What was wrong with the event. */
-type Fix = "date" | "zone" | "weight" | "void";
+type Fix = "date" | "zone" | "weight" | "text" | "void";
 const FIXES = [
   ["date", "Wrong date"],
   ["zone", "Wrong zone"],
   ["weight", "Wrong weight"],
+  ["text", "Wrong text"],
   ["void", "Didn't happen"],
 ] as const;
 
@@ -131,6 +133,8 @@ function VoidForm({
       zone: e.zoneFixBlocker,
       // Like voiding: fixWeight voids it and logs it again.
       weight: isWeightType(e.type) ? e.voidBlocker : "Only a harvest or dry done has a weight.",
+      // Like voiding: fixNoteText voids it and logs it again (T58).
+      text: e.type === "note" ? e.voidBlocker : "Only a note's text can be changed.",
       void: e.voidBlocker,
     })[fix];
   // Nothing is picked if switching to another fix blocked the event.
@@ -178,6 +182,7 @@ function VoidForm({
         date: fixEventDate,
         zone: fixMoveZone,
         weight: fixWeight,
+        text: fixNoteText,
         void: voidEvent,
       }[fix];
       const result: FixState = await action(formData);
@@ -282,6 +287,9 @@ function VoidForm({
     if (fix === "zone") {
       return "The old move stays saved but no longer counts. The same move is logged with the right zone, and keeps its date and notes.";
     }
+    if (fix === "text") {
+      return `The old text stays saved under "Show fixed mistakes" on the batch's page. The note is logged again with the right text, and keeps its date and place.`;
+    }
     if (fix === "weight") {
       return "The old event stays saved but no longer counts. The same event is logged with the right weight, and keeps its date and notes. Leave the weight empty to take it off.";
     }
@@ -329,6 +337,7 @@ function VoidForm({
     if (state.warning) return "Change anyway";
     if (fix === "zone") return "Change zone";
     if (fix === "weight") return "Change weight";
+    if (fix === "text") return "Change text";
     if (isMulti) return `Change date for ${alsoTicked.length + 1} batches`;
     return isPopFix ? `Change date for ${wholePop.count} batches` : "Change date";
   }
@@ -404,7 +413,7 @@ function VoidForm({
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium">What was wrong?</legend>
-        {FIXES.filter(([value]) => !notesOnly || value === "date" || value === "void").map(([value, label]) => (
+        {FIXES.filter(([value]) => !notesOnly || value === "date" || value === "text" || value === "void").map(([value, label]) => (
           <label key={value} className="flex items-center gap-2 text-sm">
             <input
               type="radio"
@@ -463,6 +472,22 @@ function VoidForm({
           defaultValue={picked.weightGrams === null ? "" : String(picked.weightGrams)}
           defaultWeighedAs={picked.weighedAs}
         />
+      )}
+
+      {fix === "text" && picked && (
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">Right text</span>
+          <textarea
+            // Starts over with the text of the note that's picked, without how its date was guessed.
+            key={picked.id}
+            name="text"
+            rows={3}
+            required
+            maxLength={MAX_NOTES_LENGTH}
+            defaultValue={splitNotes(picked).own ?? ""}
+            className={inputClass}
+          />
+        </label>
       )}
 
       {wholePop && (

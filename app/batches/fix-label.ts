@@ -20,6 +20,8 @@ export function fixLabel({ occurredAt, isEstimated, voided }: TimelineItem): Fix
   if (fix === "mistake" || !to) return { text: "Marked as a mistake" };
   if (fix === "type") return { text: `Changed to ${EVENT_NAMES[to.type]}` };
   if (fix === "zone") return { text: to.zoneName ? `Zone changed to ${to.zoneName}` : "Zone changed" };
+  // The new text is on the note that replaced it, right on the timeline.
+  if (fix === "text") return { text: "Text changed" };
   if (fix === "weight") {
     if (to.weightGrams === null) return { text: "Weight removed" };
     const how = to.weighedAs ? ` (${WEIGHED_AS_NAMES[to.weighedAs].toLowerCase()})` : "";

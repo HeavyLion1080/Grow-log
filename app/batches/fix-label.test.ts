@@ -43,3 +43,9 @@ describe("fixLabel", () => {
     expect(fixLabel({ occurredAt: day(1), isEstimated: false } as TimelineItem)).toBeUndefined();
   });
 });
+
+describe("a note's text (T58)", () => {
+  it("says the text changed", () => {
+    expect(label("text", { type: "note" }, { type: "note" })?.text).toBe("Text changed");
+  });
+});

@@ -31,8 +31,10 @@ import {
   moveWithStart,
   readStepDate,
   readStepDates,
+  splitNotes,
   startMovedBack,
   withGuess,
+  withOwnText,
   type ExistingEvent,
   type KnownDate,
 } from "./existing-steps";
@@ -1754,6 +1756,64 @@ export async function fixWeight(formData: FormData): Promise<VoidState> {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("fixWeight failed", err);
     return { error: "Couldn't change the weight. Nothing was saved. Please try again." };
+  }
+
+  if (result.ok) refresh();
+  return result;
+}
+
+/**
+ * Gives a note new text (T58): voids it and logs it again with the grower's new text, all or
+ * nothing. Its date, "estimated" tag with how the date was guessed, and place among the batch's
+ * other events stay. Notes only, so also on an archived batch (T158) or a split original.
+ */
+export async function fixNoteText(formData: FormData): Promise<VoidState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const batchId = String(formData.get("batchId") ?? "");
+  const eventId = String(formData.get("eventId") ?? "");
+  const text = String(formData.get("text") ?? "").trim();
+  const notes = String(formData.get("notes") ?? "").trim();
+
+  if (!batchId) return { error: "Pick a batch." };
+  if (!eventId) return { error: "Pick a note." };
+  if (!text) return { error: "Type the note's right text." };
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  let result: VoidState;
+  try {
+    result = await db.transaction(async (tx): Promise<VoidState> => {
+      // Split batches are let in: voidBlocker allows fixing their notes.
+      const batch = await lockBatch(tx, batchId, { allowSplit: true });
+      if (batch.error !== undefined) return { error: batch.error };
+
+      const event = batch.own.find((e) => e.id === eventId);
+      if (!event) return { error: "That event isn't on this batch, or is already voided." };
+      if (event.type !== "note") return { error: "Only a note's text can be changed." };
+      const blocker =
+        archivedFixBlocker(event.type, archivedStage(batch)) ?? voidBlocker(event.type, batch.own);
+      if (blocker) return { error: blocker };
+      if (splitNotes(event).own === text) return { error: "The note already says that." };
+      // With the line on how its date was guessed, which the grower doesn't type.
+      const newNotes = withOwnText(event, text);
+      if (newNotes.length > MAX_NOTES_LENGTH) {
+        return {
+          error: `The note can't be longer than ${MAX_NOTES_LENGTH - (newNotes.length - text.length)} characters.`,
+        };
+      }
+
+      await replaceEvents(tx, batchId, [
+        { ...event, notes: newNotes, reason: notes || null, keepsCreatedAt: true },
+      ]);
+      return { ok: true };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("fixNoteText failed", err);
+    return { error: "Couldn't change the note. Nothing was saved. Please try again." };
   }
 
   if (result.ok) refresh();

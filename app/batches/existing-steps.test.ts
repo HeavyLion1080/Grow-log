@@ -3,6 +3,7 @@ import { activeEvents, batchStatus } from "./batch-status";
 import { dayNumber, daysToRoot, stageStartedAt } from "./day-counter";
 import { dayIn } from "./event-time";
 import {
+  type ExistingEvent,
   existingEvents,
   keepsMoveOrder,
   knownDate,
@@ -11,10 +12,10 @@ import {
   moveWithStart,
   readStepDates,
   startMovedBack,
-  withGuess,
-  type ExistingEvent,
   type StepDate,
   type StepDates,
+  withGuess,
+  withOwnText,
 } from "./existing-steps";
 import { stageLengths } from "./stage-lengths";
 
@@ -378,5 +379,15 @@ describe("keepsMoveOrder", () => {
 
   test("can't go later past a move at the same time as its old one", () => {
     expect(keepsMoveOrder([move, event("moved", at(10))], move, at(11))).toBe(false);
+  });
+});
+
+describe("withOwnText (T58)", () => {
+  test("puts the new text above how the date was guessed, and keeps that line", () => {
+    const guess = "Estimated as 3 days before 2026-11-20.";
+    expect(withOwnText({ isEstimated: true, notes: `Gnats\n${guess}` }, "Fungus gnats")).toBe(
+      `Fungus gnats\n${guess}`,
+    );
+    expect(withOwnText({ isEstimated: false, notes: "Gnats" }, "Fungus gnats")).toBe("Fungus gnats");
   });
 });

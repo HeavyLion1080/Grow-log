@@ -1,5 +1,6 @@
 import type { EventType } from "@/db/event-types";
 import type { WeighedAs } from "@/db/weighed-as";
+import { splitNotes } from "./existing-steps";
 
 type LoggedEvent = {
   id: string;
@@ -29,7 +30,7 @@ export type TimelineBatch = BatchLink & {
  * What was fixed about a voided event: its date, its zone, its weight, what kind of event it is (a
  * flip became "Started flowering" or the other way round), or that it never happened.
  */
-export type FixKind = "date" | "zone" | "weight" | "type" | "mistake";
+export type FixKind = "date" | "zone" | "weight" | "text" | "type" | "mistake";
 
 /** The event logged in place of a fixed one: what the fix changed it to. */
 export type Replacement = {
@@ -70,6 +71,9 @@ function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixK
   if (event.type !== replacement.type) return "type";
   // Only moves have a zone. Some events from before T41 have one too, which a date fix drops.
   if (event.type === "moved" && event.zoneId !== replacement.zoneId) return "zone";
+  // A text fix keeps the date (T58), and a date fix keeps the grower's text, though not always
+  // the line on how the date was guessed, so only the grower's own text is compared.
+  if (event.type === "note" && splitNotes(event).own !== splitNotes(replacement).own) return "text";
   // A weight fix keeps the date, and a date fix keeps the weight (fixWeight, replaceInBatches).
   const isReweighed =
     event.weightGrams !== replacement.weightGrams || event.weighedAs !== replacement.weighedAs;

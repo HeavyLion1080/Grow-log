@@ -123,12 +123,21 @@ type Noted = Pick<DatedEvent, "isEstimated" | "notes">;
  * Splits an event's notes into the grower's own and how its date was guessed. The guess is always
  * the last line, and only on an estimated event.
  */
-function splitNotes({ isEstimated, notes }: Noted): { own: string | null; guess?: string } {
+export function splitNotes({ isEstimated, notes }: Noted): { own: string | null; guess?: string } {
   if (!isEstimated || notes === null) return { own: notes };
   const lineBreak = notes.lastIndexOf("\n");
   const guess = notes.slice(lineBreak + 1);
   if (!FIXED_GUESSES.includes(guess) && !AGO_GUESS.test(guess)) return { own: notes };
   return { own: lineBreak === -1 ? null : notes.slice(0, lineBreak), guess };
+}
+
+/**
+ * A note with new text from the grower (T58). Keeps the line on how its date was guessed, if it
+ * was, under the new text.
+ */
+export function withOwnText(event: Noted, text: string): string {
+  const { guess } = splitNotes(event);
+  return guess ? `${text}\n${guess}` : text;
 }
 
 /** True if the grower didn't know when the batch started, so its date only stands in for one. */

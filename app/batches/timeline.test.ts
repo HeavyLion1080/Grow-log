@@ -187,3 +187,42 @@ describe("timelineOf", () => {
     ]);
   });
 });
+
+describe("what a note's fix was (T58)", () => {
+  const GUESS = "Estimated as 3 days before 2026-11-20.";
+  const fixOf = (from: ReturnType<typeof event>, to: ReturnType<typeof event> | undefined) => {
+    const logged = [
+      event("cloned", "cloned", 1),
+      from,
+      event("void", "voided", 20, { voidsEventId: from.id }),
+      ...(to ? [{ ...to, replacesEventId: from.id }] : []),
+    ];
+    const batch: TimelineBatch = { id: "b", label: "B", logged };
+    return timelineOf(batch, () => undefined, () => undefined).items.find((i) => i.id === from.id)
+      ?.voided?.fix;
+  };
+
+  test("new text is a text fix, also on a guessed note whose guess line stays", () => {
+    expect(fixOf(event("n", "note", 5, { notes: "Gnats" }), event("n2", "note", 5, { notes: "Fungus gnats" }))).toBe("text");
+    expect(
+      fixOf(
+        event("n", "note", 5, { notes: `Gnats\n${GUESS}`, isEstimated: true }),
+        event("n2", "note", 5, { notes: `Fungus gnats\n${GUESS}`, isEstimated: true }),
+      ),
+    ).toBe("text");
+  });
+
+  test("a date fix that only drops the guess line is still a date fix", () => {
+    expect(
+      fixOf(
+        event("n", "note", 5, { notes: `Gnats\n${GUESS}`, isEstimated: true }),
+        event("n2", "note", 6, { notes: "Gnats" }),
+      ),
+    ).toBe("date");
+  });
+
+  test("a fix with no link is still a mistake, and another kind of event still says so", () => {
+    expect(fixOf(event("n", "note", 5, { notes: "Gnats" }), undefined)).toBe("mistake");
+    expect(fixOf(event("f", "flipped", 5), event("f2", "flowering", 5))).toBe("type");
+  });
+});
