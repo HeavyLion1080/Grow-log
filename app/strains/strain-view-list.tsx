@@ -91,6 +91,13 @@ export function StrainViewList({ strains }: { strains: ListedStrain[] }) {
             onPick={(keepers) => pick({ keepers: keepers ? true : undefined })}
           />
           <Pick
+            label="Mothers"
+            all="All strains"
+            value={view.mothers ? "1" : undefined}
+            choices={[{ value: "1", label: "Has a mother" }]}
+            onPick={(mothers) => pick({ mothers: mothers ? true : undefined })}
+          />
+          <Pick
             label="Growing"
             all="Growing or not"
             value={view.growing}

@@ -13,6 +13,10 @@ export type StrainRow = {
   hasKeeper: boolean;
   /** Batches growing or drying now, like on Home: current, and not dried (T99). */
   growing: number;
+  /** A current mother in clone or veg with plants left, to take cuts from (T166). */
+  hasMother: boolean;
+  /** Its latest harvest that counts, in milliseconds, if it was ever harvested (T166). */
+  lastHarvest?: { at: number; isEstimated: boolean };
   /** Any batch at all, also archived, split or dried, so the Batches page can filter by it. */
   hasBatches: boolean;
   /** When it was added, in milliseconds. */
@@ -24,6 +28,7 @@ export const STRAIN_SORTS = {
   breeder: "Breeder",
   newest: "Newest added",
   growing: "Most growing",
+  lastRun: "Longest since last run",
 } as const;
 export type StrainSort = keyof typeof STRAIN_SORTS;
 
@@ -39,6 +44,7 @@ export type StrainView = {
   breeder?: string;
   kind?: KindFilter;
   keepers?: true;
+  mothers?: true;
   growing?: GrowingFilter;
   sort: StrainSort;
 };
@@ -59,6 +65,7 @@ export function readStrainView(
     breeder: breeder && strains.some((s) => breederKey(s.breeder) === breeder) ? breeder : undefined,
     kind: Object.hasOwn(KIND_FILTERS, kind) ? (kind as KindFilter) : undefined,
     keepers: params.get("keepers") === "1" || undefined,
+    mothers: params.get("mothers") === "1" || undefined,
     growing: Object.hasOwn(GROWING_FILTERS, growing) ? (growing as GrowingFilter) : undefined,
     sort: Object.hasOwn(STRAIN_SORTS, sort) ? (sort as StrainSort) : "name",
   };
@@ -72,13 +79,14 @@ export function strainViewQuery(view: StrainView): string {
     if (value) params.set(key, value);
   }
   if (view.keepers) params.set("keepers", "1");
+  if (view.mothers) params.set("mothers", "1");
   if (view.sort !== "name") params.set("sort", view.sort);
   return params.size > 0 ? `?${params}` : "";
 }
 
 /** True if any strain can be left out by the view. */
 export function hasStrainFilter(view: StrainView): boolean {
-  return Boolean(view.search || view.breeder || view.kind || view.keepers || view.growing);
+  return Boolean(view.search || view.breeder || view.kind || view.keepers || view.mothers || view.growing);
 }
 
 /**
@@ -104,6 +112,7 @@ export function matchesStrain(s: StrainRow, view: StrainView): boolean {
     (!view.breeder || breederKey(s.breeder) === view.breeder) &&
     (!view.kind || s.isAutoflower === (view.kind === "auto")) &&
     (!view.keepers || s.hasKeeper) &&
+    (!view.mothers || s.hasMother) &&
     (!view.growing || (s.growing > 0) === (view.growing === "yes"))
   );
 }
@@ -116,6 +125,12 @@ const SORTERS: Record<StrainSort, (a: StrainRow, b: StrainRow) => number> = {
   breeder: (a, b) => compareText(a.breeder, b.breeder) || byName(a, b),
   newest: (a, b) => b.createdAt - a.createdAt || byName(a, b),
   growing: (a, b) => b.growing - a.growing || byName(a, b),
+  // What hasn't been run in a while: the oldest harvest first. Never harvested is another question
+  // (seeds not popped yet), so those go last, by name (T166).
+  lastRun: (a, b) =>
+    Number(!a.lastHarvest) - Number(!b.lastHarvest) ||
+    (a.lastHarvest?.at ?? 0) - (b.lastHarvest?.at ?? 0) ||
+    byName(a, b),
 };
 
 /** Every strain in the view's order, matching or not, since cards are hidden, not removed. */

@@ -53,7 +53,8 @@ export function byDaysInStage(a: StageDays, b: StageDays): number {
 
 type StageDays = Pick<GroupBatch, "stage" | "stageStartedAt" | "isMother">;
 
-function isKeptMother({ stage, isMother }: StageDays): boolean {
+/** A mother kept to take cuts from: in clone or veg. One flowered out isn't any more (T166). */
+export function isKeptMother({ stage, isMother }: Pick<GroupBatch, "stage" | "isMother">): boolean {
   return isMother && (stage === "Clone" || stage === "Veg");
 }
 

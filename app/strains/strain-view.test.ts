@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   breederChoices,
+  hasStrainFilter,
   matchesStrain,
   matchesStrainSearch,
   readStrainView,
@@ -18,6 +19,7 @@ const strain = (name: string, breeder: string, more: Partial<StrainRow> = {}): S
   isAutoflower: false,
   hasKeeper: false,
   growing: 0,
+  hasMother: false,
   hasBatches: false,
   createdAt: next,
   ...more,
@@ -100,5 +102,45 @@ describe("filtering and sorting strains", () => {
     const view = readStrainView(params("breeder=seedsman&growing=yes&keepers=1&sort=growing"), all);
     expect(strainViewQuery(view)).toBe("?breeder=seedsman&growing=yes&keepers=1&sort=growing");
     expect(strainViewQuery({ sort: "name" })).toBe("");
+  });
+});
+
+describe("mothers and last run (T166)", () => {
+  const day = (d: number) => Date.UTC(2026, 10, d, 12);
+  const old = strain("Old run", "A", { lastHarvest: { at: day(1), isEstimated: false } });
+  const recent = strain("Recent", "A", { lastHarvest: { at: day(20), isEstimated: true } });
+  const tieB = strain("Tie B", "A", { lastHarvest: { at: day(10), isEstimated: false } });
+  const tieA = strain("Tie A", "A", { lastHarvest: { at: day(10), isEstimated: false } });
+  const neverZ = strain("Z never", "A");
+  const neverB = strain("B never", "A", { hasMother: true });
+
+  test("longest since last run: oldest harvest first, ties by name, never harvested last", () => {
+    const sorted = sortStrains([neverZ, recent, tieB, neverB, old, tieA], "lastRun");
+    expect(sorted.map((s) => s.name)).toEqual([
+      "Old run",
+      "Tie A",
+      "Tie B",
+      "Recent",
+      "B never",
+      "Z never",
+    ]);
+  });
+
+  test("has a mother, and with not growing, what to run next (the Done when)", () => {
+    const withMom = { ...old, hasMother: true };
+    const growingMom = { ...recent, hasMother: true, growing: 2 };
+    const view = readStrainView(params("mothers=1&growing=no&sort=lastRun"), []);
+    expect(hasStrainFilter(view)).toBe(true);
+    const shown = sortStrains([growingMom, neverB, withMom, tieA], view.sort).filter((s) =>
+      matchesStrain(s, view),
+    );
+    expect(shown.map((s) => s.name)).toEqual(["Old run", "B never"]);
+  });
+
+  test("the mothers filter and the sort go back into the link", () => {
+    const view = readStrainView(params("mothers=1&sort=lastRun"), []);
+    expect(view).toMatchObject({ mothers: true, sort: "lastRun" });
+    expect(strainViewQuery(view)).toBe("?mothers=1&sort=lastRun");
+    expect(hasStrainFilter(readStrainView(params("mothers=0"), []))).toBe(false);
   });
 });
