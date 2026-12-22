@@ -9,7 +9,7 @@ import { deviceTimeZone, useToday } from "../batches/use-today";
 import { DEFAULT_WEIGHED_AS, WEIGHED_AS_NAMES, type WeighedAs } from "@/db/weighed-as";
 import { tagClass } from "../batches/tag-class";
 import { MAX_NOTES_LENGTH } from "../batches/limits";
-import { WeighedAsSelect } from "../batches/weight-input";
+import { OuncesHint, WeighedAsSelect } from "../batches/weight-input";
 import { formatGrams, type WeightType } from "../batches/weights";
 import { weighRooms, type WeighBatch, type WeighRow, type ZonePlace } from "./weigh-rows";
 
@@ -256,6 +256,8 @@ function RowItem({
   const formRef = useRef<HTMLFormElement>(null);
   const [isUndoing, setIsUndoing] = useState(false);
   const [hasNote, setHasNote] = useState(false);
+  // What is typed in the weight box, for its ounces (T83).
+  const [typed, setTyped] = useState("");
   const [state, setState] = useState<LogEventState>({});
   const [pending, setPending] = useState(false);
 
@@ -381,7 +383,10 @@ function RowItem({
             autoComplete="off"
             required
             data-weigh={batch.id}
-            onChange={(e) => onTyped(batch.id, e.target.value.trim() !== "")}
+            onChange={(e) => {
+              onTyped(batch.id, e.target.value.trim() !== "");
+              setTyped(e.target.value);
+            }}
             onKeyDown={(e) => {
               // Enter goes to the next box and saves nothing: Save or Save all does.
               if (e.key !== "Enter") return;
@@ -390,6 +395,7 @@ function RowItem({
             }}
             className={`${inputClass} w-32`}
           />
+          <OuncesHint typed={typed} />
         </label>
         <button type="submit" disabled={pending || isSavingAll} className={submitClass}>
           {pending ? "Saving…" : state.warning ? "Save anyway" : "Save"}

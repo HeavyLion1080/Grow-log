@@ -24,7 +24,8 @@ export function fixLabel({ occurredAt, isEstimated, voided }: TimelineItem): Fix
   if (fix === "text") return { text: "Text changed" };
   if (fix === "weight") {
     if (to.weightGrams === null) return { text: "Weight removed" };
-    const how = to.weighedAs ? ` (${WEIGHED_AS_NAMES[to.weighedAs].toLowerCase()})` : "";
+    // A comma, since the weight already has its ounces in brackets (T83).
+    const how = to.weighedAs ? `, ${WEIGHED_AS_NAMES[to.weighedAs].toLowerCase()}` : "";
     return { text: `Weight changed to ${formatGrams(to.weightGrams)}${how}` };
   }
   const day = formatDay(to.occurredAt);

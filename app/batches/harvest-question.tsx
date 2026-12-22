@@ -1,6 +1,7 @@
 "use client";
 
-import type { KeyboardEvent } from "react";
+import { useState, type KeyboardEvent } from "react";
+import { OuncesHint } from "./weight-input";
 import { DEFAULT_WEIGHED_AS, WEIGHED_AS, WEIGHED_AS_NAMES } from "@/db/weighed-as";
 import { batchAndPlantCount, plantCountLabel } from "./batch-count";
 import type { HarvestQuestion } from "./harvest";
@@ -46,6 +47,7 @@ const inputClass =
  * question away (`isHarvestWeightChange`).
  */
 function HarvestWeight() {
+  const [typed, setTyped] = useState("");
   return (
     <div data-harvest-weight className="flex flex-col gap-2">
       <p className="font-medium">
@@ -60,8 +62,10 @@ function HarvestWeight() {
             inputMode="decimal"
             autoComplete="off"
             placeholder="452.5"
+            onChange={(e) => setTyped(e.target.value)}
             className={`${inputClass} w-32`}
           />
+          <OuncesHint typed={typed} />
         </label>
         <label className="flex flex-col gap-1">
           <span>Weighed as</span>

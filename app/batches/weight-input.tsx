@@ -1,5 +1,8 @@
+"use client";
+
+import { useState } from "react";
 import { DEFAULT_WEIGHED_AS, WEIGHED_AS, WEIGHED_AS_NAMES, type WeighedAs } from "@/db/weighed-as";
-import { WEIGHT_LABELS, type WeightType } from "./weights";
+import { typedOunces, WEIGHT_LABELS, type WeightType } from "./weights";
 
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
@@ -20,6 +23,8 @@ export function WeightInput({
   defaultValue?: string;
   defaultWeighedAs?: WeighedAs | null;
 }) {
+  // Starts from the weight passed in, e.g. the one Wrong weight is fixing.
+  const [typed, setTyped] = useState(defaultValue ?? "");
   return (
     <div className="flex flex-wrap items-end gap-3">
       <label className="flex flex-col gap-1">
@@ -33,8 +38,10 @@ export function WeightInput({
           autoComplete="off"
           required={isRequired}
           defaultValue={defaultValue}
+          onChange={(e) => setTyped(e.target.value)}
           className={`${inputClass} w-32`}
         />
+        <OuncesHint typed={typed} />
       </label>
       {type === "harvested" && <WeighedAsSelect defaultValue={defaultWeighedAs ?? undefined} />}
     </div>
@@ -68,5 +75,14 @@ export function WeighedAsSelect({
         ))}
       </select>
     </label>
+  );
+}
+
+/** The weight being typed, in ounces (T83). An empty line keeps the form from jumping. */
+export function OuncesHint({ typed }: { typed: string }) {
+  return (
+    <span aria-live="polite" className="min-h-5 text-sm text-zinc-600 dark:text-zinc-400">
+      {typedOunces(typed)}
+    </span>
   );
 }

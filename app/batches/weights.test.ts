@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { EventType } from "@/db/event-types";
 import type { WeighedAs } from "@/db/weighed-as";
-import { batchWeights, formatGrams, parseWeight, readWeighedAs } from "./weights";
+import { batchWeights, formatGrams, formatOunces, parseWeight, readWeighedAs, typedOunces } from "./weights";
 
 describe("parseWeight", () => {
   test("empty means no weight", () => {
@@ -31,8 +31,8 @@ test("readWeighedAs: only a weighed harvest takes one, and needs one", () => {
 });
 
 test("formatGrams", () => {
-  expect(formatGrams(452)).toBe("452 g");
-  expect(formatGrams(1240.5)).toBe("1,240.5 g");
+  expect(formatGrams(452)).toBe("452 g (15.9 oz)");
+  expect(formatGrams(1240.5)).toBe("1,240.5 g (43.8 oz)");
 });
 
 const e = (
@@ -122,4 +122,22 @@ describe("batchWeights", () => {
     );
     expect(w.wet?.weighedAs).toEqual(["whole_plant", "buds_only"]);
   });
+});
+
+test("formatOunces (T83)", () => {
+  expect(formatOunces(3.5)).toBe("0.12 oz");
+  expect(formatOunces(28.35)).toBe("1 oz");
+  expect(formatOunces(452.5)).toBe("16 oz");
+  // 9.997 oz rounds to 10, not "10.00".
+  expect(formatOunces(283.4)).toBe("10 oz");
+  expect(formatOunces(2000)).toBe("70.5 oz");
+  expect(formatOunces(45359.2)).toBe("1,600 oz");
+  expect(formatOunces(0.1)).toBe("under 0.01 oz");
+});
+
+test("typedOunces shows a weight being typed, and nothing until it is one", () => {
+  expect(typedOunces("452,5")).toBe("= 16 oz");
+  expect(typedOunces("")).toBe("");
+  expect(typedOunces("45.")).toBe("");
+  expect(typedOunces("abc")).toBe("");
 });

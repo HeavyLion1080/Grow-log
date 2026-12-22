@@ -32,9 +32,9 @@ describe("fixLabel", () => {
     expect(label("zone", { type: "moved" })?.text).toBe("Zone changed");
     expect(label("type", { type: "flowering" })?.text).toBe("Changed to Started flowering");
     expect(label("weight", { weightGrams: 452.5, weighedAs: "fan_leaves_off" })?.text).toBe(
-      "Weight changed to 452.5 g (fan leaves off)",
+      "Weight changed to 452.5 g (16 oz), fan leaves off",
     );
-    expect(label("weight", { weightGrams: 90 })?.text).toBe("Weight changed to 90 g");
+    expect(label("weight", { weightGrams: 90 })?.text).toBe("Weight changed to 90 g (3.17 oz)");
     expect(label("weight", {})?.text).toBe("Weight removed");
   });
 
