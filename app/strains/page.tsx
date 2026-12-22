@@ -1,69 +1,105 @@
 import { requirePageAccess } from "@/app/access/require-access";
 import { databaseBadge } from "@/app/database-badge";
 import { HomeLink } from "@/app/home-link";
+import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { asc } from "drizzle-orm";
 import { db } from "@/db";
 import { ORIGIN_LABELS } from "@/db/origins";
 import { phenos, strains } from "@/db/schema";
+import { loadBatches } from "../batches/batch-data";
+import { isCurrent } from "../batches/batch-status";
 import { TestDatabaseProvider } from "../batches/test-database";
 import { AddPhenosForm } from "./add-phenos-form";
 import { EditKeepers } from "./edit-keepers-form";
 import { EditStrain } from "./edit-strain-form";
 import { StrainForm } from "./strain-form";
+import { StrainViewList } from "./strain-view-list";
 
 async function StrainList() {
   await connection();
   await requirePageAccess();
 
-  const [allStrains, allPhenos] = await Promise.all([
+  const [allStrains, allPhenos, { batches: allBatches }] = await Promise.all([
     db.select().from(strains).orderBy(asc(strains.name), asc(strains.breeder)),
     db.select().from(phenos).orderBy(asc(phenos.number)),
+    // Like every page that shows batches, so the counts match (T99).
+    loadBatches(),
   ]);
 
   if (allStrains.length === 0) {
     return <p className="text-zinc-500">No strains yet.</p>;
   }
 
-  return (
-    <ul className="flex flex-col gap-3">
-      {allStrains.map((strain) => {
-        const strainPhenos = allPhenos.filter((p) => p.strainId === strain.id);
-        const highest = Math.max(0, ...strainPhenos.map((p) => p.number));
-        return (
-          <li key={strain.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
-            <div className="flex items-baseline gap-2">
-              <span className="font-medium">{strain.name}</span>
-              <span className="text-sm text-zinc-500">{strain.breeder}</span>
-            </div>
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              {strain.origin
-                ? `From ${ORIGIN_LABELS[strain.origin].toLowerCase()}`
-                : "Origin not set"}
-              {strain.isAutoflower && " · Autoflower"}
-            </p>
-            {strain.cross && (
-              <p className="text-sm text-zinc-600 dark:text-zinc-400">{strain.cross}</p>
+  const rows = allStrains.map((strain) => {
+    const strainPhenos = allPhenos.filter((p) => p.strainId === strain.id);
+    const highest = Math.max(0, ...strainPhenos.map((p) => p.number));
+    const strainBatches = allBatches.filter((b) => b.strainId === strain.id);
+    // Growing or drying now, like on Home: dried batches are done (stageGroups).
+    const growing = strainBatches.filter((b) => isCurrent(b) && b.stage !== "Dried").length;
+    // The Batches page only filters by a strain it lists a batch of: current, split or archived,
+    // not one from an undone split.
+    const hasBatches = strainBatches.some((b) => !b.isSplitUndone);
+    return {
+      id: strain.id,
+      name: strain.name,
+      breeder: strain.breeder,
+      cross: strain.cross,
+      isAutoflower: strain.isAutoflower,
+      hasKeeper: strainPhenos.some((p) => p.isKeeper),
+      growing,
+      hasBatches,
+      createdAt: strain.createdAt.getTime(),
+      card: (
+        <>
+          <div className="flex items-baseline gap-2">
+            <span className="font-medium">{strain.name}</span>
+            <span className="text-sm text-zinc-500">{strain.breeder}</span>
+          </div>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            {strain.origin
+              ? `From ${ORIGIN_LABELS[strain.origin].toLowerCase()}`
+              : "Origin not set"}
+            {strain.isAutoflower && " · Autoflower"}
+          </p>
+          {strain.cross && (
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">{strain.cross}</p>
+          )}
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            {strainPhenos.length > 0
+              ? strainPhenos.map((p) => `#${p.number}${p.isKeeper ? " (keeper)" : ""}`).join(", ")
+              : "No phenos"}
+          </p>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            {growing > 0
+              ? `${growing} ${growing === 1 ? "batch" : "batches"} growing or drying`
+              : hasBatches
+                ? "Nothing growing now"
+                : "No batches"}
+            {hasBatches && (
+              <>
+                {" · "}
+                <Link href={`/batches?strain=${strain.id}`} className="underline">
+                  See batches
+                </Link>
+              </>
             )}
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              {strainPhenos.length > 0
-                ? strainPhenos.map((p) => `#${p.number}${p.isKeeper ? " (keeper)" : ""}`).join(", ")
-                : "No phenos"}
-            </p>
-            <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
-              <EditStrain strain={strain} />
-            </TestDatabaseProvider>
-            <EditKeepers
-              strainId={strain.id}
-              phenos={strainPhenos.map(({ id, number, isKeeper }) => ({ id, number, isKeeper }))}
-            />
-            <AddPhenosForm strainId={strain.id} highest={highest} />
-          </li>
-        );
-      })}
-    </ul>
-  );
+          </p>
+          <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
+            <EditStrain strain={strain} />
+          </TestDatabaseProvider>
+          <EditKeepers
+            strainId={strain.id}
+            phenos={strainPhenos.map(({ id, number, isKeeper }) => ({ id, number, isKeeper }))}
+          />
+          <AddPhenosForm strainId={strain.id} highest={highest} />
+        </>
+      ),
+    };
+  });
+
+  return <StrainViewList strains={rows} />;
 }
 
 export default function StrainsPage() {

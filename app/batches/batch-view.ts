@@ -195,7 +195,7 @@ export function leavesOutOthers(view: BatchView): boolean {
 }
 
 /** Text as it's searched: no capitals, accents or apostrophes, since a phone types a curly one. */
-function searchable(text: string): string {
+export function searchable(text: string): string {
   return text
     .normalize("NFD")
     .replace(/[\u0300-\u036f'\u2018\u2019`]/g, "")
@@ -318,7 +318,7 @@ export function filterChoices(
   };
 }
 
-const compareText = (a: string, b: string) =>
+export const compareText = (a: string, b: string) =>
   a.localeCompare(b, "en", { numeric: true, sensitivity: "base" });
 
 function byStrain(a: PhenoRef, b: PhenoRef): number {

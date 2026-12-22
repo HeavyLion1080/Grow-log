@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { RoomOption } from "./batch-form";
 import type { Stage } from "./batch-status";
 import {
@@ -16,13 +16,11 @@ import {
   MOTHER_FILTERS,
   type MotherFilter,
   matchesPheno,
-  MAX_SEARCH,
   readView,
   SORTS,
   viewQuery,
   withoutFilters,
   type BatchView,
-  type Choice,
   type GroupBy,
   type PhenoRef,
   type Shown,
@@ -31,6 +29,7 @@ import {
 } from "./batch-view";
 import { EstimatedTag } from "./estimated-tag";
 import { cardId } from "./list-link";
+import { Pick, SearchBox } from "./list-controls";
 import { SearchPick } from "./search-pick";
 import { deviceTimeZone, useToday } from "./use-today";
 
@@ -284,101 +283,6 @@ export function BatchViewList({ batches, split, archived, rooms }: Props) {
 /** Seedlings and clones are in their first stage, so their day count is already their age. */
 function isFirstStage(stage?: Stage): boolean {
   return stage === "Seedling" || stage === "Clone";
-}
-
-/**
- * Searches while typing. The text goes into the link once typing stops for a moment, since Safari
- * refuses too many link changes in a row.
- */
-function SearchBox({ value, onSearch }: { value: string; onSearch: (text: string) => void }) {
-  const id = useId();
-  // Only while it's being typed. After that the box shows what's in the link.
-  const [draft, setDraft] = useState<string>();
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  function type(text: string) {
-    setDraft(text);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => onSearch(text.trim()), 250);
-  }
-  // Leaving the box, e.g. by tapping a batch or a filter, searches right away.
-  function finish() {
-    clearTimeout(timer.current);
-    if (draft !== undefined && draft.trim() !== value) onSearch(draft.trim());
-    setDraft(undefined);
-  }
-
-  return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="font-medium">
-        Search batches
-      </label>
-      <input
-        id={id}
-        type="search"
-        enterKeyHint="search"
-        autoComplete="off"
-        autoCorrect="off"
-        maxLength={MAX_SEARCH}
-        placeholder="Strain, breeder, label or #3"
-        value={draft ?? value}
-        onChange={(e) => type(e.target.value)}
-        // Enter also closes the phone's keyboard, so the list is in view.
-        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-        onBlur={finish}
-        className="w-full rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900"
-      />
-    </div>
-  );
-}
-
-type PickProps = {
-  label: string;
-  all?: string;
-  value?: string;
-  choices: Choice[];
-  onPick: (value: string | undefined) => void;
-};
-
-/** A longer list than this can be searched. */
-const MAX_PLAIN_CHOICES = 8;
-
-/** One dropdown. `all` is the choice for nothing picked. A long one can be typed in, like Strain. */
-function Pick(props: PickProps) {
-  const { all, choices } = props;
-  if (all && choices.length > MAX_PLAIN_CHOICES) return <SearchPick {...props} all={all} />;
-  return <PlainPick {...props} />;
-}
-
-function PlainPick({
-  label,
-  all,
-  value,
-  choices,
-  onPick,
-}: PickProps) {
-  const id = useId();
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-      </label>
-      <select
-        id={id}
-        value={value ?? ""}
-        onChange={(e) => onPick(e.target.value || undefined)}
-        className="w-full rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900"
-      >
-        {all && <option value="">{all}</option>}
-        {choices.map((c) => (
-          <option key={c.value} value={c.value}>
-            {c.label}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
 }
 
 /** Split or archived batches, folded. Hidden, not removed, like the cards above. */
