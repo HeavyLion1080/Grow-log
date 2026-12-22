@@ -10,6 +10,7 @@ import { batches, DEFAULT_USER_ID, events, phenos, rooms, strains, tables, zones
 import { zoneName } from "../rooms/zone-names";
 import { batchCount, plantTotal } from "./batch-count";
 import {
+  archivedFixBlocker,
   batchStatus,
   canBeSplit,
   carriedOver,
@@ -1147,7 +1148,8 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
 
       const event = batch.own.find((e) => e.id === eventId);
       if (!event) return { error: "That event isn't on this batch, or is already voided." };
-      const blocker = voidBlocker(event.type, batch.own);
+      const blocker =
+        archivedFixBlocker(event.type, archivedStage(batch)) ?? voidBlocker(event.type, batch.own);
       if (blocker) return { error: blocker };
 
       await insertVoids(tx, [{ ...event, reason: notes || null }]);
@@ -1243,6 +1245,12 @@ async function fixPopStart(
   if (pickedStart.batchId !== batchId || pickedStart.type !== "sown") {
     return { error: "Only the sown date can be changed for a whole seed pop." };
   }
+  const pickedBatch = pop.find((b) => b.id === batchId);
+  const pickedStage =
+    pickedBatch &&
+    batchStatus(pickedBatch.startingPlantCount, active.filter((e) => e.batchId === batchId)).stage;
+  const archived = archivedFixBlocker("sown", pickedStage);
+  if (archived) return { error: archived };
 
   const fixed: Replacement[][] = [];
   const blocked: { id: string; name: string; reason: string }[] = [];
@@ -1255,7 +1263,8 @@ async function fixPopStart(
       fixed.push(placed.fixed);
       continue;
     }
-    // An archived batch has no Fix a mistake button.
+    // Archived batches of the pop go along (T158): they were sown that day too. Only the picked
+    // batch can't be archived, since an archived batch only offers its notes.
     const isArchived = batchStatus(startingPlantCount, own).stage === "Archived";
     blocked.push({
       id,
@@ -1278,6 +1287,10 @@ async function fixPopStart(
 }
 
 type LockedBatch = Exclude<Awaited<ReturnType<typeof lockBatch>>, { error: string }>;
+
+/** A locked batch's stage, for archivedFixBlocker. */
+const archivedStage = (batch: LockedBatch) =>
+  batchStatus(batch.startingPlantCount, batch.logged).stage;
 
 type DateFixPlan =
   | { error: string }
@@ -1439,8 +1452,9 @@ async function lockSameStep(
       block(changedSince);
       continue;
     }
-    // An archived batch has no Fix a mistake button, so it's never listed.
-    if (event !== picked && batchStatus(batch.startingPlantCount, batch.own).stage === "Archived") {
+    // An archived batch's Fix a mistake only has its notes (T158), so it's never listed, and a
+    // form left open from before it was archived is refused, the picked batch too.
+    if (batchStatus(batch.startingPlantCount, batch.own).stage === "Archived") {
       block("It was archived. Unarchive it first, under Archived batches on the Batches page.");
       continue;
     }
@@ -1572,7 +1586,9 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
 
       const event = batch.own.find((e) => e.id === eventId);
       if (!event) return { error: "That event isn't on this batch, or is already voided." };
-      const blocker = dateFixBlocker(event.type, batch.own);
+      const blocker =
+        archivedFixBlocker(event.type, archivedStage(batch)) ??
+        dateFixBlocker(event.type, batch.own);
       if (blocker) return { error: blocker };
       const { type } = event;
 
@@ -1632,7 +1648,8 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
 
       const move = batch.own.find((e) => e.id === eventId);
       if (!move) return { error: "That event isn't on this batch, or is already voided." };
-      const blocker = zoneFixBlocker(move.type, batch.own);
+      const blocker =
+        archivedFixBlocker(move.type, archivedStage(batch)) ?? zoneFixBlocker(move.type, batch.own);
       if (blocker) return { error: blocker };
       if (move.zoneId === zoneId) return { error: "The move already goes to that zone." };
 
@@ -1708,7 +1725,8 @@ export async function fixWeight(formData: FormData): Promise<VoidState> {
       const event = batch.own.find((e) => e.id === eventId);
       if (!event) return { error: "That event isn't on this batch, or is already voided." };
       if (!isWeightType(event.type)) return { error: "Only a harvest or dry done has a weight." };
-      const blocker = voidBlocker(event.type, batch.own);
+      const blocker =
+        archivedFixBlocker(event.type, archivedStage(batch)) ?? voidBlocker(event.type, batch.own);
       if (blocker) return { error: blocker };
       const weighed = readWeighedAs(event.type, weight.grams, formData.get("weighedAs"));
       if (weighed.error !== undefined) return { error: weighed.error };

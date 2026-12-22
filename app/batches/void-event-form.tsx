@@ -86,6 +86,8 @@ type Props = {
   isSplit?: boolean;
   /** The batch this one was split from, where its earlier events are. */
   splitFrom?: { id: string; label: string };
+  /** An archived batch: `events` are its notes, which can be removed or re-dated (T158). */
+  notesOnly?: boolean;
 };
 
 /** A Fix a mistake button that lists the batch's events, and fixes or voids the one picked. */
@@ -115,6 +117,7 @@ function VoidForm({
   stageEvents = [],
   isSplit = false,
   splitFrom,
+  notesOnly = false,
   onClose,
 }: Props & { onClose: () => void }) {
   const [fix, setFix] = useState<Fix>("date");
@@ -393,9 +396,15 @@ function VoidForm({
         </p>
       )}
 
+      {notesOnly && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          This batch is archived, so only its notes can be fixed. Unarchive it to fix anything else.
+        </p>
+      )}
+
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium">What was wrong?</legend>
-        {FIXES.map(([value, label]) => (
+        {FIXES.filter(([value]) => !notesOnly || value === "date" || value === "void").map(([value, label]) => (
           <label key={value} className="flex items-center gap-2 text-sm">
             <input
               type="radio"

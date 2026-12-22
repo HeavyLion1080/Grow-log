@@ -1,6 +1,14 @@
 import { describe, expect, test } from "vitest";
 import type { EventType } from "@/db/event-types";
-import { batchStatus, dateFixBlocker, isArchivedBatch, isCurrent, voidBlocker } from "./batch-status";
+import {
+  archivedFixBlocker,
+  archivedFixChoices,
+  batchStatus,
+  dateFixBlocker,
+  isArchivedBatch,
+  isCurrent,
+  voidBlocker,
+} from "./batch-status";
 
 const types = (...list: EventType[]) => list.map((type) => ({ type }));
 
@@ -49,5 +57,26 @@ describe("isCurrent and isArchivedBatch", () => {
       expect(isCurrent(b)).toBe(false);
       expect(isArchivedBatch(b)).toBe(false);
     }
+  });
+});
+
+describe("fixes on an archived batch (T158)", () => {
+  test("only its notes can be fixed", () => {
+    expect(archivedFixBlocker("note", "Archived")).toBeUndefined();
+    for (const type of ["sown", "moved", "harvested", "dry_done", "loss", "archived"] as EventType[]) {
+      expect(archivedFixBlocker(type, "Archived")).toMatch(/only its notes/);
+    }
+  });
+
+  test("anything can be fixed on a batch that isn't archived, as before", () => {
+    expect(archivedFixBlocker("harvested", "Dried")).toBeUndefined();
+    expect(archivedFixBlocker("moved", undefined)).toBeUndefined();
+  });
+
+  test("lists its notes only, never the archive, edits or stage events", () => {
+    const choices = (["archived", "note", "edited", "dry_done", "note", "moved"] as EventType[]).map(
+      (type, i) => ({ id: String(i), type }),
+    );
+    expect(archivedFixChoices(choices).map((c) => c.id)).toEqual(["1", "4"]);
   });
 });

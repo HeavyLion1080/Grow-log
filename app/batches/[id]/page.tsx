@@ -7,7 +7,7 @@ import { connection } from "next/server";
 import { loadBatches, loadStrains } from "../batch-data";
 import { BackToBatches } from "../list-link";
 import { BatchLink, SplitParts } from "../batch-links";
-import { isArchivedBatch, isCurrent } from "../batch-status";
+import { archivedFixChoices, isArchivedBatch, isCurrent } from "../batch-status";
 import { EditBatch } from "../edit-batch-form";
 import { countedFrom } from "../guess-preview";
 import { AddNote, LogEvent } from "../log-event-form";
@@ -146,6 +146,15 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               <Unarchive batchId={batch.id} />
               {/* E.g. how the cure went, without unarchiving (T155). */}
               <AddNote batchId={batch.id} />
+              {/* Its notes only, so a cure note can be removed or re-dated without unarchiving (T158). */}
+              {archivedFixChoices(batch.voidChoices).length > 0 && (
+                <VoidEvent
+                  batchId={batch.id}
+                  events={archivedFixChoices(batch.voidChoices)}
+                  rooms={roomOptions}
+                  notesOnly
+                />
+              )}
             </>
           )}
           {batch.splitInto && (

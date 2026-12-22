@@ -79,6 +79,21 @@ export function voidBlocker(type: EventType, active: { type: EventType }[]): str
   return undefined;
 }
 
+/**
+ * Why an event on an archived batch can't be fixed, or undefined if it can (T158). Only notes can
+ * be removed or get another date, since cure notes come in after the batch is archived. Anything
+ * else waits until it's unarchived, like logging (T60).
+ */
+export function archivedFixBlocker(type: EventType, stage: Stage | undefined): string | undefined {
+  if (stage !== "Archived" || type === "note") return undefined;
+  return "This batch is archived, so only its notes can be fixed. Unarchive it first, under Archived batches on the Batches page.";
+}
+
+/** What "Fix a mistake" lists on an archived batch: its notes only (T158). */
+export function archivedFixChoices<T extends { type: EventType }>(choices: T[]): T[] {
+  return choices.filter((e) => e.type === "note");
+}
+
 /** Why an event can't get a new date, or undefined if it can. Same as voiding, except for the start. */
 export function dateFixBlocker(
   type: EventType,
