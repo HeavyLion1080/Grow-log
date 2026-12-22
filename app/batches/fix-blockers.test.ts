@@ -15,8 +15,9 @@ describe("fixBlocker", () => {
     expect(fixBlocker("weight", { type: "moved" })).toMatch(/Only a harvest or dry done/);
   });
 
-  test("Wrong text only fits a note", () => {
+  test("Wrong notes follows its own blocker, on any event (T163)", () => {
     expect(fixBlocker("text", { type: "note" })).toBeUndefined();
-    expect(fixBlocker("text", { type: "flipped" })).toMatch(/Only a note/);
+    expect(fixBlocker("text", { type: "flipped", voidBlocker: "split" })).toBeUndefined();
+    expect(fixBlocker("text", { type: "split", textFixBlocker: "no" })).toBe("no");
   });
 });

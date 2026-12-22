@@ -14,14 +14,14 @@ export type FixLabel = {
  * What a fix changed an event to (T52), e.g. "Date changed to Dec 3, 2026". Undefined if it wasn't
  * fixed. Only for the browser, since which day it was follows the device.
  */
-export function fixLabel({ occurredAt, isEstimated, voided }: TimelineItem): FixLabel | undefined {
+export function fixLabel({ type, occurredAt, isEstimated, voided }: TimelineItem): FixLabel | undefined {
   if (!voided) return undefined;
   const { fix, replacement: to } = voided;
   if (fix === "mistake" || !to) return { text: "Marked as a mistake" };
   if (fix === "type") return { text: `Changed to ${EVENT_NAMES[to.type]}` };
   if (fix === "zone") return { text: to.zoneName ? `Zone changed to ${to.zoneName}` : "Zone changed" };
-  // The new text is on the note that replaced it, right on the timeline.
-  if (fix === "text") return { text: "Text changed" };
+  // The new text is on the event that replaced it, right on the timeline.
+  if (fix === "text") return { text: type === "note" ? "Text changed" : "Notes changed" };
   if (fix === "weight") {
     if (to.weightGrams === null) return { text: "Weight removed" };
     // A comma, since the weight already has its ounces in brackets (T83).

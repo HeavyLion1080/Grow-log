@@ -286,8 +286,12 @@ function VoidForm({
     if (fix === "zone") {
       return "The old move stays saved but no longer counts. The same move is logged with the right zone, and keeps its date and notes.";
     }
-    if (fix === "text") {
+    if (fix === "text" && isNote) {
       return `The old text stays saved under "Show fixes" on the batch's page. The note is logged again with the right text, and keeps its date and place.`;
+    }
+    if (fix === "text") {
+      const along = isSplit ? " The batches split from this one show the new notes too." : "";
+      return `The old notes stay saved under "Show fixes" on the batch's page. The event is logged again with the right notes, and keeps its date, place, zone and weight. Leave them empty to take them off.${along}`;
     }
     if (fix === "weight") {
       return "The old event stays saved but no longer counts. The same event is logged with the right weight, and keeps its date and notes. Leave the weight empty to take it off.";
@@ -336,7 +340,7 @@ function VoidForm({
     if (state.warning) return "Change anyway";
     if (fix === "zone") return "Change zone";
     if (fix === "weight") return "Change weight";
-    if (fix === "text") return "Change text";
+    if (fix === "text") return isNote || !picked ? "Change text" : "Change notes";
     if (isMulti) return `Change date for ${alsoTicked.length + 1} batches`;
     return isPopFix ? `Change date for ${wholePop.count} batches` : "Change date";
   }
@@ -425,7 +429,11 @@ function VoidForm({
                 setPickedZoneId("");
               }}
             />
-            {value === "void" && isNote ? "Remove note" : label}
+            {value === "void" && isNote
+              ? "Remove note"
+              : value === "text" && picked && !isNote
+                ? "Wrong notes"
+                : label}
           </label>
         ))}
       </fieldset>
@@ -476,13 +484,14 @@ function VoidForm({
 
       {fix === "text" && picked && (
         <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Right text</span>
+          <span className="text-sm font-medium">{isNote ? "Right text" : "Right notes"}</span>
           <textarea
-            // Starts over with the text of the note that's picked, without how its date was guessed.
+            // Starts over with the text of the event that's picked, without how its date was guessed.
             key={picked.id}
             name="text"
             rows={3}
-            required
+            // A note is only its text. Other events' notes can be taken off (T163).
+            required={isNote}
             maxLength={MAX_NOTES_LENGTH}
             defaultValue={splitNotes(picked).own ?? ""}
             className={inputClass}

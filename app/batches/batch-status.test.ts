@@ -7,6 +7,7 @@ import {
   dateFixBlocker,
   isArchivedBatch,
   isCurrent,
+  textFixBlocker,
   voidBlocker,
 } from "./batch-status";
 
@@ -90,5 +91,20 @@ describe("fixes on an archived batch (T158, T162)", () => {
       (type, i) => ({ id: String(i), type }),
     );
     expect(archivedFixChoices(choices).map((c) => c.id)).toEqual(["1", "3", "4"]);
+  });
+});
+
+describe("textFixBlocker (T163)", () => {
+  test("any event's notes, but not a split's or an archive's", () => {
+    for (const type of ["note", "sown", "cloned", "moved", "loss", "flipped", "harvested"] as const) {
+      expect(textFixBlocker(type)).toBeUndefined();
+    }
+    expect(textFixBlocker("split")).toMatch(/split or an archive/);
+    expect(textFixBlocker("archived")).toMatch(/split or an archive/);
+  });
+
+  test("an archived batch takes a notes fix on any event", () => {
+    expect(archivedFixBlocker("harvested", "Archived", "text")).toBeUndefined();
+    expect(archivedFixBlocker("harvested", "Archived")).toMatch(/only its weight/);
   });
 });

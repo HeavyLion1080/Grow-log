@@ -222,6 +222,25 @@ describe("what a note's fix was (T58)", () => {
     ).toBe("date");
   });
 
+  test("new notes on a flip or move are a text fix, a date fix on one still a date fix (T163)", () => {
+    expect(fixOf(event("f", "flipped", 5), event("f2", "flipped", 5, { notes: "Under 12/12" }))).toBe("text");
+    expect(
+      fixOf(
+        event("m", "moved", 5, { zoneId: "a1", notes: "Tent 2" }),
+        event("m2", "moved", 5, { zoneId: "a1", notes: null }),
+      ),
+    ).toBe("text");
+    expect(
+      fixOf(event("f", "flipped", 5, { notes: "12/12" }), event("f2", "flipped", 7, { notes: "12/12" })),
+    ).toBe("date");
+  });
+
+  test("other text on another date is a date fix, like old date fixes that dropped some (T163)", () => {
+    expect(
+      fixOf(event("f", "flipped", 5, { notes: "12/12" }), event("f2", "flipped", 7, { notes: null })),
+    ).toBe("date");
+  });
+
   test("a fix with no link is still a mistake, and another kind of event still says so", () => {
     expect(fixOf(event("n", "note", 5, { notes: "Gnats" }), undefined)).toBe("mistake");
     expect(fixOf(event("f", "flipped", 5), event("f2", "flowering", 5))).toBe("type");
@@ -312,6 +331,16 @@ describe("a note whose text was fixed says so (T164)", () => {
         "n2",
       )?.isEdited,
     ).toBeUndefined();
+  });
+
+  test("a move whose notes were fixed says edited too (T163)", () => {
+    const logged = [
+      start,
+      event("m1", "moved", 1, { zoneId: "a1", notes: "Tent" }),
+      event("v1", "voided", 6, { voidsEventId: "m1" }),
+      event("m2", "moved", 1, { zoneId: "a1", notes: "Tent 2", replacesEventId: "m1" }),
+    ];
+    expect(editedOf(logged, "m2")?.isEdited).toBe(true);
   });
 
   test("a text fix, then a date fix, still says edited", () => {

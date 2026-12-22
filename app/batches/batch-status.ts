@@ -80,18 +80,34 @@ export function voidBlocker(type: EventType, active: { type: EventType }[]): str
 }
 
 /**
+ * Why an event's notes can't be fixed with "Wrong text" or "Wrong notes" (T163), or undefined if
+ * they can. A split's can't, since voiding it undoes the split, and an archive's can't, since
+ * voiding it unarchives the batch. Everything else keeps its date, zone, count and weight, also a
+ * start, a batch's only move, and moves and losses on a split original, so nothing but the notes
+ * changes. Voided and edited events are never offered.
+ */
+export function textFixBlocker(type: EventType): string | undefined {
+  if (type === "split" || type === "archived") {
+    return "The notes on a split or an archive can't be changed yet.";
+  }
+  return undefined;
+}
+
+/**
  * Why an event on an archived batch can't be fixed this way, or undefined if it can (T158, T162).
  * Its notes can be fixed any way, since cure notes come in after the batch is archived, and a
  * harvest or dry done can get another weight (`fix` "weight"), e.g. a forgotten tare, since a
- * weight never changes the stage, zone or plant count. Anything else waits until it's
- * unarchived, like logging (T60).
+ * weight never changes the stage, zone or plant count. Any event's notes can be fixed (`fix`
+ * "text", T163), since that changes nothing else: the page only offers its notes, harvests and dry
+ * dones, but the server would take another event's too, which is harmless. Anything else waits
+ * until it's unarchived, like logging (T60).
  */
 export function archivedFixBlocker(
   type: EventType,
   stage: Stage | undefined,
-  fix?: "weight",
+  fix?: "weight" | "text",
 ): string | undefined {
-  if (stage !== "Archived" || type === "note") return undefined;
+  if (stage !== "Archived" || type === "note" || fix === "text") return undefined;
   if (type === "harvested" || type === "dry_done") {
     return fix === "weight"
       ? undefined

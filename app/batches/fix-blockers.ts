@@ -12,6 +12,7 @@ export type FixChoice = {
   dateFixBlocker?: string;
   zoneFixBlocker?: string;
   weightFixBlocker?: string;
+  textFixBlocker?: string;
 };
 
 /**
@@ -28,8 +29,8 @@ export function fixBlocker(fix: Fix, e: FixChoice): string | undefined {
       // fixWeight voids it and logs it again, so it's like voiding, except on an archived batch (T162).
       return isWeightType(e.type) ? e.weightFixBlocker : "Only a harvest or dry done has a weight.";
     case "text":
-      // Like voiding: fixNoteText voids it and logs it again (T58).
-      return e.type === "note" ? e.voidBlocker : "Only a note's text can be changed.";
+      // Any event's notes, except a split's or an archive's (T163).
+      return e.textFixBlocker;
     case "void":
       return e.voidBlocker;
   }

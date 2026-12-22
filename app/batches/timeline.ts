@@ -67,7 +67,7 @@ export type TimelineItem = {
   };
   /** The batches a split made, if it was this batch that was split. */
   splitInto?: SplitPartLink[];
-  /** A note that counts, whose text was fixed at some point (T164). */
+  /** An event that counts, whose notes were fixed at some point (T164, T163). */
   isEdited?: true;
 };
 
@@ -81,8 +81,14 @@ function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixK
   // Only moves have a zone. Some events from before T41 have one too, which a date fix drops.
   if (event.type === "moved" && event.zoneId !== replacement.zoneId) return "zone";
   // A text fix keeps the date (T58), and a date fix keeps the grower's text, though not always
-  // the line on how the date was guessed, so only the grower's own text is compared.
-  if (event.type === "note" && splitNotes(event).own !== splitNotes(replacement).own) return "text";
+  // the line on how the date was guessed, so only the grower's own text is compared, on any event
+  // (T163). Only when the time stayed too, so an old date fix that dropped some text isn't one.
+  if (
+    event.occurredAt.getTime() === replacement.occurredAt.getTime() &&
+    splitNotes(event).own !== splitNotes(replacement).own
+  ) {
+    return "text";
+  }
   // A weight fix keeps the date, and a date fix keeps the weight (fixWeight, replaceInBatches).
   const isReweighed =
     event.weightGrams !== replacement.weightGrams || event.weighedAs !== replacement.weighedAs;
@@ -90,9 +96,9 @@ function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixK
 }
 
 /**
- * True if the note's text was fixed at some point (T164): one of the fixes it went through, back
- * along its links, was a text fix. A note only given another date, or whose guessed date was
- * confirmed, wasn't. `byId` is every event logged on its batch.
+ * True if the event's notes were fixed at some point (T164, any event since T163): one of the
+ * fixes it went through, back along its links, was a text fix. One only given another date, or
+ * whose guessed date was confirmed, wasn't. `byId` is every event logged on its batch.
  */
 function wasTextFixed(note: LoggedEvent, byId: Map<string, LoggedEvent>): boolean {
   // Each event replaces at most one, on the same batch, so this ends. The count guards a bad row.
@@ -172,7 +178,7 @@ export function timelineOf(
           },
         },
         splitInto: event.type === "split" && isOwn && !voidedBy ? splitInto : undefined,
-        isEdited: event.type === "note" && !voidedBy && wasTextFixed(event, byId) ? true : undefined,
+        isEdited: !voidedBy && wasTextFixed(event, byId) ? true : undefined,
       });
     }
   }

@@ -18,6 +18,7 @@ import {
   changesStage,
   dateFixBlocker,
   isStart,
+  textFixBlocker,
   voidBlocker,
   zoneFixBlocker,
 } from "./batch-status";
@@ -1760,9 +1761,10 @@ export async function fixWeight(formData: FormData): Promise<VoidState> {
 }
 
 /**
- * Gives a note new text (T58): voids it and logs it again with the grower's new text, all or
- * nothing. Its date, "estimated" tag with how the date was guessed, and place among the batch's
- * other events stay. Notes only, so also on an archived batch (T158) or a split original.
+ * Gives a note new text (T58), or any other event new notes (T163): voids it and logs it again
+ * with the grower's new text, all or nothing. Its date, "estimated" tag with how the date was
+ * guessed, place among the batch's other events, zone, count and weight stay. Also on an archived
+ * batch (T158) or a split original, since nothing but the notes changes (`textFixBlocker`).
  */
 export async function fixNoteText(formData: FormData): Promise<VoidState> {
   const locked = await accessError();
@@ -1774,8 +1776,7 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
   const notes = String(formData.get("notes") ?? "").trim();
 
   if (!batchId) return { error: "Pick a batch." };
-  if (!eventId) return { error: "Pick a note." };
-  if (!text) return { error: "Type the note's right text." };
+  if (!eventId) return { error: "Pick an event." };
   if (notes.length > MAX_NOTES_LENGTH) {
     return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }
@@ -1789,16 +1790,21 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
 
       const event = batch.own.find((e) => e.id === eventId);
       if (!event) return { error: "That event isn't on this batch, or is already voided." };
-      if (event.type !== "note") return { error: "Only a note's text can be changed." };
+      const isNote = event.type === "note";
+      // A note is only its text, so it can't be emptied. Other events' notes are optional (T163).
+      if (isNote && !text) return { error: "Type the note's right text." };
       const blocker =
-        archivedFixBlocker(event.type, archivedStage(batch)) ?? voidBlocker(event.type, batch.own);
+        archivedFixBlocker(event.type, archivedStage(batch), "text") ?? textFixBlocker(event.type);
       if (blocker) return { error: blocker };
-      if (splitNotes(event).own?.trim() === text) return { error: "The note already says that." };
+      if ((splitNotes(event).own ?? "").trim() === text) {
+        return { error: isNote ? "The note already says that." : "Those notes are already there." };
+      }
       // With the line on how its date was guessed, which the grower doesn't type.
       const newNotes = withOwnText(event, text);
-      if (newNotes.length > MAX_NOTES_LENGTH) {
+      if (newNotes && newNotes.length > MAX_NOTES_LENGTH) {
+        const most = MAX_NOTES_LENGTH - (newNotes.length - text.length);
         return {
-          error: `The note can't be longer than ${MAX_NOTES_LENGTH - (newNotes.length - text.length)} characters.`,
+          error: `${isNote ? "The note" : "The notes"} can't be longer than ${most} characters.`,
         };
       }
 
@@ -1810,7 +1816,7 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("fixNoteText failed", err);
-    return { error: "Couldn't change the note. Nothing was saved. Please try again." };
+    return { error: "Couldn't change the notes. Nothing was saved. Please try again." };
   }
 
   if (result.ok) refresh();

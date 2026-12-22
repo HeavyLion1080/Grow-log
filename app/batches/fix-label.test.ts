@@ -48,4 +48,8 @@ describe("a note's text (T58)", () => {
   it("says the text changed", () => {
     expect(label("text", { type: "note" }, { type: "note" })?.text).toBe("Text changed");
   });
+
+  it("says the notes changed on any other event (T163)", () => {
+    expect(label("text", { type: "flipped" })?.text).toBe("Notes changed");
+  });
 });

@@ -390,4 +390,22 @@ describe("withOwnText (T58)", () => {
     );
     expect(withOwnText({ isEstimated: false, notes: "Gnats" }, "Fungus gnats")).toBe("Fungus gnats");
   });
+
+  test("empty text leaves only the guess line, or no notes at all (T163)", () => {
+    const guess = "Estimated as 3 days before 2026-11-20.";
+    expect(withOwnText({ isEstimated: true, notes: `Gnats\n${guess}` }, "")).toBe(guess);
+    expect(withOwnText({ isEstimated: false, notes: "Gnats" }, "")).toBe(null);
+  });
+
+  test("a move saved on its stage is still found once its own notes are taken off (T163)", () => {
+    const events = eventsFor("Flower", "clone", { to_veg: ago(20), flower: ago(20) });
+    const move = events.find((e) => e.type === "moved")!;
+    const guessOnly = move.notes;
+    const withText = { ...move, notes: `Into tent 2\n${guessOnly}` };
+    const emptied = { ...move, notes: withOwnText(withText, "") };
+    expect(emptied.notes).toBe(guessOnly);
+    const fixed = events.map((e) => (e === move ? emptied : e));
+    const flip = fixed.find((e) => e.type === "flipped")!;
+    expect(moveSavedOnStage(fixed, flip, timeZone)).toBe(emptied);
+  });
 });

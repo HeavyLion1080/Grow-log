@@ -6,6 +6,7 @@ import { zoneName } from "../rooms/zone-names";
 import type { RoomOption, StrainOption } from "./batch-form";
 import {
   archivedFixBlocker,
+  textFixBlocker,
   activeEvents,
   batchStatus,
   canBeSplit,
@@ -190,6 +191,7 @@ export async function loadBatches() {
           zoneFixBlocker: archivedFixBlocker(e.type, status.stage) ?? zoneFixBlocker(e.type, own),
           weightFixBlocker:
             archivedFixBlocker(e.type, status.stage, "weight") ?? voidBlocker(e.type, own),
+          textFixBlocker: archivedFixBlocker(e.type, status.stage, "text") ?? textFixBlocker(e.type),
         }))
         .reverse(),
     };

@@ -132,11 +132,12 @@ export function splitNotes({ isEstimated, notes }: Noted): { own: string | null;
 }
 
 /**
- * A note with new text from the grower (T58). Keeps the line on how its date was guessed, if it
- * was, under the new text.
+ * An event's notes with new text from the grower (T58, T163). Keeps the line on how its date was
+ * guessed, if it was, under the new text. Empty text leaves only that line, or no notes at all.
  */
-export function withOwnText(event: Noted, text: string): string {
+export function withOwnText(event: Noted, text: string): string | null {
   const { guess } = splitNotes(event);
+  if (!text) return guess ?? null;
   return guess ? `${text}\n${guess}` : text;
 }
 
