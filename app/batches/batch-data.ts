@@ -17,7 +17,7 @@ import {
   zoneFixBlocker,
 } from "./batch-status";
 import { ageStart, currentStageStart, isStageStartEstimated, stageStartedAt } from "./day-counter";
-import { isSharedStep, type StageEventOption } from "./same-day";
+import { isSharedStep, type MoveOption, type StageEventOption } from "./same-day";
 import type { PopStart } from "./seed-pop";
 
 // Server-side only. Every page that shows batches loads them here, so their numbers always match.
@@ -223,7 +223,34 @@ export async function loadBatches() {
       ),
     );
 
-  return { batches: all, roomOptions, zoneNames, stageEvents };
+  // Every move that can get another zone along with another batch's (T41b). A batch's own only:
+  // those carried over from before a split are the original's.
+  const moveEvents: MoveOption[] = all
+    .filter((b) => !b.isSplitUndone)
+    .flatMap((b) => {
+      const own = activeByBatch.get(b.id) ?? [];
+      return own.flatMap((e, i) =>
+        e.type === "moved" && e.zoneId
+          ? [
+              {
+                eventId: e.id,
+                batchId: b.id,
+                occurredAt: e.occurredAt,
+                isEstimated: e.isEstimated,
+                zoneId: e.zoneId,
+                name: `${b.strainName} #${b.phenoNumber}`,
+                label: b.label,
+                currentZoneId: b.zoneId ?? undefined,
+                hasLaterMove: own.slice(i + 1).some((later) => later.type === "moved"),
+                isSplit: b.splitInto !== undefined,
+                isArchived: b.stage === "Archived",
+              },
+            ]
+          : [],
+      );
+    });
+
+  return { batches: all, roomOptions, zoneNames, stageEvents, moveEvents };
 }
 
 /** Each batch's events, in the order given. */

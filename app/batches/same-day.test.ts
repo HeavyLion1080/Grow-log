@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
+  sameDayMoves,
+  type MoveOption,
   groupedWarning,
   isSharedStep,
   sameDayEvents,
@@ -154,5 +156,56 @@ describe("sameDayToUndo", () => {
     expect(undo(harvest("2"), flip("1", later, { type: "dry_done" }))).toBeUndefined();
     const split = harvest("7", { splitInto: 2 });
     expect(sameDayToUndo([split, harvest("2")], split, timeZone)).toBeUndefined();
+  });
+});
+
+describe("sameDayMoves (T41b)", () => {
+  const timeZone = "America/New_York";
+  const at = (day: number, hour = 17) => new Date(Date.UTC(2026, 11, day, hour));
+  const move = (id: string, batchId: string, more: Partial<MoveOption> = {}): MoveOption => ({
+    eventId: id,
+    batchId,
+    occurredAt: at(10),
+    isEstimated: false,
+    zoneId: "wrong",
+    name: "Gelato #1",
+    label: batchId,
+    hasLaterMove: false,
+    isSplit: false,
+    isArchived: false,
+    ...more,
+  });
+  const picked = move("p", "b0");
+  const ids = (list: MoveOption[]) => list.map((e) => e.eventId);
+
+  test("same zone on the same day; the ones saved at the same time are together", () => {
+    const all = [
+      picked,
+      move("own", "b0", { occurredAt: at(10, 19) }),
+      move("same", "b1"),
+      move("later", "b2", { occurredAt: at(10, 20) }),
+      move("other-zone", "b3", { zoneId: "right" }),
+      move("other-day", "b4", { occurredAt: at(11) }),
+      move("moved-on", "b5", { hasLaterMove: true }),
+    ];
+    const result = sameDayMoves(all, picked, timeZone);
+    expect(ids(result.listed)).toEqual(["same", "later", "moved-on"]);
+    expect(ids(result.together)).toEqual(["same", "moved-on"]);
+  });
+
+  test("archived batches and split originals are only counted", () => {
+    const result = sameDayMoves(
+      [picked, move("a", "b1", { isArchived: true }), move("s", "b2", { isSplit: true }), move("ok", "b3")],
+      picked,
+      timeZone,
+    );
+    expect(ids(result.listed)).toEqual(["ok"]);
+    expect(result).toMatchObject({ archived: 1, split: 1 });
+  });
+
+  test("the day follows the device: late evening is still that day", () => {
+    const evening = move("p", "b0", { occurredAt: at(11, 3) });
+    const result = sameDayMoves([move("x", "b1", { occurredAt: at(10, 15) })], evening, timeZone);
+    expect(ids(result.listed)).toEqual(["x"]);
   });
 });

@@ -29,7 +29,14 @@ import { moveSavedOnStage, splitNotes } from "./existing-steps";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { ZoneFields } from "./move-form";
 import { formatDay, MovedStartNote } from "./moved-start-note";
-import { isSharedStep, sameDayEvents, sameDayToUndo, type StageEventOption } from "./same-day";
+import {
+  isSharedStep,
+  sameDayEvents,
+  sameDayMoves,
+  sameDayToUndo,
+  type MoveOption,
+  type StageEventOption,
+} from "./same-day";
 import { popFix, type PopStart } from "./seed-pop";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone } from "./use-today";
@@ -79,6 +86,16 @@ export type VoidChoice = {
   weightFixBlocker?: string;
 };
 
+/** One other batch in the "also" list: a stage event (T57, T101) or a move (T41b). */
+type AlsoItem = Pick<
+  StageEventOption,
+  "eventId" | "zoneId" | "name" | "label" | "splitInto" | "weightGrams" | "isEstimated"
+> & {
+  /** A move saved at another time than the picked one, so it starts unticked. */
+  isApart?: boolean;
+  hasLaterMove?: boolean;
+};
+
 type Props = {
   batchId: string;
   events: VoidChoice[];
@@ -89,6 +106,8 @@ type Props = {
   pop?: PopStart[];
   /** Every batch's stage events, so one can change (T57) or be undone (T101) along with this one's. */
   stageEvents?: StageEventOption[];
+  /** Every batch's own moves, so one's zone can change along with this one's (T41b). */
+  moveEvents?: MoveOption[];
   /** The batch was split, so it can't take new events. */
   isSplit?: boolean;
   /** The batch this one was split from, where its earlier events are. */
@@ -125,6 +144,7 @@ function VoidForm({
   stageStart,
   pop = [],
   stageEvents = [],
+  moveEvents = [],
   isSplit = false,
   splitFrom,
   isArchived = false,
@@ -157,7 +177,26 @@ function VoidForm({
     fix === "void" && pickedStep
       ? sameDayToUndo(stageEvents, pickedStep, deviceTimeZone())
       : undefined;
-  const alsoListed = sameDay?.goesAlong ?? toUndo?.listed ?? [];
+  // Other batches moved to the same zone on the same day, to change along with this one (T41b).
+  const sameMoves =
+    fix === "zone" && picked?.type === "moved" && picked.zoneId
+      ? sameDayMoves(
+          moveEvents,
+          { ...picked, eventId: picked.id, batchId, zoneId: picked.zoneId },
+          deviceTimeZone(),
+        )
+      : undefined;
+  const togetherIds = new Set(sameMoves?.together.map((e) => e.eventId));
+  const alsoListed: AlsoItem[] =
+    sameMoves?.listed.map((e) => ({
+      ...e,
+      zoneId: e.currentZoneId,
+      weightGrams: null,
+      isApart: !togetherIds.has(e.eventId),
+    })) ??
+    sameDay?.goesAlong ??
+    toUndo?.listed ??
+    [];
   // Which event and fix the "also" box was ticked for, and the batches unticked since. With the fix,
   // so batches ticked for another date are never undone by switching to Didn't happen.
   const alsoKey = `${fix} ${picked?.id}`;
@@ -165,7 +204,7 @@ function VoidForm({
   const [untickedIds, setUntickedIds] = useState<ReadonlySet<string>>(new Set());
   const isAlso = alsoListed.length > 0 && alsoFor === alsoKey;
   const alsoTicked = isAlso ? alsoListed.filter((e) => !untickedIds.has(e.eventId)) : [];
-  const archivedCount = (sameDay ?? toUndo)?.archived ?? 0;
+  const archivedCount = (sameDay ?? toUndo ?? sameMoves)?.archived ?? 0;
   const weighedTicked = toUndo
     ? alsoTicked.filter((e) => e.weightGrams !== null).length + (picked?.weightGrams != null ? 1 : 0)
     : 0;
@@ -237,8 +276,23 @@ function VoidForm({
     const moved = state.withMovedStart ?? 0;
     return (
       <div className="mt-3 flex w-full flex-col gap-2 text-sm">
-        <p className="text-green-700">Date changed for {state.batchesChanged} batches.</p>
-        {leftOut > 0 && (
+        <p className="text-green-700">
+          {fix === "zone" ? "Zone" : "Date"} changed for {state.batchesChanged} batches.
+        </p>
+        {fix === "zone" && (state.movedAgain ?? 0) > 0 && (
+          <p>
+            {state.movedAgain === 1
+              ? "1 of them has moved again since, so its current zone didn't change."
+              : `${state.movedAgain} of them have moved again since, so their current zone didn't change.`}
+          </p>
+        )}
+        {fix === "zone" && leftOut > 0 && (
+          <p>
+            {leftOut === 1 ? "1 batch" : `${leftOut} batches`} moved there that day kept{" "}
+            {leftOut === 1 ? "its" : "their"} zone.
+          </p>
+        )}
+        {fix !== "zone" && leftOut > 0 && (
           <p>
             {leftOut === 1 ? "1 batch" : `${leftOut} batches`} with the same event on the same day
             kept {leftOut === 1 ? "its" : "their"} date.
@@ -338,7 +392,7 @@ function VoidForm({
     if (fix === "void") return pending ? "Voiding…" : "Void event";
     if (pending) return "Saving…";
     if (state.warning) return "Change anyway";
-    if (fix === "zone") return "Change zone";
+    if (fix === "zone") return isMulti ? `Change zone for ${alsoTicked.length + 1} batches` : "Change zone";
     if (fix === "weight") return "Change weight";
     if (fix === "text") return isNote || !picked ? "Change text" : "Change notes";
     if (isMulti) return `Change date for ${alsoTicked.length + 1} batches`;
@@ -358,6 +412,7 @@ function VoidForm({
         const notListed = toUndo
           ? toUndo.split + toUndo.movedOn + toUndo.archived
           : (sameDay?.staying.length ?? 0);
+        // Sent only for what's on screen, so ticks from another fix never go along.
         setLeftOut(isAlso ? alsoListed.length - alsoTicked.length + notListed : 0);
         setUndoneName(picked ? EVENT_NAMES[picked.type] : "");
         startTransition(() => save(formData));
@@ -540,13 +595,16 @@ function VoidForm({
                 setAlsoFor(e.target.checked ? alsoKey : undefined);
                 // A weighed one probably did happen, so it's only undone if it's ticked by hand.
                 const weighed = toUndo?.listed.filter((o) => o.weightGrams !== null) ?? [];
-                setUntickedIds(new Set(weighed.map((o) => o.eventId)));
+                // A move saved at another time wasn't part of the same save, so it starts unticked.
+                const apart = alsoListed.filter((o) => o.isApart);
+                setUntickedIds(new Set([...weighed, ...apart].map((o) => o.eventId)));
               }}
               className="mt-1"
             />
             <span>
-              Also {toUndo ? "undo it on" : "change"} other batches with {EVENT_NAMES[picked.type]} on{" "}
-              {formatDay(picked.occurredAt)} ({alsoListed.length})
+              {sameMoves
+                ? `Also change other batches moved to ${picked.zoneName ?? "this zone"} on ${formatDay(picked.occurredAt)} (${alsoListed.length})`
+                : `Also ${toUndo ? "undo it on" : "change"} other batches with ${EVENT_NAMES[picked.type]} on ${formatDay(picked.occurredAt)} (${alsoListed.length})`}
             </span>
           </label>
           {isAlso && (
@@ -564,6 +622,8 @@ function VoidForm({
                       {toUndo && e.weightGrams !== null && (
                         <span className="text-zinc-500"> · {formatGrams(e.weightGrams)}</span>
                       )}
+                      {e.isApart && <span className="text-zinc-500"> · moved at another time</span>}
+                      {e.hasLaterMove && <span className="text-zinc-500"> · moved again since</span>}
                       {e.isEstimated && <EstimatedTag />}
                     </>
                   ),
@@ -596,6 +656,19 @@ function VoidForm({
                   {toUndo.split === 1
                     ? "1 batch that was split isn't listed, since the batches split from it would change too. Undo it there by itself."
                     : `${toUndo.split} batches that were split aren't listed, since the batches split from them would change too. Undo them there one by one.`}
+                </p>
+              )}
+              {sameMoves && alsoListed.some((e) => e.isApart) && (
+                <p className="text-zinc-600 dark:text-zinc-400">
+                  Batches moved there at another time that day weren&apos;t part of the same save,
+                  so they start unticked.
+                </p>
+              )}
+              {sameMoves && sameMoves.split > 0 && (
+                <p className="text-zinc-600 dark:text-zinc-400">
+                  {sameMoves.split === 1
+                    ? "1 batch that was split isn't listed, since the moves on a split batch can't get another zone yet."
+                    : `${sameMoves.split} batches that were split aren't listed, since the moves on a split batch can't get another zone yet.`}
                 </p>
               )}
               {sameDay && sameDay.staying.length > 0 && (
@@ -634,7 +707,7 @@ function VoidForm({
           ))}
           {state.blocked && (
             <p>
-              {fix === "void" ? "Sort those out first" : "Fix the dates on those first"}
+              {fix === "date" ? "Fix the dates on those first" : "Sort those out first"}
               {state.blocked.some((b) => b.id === batchId)
                 ? "."
                 : isMulti

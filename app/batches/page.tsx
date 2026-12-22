@@ -102,7 +102,7 @@ async function BatchList() {
   await connection();
   await requirePageAccess();
 
-  const { batches, roomOptions, zoneNames, stageEvents } = await loadBatches();
+  const { batches, roomOptions, zoneNames, stageEvents, moveEvents } = await loadBatches();
   // Batches made by a split that was undone don't count.
   const split = batches.filter((b) => !b.isSplitUndone && b.splitInto);
   const current = batches.filter(isCurrent);
@@ -171,6 +171,7 @@ async function BatchList() {
           stageStart={b.stageStart}
           pop={b.pop}
           stageEvents={stageEvents}
+          moveEvents={moveEvents}
           rooms={roomOptions}
           splitFrom={b.splitFrom}
         />
@@ -196,6 +197,7 @@ async function BatchList() {
           batchId={b.id}
           events={b.voidChoices}
           stageEvents={stageEvents}
+          moveEvents={moveEvents}
           rooms={roomOptions}
           isSplit
           splitFrom={b.splitFrom}

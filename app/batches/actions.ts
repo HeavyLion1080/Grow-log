@@ -183,6 +183,12 @@ export type FixZoneState = {
   warning?: string;
   /** The batch has a later move, so its current zone didn't change. */
   hasLaterMove?: boolean;
+  /** Fixed on several batches at once (T41b): how many changed. */
+  batchesChanged?: number;
+  /** Of those, how many had moved again since, so their current zone didn't change. */
+  movedAgain?: number;
+  /** The batches that kept the whole save from going through, and why. */
+  blocked?: { id: string; name: string; reason: string }[];
 };
 
 // Moves, events and splits on an archived batch (T60). Unarchive, edits and fixes still work.
@@ -1385,16 +1391,18 @@ type Blocked = { id: string; name: string; reason: string };
 
 /**
  * Locks the picked batch and those of the ticked events, for changing the same stage event on several
- * batches at once, and checks that each is still the same event on the same day. `rows` are the
- * batches that passed, the picked one first, and `blocked` the ones that didn't, and why.
+ * batches at once, and checks that each is still the same event on the same day. With `kind` "move"
+ * (T41b), they're moves into the same zone as the picked one on its day. `rows` are the batches that
+ * passed, the picked one first, and `blocked` the ones that didn't, and why.
  */
 async function lockSameStep(
   tx: Transaction,
-  { batchId, eventId, alsoEventIds, timeZone }: {
+  { batchId, eventId, alsoEventIds, timeZone, kind = "step" }: {
     batchId: string;
     eventId: string;
     alsoEventIds: string[];
     timeZone: string;
+    kind?: "step" | "move";
   },
 ) {
   const changedSince = "It changed since the form opened. Close the form and open it again.";
@@ -1420,8 +1428,11 @@ async function lockSameStep(
   }
   const picked = pickedBatch.own.find((e) => e.id === eventId);
   if (!picked) return { error: "That event isn't on this batch, or is already voided." };
-  if (!isSharedStep(picked.type)) {
+  if (kind === "step" && !isSharedStep(picked.type)) {
     return { error: "Only stage events can be changed on several batches at once." };
+  }
+  if (kind === "move" && picked.type !== "moved") {
+    return { error: "Only moves can get another zone." };
   }
   const pickedDay = dayIn(timeZone, picked.occurredAt);
 
@@ -1446,7 +1457,8 @@ async function lockSameStep(
     if (
       !event ||
       event.type !== picked.type ||
-      dayIn(timeZone, event.occurredAt) !== pickedDay
+      dayIn(timeZone, event.occurredAt) !== pickedDay ||
+      (kind === "move" && event.zoneId !== picked.zoneId)
     ) {
       block(changedSince);
       continue;
@@ -1616,6 +1628,118 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
   return result;
 }
 
+/** A zone's full name, e.g. "Flower room 1 · Table 2 · A1", or undefined if it doesn't exist. */
+async function zoneNamed(tx: Transaction, zoneId: string): Promise<string | undefined> {
+  const [zone] = await tx
+    .select({ label: zones.label, table: tables.name, room: rooms.name })
+    .from(zones)
+    .innerJoin(tables, eq(zones.tableId, tables.id))
+    .innerJoin(rooms, eq(tables.roomId, rooms.id))
+    .where(eq(zones.id, zoneId));
+  return zone && zoneName(zone.room, zone.table, zone.label);
+}
+
+/** True if the batch moved again after this move, so its current zone doesn't change. */
+function hasLaterMove(batch: LockedBatch, move: ActiveEvent): boolean {
+  return batch.own.slice(batch.own.indexOf(move) + 1).some((e) => e.type === "moved");
+}
+
+/**
+ * Voids a move and logs it again with another zone (T41), keeping its date, notes and "estimated"
+ * tag, in its place among the batch's other events (zoneFixPlace).
+ */
+async function replaceMoveZone(
+  tx: Transaction,
+  batch: LockedBatch,
+  move: ActiveEvent,
+  zoneId: string,
+  reason: string | null,
+) {
+  const { occurredAt, keepsCreatedAt } = zoneFixPlace(batch.own, move);
+  await insertVoids(tx, [{ ...move, reason }]);
+  await tx.insert(events).values({
+    id: crypto.randomUUID(),
+    replacesEventId: move.id,
+    type: "moved",
+    occurredAt,
+    isEstimated: move.isEstimated,
+    batchId: move.batchId,
+    userId: DEFAULT_USER_ID,
+    zoneId,
+    notes: move.notes,
+    // Copied inside the database, because a JavaScript date would round it.
+    createdAt: keepsCreatedAt
+      ? sql`(select created_at from events where id = ${move.id})`
+      : sql`clock_timestamp()`,
+  });
+}
+
+/**
+ * Gives the same move on several batches another zone at once (T41b): the picked one, and the
+ * ticked moves of other batches, which must still go to the same zone on the same day. Every check
+ * is made before the first change, and each batch is then fixed like on its own. If one is
+ * refused, none change.
+ */
+async function fixZoneOnBatches(
+  tx: Transaction,
+  {
+    zoneId,
+    zoneName: name,
+    reason,
+    acceptedWarning,
+    ...ticked
+  }: {
+    batchId: string;
+    eventId: string;
+    alsoEventIds: string[];
+    timeZone: string;
+    zoneId: string;
+    zoneName: string;
+    reason: string | null;
+    acceptedWarning: string;
+  },
+): Promise<FixZoneState> {
+  const locked = await lockSameStep(tx, { ...ticked, kind: "move" });
+  if (locked.error !== undefined) return { error: locked.error };
+  const { rows, blocked, total } = locked;
+
+  const fixes: { batch: LockedBatch; move: ActiveEvent }[] = [];
+  const warnings: { name: string; warning: string }[] = [];
+  for (const { id, name: batchName, batch, event } of rows) {
+    // The picked one too: split originals are let in by lockSameStep, and this keeps them out.
+    const blocker =
+      archivedFixBlocker(event.type, archivedStage(batch)) ?? zoneFixBlocker(event.type, batch.own);
+    if (blocker) {
+      blocked.push({ id, name: batchName, reason: blocker });
+      continue;
+    }
+    if (event.zoneId === zoneId) {
+      blocked.push({ id, name: batchName, reason: "The move already goes to that zone." });
+      continue;
+    }
+    const warning = sameZoneWarning(batch.own, event, zoneId, name);
+    if (warning) warnings.push({ name: batchName, warning });
+    fixes.push({ batch, move: event });
+  }
+
+  if (blocked.length > 0) {
+    blocked.sort(byName);
+    return {
+      error: `Nothing was changed. ${blocked.length} of the ${total} batches can't get the new zone.`,
+      blocked,
+    };
+  }
+  const warning = groupedWarning(warnings);
+  if (warning && warning !== acceptedWarning) return { warning };
+
+  for (const { batch, move } of fixes) await replaceMoveZone(tx, batch, move, zoneId, reason);
+  return {
+    ok: true,
+    batchesChanged: fixes.length,
+    movedAgain: fixes.filter(({ batch, move }) => hasLaterMove(batch, move)).length,
+  };
+}
+
 /**
  * Changes the zone of a move: voids it and logs the same move with the right zone, all or nothing.
  * It keeps its notes, its "estimated" tag and its place among the batch's other events, which
@@ -1637,10 +1761,27 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
   if (notes.length > MAX_NOTES_LENGTH) {
     return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }
+  const alsoEventIds = [...new Set(formData.getAll("alsoEventId").map((id) => String(id)))];
+  const timeZone = String(formData.get("timeZone") ?? "");
 
   let result: FixZoneState;
   try {
     result = await db.transaction(async (tx): Promise<FixZoneState> => {
+      const zone = await zoneNamed(tx, zoneId);
+      if (!zone) return { error: "That zone doesn't exist." };
+      if (alsoEventIds.length > 0) {
+        if (!timeZone) return { error: "Pick a valid date." };
+        return fixZoneOnBatches(tx, {
+          batchId,
+          eventId,
+          alsoEventIds,
+          timeZone,
+          zoneId,
+          zoneName: zone,
+          reason: notes || null,
+          acceptedWarning,
+        });
+      }
       // Split batches are let in so zoneFixBlocker can say why their moves are locked.
       const batch = await lockBatch(tx, batchId, { allowSplit: true });
       if (batch.error !== undefined) return { error: batch.error };
@@ -1652,36 +1793,11 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
       if (blocker) return { error: blocker };
       if (move.zoneId === zoneId) return { error: "The move already goes to that zone." };
 
-      const [zone] = await tx
-        .select({ label: zones.label, table: tables.name, room: rooms.name })
-        .from(zones)
-        .innerJoin(tables, eq(zones.tableId, tables.id))
-        .innerJoin(rooms, eq(tables.roomId, rooms.id))
-        .where(eq(zones.id, zoneId));
-      if (!zone) return { error: "That zone doesn't exist." };
-      const name = zoneName(zone.room, zone.table, zone.label);
-      const warning = sameZoneWarning(batch.own, move, zoneId, name);
+      const warning = sameZoneWarning(batch.own, move, zoneId, zone);
       if (warning && warning !== acceptedWarning) return { warning };
 
-      const { occurredAt, keepsCreatedAt } = zoneFixPlace(batch.own, move);
-      await insertVoids(tx, [{ ...move, reason: notes || null }]);
-      await tx.insert(events).values({
-        id: crypto.randomUUID(),
-        replacesEventId: move.id,
-        type: "moved",
-        occurredAt,
-        isEstimated: move.isEstimated,
-        batchId,
-        userId: DEFAULT_USER_ID,
-        zoneId,
-        notes: move.notes,
-        // Copied inside the database, because a JavaScript date would round it.
-        createdAt: keepsCreatedAt
-          ? sql`(select created_at from events where id = ${move.id})`
-          : sql`clock_timestamp()`,
-      });
-      const after = batch.own.slice(batch.own.indexOf(move) + 1);
-      return { ok: true, hasLaterMove: after.some((e) => e.type === "moved") };
+      await replaceMoveZone(tx, batch, move, zoneId, notes || null);
+      return { ok: true, hasLaterMove: hasLaterMove(batch, move) };
     });
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.

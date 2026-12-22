@@ -131,3 +131,52 @@ export function groupedWarning(warnings: { name: string; warning: string }[]): s
     .toSorted((a, b) => a.localeCompare(b))
     .join(" ");
 }
+
+/**
+ * One move on one batch, for fixing the zone of several batches at once (T41b). Only a batch's own
+ * moves: the ones carried over from before a split belong to the original, whose moves are locked.
+ */
+export type MoveOption = {
+  eventId: string;
+  batchId: string;
+  occurredAt: Date;
+  isEstimated: boolean;
+  /** Where this move went. */
+  zoneId: string;
+  name: string;
+  label: string;
+  /** Where the batch is now, to group the list by zone. */
+  currentZoneId?: string;
+  /** It moved again after this, so its current zone won't change. */
+  hasLaterMove: boolean;
+  /** A split original: its moves can't get another zone (T51). */
+  isSplit: boolean;
+  isArchived: boolean;
+};
+
+type PickedMove = Pick<MoveOption, "eventId" | "batchId" | "occurredAt" | "zoneId">;
+
+/**
+ * The other batches' moves into the same zone on the same day as the picked one, in the device's
+ * time zone (T41b). Nothing links moves saved together, but a pop's first moves and one Move
+ * several all have the same time, so those are `together` and start ticked; other moves into that
+ * zone that day are listed too, unticked. Archived batches and split originals are only counted.
+ * The picked batch is left out, also another move of its own that day.
+ */
+export function sameDayMoves(all: MoveOption[], picked: PickedMove, timeZone: string) {
+  const day = dayIn(timeZone, picked.occurredAt);
+  const matches = all.filter(
+    (e) =>
+      e.batchId !== picked.batchId &&
+      e.zoneId === picked.zoneId &&
+      dayIn(timeZone, e.occurredAt) === day,
+  );
+  const kept = matches.filter((e) => !e.isArchived);
+  const listed = kept.filter((e) => !e.isSplit);
+  return {
+    listed,
+    together: listed.filter((e) => e.occurredAt.getTime() === picked.occurredAt.getTime()),
+    archived: matches.length - kept.length,
+    split: kept.length - listed.length,
+  };
+}
