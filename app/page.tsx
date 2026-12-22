@@ -325,16 +325,20 @@ function BatchRow({
 }
 
 /**
- * A pop's zone labels for Home by room (T175), "A1, A2, A10" up to 4 of them, else "in 5 zones".
+ * A pop's zone labels for Home by room (T175): "A1, A2, A10" as a tag up to 4 of them, else plain
+ * "in 5 zones", which isn't a label.
  * Nothing when none of its batches has a zone.
  */
-function popLabels(batches: HomeBatch[], zoneLabels: ZoneNames): string | undefined {
+function popLabels(
+  batches: HomeBatch[],
+  zoneLabels: ZoneNames,
+): { tag: string; text?: undefined } | { text: string; tag?: undefined } | undefined {
   const labels = [...new Set(batches.flatMap((b) => (b.zoneId ? [b.zoneId] : [])))]
     .map((id) => ({ label: zoneLabels.get(id) ?? "?" }))
     .sort(byLabel)
     .map((z) => z.label);
   if (labels.length === 0) return undefined;
-  return labels.length <= 4 ? labels.join(", ") : `in ${labels.length} zones`;
+  return labels.length <= 4 ? { tag: labels.join(", ") } : { text: `in ${labels.length} zones` };
 }
 
 /** Where a pop's batches are: one zone, "in 3 zones", and how many have none yet. */
@@ -373,9 +377,9 @@ function PopLine({
   return (
     <details>
       <summary className="cursor-pointer">
-        {labels && (
+        {labels?.tag && (
           <>
-            <ZoneTag label={labels} />{" "}
+            <ZoneTag label={labels.tag} />{" "}
           </>
         )}
         <span className="font-medium">{isOneStrain ? first.strainName : "Seed pop"}</span>
@@ -392,7 +396,10 @@ function PopLine({
         <span className="block text-sm text-zinc-600 dark:text-zinc-400">
           {counted(plants, "plant", "plants")}
           {labels
-            ? noZone > 0 && ` · ${noZone} with no zone yet`
+            ? [labels.text, noZone > 0 && `${noZone} with no zone yet`]
+                .filter(Boolean)
+                .map((part) => ` · ${part}`)
+                .join("")
             : ` · ${popPlace(batches, zoneNames)}`}
         </span>
       </summary>

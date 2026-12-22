@@ -6,8 +6,10 @@ import { byDaysInStage, GROWING, type GroupBatch } from "./stage-groups";
 
 type Named = { id: string; name: string };
 export type TableGroup<T> = Named & { batches: T[]; plantCount: number };
-/** A table with nothing on Home (T169), and whether dried batches are still on it. */
-/** A table with nothing on Home, and how many zones it has (T175). */
+/**
+ * A table with nothing on Home (T169): whether dried batches are still on it, and how many zones it
+ * has (T175).
+ */
 export type EmptyTable = Named & { hasDried: boolean; zoneCount: number };
 export type RoomGroup<T> = Named & {
   tables: TableGroup<T>[];
