@@ -1,5 +1,6 @@
 import { requirePageAccess } from "@/app/access/require-access";
 import { HomeLink } from "@/app/home-link";
+import { ReloadOnReturn } from "@/app/reload-on-return";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { loadBatches } from "../batches/batch-data";
@@ -68,6 +69,8 @@ export default function WeighPage() {
     <main className="mx-auto flex w-full max-w-xl flex-col gap-6 p-6">
       <ForgetListView />
       <HomeLink />
+      {/* E.g. harvests logged on another phone (T156). */}
+      <ReloadOnReturn />
       <h1 className="text-2xl font-semibold">Weigh</h1>
       <Suspense fallback={<p className="text-zinc-500">Loading batches…</p>}>
         <Weigh />
