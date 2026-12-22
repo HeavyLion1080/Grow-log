@@ -109,7 +109,8 @@ const totals = (batches: number, plants: number) =>
  */
 function roomTypeLabel(room: RoomOptions[number] | undefined): string | undefined {
   if (!room?.type) return undefined;
-  const word = room.type === "drying" ? "dry" : room.type;
+  // "clon" so "Cloning room" counts too.
+  const word = room.type === "drying" ? "dry" : room.type === "clone" ? "clon" : room.type;
   return room.name.toLowerCase().includes(word) ? undefined : `${room.type} room`;
 }
 
@@ -215,9 +216,22 @@ function RoomView({
               <Lines batches={t.batches} zoneNames={zoneNames} />
             </div>
           ))}
-          {r.emptyTables.length > 0 && (
+          {r.emptyTables.some((t) => !t.hasDried) && (
             <p className="text-sm text-zinc-500">
-              Empty: {r.emptyTables.map((t) => (t.hasDried ? `${t.name} (only dried batches)` : t.name)).join(", ")}
+              Empty:{" "}
+              {r.emptyTables
+                .filter((t) => !t.hasDried)
+                .map((t) => t.name)
+                .join(", ")}
+            </p>
+          )}
+          {r.emptyTables.some((t) => t.hasDried) && (
+            <p className="text-sm text-zinc-500">
+              Only dried batches:{" "}
+              {r.emptyTables
+                .filter((t) => t.hasDried)
+                .map((t) => t.name)
+                .join(", ")}
             </p>
           )}
         </section>
