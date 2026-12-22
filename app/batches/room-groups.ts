@@ -58,7 +58,8 @@ export function roomGroups<T extends RoomBatch>(
   const tableZones = new Map(rooms.flatMap((r) => r.tables.map((t) => [t.id, t.zones] as const)));
   const driedTables = new Set(
     dried.flatMap((b) => {
-      const place = b.zoneId ? places.get(b.zoneId) : undefined;
+      // Like a used zone: a dried batch with no plants left isn't on the rack.
+      const place = b.zoneId && b.plantCount > 0 ? places.get(b.zoneId) : undefined;
       return place ? [place.table.id] : [];
     }),
   );

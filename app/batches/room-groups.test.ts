@@ -191,3 +191,8 @@ describe("free zones (T176)", () => {
     expect(result.rooms[0].emptyTables[0]).toMatchObject({ zoneCount: 1, freeZones: 1 });
   });
 });
+
+test("a dried batch with no plants left doesn't mark its table (T176)", () => {
+  const result = roomGroups([batch("a1", "Veg", "A1")], rooms, [{ zoneId: "B1", plantCount: 0 }]);
+  expect(result.rooms[0].emptyTables[0]).toMatchObject({ hasDried: false, freeZones: 1 });
+});
