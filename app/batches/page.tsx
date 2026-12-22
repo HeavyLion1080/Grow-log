@@ -42,8 +42,7 @@ async function NewBatch() {
         name,
         breeder,
         isAutoflower,
-        nextNumber:
-          Math.max(0, ...allPhenos.filter((p) => p.strainId === id).map((p) => p.number)) + 1,
+        highest: Math.max(0, ...allPhenos.filter((p) => p.strainId === id).map((p) => p.number)),
       }))}
       rooms={roomOptions}
     />

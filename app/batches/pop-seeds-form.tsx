@@ -1,10 +1,11 @@
 "use client";
 
 import { startTransition, useActionState, useState } from "react";
-import { MAX_PHENOS_PER_ADD, phenoRange } from "../strains/pheno-range";
+import { MAX_PHENOS_PER_ADD } from "../strains/pheno-range";
 import { popSeeds, type PopSeedsState } from "./actions";
 import type { RoomOption } from "./batch-form";
 import { ExistingFields } from "./existing-fields";
+import { popNumbers, popPreview } from "./pop-numbers";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { ZoneOptions } from "./zone-options";
@@ -14,7 +15,8 @@ export type PopStrainOption = {
   name: string;
   breeder: string;
   isAutoflower: boolean;
-  nextNumber: number;
+  /** Its highest pheno number, or 0. A pop goes on after it (T92). */
+  highest: number;
 };
 
 const SEED_STAGES = ["Seedling", "Veg", "Flower"] as const;
@@ -81,7 +83,7 @@ function PopSeedsForm({
   );
 
   const strain = strains.find((s) => s.id === strainId);
-  const numbers = strain && count ? phenoRange(strain.nextNumber, Number(count)) : undefined;
+  const numbers = strain && count ? popNumbers(strain.highest, Number(count)) : undefined;
 
   return (
     <form
@@ -90,6 +92,7 @@ function PopSeedsForm({
         e.preventDefault();
         const formData = new FormData(e.currentTarget);
         formData.set("timeZone", deviceTimeZone());
+        if (Array.isArray(numbers)) formData.set("numbers", numbers.join(","));
         startTransition(() => save(formData));
       }}
       className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
@@ -173,11 +176,9 @@ function PopSeedsForm({
         </label>
       )}
 
-      {Array.isArray(numbers) && (
+      {numbers && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          {numbers.length === 1
-            ? `Makes pheno #${numbers[0]}, with a batch of 1 plant.`
-            : `Makes phenos #${numbers[0]} to #${numbers[numbers.length - 1]}, each with a batch of 1 plant.`}
+          {typeof numbers === "string" ? numbers : popPreview(numbers)}
         </p>
       )}
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}

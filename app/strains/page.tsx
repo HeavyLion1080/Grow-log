@@ -30,7 +30,7 @@ async function StrainList() {
     <ul className="flex flex-col gap-3">
       {allStrains.map((strain) => {
         const strainPhenos = allPhenos.filter((p) => p.strainId === strain.id);
-        const nextNumber = Math.max(0, ...strainPhenos.map((p) => p.number)) + 1;
+        const highest = Math.max(0, ...strainPhenos.map((p) => p.number));
         return (
           <li key={strain.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
             <div className="flex items-baseline gap-2">
@@ -58,7 +58,7 @@ async function StrainList() {
               strainId={strain.id}
               phenos={strainPhenos.map(({ id, number, isKeeper }) => ({ id, number, isKeeper }))}
             />
-            <AddPhenosForm strainId={strain.id} nextNumber={nextNumber} />
+            <AddPhenosForm strainId={strain.id} highest={highest} />
           </li>
         );
       })}
