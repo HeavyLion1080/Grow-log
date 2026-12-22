@@ -17,6 +17,9 @@ import { byLabel } from "./rooms/zone-names";
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const sectionId = (name: GroupName) => name.toLowerCase().replaceAll(" ", "-");
+/** "3 of 8 zones free", or "full" (T176). */
+const freeText = (t: { zoneCount: number; freeZones: number }) =>
+  t.freeZones === 0 ? "full" : `${t.freeZones} of ${counted(t.zoneCount, "zone", "zones")} free`;
 
 type View = "stage" | "room";
 
@@ -227,7 +230,9 @@ function RoomView({
             <div key={t.id} className="flex flex-col gap-1">
               <div className="flex flex-wrap items-baseline gap-x-2">
                 <h3 className="font-medium">{t.name}</h3>
-                <span className="text-sm text-zinc-500">{totals(t.batches.length, t.plantCount)}</span>
+                <span className="text-sm text-zinc-500">
+                  {totals(t.batches.length, t.plantCount)} · {freeText(t)}
+                </span>
               </div>
               <Lines batches={t.batches} zoneNames={zoneNames} zoneLabels={zoneLabels} />
             </div>
@@ -246,7 +251,7 @@ function RoomView({
               Only dried batches:{" "}
               {r.emptyTables
                 .filter((t) => t.hasDried)
-                .map((t) => t.name)
+                .map((t) => `${t.name} (${freeText(t)})`)
                 .join(", ")}
             </p>
           )}

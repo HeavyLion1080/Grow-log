@@ -5,12 +5,11 @@ import { byDaysInStage, GROWING, type GroupBatch } from "./stage-groups";
 // Home by room (T46): the same batches as by stage, walked room by room.
 
 type Named = { id: string; name: string };
-export type TableGroup<T> = Named & { batches: T[]; plantCount: number };
-/**
- * A table with nothing on Home (T169): whether dried batches are still on it, and how many zones it
- * has (T175).
- */
-export type EmptyTable = Named & { hasDried: boolean; zoneCount: number };
+/** A table's zones, and how many of them no batch is in now (T176). */
+type ZoneSpace = { zoneCount: number; freeZones: number };
+export type TableGroup<T> = Named & ZoneSpace & { batches: T[]; plantCount: number };
+/** A table with nothing on Home (T169), and whether dried batches are still on it. */
+export type EmptyTable = Named & ZoneSpace & { hasDried: boolean };
 export type RoomGroup<T> = Named & {
   tables: TableGroup<T>[];
   /** Its tables with nothing growing or drying, in the Rooms page's order (T169). */
@@ -38,13 +37,25 @@ function byStage(a: GroupBatch, b: GroupBatch): number {
  * rooms with nothing on Home, since that's where the next batch can go. `dried` are the current
  * dried batches, which Home leaves out but are still in their zones (T169): a table or room with
  * only those isn't free, so it's marked `hasDried`.
+ *
+ * Each table also says how many of its zones are free (T176): a zone is used while a batch on Home
+ * or a dried batch is in it now (its latest move). A batch with no plants left doesn't use one,
+ * since nothing stands there. Worked out, never stored.
  */
 export function roomGroups<T extends RoomBatch>(
   onHome: T[],
   rooms: RoomOption[],
-  dried: { zoneId?: string | null }[] = [],
+  dried: { zoneId?: string | null; plantCount: number }[] = [],
 ): { rooms: RoomGroup<T>[]; noZone: T[]; empty: (Named & { hasDried: boolean })[] } {
   const places = placesOf(rooms);
+  const usedZones = new Set(
+    [...onHome, ...dried].flatMap((b) => (b.zoneId && b.plantCount > 0 ? [b.zoneId] : [])),
+  );
+  const spaceOf = (zones: { id: string }[]): ZoneSpace => ({
+    zoneCount: zones.length,
+    freeZones: zones.filter((z) => !usedZones.has(z.id)).length,
+  });
+  const tableZones = new Map(rooms.flatMap((r) => r.tables.map((t) => [t.id, t.zones] as const)));
   const driedTables = new Set(
     dried.flatMap((b) => {
       const place = b.zoneId ? places.get(b.zoneId) : undefined;
@@ -76,7 +87,13 @@ export function roomGroups<T extends RoomBatch>(
     }
     let tableGroup = roomGroup.tables.at(-1);
     if (tableGroup?.id !== table.id) {
-      tableGroup = { id: table.id, name: table.name, batches: [], plantCount: 0 };
+      tableGroup = {
+        id: table.id,
+        name: table.name,
+        ...spaceOf(tableZones.get(table.id) ?? []),
+        batches: [],
+        plantCount: 0,
+      };
       roomGroup.tables.push(tableGroup);
     }
     tableGroup.batches.push(b);
@@ -94,7 +111,7 @@ export function roomGroups<T extends RoomBatch>(
         id,
         name,
         hasDried: driedTables.has(id),
-        zoneCount: zones.length,
+        ...spaceOf(zones),
       }));
   }
   const full = new Set(groups.map((g) => g.id));

@@ -124,14 +124,17 @@ describe("empty tables and rooms (T169)", () => {
   test("a room's tables with nothing on Home are named, in the Rooms page's order", () => {
     const result = roomGroups([batch("a1", "Veg", "A1")], rooms);
     expect(result.rooms[0].emptyTables).toEqual([
-      { id: "t2", name: "Bench 2", hasDried: false, zoneCount: 1 },
+      { id: "t2", name: "Bench 2", hasDried: false, zoneCount: 1, freeZones: 1 },
     ]);
   });
 
   test("a table or room with only dried batches isn't called free", () => {
-    const result = roomGroups([batch("a1", "Veg", "A1")], rooms, [{ zoneId: "B1" }, { zoneId: "E1" }]);
+    const result = roomGroups([batch("a1", "Veg", "A1")], rooms, [
+      { zoneId: "B1", plantCount: 2 },
+      { zoneId: "E1", plantCount: 2 },
+    ]);
     expect(result.rooms[0].emptyTables).toEqual([
-      { id: "t2", name: "Bench 2", hasDried: true, zoneCount: 1 },
+      { id: "t2", name: "Bench 2", hasDried: true, zoneCount: 1, freeZones: 0 },
     ]);
     expect(result.empty).toEqual([
       { id: "flower", name: "Flower room", hasDried: false },
@@ -144,7 +147,47 @@ describe("empty tables' zones (T175)", () => {
   test("an empty table says how many zones it has", () => {
     const result = roomGroups([batch("b1", "Veg", "B1")], rooms);
     expect(result.rooms[0].emptyTables).toEqual([
-      { id: "t1", name: "Bench 1", hasDried: false, zoneCount: 3 },
+      { id: "t1", name: "Bench 1", hasDried: false, zoneCount: 3, freeZones: 3 },
     ]);
+  });
+});
+
+describe("free zones (T176)", () => {
+  const bench1 = (result: ReturnType<typeof roomGroups<ReturnType<typeof batch>>>) => {
+    const { zoneCount, freeZones } = result.rooms[0].tables[0];
+    return { zoneCount, freeZones };
+  };
+
+  test("a zone with a batch in it isn't free, and two batches in one zone count once", () => {
+    const result = roomGroups([batch("a", "Veg", "A1"), batch("b", "Flower", "A1")], rooms);
+    expect(bench1(result)).toEqual({ zoneCount: 3, freeZones: 2 });
+  });
+
+  test("a dried batch still uses its zone", () => {
+    const result = roomGroups([batch("a", "Veg", "A1")], rooms, [{ zoneId: "A2", plantCount: 1 }]);
+    expect(bench1(result)).toEqual({ zoneCount: 3, freeZones: 1 });
+  });
+
+  test("a table with every zone used has none free", () => {
+    const onHome = ["A1", "A2", "A10"].map((z) => batch(z, "Veg", z));
+    expect(bench1(roomGroups(onHome, rooms))).toEqual({ zoneCount: 3, freeZones: 0 });
+  });
+
+  test("a batch with no plants left doesn't use its zone", () => {
+    const result = roomGroups(
+      [batch("a", "Veg", "A1"), batch("b", "Veg", "A2", 1, { plantCount: 0 })],
+      rooms,
+      [{ zoneId: "A10", plantCount: 0 }],
+    );
+    expect(bench1(result)).toEqual({ zoneCount: 3, freeZones: 2 });
+  });
+
+  test("a batch in no zone, or one not on a room, changes no table's count", () => {
+    const result = roomGroups(
+      [batch("a", "Veg", "A1"), batch("b", "Veg", null), batch("c", "Veg", "gone")],
+      rooms,
+    );
+    expect(bench1(result)).toEqual({ zoneCount: 3, freeZones: 2 });
+    expect(result.rooms[0].emptyTables[0]).toMatchObject({ zoneCount: 1, freeZones: 1 });
   });
 });
