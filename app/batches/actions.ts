@@ -85,6 +85,8 @@ export type MoveBatchState = {
 };
 export type MoveBatchesState = {
   error?: string;
+  /** Not saved: a ticked batch was archived since the page loaded, so the list loads again. */
+  isStale?: boolean;
   /** Not saved: some are still in flower and going into a drying room (T79). */
   askHarvest?: HarvestQuestion;
   /** Not moved, because their guessed start is later than the move. */
@@ -177,6 +179,10 @@ export type FixZoneState = {
   /** The batch has a later move, so its current zone didn't change. */
   hasLaterMove?: boolean;
 };
+
+// Moves, events and splits on an archived batch (T60). Unarchive, edits and fixes still work.
+const ARCHIVED_ERROR =
+  "This batch is archived, so nothing new can be logged on it. Unarchive it first, on its page or under Archived batches on the Batches page.";
 
 // Saved as the reason when the app changes a date by itself. The grower's own reason stays on the
 // event they picked.
@@ -307,13 +313,19 @@ function placeAmong(
   };
 }
 
-/** Locks a batch and works out where a new event on the picked day fits among its events. */
+/**
+ * Locks a batch and works out where a new event on the picked day fits among its events. Refuses an
+ * archived batch (T60): a page left open from before it was archived can still send one.
+ */
 async function placeEvent(
   tx: Transaction,
   { batchId, ...placement }: Placement & { batchId: string },
 ) {
   const batch = await lockBatch(tx, batchId);
   if (batch.error !== undefined) return { error: batch.error };
+  if (batchStatus(batch.startingPlantCount, batch.logged).stage === "Archived") {
+    return { error: ARCHIVED_ERROR };
+  }
   const placed = placeAmong(batch.logged, batch.splitAt, placement);
   if (placed.error !== undefined) return { error: placed.error };
 
@@ -723,7 +735,15 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
       for (const batchId of batchIds) {
         const move = await prepareMove(tx, batchId, fields);
         if (move.error !== undefined) {
-          return { error: `Nothing was moved. ${await batchName(tx, batchId)}: ${move.error}` };
+          const name = await batchName(tx, batchId);
+          // An archived batch drops off the list once it loads again, so the grower can tick again.
+          if (move.error === ARCHIVED_ERROR) {
+            return {
+              error: `Nothing was moved. ${name} was archived since this page loaded, so it's off the list now. Check the ticks and save again.`,
+              isStale: true,
+            };
+          }
+          return { error: `Nothing was moved. ${name}: ${move.error}` };
         }
         if (move.needsStartFix) {
           needStartFix.push({ id: batchId, name: await batchName(tx, batchId) });
@@ -762,7 +782,7 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
     return { error: "Couldn't save the moves. Nothing was moved. Please try again." };
   }
 
-  if (result.saved) refresh();
+  if (result.saved || result.isStale) refresh();
   return result;
 }
 
