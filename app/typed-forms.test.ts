@@ -27,5 +27,7 @@ describe("forms that hold typing (T156)", () => {
       { selected: true, defaultSelected: false },
     ];
     expect(stillTyped([form(true, { options })])).toHaveLength(1);
+    const asDrawn = options.map((o) => ({ ...o, selected: o.defaultSelected }));
+    expect(stillTyped([form(true, { options: asDrawn })])).toEqual([]);
   });
 });
