@@ -191,6 +191,15 @@ export function readingDay(
     : reading.takenAt.toISOString().slice(0, 10);
 }
 
+/**
+ * How old a reading looks (T175): "(3 days ago)" from 2 days back, so the line can be dimmed, and
+ * nothing for today or yesterday. Both days are calendar days (YYYY-MM-DD) on the device.
+ */
+export function readingAgeText(day: string, today: string): string | undefined {
+  const days = daysBetween(day, today);
+  return days >= 2 ? `(${days} days ago)` : undefined;
+}
+
 export type Range = { low: number; high: number };
 
 function rangeOf(values: (number | null)[]): Range | undefined {

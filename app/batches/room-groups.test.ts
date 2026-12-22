@@ -123,15 +123,28 @@ describe("roomGroups (T46)", () => {
 describe("empty tables and rooms (T169)", () => {
   test("a room's tables with nothing on Home are named, in the Rooms page's order", () => {
     const result = roomGroups([batch("a1", "Veg", "A1")], rooms);
-    expect(result.rooms[0].emptyTables).toEqual([{ id: "t2", name: "Bench 2", hasDried: false }]);
+    expect(result.rooms[0].emptyTables).toEqual([
+      { id: "t2", name: "Bench 2", hasDried: false, zoneCount: 1 },
+    ]);
   });
 
   test("a table or room with only dried batches isn't called free", () => {
     const result = roomGroups([batch("a1", "Veg", "A1")], rooms, [{ zoneId: "B1" }, { zoneId: "E1" }]);
-    expect(result.rooms[0].emptyTables).toEqual([{ id: "t2", name: "Bench 2", hasDried: true }]);
+    expect(result.rooms[0].emptyTables).toEqual([
+      { id: "t2", name: "Bench 2", hasDried: true, zoneCount: 1 },
+    ]);
     expect(result.empty).toEqual([
       { id: "flower", name: "Flower room", hasDried: false },
       { id: "empty", name: "Empty room", hasDried: true },
+    ]);
+  });
+});
+
+describe("empty tables' zones (T175)", () => {
+  test("an empty table says how many zones it has", () => {
+    const result = roomGroups([batch("b1", "Veg", "B1")], rooms);
+    expect(result.rooms[0].emptyTables).toEqual([
+      { id: "t1", name: "Bench 1", hasDried: false, zoneCount: 3 },
     ]);
   });
 });

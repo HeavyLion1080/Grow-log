@@ -3,7 +3,7 @@
 import { formatDay } from "../batches/moved-start-note";
 import { deviceTimeZone, useToday } from "../batches/use-today";
 import { removeReading } from "./reading-actions";
-import { readingDay, spotText, valuesText, type RoomReading } from "./readings";
+import { readingAgeText, readingDay, spotText, valuesText, type RoomReading } from "./readings";
 import { RemoveButton } from "./remove-button";
 
 const timeText = (d: Date) =>
@@ -88,13 +88,16 @@ export function ReadingList({ readings }: { readings: RoomReading[] }) {
 
 /**
  * A room's newest reading in one line, e.g. "Latest: Dec 31, 3:15 PM · 64.2°F · 58% · dew point
- * 49.1°F". A day's low and high show together.
+ * 49.1°F". A day's low and high show together. From 2 days back it's dimmed and says how old it
+ * is, e.g. "(3 days ago)" (T175), so an old reading isn't read as the room now.
  */
 export function LatestReading({ readings }: { readings: RoomReading[] }) {
   const today = useToday();
   const [newest] = readings;
   if (!newest || !today) return null;
-  const day = dayText(readingDay(newest, deviceTimeZone()));
+  const readOn = readingDay(newest, deviceTimeZone());
+  const day = dayText(readOn);
+  const age = readingAgeText(readOn, today);
   const text =
     newest.kind === "spot"
       ? `${day}, ${timeText(newest.takenAt)} · ${spotText(newest)}`
@@ -102,6 +105,11 @@ export function LatestReading({ readings }: { readings: RoomReading[] }) {
           .map((l) => l.text.replace(/^Day: /, ""))
           .join("")}`;
   return (
-    <p className="text-sm text-zinc-600 dark:text-zinc-400">Latest: {text}</p>
+    <p
+      className={`text-sm ${age ? "text-zinc-400 dark:text-zinc-500" : "text-zinc-600 dark:text-zinc-400"}`}
+    >
+      Latest: {text}
+      {age && ` ${age}`}
+    </p>
   );
 }

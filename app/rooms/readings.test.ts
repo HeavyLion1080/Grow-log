@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { activeEvents, carriedOver } from "../batches/batch-status";
 import {
+  readingAgeText,
   conditionsText,
   cToF,
   dayRangeTime,
@@ -445,5 +446,17 @@ describe("dew point of a dry (T151)", () => {
     const withDaily = dryConditions(dried, zoneRooms, daily, clock)!;
     expect(withDaily.temp).toBeDefined();
     expect(withDaily.dewPoint).toBeUndefined();
+  });
+});
+
+describe("readingAgeText (T175)", () => {
+  it("says nothing for today or yesterday", () => {
+    expect(readingAgeText("2026-12-22", "2026-12-22")).toBeUndefined();
+    expect(readingAgeText("2026-12-21", "2026-12-22")).toBeUndefined();
+  });
+
+  it("says how old it is from 2 days back, across a month", () => {
+    expect(readingAgeText("2026-12-20", "2026-12-22")).toBe("(2 days ago)");
+    expect(readingAgeText("2026-11-28", "2026-12-05")).toBe("(7 days ago)");
   });
 });

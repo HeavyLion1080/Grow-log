@@ -7,7 +7,8 @@ import { byDaysInStage, GROWING, type GroupBatch } from "./stage-groups";
 type Named = { id: string; name: string };
 export type TableGroup<T> = Named & { batches: T[]; plantCount: number };
 /** A table with nothing on Home (T169), and whether dried batches are still on it. */
-export type EmptyTable = Named & { hasDried: boolean };
+/** A table with nothing on Home, and how many zones it has (T175). */
+export type EmptyTable = Named & { hasDried: boolean; zoneCount: number };
 export type RoomGroup<T> = Named & {
   tables: TableGroup<T>[];
   /** Its tables with nothing growing or drying, in the Rooms page's order (T169). */
@@ -87,7 +88,12 @@ export function roomGroups<T extends RoomBatch>(
     const room = rooms.find((r) => r.id === group.id);
     group.emptyTables = (room?.tables ?? [])
       .filter((t) => !used.has(t.id))
-      .map(({ id, name }) => ({ id, name, hasDried: driedTables.has(id) }));
+      .map(({ id, name, zones }) => ({
+        id,
+        name,
+        hasDried: driedTables.has(id),
+        zoneCount: zones.length,
+      }));
   }
   const full = new Set(groups.map((g) => g.id));
   return {
