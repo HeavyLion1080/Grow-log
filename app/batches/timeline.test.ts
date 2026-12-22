@@ -66,7 +66,7 @@ describe("timelineOf", () => {
     const { items, lossesOn } = timeline(first);
     expect(items.map((i) => i.id)).toEqual(["split-1", "veg", "loss", "wrong-veg", "cloned"]);
     expect(items.filter((i) => i.voided).map((i) => [i.id, i.voided])).toEqual([
-      ["wrong-veg", { fix: "mistake", reason: "Wrong day", isAppChange: false }],
+      ["wrong-veg", expect.objectContaining({ fix: "mistake", reason: "Wrong day", isAppChange: false })],
     ]);
     expect(items[0].splitInto).toEqual(first.splitInto);
     expect(lossesOn).toEqual([]);
@@ -438,5 +438,25 @@ describe("a zone fixed on a split original (T51)", () => {
       "tent",
       "rack",
     ]);
+  });
+});
+
+describe("when a fix was made (T53)", () => {
+  const at = (day: number, hour: number) => new Date(Date.UTC(2026, 11, day, hour));
+  test("each fixed row has its own void's time, also when fixed twice", () => {
+    const logged = [
+      event("seed", "sown", 1),
+      event("f1", "flipped", 5),
+      { ...event("v1", "voided", 9, { voidsEventId: "f1" }), occurredAt: at(9, 15) },
+      event("f2", "flipped", 6, { replacesEventId: "f1" }),
+      { ...event("v2", "voided", 12, { voidsEventId: "f2", notes: WENT_WITH_START }), occurredAt: at(12, 8) },
+      event("f3", "flipped", 7, { replacesEventId: "f2" }),
+    ];
+    const items = timelineOf({ id: "b", label: "B", logged }, () => undefined, () => undefined).items;
+    const byId = (id: string) => items.find((i) => i.id === id)?.voided;
+    expect(byId("f1")?.at).toEqual(at(9, 15));
+    expect(byId("f2")?.at).toEqual(at(12, 8));
+    expect(byId("f2")?.isAppChange).toBe(true);
+    expect(byId("f3")).toBeUndefined();
   });
 });

@@ -56,7 +56,12 @@ export function TimelineList({ items }: { items: TimelineItem[] }) {
               </div>
               {item.voided && (
                 <p className="whitespace-pre-wrap text-zinc-500">
+                  {/* Told apart from the grower's own fixes at a glance (T54, T53). */}
+                  {item.voided.isAppChange && (
+                    <span className={`${tagClass} mr-1`}>changed along with it</span>
+                  )}
                   <FixText item={item} />
+                  {today && ` · fixed ${fixedAt(item.voided.at)}`}
                   {item.voided.reason && `: ${item.voided.reason}`}
                 </p>
               )}
@@ -68,6 +73,12 @@ export function TimelineList({ items }: { items: TimelineItem[] }) {
       </ol>
     </div>
   );
+}
+
+/** When a fix was made (T53), e.g. "Dec 22, 6:40 PM", in the device's time zone. */
+function fixedAt(at: Date): string {
+  const time = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  return `${formatDay(at)}, ${time}`;
 }
 
 function FixText({ item }: { item: TimelineItem }) {

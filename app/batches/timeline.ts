@@ -63,6 +63,11 @@ export type TimelineItem = {
     reason: string | null;
     /** The app changed it by itself, along with a fix or change of the grower's (T54). */
     isAppChange: boolean;
+    /**
+     * When it was fixed (T53): the void's time, which `insertVoids` sets to the moment it was saved.
+     * Who fixed it shows once there are several users (T34).
+     */
+    at: Date;
     replacement?: Replacement;
   };
   /** The batches a split made, if it was this batch that was split. */
@@ -165,6 +170,7 @@ export function timelineOf(
           fix: fixKind(event, replacement),
           reason: voidedBy.notes,
           isAppChange: isAppReason(voidedBy.notes),
+          at: voidedBy.occurredAt,
           replacement: replacement && {
             type: replacement.type,
             occurredAt: replacement.occurredAt,
