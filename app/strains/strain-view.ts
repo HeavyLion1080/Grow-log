@@ -13,7 +13,7 @@ export type StrainRow = {
   hasKeeper: boolean;
   /** Batches growing or drying now, like on Home: current, and not dried (T99). */
   growing: number;
-  /** A current mother in clone or veg with plants left, to take cuts from (T166). */
+  /** A current batch the grower tagged as a mother, whatever its stage or plants left (T170). */
   hasMother: boolean;
   /** Its latest harvest that counts, in milliseconds, if it was ever harvested (T166). */
   lastHarvest?: { at: number; isEstimated: boolean };
