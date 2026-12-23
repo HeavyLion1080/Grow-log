@@ -17,6 +17,7 @@ import {
   type HomeNode,
   type HomeView,
 } from "./batches/home-tree";
+import { HomeSpot } from "./home-spot";
 import { RememberHomeView } from "./home-view-memory";
 import { loadLatestReadings } from "./rooms/reading-data";
 import { LatestReading } from "./rooms/reading-list";
@@ -48,7 +49,8 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
   );
 
   return (
-    <div className="flex flex-col gap-8">
+    // So Home from a batch's page opens the same levels again, at that batch (T184).
+    <HomeSpot href={homeHref(view)}>
       {/* So Home from another page comes back to this view (T182a). */}
       <RememberHomeView href={homeHref(view)} />
       {groups.length > 0 && <ViewSwitch view={view} />}
@@ -109,7 +111,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
           .
         </p>
       )}
-    </div>
+    </HomeSpot>
   );
 }
 
@@ -250,7 +252,7 @@ function NodeView({
   }
   const batches = allBatches(n);
   return (
-    <details open={isOnly}>
+    <details open={isOnly} data-level={n.key}>
       {/* Tall enough to tap with one hand, like the nav links. */}
       <summary className="min-h-11 cursor-pointer">
         <span className="font-medium">{n.label}</span>
@@ -447,7 +449,7 @@ function TableView({
 }) {
   if (t.batches.length === 0) {
     return (
-      <p className="text-sm text-zinc-500">
+      <p data-level={`location:${t.id}`} className="text-sm text-zinc-500">
         {t.name} ·{" "}
         {t.hasDried
           ? `only dried batches · ${freeText(t)}`
@@ -456,7 +458,7 @@ function TableView({
     );
   }
   return (
-    <details open={isOnly}>
+    <details open={isOnly} data-level={`location:${t.id}`}>
       <summary className="min-h-11 cursor-pointer">
         <span className="font-medium">{t.name}</span>
         <span className="block text-sm text-zinc-600 dark:text-zinc-400">
