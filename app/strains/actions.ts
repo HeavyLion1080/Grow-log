@@ -4,6 +4,7 @@ import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
+import type { Origin } from "@/db/origins";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { batches, phenos, strains } from "@/db/schema";
 import { batchStatus } from "../batches/batch-status";
@@ -25,7 +26,13 @@ import { strainValues } from "./strain-values";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** `warning`: not saved, a pheno number is far past the next one. Send it back as acceptedWarning to save. */
-export type CreateStrainState = { error?: string; ok?: boolean; warning?: string };
+export type CreateStrainState = {
+  error?: string;
+  ok?: boolean;
+  warning?: string;
+  /** The strain just added, for "Make batches from this strain" (T180). */
+  added?: { id: string; origin: Origin };
+};
 
 /** Reads and checks the fields that adding and editing a strain have in common. */
 function readStrainFields(formData: FormData) {
@@ -64,9 +71,10 @@ export async function createStrain(
   );
   if (warning && warning !== String(formData.get("acceptedWarning") ?? "")) return { warning };
 
+  const id = crypto.randomUUID();
   try {
     await db.transaction(async (tx) => {
-      await insertStrain(tx, { id: crypto.randomUUID(), ...fields }, checked.phenoRows);
+      await insertStrain(tx, { id, ...fields }, checked.phenoRows);
     });
   } catch (err) {
     if (isUniqueViolation(err, "strains_name_breeder_unique")) {
@@ -78,7 +86,7 @@ export async function createStrain(
   }
 
   refresh();
-  return { ok: true };
+  return { ok: true, added: { id, origin: fields.origin } };
 }
 
 export type UpdateStrainState = {

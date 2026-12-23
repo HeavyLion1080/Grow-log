@@ -23,9 +23,11 @@ import { Unarchive } from "./unarchive-button";
 import { UndoSplit } from "./undo-split-button";
 import { VoidEvent } from "./void-event-form";
 
-async function NewBatch() {
+async function NewBatch({ searchParams }: { searchParams: Promise<{ pop?: string | string[] }> }) {
   await connection();
   await requirePageAccess();
+  // A strain to pop seeds of, from "Make batches from this strain" on the Strains page (T180).
+  const { pop } = await searchParams;
 
   const [{ allStrains, allPhenos, options }, roomOptions] = await Promise.all([
     loadStrains(),
@@ -45,6 +47,7 @@ async function NewBatch() {
         highest: Math.max(0, ...allPhenos.filter((p) => p.strainId === id).map((p) => p.number)),
       }))}
       rooms={roomOptions}
+      startStrainId={typeof pop === "string" ? pop : undefined}
     />
   );
 
@@ -52,6 +55,9 @@ async function NewBatch() {
     return (
       <div className="flex flex-col gap-1 text-zinc-500">
         <TestDatabaseProvider isOn={isTestDatabase}>{popSeeds}</TestDatabaseProvider>
+        {pop && roomOptions.length === 0 && (
+          <p>To pop seeds of the strain you just added, add a room first.</p>
+        )}
         <p>Before you can add a batch:</p>
         {allPhenos.length === 0 && (
           <Link href="/strains" className="underline">
@@ -263,13 +269,17 @@ async function BatchList() {
   );
 }
 
-export default function BatchesPage() {
+export default function BatchesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ pop?: string | string[] }>;
+}) {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
       <HomeLink />
       <h1 className="text-2xl font-semibold">Batches</h1>
       <Suspense fallback={<p className="text-zinc-500">Loading form…</p>}>
-        <NewBatch />
+        <NewBatch searchParams={searchParams} />
       </Suspense>
       <Suspense fallback={<p className="text-zinc-500">Loading batches…</p>}>
         <BatchList />
