@@ -58,7 +58,9 @@ export async function createStrain(
 
   // One number input per pheno row; checked keeper boxes send their row index.
   const keeperRows = new Set(formData.getAll("pheno_keeper").map(String));
-  const rows = formData.getAll("pheno_number").map((value, i) => ({
+  // A seed strain gets its phenos from Pop seeds (T180), so the form sends none. Ignored if sent.
+  const numbers = fields.origin === "seed" ? [] : formData.getAll("pheno_number");
+  const rows = numbers.map((value, i) => ({
     raw: String(value).trim(),
     isKeeper: keeperRows.has(String(i)),
   }));
