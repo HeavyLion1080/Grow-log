@@ -71,7 +71,7 @@ export default function WeighPage() {
       <HomeLink />
       {/* E.g. harvests logged on another phone (T156). */}
       <ReloadOnReturn />
-      <h1 className="text-2xl font-semibold">Weigh</h1>
+      <h1 className="text-2xl font-semibold">Weights</h1>
       <Suspense fallback={<p className="text-zinc-500">Loading batches…</p>}>
         <Weigh />
       </Suspense>

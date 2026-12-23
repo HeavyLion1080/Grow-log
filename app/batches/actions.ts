@@ -127,6 +127,8 @@ export type MoveBatchesState = {
     moved: number;
     /** Harvested along with the move into a drying room. */
     harvested: number;
+    /** The harvest was saved with a wet weight, which only works for one batch (T79). */
+    isWeighed: boolean;
     /** The plants left now in the moved batches, like on the page, also for a backdated move. */
     plants: number;
     /** Already in that zone on that date, so nothing was saved for them. */
@@ -718,7 +720,7 @@ async function saveMoves(
     };
   }
   if (harvestGrams !== null && harvests.length > 1) {
-    return { error: "A weight can only go with one batch. Weigh them on the weighing screen." };
+    return { error: "A weight can only go with one batch. Leave it out, and add the weights under Weights on Home after." };
   }
   for (const { event, movedStart } of moves) await replaceEvents(tx, event.batchId, movedStart);
   if (harvests.length > 0) {
@@ -845,6 +847,7 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
         saved: {
           moved: moves.length,
           harvested: saved.harvested,
+          isWeighed: saved.harvested > 0 && fields.harvestGrams !== null,
           plants: plantTotal(moves),
           skipped,
           withLaterMove: moves.filter((m) => m.hasLaterMove).length,

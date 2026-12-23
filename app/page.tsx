@@ -69,12 +69,6 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
         </nav>
       ) : null}
 
-      {groups.some((g) => g.name === "Flower" || g.name === "Drying") && (
-        <Link href="/weigh" className="self-start underline">
-          Weigh harvest or dry weights
-        </Link>
-      )}
-
       {view.by === "room" ? (
         <RoomView
           onHome={groups.flatMap((g) => g.batches)}
@@ -560,6 +554,9 @@ export default function Home({ searchParams }: { searchParams: Promise<HomeParam
         </Link>
         <Link href="/strains" className="underline">
           Strains
+        </Link>
+        <Link href="/weigh" className="underline">
+          Weights
         </Link>
       </nav>
       <Suspense fallback={<p className="text-zinc-500">Loading batches…</p>}>

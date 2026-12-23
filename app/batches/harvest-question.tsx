@@ -31,7 +31,7 @@ export function HarvestQuestionText({ question }: { question: HarvestQuestion })
         <HarvestWeight />
       ) : (
         <p className="font-medium">
-          The harvest is saved with no weight. Add it later on the weighing screen, today if you
+          The harvest is saved with no weight. Add it later under Weights on Home, today if you
           want a wet weight, since they lose water from now on.
         </p>
       )}
@@ -51,7 +51,7 @@ function HarvestWeight() {
   return (
     <div data-harvest-weight className="flex flex-col gap-2">
       <p className="font-medium">
-        Type the wet weight now, or leave it blank and add it later on the weighing screen. Today is
+        Type the wet weight now, or leave it blank and add it later under Weights on Home. Today is
         best for a wet weight, since it loses water from now on.
       </p>
       <div className="flex flex-wrap items-end gap-2">

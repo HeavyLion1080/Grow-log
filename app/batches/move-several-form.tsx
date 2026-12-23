@@ -1,6 +1,7 @@
 "use client";
 
 import { startTransition, useActionState, useState } from "react";
+import Link from "next/link";
 import { moveBatches, type MoveBatchesState } from "./actions";
 import { BatchChecklist, BatchRow, MotherNote, tickedWith, type RowBatch } from "./batch-checklist";
 import { batchAndPlantCount, batchCount, plantTotal } from "./batch-count";
@@ -126,14 +127,24 @@ function MoveSeveralForm({
     changedAfter === state || askedFor !== tickedKey ? undefined : state.askHarvest;
 
   if (state.saved) {
-    const { harvested, moved, plants, skipped, withLaterMove, withMovedStart, startMovedTo } = state.saved;
+    const { harvested, isWeighed, moved, plants, skipped, withLaterMove, withMovedStart, startMovedTo } = state.saved;
     return (
       <KeepInView key="saved">
         <div className="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
           <p className="text-green-700">
             Moved {batchAndPlantCount(moved, plants)}.
             {harvested > 0 &&
-              ` Harvested ${harvested === moved ? (moved === 1 ? "it" : "all of them") : `${harvested} of them`} too, with no weight yet. Add it under "Weigh harvest or dry weights".`}
+              ` Harvested ${harvested === moved ? (moved === 1 ? "it" : "all of them") : `${harvested} of them`} too${isWeighed ? ", with the wet weight." : ", with no weight yet."}`}
+            {harvested > 0 && !isWeighed && (
+              <>
+                {" "}
+                Add it under{" "}
+                <Link href="/weigh" className="underline">
+                  Weights
+                </Link>
+                .
+              </>
+            )}
             {skipped > 0 && ` ${batchCount(skipped)} ${skipped === 1 ? "was" : "were"} already there.`}
             {withLaterMove > 0 &&
               ` The current zone didn't change for ${batchCount(withLaterMove)} because of a later move.`}

@@ -233,11 +233,6 @@ async function BatchList() {
     <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
       <RememberListView>
         <div className="flex flex-col gap-6">
-          {current.some((b) => b.stage === "Flower" || b.stage === "Drying") && (
-            <Link href="/weigh" className="self-start underline">
-              Weigh harvest or dry weights
-            </Link>
-          )}
           {/* Harvest several not only while something is in flower: it shows what was saved after the last harvest. */}
           <SeveralForms
             batches={rows}
