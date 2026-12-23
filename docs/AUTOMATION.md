@@ -51,7 +51,7 @@ From Abdul, Dec 21, 2026. Read the grow room's sensors into the app, send alerts
 
 Redone Dec 23, 2026, from Abdul: one list per system, each with its parts, prices and where to buy them, so systems can be bought one at a time. US prices before tax and shipping, found Dec 21 to 23. **(est.)** means I found no price and it's a guess. Prices change: check the store before buying. Power isn't a limit (Abdul, Dec 23: there's plenty, and more circuits can be added), but every big motor or heater still needs its own circuit sized for it.
 
-Every system needs the hub. A system marked **needs** another only works once that one is in.
+Every system needs the hub. A system marked **needs** another only works once that one is in. Each system is priced per unit (a tank, a light, a room), so any room, Abdul's or another grower's, is just a list of systems and how many of each (Abdul, Dec 23). One hub runs every room its signal reaches. The "Abdul's room" column is his flower room only.
 
 | System | What it does | Price each | Abdul's room |
 |---|---|---|---|
@@ -66,7 +66,7 @@ Every system needs the hub. A system marked **needs** another only works once th
 | [Flood table watering](#8-flood-table-watering) | Fill pumps and circulation pumps | $35 a table | $110 |
 | [Soil moisture](#9-soil-moisture) | Dry-back, to know when to water | $188 for 4 probes | $188 |
 | [Dehumidifier emptying](#10-dehumidifier-emptying) | Empties its bucket when nearly full | $127 | $127 |
-| [IPM misting](#11-ipm-misting) | Sprays IPM on a schedule, lights off | $272 a tank | $544 (2) |
+| [IPM misting](#11-ipm-misting) | Sprays IPM on a schedule, lights off | $272 a tank | $0 (it goes in the veg room) |
 | [Leak sensors](#12-leak-sensors) | Alert when water is on the floor | $15 a spot | $60 (4) |
 | [pH](#13-ph) | Reads and corrects a reservoir's pH | $217 reading, $205 dosing | $844 (2) |
 | [EC](#14-ec) | Reads and feeds a reservoir to its EC | $263 reading, $190 dosing | $906 (2) |
@@ -79,8 +79,8 @@ Every system needs the hub. A system marked **needs** another only works once th
 | [Water temp and chilling](#21-water-temp-and-chilling-later) | Keeps the reservoirs cool | $20 a chiller, plus the chiller | later |
 | [Mother reservoir](#22-mother-reservoir-mixing-station) | Mixes and feeds every reservoir from one tank | $1,405 + $587 a reservoir | next room |
 | [Light meter and light leak](#23-light-meter-and-light-leak-check) | Alert on light during lights off, and PPFD | $33 cheap, $625 accurate | $33 |
-| **Abdul's room without pH, EC, CO2 and the later ones** | | | **$2,184** |
-| **With pH and EC on both reservoirs** | | | **$3,934** |
+| **Abdul's room without pH, EC, CO2 and the later ones** | | | **$1,640** |
+| **With pH and EC on both reservoirs** | | | **$3,390** |
 
 Not included: the lights, ACs, fans, pumps, heater, humidifier and dehumidifier themselves (Abdul already has the second AC, Dec 23), and an electrician.
 
@@ -241,7 +241,7 @@ Needs: reservoir level (for each IPM tank), leak sensors. Two tanks (Athena IPM,
 | Reservoir level kit, so the pump never runs dry | $44 | See [reservoir level](#6-reservoir-level) |
 | **Total, per tank** | **$272** | |
 
-Two tanks: **$544**. Check the misting kit's pressure rating against the pump's. Tools: drill and step bit, thread tape, a tubing cutter or sharp knife.
+Two tanks: **$544**. Abdul's goes in the veg room, not the flower room (Dec 23). Check the misting kit's pressure rating against the pump's. Tools: drill and step bit, thread tape, a tubing cutter or sharp knife.
 
 ### 12. Leak sensors
 
@@ -441,9 +441,8 @@ From Dec 21: 4 lights of 800W, 2 circulation pumps, 2 pumps that fill the flood 
 4. Dehumidifier emptying: $127
 5. Reservoir refill: $190
 6. Flood table watering and soil moisture: $298. Overflow sensors must work before a fill pump is automated
-7. IPM misting: $544
-8. Cameras, smoke and heat alert, and light leak check: $128
-9. pH, then EC, one reservoir first. Dosing only once its readings have matched a hand meter for a few weeks
+7. Cameras, smoke and heat alert, and light leak check: $128
+8. pH, then EC, one reservoir first. Dosing only once its readings have matched a hand meter for a few weeks
 
 ### More rooms
 
