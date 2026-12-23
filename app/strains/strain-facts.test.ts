@@ -19,16 +19,16 @@ const harvest = (day: number, isEstimated = false, hour = 12) => ({
 });
 
 describe("hasMotherOf (T166)", () => {
-  test("a current mother in clone or veg with plants left", () => {
+  test("any current batch tagged as a mother, whatever its stage or plants left (T170)", () => {
     expect(hasMotherOf([batch("Veg", { isMother: true })])).toBe(true);
     expect(hasMotherOf([batch("Clone", { isMother: true })])).toBe(true);
+    expect(hasMotherOf([batch("Flower", { isMother: true })])).toBe(true);
+    expect(hasMotherOf([batch("Veg", { isMother: true, plantCount: 0 })])).toBe(true);
   });
 
-  test("not one flowered out, archived, split, with no plants left, or not a mother", () => {
-    expect(hasMotherOf([batch("Flower", { isMother: true })])).toBe(false);
+  test("not one archived, split or not tagged", () => {
     expect(hasMotherOf([batch("Archived", { isMother: true })])).toBe(false);
     expect(hasMotherOf([batch("Veg", { isMother: true, splitInto: [{}] })])).toBe(false);
-    expect(hasMotherOf([batch("Veg", { isMother: true, plantCount: 0 })])).toBe(false);
     expect(hasMotherOf([batch("Veg")])).toBe(false);
   });
 });

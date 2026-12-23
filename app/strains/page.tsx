@@ -83,7 +83,15 @@ async function StrainList() {
               : hasBatches
                 ? "Nothing growing now"
                 : "No batches"}
-            {hasMother && " · has a mother"}
+            {hasMother && (
+              <>
+                {" · "}
+                {/* The same mothers as on the Batches page (T170). */}
+                <Link href={`/batches?strain=${strain.id}&mothers=only`} className="underline">
+                  has a mother
+                </Link>
+              </>
+            )}
             {hasBatches && (
               <>
                 {" · "}

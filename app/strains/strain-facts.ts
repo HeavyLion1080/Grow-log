@@ -1,5 +1,4 @@
 import { isCurrent, type Stage } from "../batches/batch-status";
-import { isKeptMother } from "../batches/stage-groups";
 
 // What the Strains page works out from a strain's batches (T166). Plain functions, never stored.
 
@@ -14,11 +13,11 @@ type FactBatch = {
 };
 
 /**
- * A mother to take cuts from, like Home's kept mothers: current, in clone or veg, with plants
- * left. One flowered out, archived or with every plant lost doesn't count.
+ * A current batch the grower tagged as a mother (T170): the tag is all it takes, whatever its stage
+ * or plants left, like the Batches page's mother filter. Archived and split ones don't count.
  */
 export function hasMotherOf(batches: FactBatch[]): boolean {
-  return batches.some((b) => isCurrent(b) && isKeptMother(b) && b.plantCount > 0);
+  return batches.some((b) => isCurrent(b) && b.isMother);
 }
 
 /**
