@@ -7,6 +7,7 @@ import { createBatch, type CreateBatchState } from "./actions";
 import { ExistingFields } from "./existing-fields";
 import { CURRENT_STAGES } from "./existing-steps";
 import { MAX_PLANT_COUNT } from "./limits";
+import { sameDayCuts, type Cut } from "./same-day-cuts";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { ZoneOptions } from "./zone-options";
@@ -35,15 +36,23 @@ export function BatchForm({
   strains,
   rooms,
   existing,
+  cuts = [],
 }: {
   strains: StrainOption[];
   rooms: RoomOption[];
   existing?: { onClose: (added: boolean) => void };
+  /** Current clone batches, for the line about ones cut the same day (T181). */
+  cuts?: Cut[];
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [strainId, setStrainId] = useState("");
   const [origin, setOrigin] = useState<Origin>();
   const [pickedDate, setPickedDate] = useState<string>();
+  const [phenoId, setPhenoId] = useState("");
+  const [zoneId, setZoneId] = useState("");
+  // What the last save was for, so a duplicate question goes away once the pheno, zone or day
+  // changes (T181). The server asks again for the new ones.
+  const [sentFor, setSentFor] = useState("");
   const today = useToday();
 
   const [state, save, pending] = useActionState(
@@ -56,6 +65,8 @@ export function BatchForm({
         setStrainId("");
         setOrigin(undefined);
         setPickedDate(undefined);
+        setPhenoId("");
+        setZoneId("");
       }
       return result;
     },
@@ -64,6 +75,15 @@ export function BatchForm({
 
   const strain = strains.find((s) => s.id === strainId);
   const phenos = strain?.phenos ?? [];
+  const day = pickedDate ?? today;
+  const pheno = phenos.find((p) => p.id === phenoId);
+  // A new clone batch only: Pop seeds makes new phenos, and an existing one has its own dates.
+  const cutThatDay =
+    !existing && origin === "clone" && pheno && day
+      ? sameDayCuts(cuts, pheno.id, day, deviceTimeZone())
+      : [];
+  const sendsFor = [phenoId, zoneId, day].join(" ");
+  const warning = state.warning && sentFor === sendsFor ? state.warning : undefined;
 
   return (
     <form
@@ -71,8 +91,9 @@ export function BatchForm({
       // Not action={save}: React clears the form after an action, even a failed one.
       onSubmit={(e) => {
         e.preventDefault();
-        const formData = new FormData(e.currentTarget);
+        const formData = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
         formData.set("timeZone", deviceTimeZone());
+        setSentFor(sendsFor);
         startTransition(() => save(formData));
       }}
       className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
@@ -99,7 +120,14 @@ export function BatchForm({
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Pheno</span>
         {/* Keyed so changing the strain clears the pheno. */}
-        <select key={strainId} name="phenoId" required disabled={!strainId} className={inputClass}>
+        <select
+          key={strainId}
+          name="phenoId"
+          required
+          disabled={!strainId}
+          onChange={(e) => setPhenoId(e.target.value)}
+          className={inputClass}
+        >
           <option value="">{strainId ? "Pick a pheno" : "Pick a strain first"}</option>
           {phenos.map((p) => (
             <option key={p.id} value={p.id}>
@@ -109,6 +137,16 @@ export function BatchForm({
           ))}
         </select>
       </label>
+      {pheno && strain && cutThatDay.length > 0 && (
+        // A note, never a block: one pheno can run in several rooms (T181).
+        <p className="text-sm text-amber-700 dark:text-amber-500">
+          {strain.name} #{pheno.number} already has{" "}
+          {cutThatDay.length === 1 ? "a batch" : `${cutThatDay.length} batches`} (
+          {cutThatDay.reduce((sum, c) => sum + c.plantCount, 0)} cuts) cut that day
+          {cutThatDay.some((c) => c.isEstimated) && ", by a guessed date"}:{" "}
+          {cutThatDay.map((c) => `${c.label}${c.zoneName ? ` in ${c.zoneName}` : ""}`).join(", ")}.
+        </p>
+      )}
 
       {!existing && (
         <fieldset>
@@ -157,7 +195,12 @@ export function BatchForm({
 
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">{existing ? "Current zone" : "Starting zone"}</span>
-        <select name="zoneId" required className={inputClass}>
+        <select
+          name="zoneId"
+          required
+          onChange={(e) => setZoneId(e.target.value)}
+          className={inputClass}
+        >
           <option value="">Pick a zone</option>
           <ZoneOptions rooms={rooms} />
         </select>
@@ -184,6 +227,11 @@ export function BatchForm({
 
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
       {state.ok && !pending && <p className="text-sm text-green-700">Batch added.</p>}
+      {warning && !pending && (
+        <p role="alert" className="text-sm text-amber-700 dark:text-amber-500">
+          {warning}
+        </p>
+      )}
 
       <TestDatabaseNote />
       <div className="flex gap-2">
@@ -194,6 +242,18 @@ export function BatchForm({
         >
           {pending ? "Adding…" : "Add batch"}
         </button>
+        {/* After Add batch, so Enter in a field asks again instead of saying yes. Sent with the
+            question, so the server only saves what was asked about. */}
+        {warning && !pending && (
+          <button
+            type="submit"
+            name="acceptedWarning"
+            value={warning}
+            className="rounded border px-3 py-2 text-sm"
+          >
+            Add it anyway
+          </button>
+        )}
         {existing && (
           <button
             type="button"

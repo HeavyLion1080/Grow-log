@@ -30,6 +30,8 @@ import {
   zoneFixBlocker,
 } from "./batch-status";
 import { dayIn, pickedTime } from "./event-time";
+import { loadBatches } from "./batch-data";
+import { cutsOf, duplicateCut, duplicateQuestion } from "./same-day-cuts";
 import { firstEvents, stageOriginError } from "./first-events";
 import {
   isCurrentStage,
@@ -88,7 +90,13 @@ import { formatGrams, isWeightType, parseWeight, readWeighedAs } from "./weights
 import { sameZoneWarning, zoneFixOutcome, zoneFixPlace } from "./zone-fix";
 
 /** `strainChanged`: the form asked for a flip but the strain is an autoflower now, or the other way. */
-export type CreateBatchState = { error?: string; ok?: boolean; strainChanged?: boolean };
+export type CreateBatchState = {
+  error?: string;
+  ok?: boolean;
+  strainChanged?: boolean;
+  /** Not saved: a batch of this pheno cut that day is already in that zone (T181). */
+  warning?: string;
+};
 export type PopSeedsState = {
   error?: string;
   added?: string;
@@ -408,6 +416,34 @@ function readFirstEvents(
 }
 
 /**
+ * The duplicate question for a new clone batch (T181), if a current batch of the pheno was cut on
+ * the picked day and is in that zone now. Worked out from `loadBatches`, like the form's yellow
+ * line, so both follow the same rules. None if the label is taken: that save is refused anyway.
+ */
+async function duplicateCheck(
+  formData: FormData,
+  phenoId: string,
+  zoneId: string,
+  label: string,
+): Promise<string | undefined> {
+  const day = String(formData.get("date") ?? "");
+  const timeZone = String(formData.get("timeZone") ?? "");
+  if (!day || !timeZone) return undefined;
+  const { batches: loaded, zoneNames } = await loadBatches();
+  const ofPheno = loaded.filter((b) => b.phenoId === phenoId);
+  if (ofPheno.some((b) => b.label.toLowerCase() === label.toLowerCase())) return undefined;
+  const cut = duplicateCut(cutsOf(ofPheno, (id) => zoneNames.get(id)), phenoId, day, timeZone, zoneId);
+  if (!cut) return undefined;
+  const [first] = ofPheno;
+  const dayText = new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+  return duplicateQuestion(`${first.strainName} #${first.phenoNumber}`, dayText, cut);
+}
+
+/**
  * Saves a batch with its first events, all or nothing: "sown" or "cloned" and "moved", plus the
  * steps in between if it's already growing.
  */
@@ -433,6 +469,15 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
     return { error: `Plant count must be a whole number from 1 to ${MAX_PLANT_COUNT}.` };
   }
   if (!zoneId) return { error: "Pick a starting zone." };
+
+  // A new clone batch of a pheno already cut that day into the same zone (T181). A warning, not a
+  // guard: read before the transaction, like the list it matches. Add existing batch isn't asked.
+  if (origin === "clone" && formData.get("isExisting") !== "on") {
+    const question = await duplicateCheck(formData, phenoId, zoneId, label);
+    if (question && question !== String(formData.get("acceptedWarning") ?? "")) {
+      return { warning: question };
+    }
+  }
 
   const batchId = crypto.randomUUID();
 

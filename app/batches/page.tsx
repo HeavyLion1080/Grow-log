@@ -6,6 +6,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { getRoomOptions, loadBatches, loadStrains } from "./batch-data";
 import { BatchForm } from "./batch-form";
+import { cutsOf } from "./same-day-cuts";
 import { isArchivedBatch, isCurrent } from "./batch-status";
 import { BatchViewList } from "./batch-view-list";
 import { AddExistingBatch } from "./existing-batch";
@@ -29,10 +30,13 @@ async function NewBatch({ searchParams }: { searchParams: Promise<{ pop?: string
   // A strain to pop seeds of, from "Make batches from this strain" on the Strains page (T180).
   const { pop } = await searchParams;
 
-  const [{ allStrains, allPhenos, options }, roomOptions] = await Promise.all([
+  const [{ allStrains, allPhenos, options }, roomOptions, loaded] = await Promise.all([
     loadStrains(),
     getRoomOptions(),
+    loadBatches(),
   ]);
+  // Current clone batches, for Add batch's line about ones cut the same day (T181).
+  const cuts = cutsOf(loaded.batches, (id) => loaded.zoneNames.get(id));
 
   const isTestDatabase = databaseBadge(process.env) === "dev";
 
@@ -79,7 +83,7 @@ async function NewBatch({ searchParams }: { searchParams: Promise<{ pop?: string
       <div className="flex flex-col gap-4">
         {popSeeds}
         <AddExistingBatch strains={options} rooms={roomOptions} />
-        <BatchForm strains={options} rooms={roomOptions} />
+        <BatchForm strains={options} rooms={roomOptions} cuts={cuts} />
       </div>
     </TestDatabaseProvider>
   );
