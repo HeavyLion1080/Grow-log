@@ -171,6 +171,7 @@ async function BatchList() {
             batchId={b.id}
             label={b.label}
             plantCount={b.plantCount}
+            stage={b.stage}
             zoneId={b.zoneId}
             takenLabels={b.takenLabels}
             rooms={roomOptions}

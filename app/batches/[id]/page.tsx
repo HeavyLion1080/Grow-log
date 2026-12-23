@@ -135,6 +135,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                   batchId={batch.id}
                   label={batch.label}
                   plantCount={batch.plantCount}
+                  stage={batch.stage}
                   zoneId={batch.zoneId}
                   takenLabels={batch.takenLabels}
                   rooms={roomOptions}

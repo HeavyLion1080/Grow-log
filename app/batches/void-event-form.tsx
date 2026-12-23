@@ -268,7 +268,8 @@ function VoidForm({
         !result.batchesChanged &&
         !result.batchesUndone &&
         !result.hasLaterMove &&
-        !result.wasSplit
+        !result.wasSplit &&
+        !result.harvest
       ) {
         onClose();
       }
@@ -292,12 +293,27 @@ function VoidForm({
       </div>
     );
   }
-  if (state.ok && state.hasLaterMove) {
+  if (state.ok && (state.hasLaterMove || state.harvest)) {
     return (
       <div className="mt-3 flex w-full flex-col gap-2 text-sm">
         <p className="text-green-700">
-          Zone changed. The current zone didn&apos;t change because this batch has a later move.
+          Zone changed.
+          {state.hasLaterMove &&
+            " The current zone didn't change because this batch has a later move."}
         </p>
+        {state.harvest === "notHarvested" && (
+          <p className="text-amber-700 dark:text-amber-500">
+            That&apos;s a drying room, and this batch is still in flower. If it was cut that day, log
+            the harvest with &quot;Log event&quot;.
+          </p>
+        )}
+        {(state.harvest === "harvestKept" || state.harvest === "harvestKeptOnlyMove") && (
+          <p className="text-amber-700 dark:text-amber-500">
+            The harvest logged with this move still counts. If the batch wasn&apos;t cut, undo the
+            harvest with &quot;Didn&apos;t happen&quot;
+            {state.harvest === "harvestKept" && ", and untick the move so the new zone stays"}.
+          </p>
+        )}
         <button type="button" onClick={onClose} className="self-start underline">
           Close
         </button>
@@ -341,6 +357,23 @@ function VoidForm({
             {state.movedAgain === 1
               ? "1 of them has moved again since, so its current zone didn't change."
               : `${state.movedAgain} of them have moved again since, so their current zone didn't change.`}
+          </p>
+        )}
+        {fix === "zone" && (state.stillInFlower ?? 0) > 0 && (
+          <p className="text-amber-700 dark:text-amber-500">
+            That&apos;s a drying room, and{" "}
+            {state.stillInFlower === 1
+              ? "1 of them is still in flower. If it was cut that day, log its harvest."
+              : `${state.stillInFlower} of them are still in flower. If they were cut that day, log their harvest.`}
+          </p>
+        )}
+        {fix === "zone" && (state.harvestsKept ?? 0) > 0 && (
+          <p className="text-amber-700 dark:text-amber-500">
+            {state.harvestsKept === 1
+              ? "1 of them has a harvest logged with this move, and it still counts. If it wasn't cut"
+              : `${state.harvestsKept} of them have a harvest logged with this move, and it still counts. If they weren't cut`}
+            , undo the harvest with &quot;Didn&apos;t happen&quot;, and untick the move so the new
+            zone stays.
           </p>
         )}
         {fix === "zone" && leftOut > 0 && (

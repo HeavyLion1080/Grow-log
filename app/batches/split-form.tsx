@@ -1,11 +1,16 @@
 "use client";
 
 import { startTransition, useActionState, useState } from "react";
+import { DEFAULT_WEIGHED_AS, type WeighedAs } from "@/db/weighed-as";
 import { splitBatch, type SplitInput, type SplitState } from "./actions";
+import { plantCountLabel } from "./batch-count";
 import type { RoomOption } from "./batch-form";
+import type { Stage } from "./batch-status";
+import { splitAsksForHarvest } from "./harvest";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
+import { OuncesHint, WeighedAsSelect } from "./weight-input";
 import { ZoneOptions } from "./zone-options";
 
 const initialState: SplitState = {};
@@ -17,6 +22,8 @@ type Props = {
   label: string;
   /** Plants the batch has left, which the new batches must add up to. */
   plantCount: number;
+  /** Its stage now. In flower, a new batch going into a drying room asks about its harvest (T153). */
+  stage?: Stage;
   /** The zone it's in now, picked for the new batches to begin with. */
   zoneId?: string;
   /** Labels this pheno already uses. */
@@ -25,7 +32,17 @@ type Props = {
 };
 
 // plantCount is text while typing, so the box can be empty.
-type Row = { key: number; label: string; plantCount: string; isMother: boolean; zoneId: string };
+type Row = {
+  key: number;
+  label: string;
+  plantCount: string;
+  isMother: boolean;
+  zoneId: string;
+  /** The answer to "Harvest this batch?", for the zone that's picked. */
+  harvest?: boolean;
+  weight: string;
+  weighedAs: WeighedAs;
+};
 
 /** The next free label, e.g. "Jan clones A", then "Jan clones B". Numbers after Z. */
 function nextLabel(label: string, taken: string[]): string {
@@ -58,6 +75,7 @@ function SplitForm({
   batchId,
   label,
   plantCount,
+  stage,
   zoneId = "",
   takenLabels,
   rooms,
@@ -71,6 +89,8 @@ function SplitForm({
       plantCount: "",
       isMother: false,
       zoneId,
+      weight: "",
+      weighedAs: DEFAULT_WEIGHED_AS,
     },
   ];
   const [rows, setRows] = useState<Row[]>(() => addRow(addRow([])));
@@ -86,6 +106,12 @@ function SplitForm({
 
   const change = (key: number, changes: Partial<Row>) =>
     setRows((all) => all.map((r) => (r.key === key ? { ...r, ...changes } : r)));
+  // Worked out from what the page shows now, so an answer is only sent while its question is there.
+  const asksForHarvest = (row: Row) =>
+    splitAsksForHarvest(
+      stage,
+      rooms.find((r) => r.tables.some((t) => t.zones.some((z) => z.id === row.zoneId)))?.type,
+    );
   const total = rows.reduce((sum, r) => sum + Number(r.plantCount), 0);
 
   return (
@@ -102,6 +128,8 @@ function SplitForm({
             plantCount: Number(r.plantCount),
             isMother: r.isMother,
             zoneId: r.zoneId,
+            ...(asksForHarvest(r) && { harvest: r.harvest }),
+            ...(asksForHarvest(r) && r.harvest && { weight: r.weight, weighedAs: r.weighedAs }),
           })),
         };
         startTransition(() => save(input));
@@ -153,13 +181,63 @@ function SplitForm({
             <select
               required
               value={row.zoneId}
-              onChange={(e) => change(row.key, { zoneId: e.target.value })}
+              // Another zone is another question, so the answer starts over.
+              onChange={(e) =>
+                change(row.key, { zoneId: e.target.value, harvest: undefined, weight: "" })
+              }
               className={inputClass}
             >
               <option value="">Pick a zone</option>
               <ZoneOptions rooms={rooms} />
             </select>
           </label>
+
+          {asksForHarvest(row) && (
+            <fieldset className="flex flex-col gap-2 text-sm">
+              <legend className="mb-1 text-amber-700 dark:text-amber-500">
+                This is a drying room. Harvest this whole new batch
+                {Number(row.plantCount) > 0 && ` (${plantCountLabel(Number(row.plantCount))})`}?
+              </legend>
+              {([true, false] as const).map((answer) => (
+                <label key={String(answer)} className="flex min-h-11 items-center gap-2">
+                  <input
+                    type="radio"
+                    name={`harvest-${row.key}`}
+                    required
+                    checked={row.harvest === answer}
+                    onChange={() => change(row.key, { harvest: answer })}
+                  />
+                  {answer ? "Yes, harvest it" : "No, still in flower"}
+                </label>
+              ))}
+              {row.harvest && (
+                <div className="flex flex-col gap-1">
+                  <div className="flex flex-wrap items-end gap-3">
+                    <label className="flex flex-col gap-1">
+                      <span className="font-medium">Wet weight (g, optional)</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        value={row.weight}
+                        onChange={(e) => change(row.key, { weight: e.target.value })}
+                        className={`${inputClass} w-32`}
+                      />
+                    </label>
+                    <WeighedAsSelect
+                      value={row.weighedAs}
+                      onChange={(weighedAs) => change(row.key, { weighedAs })}
+                    />
+                  </div>
+                  <OuncesHint typed={row.weight} />
+                  <p>
+                    The harvest gets the split&apos;s date. You can add the weight later under Weights
+                    on Home, but it loses water from the day it&apos;s cut.
+                  </p>
+                </div>
+              )}
+            </fieldset>
+          )}
 
           {rows.length > 2 && (
             <button

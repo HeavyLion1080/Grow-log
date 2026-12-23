@@ -7,6 +7,8 @@ import { CHANGED_SINCE, missingEventMessage } from "./stale-event";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { isOrigin, type Origin } from "@/db/origins";
+import type { RoomType } from "@/db/room-types";
+import type { WeighedAs } from "@/db/weighed-as";
 import { batches, DEFAULT_USER_ID, events, phenos, rooms, strains, tables, zones } from "@/db/schema";
 import { zoneName } from "../rooms/zone-names";
 import {
@@ -78,7 +80,10 @@ import {
   beforeFlowerError,
   harvestCheck,
   harvestKey,
+  splitAsksForHarvest,
+  zoneFixHarvest,
   type HarvestQuestion,
+  type ZoneFixHarvest,
 } from "./harvest";
 import {
   daysApart,
@@ -175,7 +180,17 @@ export type LogEventState = {
   isStale?: boolean;
 };
 
-export type SplitPart = { label: string; plantCount: number; isMother: boolean; zoneId: string };
+export type SplitPart = {
+  label: string;
+  plantCount: number;
+  isMother: boolean;
+  zoneId: string;
+  /** Harvested with the split (T153). Needed if it goes into a drying room while in flower. */
+  harvest?: boolean;
+  /** Its wet weight in grams as typed, optional, and how it was weighed. Only with `harvest`. */
+  weight?: string;
+  weighedAs?: string;
+};
 export type SplitInput = {
   batchId: string;
   date: string;
@@ -183,7 +198,12 @@ export type SplitInput = {
   notes: string;
   parts: SplitPart[];
 };
-export type SplitState = { error?: string; ok?: boolean };
+export type SplitState = {
+  error?: string;
+  ok?: boolean;
+  /** Not saved: the stage or a room changed since the page loaded, so it loads again. */
+  isStale?: boolean;
+};
 
 export type VoidState = {
   error?: string;
@@ -225,6 +245,12 @@ export type FixZoneState = {
   splitOriginals?: number;
   /** One batch, a split original (T51): only the history of the batches split from it changed. */
   wasSplit?: boolean;
+  /** One batch: what to say about its harvest (T153). */
+  harvest?: ZoneFixHarvest;
+  /** Several batches: how many are still in flower, in a drying room now (T153). */
+  stillInFlower?: number;
+  /** Several batches: how many keep a harvest saved with the move, not in a drying room now. */
+  harvestsKept?: number;
   /** The batches that kept the whole save from going through, and why. */
   blocked?: { id: string; name: string; reason: string }[];
 };
@@ -695,6 +721,17 @@ async function prepareMove(tx: Transaction, batchId: string, fields: MoveFields)
 
 type PreparedMove = Exclude<Awaited<ReturnType<typeof prepareMove>>, { error: string }>;
 
+/** The type of the room each zone is in, by zone ID. */
+async function roomTypes(tx: Transaction, zoneIds: string[]): Promise<Map<string, RoomType>> {
+  const found = await tx
+    .select({ zoneId: zones.id, type: rooms.type })
+    .from(zones)
+    .innerJoin(tables, eq(zones.tableId, tables.id))
+    .innerJoin(rooms, eq(tables.roomId, rooms.id))
+    .where(inArray(zones.id, zoneIds));
+  return new Map(found.map((z) => [z.zoneId, z.type]));
+}
+
 /**
  * Saves moves, all to the same zone. If that zone is in a drying room, batches still in flower were
  * probably cut the same day, so it asks first whether to log their harvest too (T79). Nothing is
@@ -710,13 +747,8 @@ async function saveMoves(
   | { error: string; askHarvest?: undefined }
   | { askHarvest?: undefined; error?: undefined; harvested: number }
 > {
-  const [room] = await tx
-    .select({ type: rooms.type })
-    .from(zones)
-    .innerJoin(tables, eq(zones.tableId, tables.id))
-    .innerJoin(rooms, eq(tables.roomId, rooms.id))
-    .where(eq(zones.id, zoneId));
-  const inFlower = room?.type === "drying" ? moves.filter((m) => m.asksForHarvest) : [];
+  const isDrying = (await roomTypes(tx, [zoneId])).get(zoneId) === "drying";
+  const inFlower = isDrying ? moves.filter((m) => m.asksForHarvest) : [];
 
   if (inFlower.length > 0) {
     const key = harvestKey(day, inFlower.map((m) => m.event.batchId));
@@ -1931,6 +1963,10 @@ async function fixZoneOnBatches(
   const warning = groupedWarning(warnings);
   if (warning && warning !== acceptedWarning) return { warning };
 
+  const types = await roomTypes(tx, [zoneId, ...fixes.flatMap(({ move }) => move.zoneId ?? [])]);
+  const harvests = fixes.map(({ batch, move }) =>
+    zoneFixHarvest(batch, move, types.get(move.zoneId ?? ""), types.get(zoneId)),
+  );
   for (const { batch, move } of fixes) await replaceMoveZone(tx, batch, move, zoneId, reason);
   const outcomes = fixes.map(({ batch, move }) => zoneFixOutcome(batch.own, move));
   return {
@@ -1938,6 +1974,8 @@ async function fixZoneOnBatches(
     batchesChanged: fixes.length,
     movedAgain: outcomes.filter((o) => o === "movedAgain").length,
     splitOriginals: outcomes.filter((o) => o === "split").length,
+    stillInFlower: harvests.filter((h) => h === "notHarvested").length,
+    harvestsKept: harvests.filter((h) => h && h !== "notHarvested").length,
   };
 }
 
@@ -1997,9 +2035,16 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
       const warning = sameZoneWarning(batch.own, move, zoneId, zone);
       if (warning && warning !== acceptedWarning) return { warning };
 
+      const types = await roomTypes(tx, [zoneId, ...(move.zoneId ? [move.zoneId] : [])]);
+      const harvest = zoneFixHarvest(batch, move, types.get(move.zoneId ?? ""), types.get(zoneId));
       await replaceMoveZone(tx, batch, move, zoneId, notes || null);
       const outcome = zoneFixOutcome(batch.own, move);
-      return { ok: true, hasLaterMove: outcome === "movedAgain", wasSplit: outcome === "split" };
+      return {
+        ok: true,
+        hasLaterMove: outcome === "movedAgain",
+        wasSplit: outcome === "split",
+        harvest,
+      };
     });
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
@@ -2224,6 +2269,9 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
     plantCount: Number(p?.plantCount),
     isMother: p?.isMother === true,
     zoneId: String(p?.zoneId ?? ""),
+    harvest: typeof p?.harvest === "boolean" ? p.harvest : undefined,
+    weight: String(p?.weight ?? ""),
+    weighedAs: p?.weighedAs,
   }));
   const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
 
@@ -2240,6 +2288,17 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
   if (dateError !== undefined) return { error: dateError };
   if (notes.length > MAX_NOTES_LENGTH) {
     return { error: `Notes can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+  const weighed: ((typeof parts)[number] & { grams: number | null; how: WeighedAs | null })[] = [];
+  for (const p of parts) {
+    const weight = parseWeight(p.weight);
+    if (weight.error !== undefined) return { error: `${p.label}: ${weight.error}` };
+    if (weight.grams !== null && !p.harvest) {
+      return { error: `${p.label}: a weight was typed, but it isn't being harvested.` };
+    }
+    const as = readWeighedAs("harvested", weight.grams, p.weighedAs);
+    if (as.error !== undefined) return { error: `${p.label}: ${as.error}` };
+    weighed.push({ ...p, grams: weight.grams, how: as.weighedAs });
   }
 
   let result: SplitState;
@@ -2278,8 +2337,28 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
         };
       }
 
+      // A new batch going into a drying room while in flower was probably cut the same day (T153). The
+      // form asks for each one, so an answer that doesn't fit means it was open while the stage or
+      // the room's type changed.
+      const types = await roomTypes(tx, parts.map((p) => p.zoneId));
+      for (const p of parts) {
+        const asks = splitAsksForHarvest(stage, types.get(p.zoneId));
+        if (asks && p.harvest === undefined) {
+          return {
+            error: `"${p.label}" is going into a drying room while it's in flower. Pick if it's being harvested, then save again.`,
+            isStale: true,
+          };
+        }
+        if (!asks && p.harvest) {
+          return {
+            error: `"${p.label}" can't be harvested with this split any more: the batch isn't in flower now, or that room isn't a drying room. Nothing was saved. Check it and save again.`,
+            isStale: true,
+          };
+        }
+      }
+
       const splitEventId = crypto.randomUUID();
-      const newBatches = parts.map((p) => ({ ...p, id: crypto.randomUUID() }));
+      const newBatches = weighed.map((p) => ({ ...p, id: crypto.randomUUID() }));
       await tx.insert(events).values({
         id: splitEventId,
         type: "split",
@@ -2300,6 +2379,23 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
           splitEventId,
         })),
       );
+      // On the new batch only, never the original. At the same time as its move but saved before it,
+      // like "Harvest and move" (T79), so the two are found as a pair (`moveSavedWithHarvest`).
+      const harvested = newBatches.filter((b) => b.harvest);
+      if (harvested.length > 0) {
+        await tx.insert(events).values(
+          harvested.map((b) => ({
+            id: crypto.randomUUID(),
+            type: "harvested" as const,
+            occurredAt,
+            batchId: b.id,
+            userId: DEFAULT_USER_ID,
+            weightGrams: b.grams,
+            weighedAs: b.how,
+            createdAt: sql`clock_timestamp()`,
+          })),
+        );
+      }
       await tx.insert(events).values(
         newBatches.map((b) => ({
           id: crypto.randomUUID(),
@@ -2323,7 +2419,7 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
     return { error: "Couldn't split the batch. Nothing was saved. Please try again." };
   }
 
-  if (result.ok) refresh();
+  if (result.ok || result.isStale) refresh();
   return result;
 }
 
@@ -2358,8 +2454,15 @@ export async function undoSplit(batchId: string): Promise<VoidState> {
       if (!split) return { error: "That batch isn't split." };
 
       for (const { id, label } of locked.filter((b) => b.id !== batchId)) {
-        // Every new batch has its first move. Anything more was logged after the split.
-        if ((await readActiveEvents(tx, id)).length > 1) {
+        // Every new batch has its first move, and a harvest if it was cut with the split (T153).
+        // Anything more was logged after the split.
+        const own = await readActiveEvents(tx, id);
+        if (own.some((e) => e.type === "harvested")) {
+          return {
+            error: `"${label}" has a harvest logged, so the split can't be undone. Undo the harvest first, on that batch's page: "Fix a mistake", then "Didn't happen".`,
+          };
+        }
+        if (own.length > 1) {
           return {
             error: `"${label}" has had something logged since the split, so it can't be undone.`,
           };

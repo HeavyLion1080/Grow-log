@@ -1,4 +1,6 @@
+import type { RoomType } from "@/db/room-types";
 import { batchStatus, changesStage, type Stage, type StatusEvent } from "./batch-status";
+import { moveSavedWithHarvest } from "./existing-steps";
 
 // What Harvest several (T91) does with each ticked batch, and when a move into a drying room asks
 // about a harvest (T79). Used in the browser and on the server.
@@ -36,6 +38,53 @@ export function asksForHarvest(
     batchStatus(startingPlantCount, before).stage === "Flower" &&
     !after.some((e) => changesStage(e.type))
   );
+}
+
+/**
+ * Whether a split asks to harvest a new batch (T153): it's going into a drying room while the plants
+ * are in flower. A split can't be before the batch's latest event, so the stage now is the stage then.
+ */
+export function splitAsksForHarvest(stage: Stage | undefined, roomType: RoomType | undefined): boolean {
+  return stage === "Flower" && roomType === "drying";
+}
+
+/**
+ * What to say about the harvest after a move's zone was fixed (T153). A zone fix corrects the past,
+ * so it never logs or undoes a harvest itself.
+ */
+export type ZoneFixHarvest =
+  /** The move now goes into a drying room, and the batch is still in flower. */
+  | "notHarvested"
+  /** It no longer does, but the harvest saved with it still counts. */
+  | "harvestKept"
+  /** The same, on the batch's only move, which can't be undone along with the harvest. */
+  | "harvestKeptOnlyMove";
+
+/**
+ * Which of those it is, from the batch as it was before the fix. `logged` also has the events from
+ * before a split, `own` only its own, both oldest first. Nothing can be logged on a split original,
+ * so there's nothing to say about one.
+ */
+export function zoneFixHarvest<T extends StatusEvent & { occurredAt: Date }>(
+  batch: { startingPlantCount: number; logged: T[]; own: T[] },
+  move: T,
+  from: RoomType | undefined,
+  to: RoomType | undefined,
+): ZoneFixHarvest | undefined {
+  const { startingPlantCount, logged, own } = batch;
+  if (from === to || own.some((e) => e.type === "split")) return undefined;
+  if (to === "drying") {
+    const index = logged.indexOf(move);
+    const asks = asksForHarvest(
+      batchStatus(startingPlantCount, logged),
+      startingPlantCount,
+      logged.slice(0, index),
+      logged.slice(index + 1),
+    );
+    return asks ? "notHarvested" : undefined;
+  }
+  if (from !== "drying" || !own.some((e) => moveSavedWithHarvest(own, e) === move)) return undefined;
+  return own.filter((e) => e.type === "moved").length === 1 ? "harvestKeptOnlyMove" : "harvestKept";
 }
 
 /** The question a move into a drying room asks. `moving` is every batch that would move. */

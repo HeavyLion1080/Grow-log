@@ -1,6 +1,14 @@
 import { describe, expect, it, test } from "vitest";
 import type { EventType } from "@/db/event-types";
-import { asksForHarvest, beforeFlowerError, harvestCheck, harvestKey, strainsOf } from "./harvest";
+import {
+  asksForHarvest,
+  beforeFlowerError,
+  harvestCheck,
+  harvestKey,
+  splitAsksForHarvest,
+  strainsOf,
+  zoneFixHarvest,
+} from "./harvest";
 
 describe("harvestCheck", () => {
   test.each([
@@ -74,5 +82,62 @@ describe("strainsOf", () => {
     expect(
       strainsOf([batch("1", "a", "Gelato", "X"), batch("2", "b", "gelato", "Y")]).map((s) => s.name),
     ).toEqual(["Gelato (X)", "gelato (Y)"]);
+  });
+});
+
+describe("harvest on a split (T153)", () => {
+  it("asks only in flower, going into a drying room", () => {
+    expect(splitAsksForHarvest("Flower", "drying")).toBe(true);
+    expect(splitAsksForHarvest("Flower", "flower")).toBe(false);
+    expect(splitAsksForHarvest("Veg", "drying")).toBe(false);
+    expect(splitAsksForHarvest("Flower", undefined)).toBe(false);
+  });
+});
+
+describe("harvest after a zone fix (T153)", () => {
+  const at = (day: number) => new Date(Date.UTC(2026, 11, day, 12));
+  const e = (type: EventType, day: number) => ({
+    type,
+    occurredAt: at(day),
+    zoneId: type === "moved" ? "z" : null,
+    lossCount: null,
+  });
+  const batch = (own: ReturnType<typeof e>[], history: ReturnType<typeof e>[] = []) => ({
+    startingPlantCount: 4,
+    own,
+    logged: [...history, ...own],
+  });
+  const first = e("moved", 1);
+  const flip = e("flipped", 2);
+  const late = e("moved", 20);
+
+  it("into a drying room, says so while it's in flower", () => {
+    const b = batch([e("cloned", 1), first, flip, late]);
+    expect(zoneFixHarvest(b, late, "flower", "drying")).toBe("notHarvested");
+    // Before the flip, it wasn't in flower on the day of the move.
+    expect(zoneFixHarvest(b, first, "flower", "drying")).toBeUndefined();
+    const cut = batch([first, flip, e("harvested", 20), late]);
+    expect(zoneFixHarvest(cut, late, "flower", "drying")).toBeUndefined();
+  });
+
+  it("counts the stage from before a split, but says nothing on its original", () => {
+    expect(zoneFixHarvest(batch([late], [first, flip]), late, "flower", "drying")).toBe("notHarvested");
+    const original = batch([first, flip, late, e("split", 21)]);
+    expect(zoneFixHarvest(original, late, "flower", "drying")).toBeUndefined();
+  });
+
+  it("out of a drying room, says the harvest saved with it is kept", () => {
+    const cut = e("harvested", 20);
+    expect(zoneFixHarvest(batch([first, flip, cut, late]), late, "drying", "flower")).toBe("harvestKept");
+    expect(zoneFixHarvest(batch([cut, late], [first, flip]), late, "drying", "flower")).toBe(
+      "harvestKeptOnlyMove",
+    );
+    const apart = e("harvested", 19);
+    expect(zoneFixHarvest(batch([first, flip, apart, late]), late, "drying", "flower")).toBeUndefined();
+  });
+
+  it("between two drying rooms, says nothing", () => {
+    const b = batch([first, flip, e("harvested", 20), late]);
+    expect(zoneFixHarvest(b, late, "drying", "drying")).toBeUndefined();
   });
 });
