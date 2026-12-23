@@ -71,8 +71,14 @@ Every system needs the hub. A system marked **needs** another only works once th
 | [pH](#13-ph) | Reads and corrects a reservoir's pH | $217 reading, $205 dosing | $844 (2) |
 | [EC](#14-ec) | Reads and feeds a reservoir to its EC | $263 reading, $190 dosing | $906 (2) |
 | [CO2](#15-co2-optional) | CO2 reading only | $130 a room | optional |
-| **Abdul's room without pH, EC and CO2** | | | **$2,056** |
-| **With pH and EC on both reservoirs** | | | **$3,806** |
+| [VPD control](#16-vpd-control) | Runs the climate by VPD, worked out from temp and humidity | $0 (leaf temp $30 later) | $0 |
+| [Runoff](#17-runoff) | Watches runoff pH and EC for salt buildup | $0 recirculating, $524 a runoff tank | $0 (ebb and flow) |
+| [Cameras](#18-cameras) | Live view, time-lapse, a plant knocked over | $35 a camera | $70 (2) |
+| [Smoke and heat alert](#19-smoke-and-heat-alert) | Phone alert on smoke or a room too hot | $25 a room | $25 |
+| [Power meter](#20-power-meter-later) | Power use of the AC and dehumidifier, cost per harvest | $100 a panel | later |
+| [Water temp and chilling](#21-water-temp-and-chilling-later) | Keeps the reservoirs cool | $20 a chiller, plus the chiller | later |
+| **Abdul's room without pH, EC, CO2 and the later ones** | | | **$2,151** |
+| **With pH and EC on both reservoirs** | | | **$3,901** |
 
 Not included: the lights, ACs, fans, pumps, heater, humidifier and dehumidifier themselves (the second AC is still to buy), and an electrician.
 
@@ -125,7 +131,7 @@ Two per room at canopy height: **$30**. Tools: none.
 |---|---|---|
 | Shelly Plug US Gen4, one per light | $20 each | [Shelly](https://www.shelly.com/blogs/documentation/shelly-plug-us-gen4) or Amazon |
 
-Four lights: **$80**. It measures the power, so the app knows a light that didn't come on. Each plug goes straight into the wall, never into a power strip. Replaces the timer strips. Tools: none.
+Four lights: **$80**. Abdul's lights are AC Infinity IONFRAME EVOs, which run their own schedule with sunrise and sunset dimming, and come back on with their schedule after a power cut (Abdul, Dec 23). So the light keeps its schedule, and the plug is only the safety switch (lights off when too hot) and the power check, so the app knows a light that didn't come on. Dimming from the app would go through AC Infinity's cloud, with no official way in (T37), so it's left out. Each plug goes straight into the wall, never into a power strip. Tools: none.
 
 ### 4. Fans
 
@@ -284,6 +290,69 @@ Two reservoirs: **$906**. Athena Pro is a powder, so mix it into liquid concentr
 
 Readings only. Adding CO2 needs its own alarm and shutoff (see the safety rules).
 
+### 16. VPD control
+
+Needs: room sensors and climate control. No new parts: VPD is worked out from the air's temp and humidity, and the climate rules aim for a VPD instead of a fixed humidity. Leaves are often a few degrees cooler than the air, so a leaf temp sensor makes it more accurate. Add it later if wanted.
+
+| Item | Price | Where |
+|---|---|---|
+| Leaf temp: MLX90614 infrared sensor on an ESP32 (optional) | $30 (est.) | Amazon |
+
+### 17. Runoff
+
+The app asks which watering system a room uses (Abdul, Dec 23), and works out runoff to match (T192):
+
+- **Recirculating (ebb and flow, DWC):** the water comes back to the same reservoir, so the reservoir's pH and EC probes already read the runoff. The app logs how far EC drops each watering, and warns when the drop keeps shrinking over several refills, e.g. 3.0 to 2.5 after one fill, but 3.0 to 2.8 a few fills later. That can mean salt building up in the medium, but plant size, stage, how much they drink and temperature move it too, so it's a warning, not proof. No new parts. Abdul's flood tables are this kind.
+- **Drain to waste:** the feed reservoir has pH and EC reading and dosing, as in [pH](#13-ph) and [EC](#14-ec). Runoff drains into its own tank, which only reads pH and EC, never doses, and has a level sensor so it's emptied before it overflows. The grower picks which tables drain into which runoff tank: one per table, one for all, or anything between (Abdul, Dec 23).
+
+| Item, per runoff tank | Price | Where |
+|---|---|---|
+| pH reading | $217 | See [pH](#13-ph) |
+| EC reading | $263 | See [EC](#14-ec) |
+| Reservoir level | $44 | See [reservoir level](#6-reservoir-level) |
+| **Total** | **$524** | |
+
+Abdul may change to drain to waste later (Dec 23).
+
+### 18. Cameras
+
+Live view and time-lapse from the app, also with the lights off, using the camera's night vision (infrared, generally thought fine for plants, and it can be turned off). The hub can compare pictures over time and alert when a plant is knocked over or something big changes. Spotting discoloration with AI is a bonus, not to be relied on, since the grow lights tint everything. The grower adds any number of cameras, gives each a room and any name, e.g. "Table 1" (Abdul, Dec 23, T193). Abdul wants one per table.
+
+| Item | Price | Where |
+|---|---|---|
+| Indoor Wi-Fi camera that works without the maker's cloud (RTSP), e.g. TP-Link Tapo or Reolink | $35 each (est.) | Amazon or Best Buy |
+
+Two tables: **$70**. Wi-Fi in the room is good (Abdul, Dec 23). Pictures take space: a time-lapse keeps one picture every few minutes, not video. Tools: none.
+
+### 19. Smoke and heat alert
+
+The heat alert is free: it uses the room sensors, e.g. an alert above 95°F, and the lights already go off when it's too hot. For smoke, keep a normal certified smoke alarm for safety, and add a Zigbee one that sends the alert to the phone through the hub.
+
+| Item | Price | Where |
+|---|---|---|
+| Zigbee smoke sensor | $25 each (est.) | Amazon |
+
+One room: **$25**. Tools: none.
+
+### 20. Power meter (later)
+
+The plugs already measure everything plugged into them. The AC (switched by its remote) and the dehumidifier (on its own switch) aren't measured. A meter with clamps on their wires in the breaker panel shows when one is told to run but draws nothing, sooner than waiting for the room to stay warm or humid, and what each room's power costs per harvest, e.g. per gram (Abdul, Dec 23: worth it, mostly for commercial growers).
+
+| Item | Price | Where |
+|---|---|---|
+| Shelly Pro EM with clamps (2 circuits), installed by an electrician | $100 (est.) | Shelly or Amazon |
+
+### 21. Water temp and chilling (later)
+
+Abdul doesn't watch water temp now, but wants the system to nudge him into it (Dec 23). The water temp comes from the pH reading's temp probe, or a $15 probe on its own. A chiller keeps the reservoir cool, switched on a plug like a heater.
+
+| Item | Price | Where |
+|---|---|---|
+| Shelly Plug US Gen4, for the chiller | $20 | Shelly or Amazon |
+| Water temp probe, if there's no pH reading | $15 (est.) | Amazon |
+
+The chiller itself isn't priced. Check its watts against the plug's motor rating first, like the dehumidifier.
+
 ### Know before buying
 
 - **Dehumidifier:** first check for its own humidistat or remote connection. Using that avoids cutting power to the compressor, and may save the $82 switch.
@@ -310,14 +379,15 @@ From Dec 21: 4 lights of 800W, 2 circulation pumps, 2 pumps that fill the flood 
 - **Athena Pro:** a powder, so it has to be mixed into two liquid concentrates before pumps can dose it: Core, and Grow or Bloom. That fits the two EC pumps, with the second one switched from Grow to Bloom. Follow Athena's own instructions for the concentrate. Every extra product dosed needs another $95 pump.
 
 **Buy in this order (Abdul's room):**
-1. Tools, hub, room sensors and light plugs: **$563**. Test for a few weeks.
+1. Tools, hub, room sensors and light plugs: **$563**. Test for a few weeks. VPD control comes free with step 2.
 2. Fans and climate control: $186
 3. Reservoir level and leak sensors: $148
 4. Dehumidifier emptying: $127
 5. Reservoir refill: $190
 6. Flood table watering and soil moisture: $298. Overflow sensors must work before a fill pump is automated
 7. IPM misting: $544
-8. pH, then EC, one reservoir first. Dosing only once its readings have matched a hand meter for a few weeks
+8. Cameras, and smoke and heat alert: $95
+9. pH, then EC, one reservoir first. Dosing only once its readings have matched a hand meter for a few weeks
 
 ### More rooms
 
