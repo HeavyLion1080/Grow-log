@@ -78,10 +78,11 @@ Every system needs the hub. A system marked **needs** another only works once th
 | [Power meter](#20-power-meter-later) | Power use of the AC and dehumidifier, cost per harvest | $100 a panel | later |
 | [Water temp and chilling](#21-water-temp-and-chilling-later) | Keeps the reservoirs cool | $20 a chiller, plus the chiller | later |
 | [Mother reservoir](#22-mother-reservoir-mixing-station) | Mixes and feeds every reservoir from one tank | $1,405 + $587 a reservoir | next room |
-| **Abdul's room without pH, EC, CO2 and the later ones** | | | **$2,151** |
-| **With pH and EC on both reservoirs** | | | **$3,901** |
+| [Light meter and light leak](#23-light-meter-and-light-leak-check) | Alert on light during lights off, and PPFD | $33 cheap, $625 accurate | $33 |
+| **Abdul's room without pH, EC, CO2 and the later ones** | | | **$2,184** |
+| **With pH and EC on both reservoirs** | | | **$3,934** |
 
-Not included: the lights, ACs, fans, pumps, heater, humidifier and dehumidifier themselves (the second AC is still to buy), and an electrician.
+Not included: the lights, ACs, fans, pumps, heater, humidifier and dehumidifier themselves (Abdul already has the second AC, Dec 23), and an electrician.
 
 ### Tools (buy once)
 
@@ -394,6 +395,19 @@ From Abdul, Dec 23, for the next room of 4 to 5 tables, each with its own 50-gal
 
 **Total = $1,405 + $587 × reservoirs.** 4 reservoirs: $3,753. 5 reservoirs: $4,340. With this, the reservoirs need no refill system or EC dosing of their own. Athena Pro is a powder, so mix it into liquid concentrates for the pumps first. Every extra product is another $95 pump. Tools: as pH, plus PVC cement and a pipe cutter ($15 est.).
 
+### 23. Light meter and light leak check
+
+Two kinds, and the light leak check works with either (Abdul, Dec 23): during lights off, any light above a set level gives an alert, e.g. a door's plastic pulled aside or a light that came on by mistake. With the lights on, the meter shows the light at the canopy (PPFD), and DLI is worked out from it (T38).
+
+| Item | Price | Where |
+|---|---|---|
+| **Cheap:** AS7341 light sensor | $15 (est.) | Amazon or Adafruit |
+| ESP32 board and power supply | $18 (est.) | Amazon |
+| **Cheap total, per spot** | **$33** | |
+| **Accurate:** Apogee SQ-522 quantum sensor | $625 | [Apogee](https://www.apogeeinstruments.com/sq-522-ss-modbus-digital-output-full-spectrum-quantum-sensor/) |
+
+The cheap one is rough until it's checked against an accurate one: borrow or rent an Apogee once to calibrate it. For the light leak check alone, the cheap one is enough. One per room: **$33**. Tools: soldering iron.
+
 ### Know before buying
 
 - **Dehumidifier:** first check for its own humidistat or remote connection. Using that avoids cutting power to the compressor, and may save the $82 switch.
@@ -428,7 +442,7 @@ From Dec 21: 4 lights of 800W, 2 circulation pumps, 2 pumps that fill the flood 
 5. Reservoir refill: $190
 6. Flood table watering and soil moisture: $298. Overflow sensors must work before a fill pump is automated
 7. IPM misting: $544
-8. Cameras, and smoke and heat alert: $95
+8. Cameras, smoke and heat alert, and light leak check: $128
 9. pH, then EC, one reservoir first. Dosing only once its readings have matched a hand meter for a few weeks
 
 ### More rooms
@@ -451,7 +465,7 @@ Watch out for:
 
 ## Still to decide
 
-1. **Abdul's room:** the second AC's model, about 8,000 BTU. Power isn't a limit: there's plenty, and circuits can be added (Abdul, Dec 23). (The heater and humidifier start again by themselves after a power cut: Abdul, Dec 23.)
+1. **Abdul's room:** decided Dec 23: Abdul already has a second AC. Power isn't a limit: there's plenty, and circuits can be added (Abdul, Dec 23). (The heater and humidifier start again by themselves after a power cut: Abdul, Dec 23.)
 2. **IPM misting:** a small tank that fills, doses IPM, mixes, then sprays through misters above the canopy, on the same pump parts as watering. Misting in flower risks bud rot, but the app doesn't stop it at flip: each schedule has an end the grower sets ("until this day"), or none, since some spray into flower on purpose, e.g. foliar feeds (Abdul, Dec 23: it's up to the grower, not the app). What goes in the tank (Abdul, Dec 23): Athena IPM, Dr. Zymes and ZeroTol (heard as "Zerotral" on a call: confirm the name). Each product gets its own tank, never mixed (Abdul, Dec 23), and best its own line of misters, so the parts list needs a tank, pump and mister line per product. At the least, each gets its own tank: if they share one set of misters, a fourth tank of clean water flushes the lines for a set time before switching to another product, so products never mix in the lines. When it sprays (Abdul, Dec 23): on a schedule the grower sets, by itself, and also started by hand from the app. The schedule is the must-have. Athena's Handbook (Metric, V20) only covers one spray, IPW (Integrated Plant Wash, a leaf wash of citric acid and horticultural oils, all stages): 24 mL/L twice a week, or 32 mL/L three times a week, in RO water. Its rules shape the timing: water the substrate fully first, spray only while the grow lights are off, at about 22 °C and 55 to 65% humidity, and leave 3 to 4 hours to dry before they come on. So a spray schedule is tied to the room's light schedule, and can run a watering and set the AC and dehumidifier first. Athena's IPM Book (V19) has the rest, read Dec 23:
   - **Athena IPM** (peppermint and cinnamon oil, citric acid; contact kill): rated against foliar pests (mites, thrips, aphids, whiteflies, fungus gnats) and powdery mildew, 0 against botrytis, pythium, fusarium and septoria. Its charts run from veg week 1 to flower week 3: 90 mL/gal twice a week to prevent, 120 three times a week with some pests, and for an infestation a pattern of days, e.g. 2 days on and 1 off over 9 days (spider mites, powdery mildew) or 1 on and 2 off over 14 days (whiteflies). Same rules as IPW: water the substrate first, lights off, about 72 °F and 55 to 65%, 3 to 4 hours to dry. It must not run through irrigation lines (a drench is by sump pump and hose).
   - **Mixing:** Athena IPM and Athena Stack (kelp, 7 mL/gal) are a tested tank mix, so those two can share a tank. Sulfur is sprayed every 14 days, and always 7 days apart from IPM. Otherwise "not all products mix": jar test first.
