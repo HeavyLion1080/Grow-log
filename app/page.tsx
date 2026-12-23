@@ -9,6 +9,16 @@ import { phenoNumbers } from "./batches/seed-pop";
 import { AutoflowerAge, RootedTag, StageDay, StageDayRange } from "./batches/stage-day";
 import { viewQuery } from "./batches/batch-view";
 import { roomGroups } from "./batches/room-groups";
+import {
+  allBatches,
+  homeHref,
+  readHomeView,
+  stageByRoom,
+  stageByStrain,
+  type HomeNode,
+  type HomeView,
+} from "./batches/home-tree";
+import { RememberHomeView } from "./home-view-memory";
 import { loadLatestReadings } from "./rooms/reading-data";
 import { LatestReading } from "./rooms/reading-list";
 import { homeLines, stageGroups, type GroupName } from "./batches/stage-groups";
@@ -21,27 +31,28 @@ const sectionId = (name: GroupName) => name.toLowerCase().replaceAll(" ", "-");
 const freeText = (t: { zoneCount: number; freeZones: number }) =>
   t.freeZones === 0 ? "full" : `${t.freeZones} of ${counted(t.zoneCount, "zone", "zones")} free`;
 
-type View = "stage" | "room";
+type HomeParams = { by?: string | string[]; then?: string | string[] };
 
-/** Home's view from its link (T46): `?by=room`, and anything else is by stage. Never saved. */
-function readView(by: string | string[] | undefined): View {
-  return by === "room" ? "room" : "stage";
-}
-
-async function Dashboard({ searchParams }: { searchParams: Promise<{ by?: string | string[] }> }) {
+async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }) {
   await connection();
   await requirePageAccess();
 
-  const view = readView((await searchParams).by);
+  const view = readHomeView(await searchParams);
   const [{ batches, zoneNames, roomOptions }, latest] = await Promise.all([
     loadBatches(),
     // Only the room view shows readings (T169).
-    view === "room" ? loadLatestReadings() : undefined,
+    view.by === "room" ? loadLatestReadings() : undefined,
   ]);
   const { groups, driedCount } = stageGroups(batches);
+  // A zone's label alone, for rows under their room and table (T175).
+  const zoneLabels: ZoneNames = new Map(
+    roomOptions.flatMap((r) => r.tables.flatMap((t) => t.zones.map((z) => [z.id, z.label] as const))),
+  );
 
   return (
     <div className="flex flex-col gap-8">
+      {/* So Home from another page comes back to this view (T182a). */}
+      <RememberHomeView href={homeHref(view)} />
       {groups.length > 0 && <ViewSwitch view={view} />}
       {groups.length === 0 ? (
         <p className="text-zinc-500">
@@ -50,7 +61,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<{ by?: string
             Add a batch
           </Link>
         </p>
-      ) : view === "stage" ? (
+      ) : view.by === "stage" ? (
         <nav aria-label="Stages" className="flex flex-wrap gap-x-4 gap-y-2">
           {groups.map((g) => (
             <a key={g.name} href={`#${sectionId(g.name)}`} className="underline">
@@ -66,7 +77,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<{ by?: string
         </Link>
       )}
 
-      {view === "room" ? (
+      {view.by === "room" ? (
         <RoomView
           onHome={groups.flatMap((g) => g.batches)}
           // Off Home, but still in their zones, so those tables aren't free (T169).
@@ -82,7 +93,15 @@ async function Dashboard({ searchParams }: { searchParams: Promise<{ by?: string
               <h2 className="text-lg font-medium">{g.name}</h2>
               <span className="text-sm text-zinc-500">{totals(g.batches.length, g.plantCount)}</span>
             </div>
-            <Lines batches={g.batches} zoneNames={zoneNames} />
+            <Nodes
+              nodes={
+                view.then === "strain"
+                  ? stageByStrain(g.name, g.batches)
+                  : stageByRoom(g.name, g.batches, roomOptions)
+              }
+              zoneNames={zoneNames}
+              zoneLabels={zoneLabels}
+            />
           </section>
         ))
       )}
@@ -118,26 +137,129 @@ function roomTypeLabel(room: RoomOptions[number] | undefined): string | undefine
   return room.name.toLowerCase().includes(word) ? undefined : `${room.type} room`;
 }
 
-/** "By stage" and "By room", the one showing not a link (T46). */
-function ViewSwitch({ view }: { view: View }) {
-  const views = [
-    { view: "stage", label: "By stage", href: "/" },
-    { view: "room", label: "By room", href: "/?by=room" },
-  ] as const;
+/** A row of choices, the one showing not a link. */
+function Choices({ label, choices }: { label: string; choices: { label: string; href: string; isOn: boolean }[] }) {
   return (
-    <nav aria-label="View" className="flex gap-4 text-sm">
-      {views.map((v) =>
-        v.view === view ? (
-          <span key={v.view} aria-current="page" className="font-medium">
-            {v.label}
+    <nav aria-label={label} className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+      {choices.map((c) =>
+        c.isOn ? (
+          <span key={c.href} aria-current="page" className="font-medium">
+            {c.label}
           </span>
         ) : (
-          <Link key={v.view} href={v.href} className="underline">
-            {v.label}
+          <Link key={c.href} href={c.href} className="underline">
+            {c.label}
           </Link>
         ),
       )}
     </nav>
+  );
+}
+
+/**
+ * How Home is laid out (T182a): By stage or By room, then under By stage, by room or by strain.
+ * By room is today's room view until T182b gives it its own choices.
+ */
+function ViewSwitch({ view }: { view: HomeView }) {
+  const stageRoom = { by: "stage", then: "room" } as const;
+  return (
+    <div className="flex flex-col gap-1">
+      <Choices
+        label="View"
+        choices={[
+          { label: "By stage", href: homeHref(stageRoom), isOn: view.by === "stage" },
+          { label: "By room", href: homeHref({ by: "room" }), isOn: view.by === "room" },
+        ]}
+      />
+      {view.by === "stage" && (
+        <Choices
+          label="Then"
+          choices={[
+            { label: "Then by room", href: homeHref(stageRoom), isOn: view.then === "room" },
+            {
+              label: "by strain",
+              href: homeHref({ by: "stage", then: "strain" }),
+              isOn: view.then === "strain",
+            },
+          ]}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Levels under a stage (T182a), each tapped open. One with nothing beside it starts open, so a
+ * single room or table costs no tap. If a reload on return adds a second one, it closes again.
+ */
+function Nodes({
+  nodes,
+  zoneNames,
+  zoneLabels,
+}: {
+  nodes: HomeNode<HomeBatch>[];
+  zoneNames: ZoneNames;
+  zoneLabels: ZoneNames;
+}) {
+  return (
+    <ul className="flex flex-col gap-2">
+      {nodes.map((n) => (
+        <li key={n.key}>
+          <NodeView n={n} isOnly={nodes.length === 1} zoneNames={zoneNames} zoneLabels={zoneLabels} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One level: its summary, then what's under it. A pheno with one batch is just that batch. */
+function NodeView({
+  n,
+  isOnly,
+  zoneNames,
+  zoneLabels,
+}: {
+  n: HomeNode<HomeBatch>;
+  isOnly: boolean;
+  zoneNames: ZoneNames;
+  zoneLabels: ZoneNames;
+}) {
+  if (n.kind === "pheno" && n.batches.length === 1) {
+    return <BatchRow b={n.batches[0]} zoneNames={zoneNames} />;
+  }
+  const batches = allBatches(n);
+  // Under a room and table, a row starts with its zone's label; elsewhere it ends with its zone.
+  const labels = n.kind === "table" ? zoneLabels : undefined;
+  return (
+    <details open={isOnly}>
+      <summary className="cursor-pointer">
+        <span className="font-medium">{n.label}</span>
+        {n.isKeeper && <span className={`${tagClass} ml-2`}>Keeper</span>}
+        {n.hasMother && <span className={`${tagClass} ml-2`}>Mother</span>}
+        <span className="block text-sm text-zinc-600 dark:text-zinc-400">
+          {totals(n.batchCount, n.plantCount)}
+        </span>
+        <span className="block text-sm">
+          <StageDayRange
+            stage={batches[0]?.stage}
+            starts={batches.map((b) => ({ startedAt: b.stageStartedAt, isEstimated: b.isStageStartEstimated }))}
+          />
+        </span>
+      </summary>
+      <div className="mt-2 ml-3 border-l-2 border-zinc-200 pl-3 dark:border-zinc-800">
+        {n.children.length > 0 ? (
+          <Nodes nodes={n.children} zoneNames={zoneNames} zoneLabels={zoneLabels} />
+        ) : (
+          <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
+            {n.batches.map((b) => (
+              <li key={b.id} className="py-2">
+                <BatchRow b={b} zoneNames={zoneNames} zoneLabels={labels} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </details>
   );
 }
 
@@ -420,7 +542,7 @@ function PopLine({
   );
 }
 
-export default function Home({ searchParams }: { searchParams: Promise<{ by?: string | string[] }> }) {
+export default function Home({ searchParams }: { searchParams: Promise<HomeParams> }) {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-6 p-6">
       <ForgetListView />

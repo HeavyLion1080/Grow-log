@@ -1,0 +1,113 @@
+import { describe, expect, test } from "vitest";
+import {
+  allBatches,
+  homeHref,
+  readHomeView,
+  stageByRoom,
+  stageByStrain,
+  type HomeNode,
+} from "./home-tree";
+
+const batch = (id: string, zoneId: string | null, more = {}) => ({
+  id,
+  stage: "Veg" as const,
+  stageStartedAt: new Date(Date.UTC(2026, 10, 1, 12)),
+  isMother: false,
+  isSplitUndone: false,
+  splitInto: undefined,
+  plantCount: 2,
+  zoneId,
+  strainId: "gelato",
+  strainName: "Gelato",
+  breeder: "Cookies",
+  phenoId: "g1",
+  phenoNumber: 1,
+  isKeeper: false,
+  ...more,
+});
+type B = ReturnType<typeof batch>;
+
+const zones = (...labels: string[]) => labels.map((label) => ({ id: label, label }));
+const rooms = [
+  {
+    id: "veg",
+    name: "Veg room",
+    tables: [
+      { id: "t1", name: "Bench 1", zones: zones("A1", "A2", "A10") },
+      { id: "t2", name: "Bench 2", zones: zones("B1") },
+    ],
+  },
+  { id: "flower", name: "Flower room", tables: [{ id: "t3", name: "Table", zones: zones("F1") }] },
+];
+
+/** Each level's label, with what's under it. */
+const shape = (nodes: HomeNode<B>[]): unknown[] =>
+  nodes.map((n) =>
+    n.children.length > 0 ? [n.label, ...shape(n.children)] : [n.label, ...n.batches.map((b) => b.id)],
+  );
+
+describe("Home's view from its link (T182a)", () => {
+  test("starts on By stage, then by room", () => {
+    expect(readHomeView({})).toEqual({ by: "stage", then: "room" });
+    expect(readHomeView({ then: "strain" })).toEqual({ by: "stage", then: "strain" });
+    expect(readHomeView({ by: "nonsense", then: "nonsense" })).toEqual({ by: "stage", then: "room" });
+    expect(readHomeView({ by: "room" })).toEqual({ by: "room" });
+  });
+
+  test("links back to each view", () => {
+    expect(homeHref({ by: "stage", then: "room" })).toBe("/");
+    expect(homeHref({ by: "stage", then: "strain" })).toBe("/?then=strain");
+    expect(homeHref({ by: "room" })).toBe("/?by=room");
+  });
+});
+
+describe("a stage by room (T182a)", () => {
+  test("rooms and tables in the Rooms page's order, a table's batches by zone, then no zone", () => {
+    const tree = stageByRoom(
+      "Veg",
+      [batch("f1", "F1"), batch("a10", "A10"), batch("b1", "B1"), batch("a2", "A2"), batch("none", null)],
+      rooms,
+    );
+    expect(shape(tree)).toEqual([
+      ["Veg room", ["Bench 1", "a2", "a10"], ["Bench 2", "b1"]],
+      ["Flower room", ["Table", "f1"]],
+      ["No zone yet", "none"],
+    ]);
+  });
+
+  test("counts every batch and plant under a level, and keys are unique per stage", () => {
+    const [veg] = stageByRoom("Veg", [batch("a1", "A1"), batch("b1", "B1", { plantCount: 5 })], rooms);
+    expect([veg.batchCount, veg.plantCount]).toEqual([2, 7]);
+    expect(allBatches(veg).map((b) => b.id)).toEqual(["a1", "b1"]);
+    expect(veg.key).toBe("Veg:veg");
+    expect(stageByRoom("Flower", [batch("a1", "A1")], rooms)[0].key).toBe("Flower:veg");
+  });
+});
+
+describe("a stage by strain (T182a)", () => {
+  test("strains by name, phenos by number, a seed pop under its phenos", () => {
+    const tree = stageByStrain("Veg", [
+      batch("g3", "A1", { phenoId: "g3", phenoNumber: 3 }),
+      batch("z1", "A1", { strainId: "zkittlez", strainName: "Zkittlez", phenoId: "z1" }),
+      batch("g1a", "A1"),
+      batch("g1b", "A2"),
+    ]);
+    expect(shape(tree)).toEqual([
+      ["Gelato", ["#1", "g1a", "g1b"], ["#3", "g3"]],
+      ["Zkittlez", ["#1", "z1"]],
+    ]);
+  });
+
+  test("names the breeder when two strains share a name", () => {
+    const tree = stageByStrain("Veg", [
+      batch("a", "A1"),
+      batch("b", "A1", { strainId: "other", breeder: "Seed Junky", phenoId: "o1" }),
+    ]);
+    expect(tree.map((n) => n.label)).toEqual(["Gelato (Cookies)", "Gelato (Seed Junky)"]);
+  });
+
+  test("a pheno carries its Keeper and Mother tags", () => {
+    const [strain] = stageByStrain("Veg", [batch("a", "A1", { isKeeper: true, isMother: true })]);
+    expect(strain.children[0]).toMatchObject({ isKeeper: true, hasMother: true });
+  });
+});
