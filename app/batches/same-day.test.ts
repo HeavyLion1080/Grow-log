@@ -6,6 +6,7 @@ import {
   groupedWarning,
   isSharedStep,
   sameDayEvents,
+  sameDayToAdd,
   sameDayToUndo,
   type StageEventOption,
 } from "./same-day";
@@ -113,6 +114,32 @@ describe("groupedWarning", () => {
       warning: "Late.",
     }));
     expect(groupedWarning(warnings)).toBe("G #1, G #2, G #3, G #4, G #5 and 2 more: Late.");
+  });
+});
+
+describe("sameDayToAdd (T179)", () => {
+  const picked = flip("1", "2026-10-30T12:00:00Z");
+
+  test("lists guesses, exact dates and split originals alike, one per batch", () => {
+    const again = flip("2", "2026-10-30T20:00:00Z", { isEstimated: false });
+    const all = [
+      picked,
+      flip("1", "2026-10-30T15:00:00Z"),
+      flip("2", "2026-10-30T12:00:00Z"),
+      again,
+      flip("3", "2026-10-30T12:00:00Z", { splitInto: 2 }),
+      flip("4", "2026-10-31T12:00:00Z"),
+      flip("5", "2026-10-30T12:00:00Z", { type: "to_veg" }),
+    ];
+    const { listed, archived } = sameDayToAdd(all, picked, timeZone);
+    expect(ids(listed)).toEqual(["2", "3"]);
+    expect(listed[0]).toBe(again);
+    expect(archived).toBe(0);
+  });
+
+  test("only counts archived batches", () => {
+    const all = [picked, flip("2", "2026-10-30T12:00:00Z", { isArchived: true })];
+    expect(sameDayToAdd(all, picked, timeZone)).toEqual({ listed: [], archived: 1 });
   });
 });
 

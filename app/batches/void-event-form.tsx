@@ -33,6 +33,7 @@ import {
   isSharedStep,
   sameDayEvents,
   sameDayMoves,
+  sameDayToAdd,
   sameDayToUndo,
   type MoveOption,
   type StageEventOption,
@@ -193,6 +194,12 @@ function VoidForm({
     fix === "void" && pickedStep
       ? sameDayToUndo(stageEvents, pickedStep, deviceTimeZone())
       : undefined;
+  // The same, to add this follow-up to their notes too (T179). An archived batch's is only added to
+  // by itself, since the server won't take one along with others.
+  const toAdd =
+    fix === "add" && pickedStep && !isArchived
+      ? sameDayToAdd(stageEvents, pickedStep, deviceTimeZone())
+      : undefined;
   // Other batches moved to the same zone on the same day, to change along with this one (T41b).
   const sameMoves =
     fix === "zone" && picked?.type === "moved" && picked.zoneId
@@ -216,6 +223,7 @@ function VoidForm({
       ...sameDay.nearby.map((e) => ({ ...e, isNearby: true })),
     ]) ??
     toUndo?.listed ??
+    toAdd?.listed ??
     [];
   // Which event and fix the "also" box was ticked for, and the batches unticked since. With the fix,
   // so batches ticked for another date are never undone by switching to Didn't happen.
@@ -224,7 +232,7 @@ function VoidForm({
   const [untickedIds, setUntickedIds] = useState<ReadonlySet<string>>(new Set());
   const isAlso = alsoListed.length > 0 && alsoFor === alsoKey;
   const alsoTicked = isAlso ? alsoListed.filter((e) => !untickedIds.has(e.eventId)) : [];
-  const archivedCount = (sameDay ?? toUndo ?? sameMoves)?.archived ?? 0;
+  const archivedCount = (sameDay ?? toUndo ?? toAdd ?? sameMoves)?.archived ?? 0;
   const weighedTicked = toUndo
     ? alsoTicked.filter((e) => e.weightGrams !== null).length + (picked?.weightGrams != null ? 1 : 0)
     : 0;
@@ -281,6 +289,7 @@ function VoidForm({
         !result.popChanged &&
         !result.batchesChanged &&
         !result.batchesUndone &&
+        !result.batchesAdded &&
         !result.hasLaterMove &&
         !result.wasSplit &&
         !result.harvest
@@ -326,6 +335,22 @@ function VoidForm({
             The harvest logged with this move still counts. If the batch wasn&apos;t cut, undo the
             harvest with &quot;Didn&apos;t happen&quot;
             {state.harvest === "harvestKept" && ", and untick the move so the new zone stays"}.
+          </p>
+        )}
+        <button type="button" onClick={onClose} className="self-start underline">
+          Close
+        </button>
+      </div>
+    );
+  }
+  if (state.ok && state.batchesAdded) {
+    return (
+      <div className="mt-3 flex w-full flex-col gap-2 text-sm">
+        <p className="text-green-700">Added to the notes on {batchCount(state.batchesAdded)}.</p>
+        {leftOut > 0 && (
+          <p>
+            {leftOut === 1 ? "1 other batch" : `${leftOut} other batches`} with the same event on the
+            same day {leftOut === 1 ? "was" : "were"} left alone.
           </p>
         )}
         <button type="button" onClick={onClose} className="self-start underline">
@@ -454,6 +479,10 @@ function VoidForm({
       const along = isSplit ? " The batches split from this one show the new notes too." : "";
       return `The old notes stay saved under "Show fixes" on the batch's page. The event is logged again with the right notes, and keeps its date, place, zone and weight. Leave them empty to take them off.${along}`;
     }
+    if (fix === "add" && isMulti) {
+      const splitOnes = alsoTicked.some((e) => e.splitInto) || isSplit;
+      return `Goes under each batch's own notes, which stay as they are. If it doesn't fit on one of them, none change.${splitOnes ? " Batches split from them show it too." : ""}`;
+    }
     if (fix === "add") {
       const along = isSplit ? " The batches split from this one show it too." : "";
       return `Goes under ${isNote ? "the note's text" : "the notes"}, which stay as they are, and keeps the date, zone and weight. The timeline says it was added to, and the version before stays under "Show fixes".${along}`;
@@ -518,6 +547,7 @@ function VoidForm({
     if (fix === "zone") return isMulti ? `Change zone for ${alsoTicked.length + 1} batches` : "Change zone";
     if (fix === "weight") return "Change weight";
     if (fix === "text") return isNote || !picked ? "Change text" : "Change notes";
+    if (fix === "add" && isMulti) return `Add to notes on ${alsoTicked.length + 1} batches`;
     if (fix === "add") return isNote ? "Add to note" : "Add to notes";
     if (isMulti) return `Change date for ${alsoTicked.length + 1} batches`;
     return isPopFix ? `Change date for ${wholePop.count} batches` : "Change date";
@@ -685,7 +715,7 @@ function VoidForm({
           <input type="hidden" name="mode" value="add" />
           {splitNotes(picked).own && (
             <div className="flex flex-col gap-1 text-sm">
-              <span className="font-medium">{isNote ? "The note now" : "The notes now"}</span>
+              <span className="font-medium">{isNote ? "The note now" : isMulti ? "This batch's notes now" : "The notes now"}</span>
               <p className="whitespace-pre-line text-zinc-600 dark:text-zinc-400">
                 {splitNotes(picked).own}
               </p>
@@ -758,7 +788,7 @@ function VoidForm({
             <span>
               {sameMoves
                 ? `Also change other batches moved to ${picked.zoneName ?? "this zone"} on ${formatDay(picked.occurredAt)} (${alsoListed.length})`
-                : `Also ${toUndo ? "undo it on" : "change"} other batches with ${EVENT_NAMES[picked.type]} on ${sameDay?.nearby.length ? "or near " : ""}${formatDay(picked.occurredAt)} (${sameDay?.nearby.length ? `${sameDay.goesAlong.length} that day, ${sameDay.nearby.length} nearby` : alsoListed.length})`}
+                : `Also ${toUndo ? "undo it on" : toAdd ? "add it to" : "change"} other batches with ${EVENT_NAMES[picked.type]} on ${sameDay?.nearby.length ? "or near " : ""}${formatDay(picked.occurredAt)} (${sameDay?.nearby.length ? `${sameDay.goesAlong.length} that day, ${sameDay.nearby.length} nearby` : alsoListed.length})`}
             </span>
           </label>
           {isAlso && (
@@ -849,9 +879,11 @@ function VoidForm({
               )}
               {archivedCount > 0 && (
                 <p className="text-zinc-600 dark:text-zinc-400">
-                  {archivedCount === 1
-                    ? "1 archived batch with this event isn't listed. Unarchive it first, under Archived batches on the Batches page, to change it too."
-                    : `${archivedCount} archived batches with this event aren't listed. Unarchive them first, under Archived batches on the Batches page, to change them too.`}
+                  {toAdd
+                    ? `${archivedCount === 1 ? "1 archived batch with this event isn't" : `${archivedCount} archived batches with this event aren't`} listed. Add to those on their own page.`
+                    : archivedCount === 1
+                      ? "1 archived batch with this event isn't listed. Unarchive it first, under Archived batches on the Batches page, to change it too."
+                      : `${archivedCount} archived batches with this event aren't listed. Unarchive them first, under Archived batches on the Batches page, to change them too.`}
                 </p>
               )}
             </>

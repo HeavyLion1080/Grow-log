@@ -213,6 +213,8 @@ export type VoidState = {
   ok?: boolean;
   /** Not saved: the batches it couldn't be undone on, and why. */
   blocked?: { id: string; name: string; reason: string }[];
+  /** How many batches' notes it was added to, if it was several at once (T179). */
+  batchesAdded?: number;
   /** How many batches it was undone on, if it was several at once. */
   batchesUndone?: number;
 };
@@ -1655,7 +1657,8 @@ async function lockSameStep(
     eventId: string;
     alsoEventIds: string[];
     timeZone: string;
-    kind?: "step" | "move";
+    /** "notes" is a stage event too, but only its notes change (T179). */
+    kind?: "step" | "move" | "notes";
     /**
      * Only the date fix passes this (T85): a harvest or dry done on a nearby day is let in too. A
      * bulk undo or zone fix never is.
@@ -1685,7 +1688,7 @@ async function lockSameStep(
   }
   const picked = pickedBatch.own.find((e) => e.id === eventId);
   if (!picked) return { error: (await missingEvent(tx, batchId, eventId)).message };
-  if (kind === "step" && !isSharedStep(picked.type)) {
+  if (kind !== "move" && !isSharedStep(picked.type)) {
     return { error: "Only stage events can be changed on several batches at once." };
   }
   if (kind === "move" && picked.type !== "moved") {
@@ -1723,7 +1726,11 @@ async function lockSameStep(
     // An archived batch's Fix a mistake only has its notes (T158), so it's never listed, and a
     // form left open from before it was archived is refused, the picked batch too.
     if (archivedStage(batch) === "Archived") {
-      block("It was archived. Unarchive it first, under Archived batches on the Batches page.");
+      block(
+        kind === "notes"
+          ? "It was archived. Add to its notes on its own page instead."
+          : "It was archived. Unarchive it first, under Archived batches on the Batches page.",
+      );
       continue;
     }
     rows.push({ id: pair.batchId, name, batch, event });
@@ -2167,6 +2174,59 @@ export async function fixWeight(formData: FormData): Promise<VoidState> {
   return result;
 }
 
+/** An event's notes with `text` under them (T172), or why it doesn't fit. */
+function notesWith(
+  event: ActiveEvent,
+  text: string,
+): { notes: string | null; error?: undefined } | { error: string } {
+  const notes = withAddedText(event, text);
+  if (!notes || notes.length <= MAX_NOTES_LENGTH) return { notes };
+  const room = MAX_NOTES_LENGTH - (notes.length - text.length);
+  return {
+    error:
+      room > 0
+        ? `You can add up to ${room} more characters.`
+        : "There's no room left in these notes. Change them with \"Wrong notes\" instead.",
+  };
+}
+
+/**
+ * Adds the same follow-up to the same stage event's notes on several batches (T179), e.g. after a
+ * feed: under each one's own notes, as if it was added to one by one. If one is refused, none
+ * change.
+ */
+async function addNotesOnBatches(
+  tx: Transaction,
+  { text, reason, ...ticked }: {
+    batchId: string;
+    eventId: string;
+    alsoEventIds: string[];
+    timeZone: string;
+    text: string;
+    reason: string | null;
+  },
+): Promise<VoidState> {
+  const locked = await lockSameStep(tx, { ...ticked, kind: "notes" });
+  if (locked.error !== undefined) return { error: locked.error };
+  const { rows, blocked, total } = locked;
+
+  const changes: Replacement[][] = [];
+  for (const { id, name, event } of rows) {
+    const added = notesWith(event, text);
+    if (added.error !== undefined) blocked.push({ id, name, reason: added.error });
+    else changes.push([{ ...event, notes: added.notes, reason, keepsCreatedAt: true }]);
+  }
+  if (blocked.length > 0) {
+    blocked.sort(byName);
+    return {
+      error: `Nothing was added. It doesn't work for ${blocked.length} of the ${total} batches.`,
+      blocked,
+    };
+  }
+  await replaceInBatches(tx, changes);
+  return { ok: true, batchesAdded: changes.length };
+}
+
 /**
  * Gives a note new text (T58), or any other event new notes (T163): voids it and logs it again
  * with the grower's new text, all or nothing. Its date, "estimated" tag with how the date was
@@ -2189,6 +2249,14 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
   if (!eventId) return { error: "Pick an event." };
   // The box starts with today's date, so that alone is nothing typed.
   if (isAdd && (!text || isOnlyDayPrefix(text))) return { error: "Type what to add." };
+  const alsoEventIds = [...new Set(formData.getAll("alsoEventId").map((id) => String(id)))];
+  if (alsoEventIds.length > 0 && !isAdd) {
+    return { error: "Only adding to notes works on several batches at once." };
+  }
+  const timeZone = String(formData.get("timeZone") ?? "");
+  if (alsoEventIds.length > 0 && pickedTime("2000-01-01", timeZone).error !== undefined) {
+    return { error: "Couldn't read your time zone. Reload the page and try again." };
+  }
   if (notes.length > MAX_NOTES_LENGTH) {
     return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }
@@ -2196,6 +2264,16 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
   let result: VoidState;
   try {
     result = await db.transaction(async (tx): Promise<VoidState> => {
+      if (alsoEventIds.length > 0) {
+        return addNotesOnBatches(tx, {
+          batchId,
+          eventId,
+          alsoEventIds,
+          timeZone,
+          text,
+          reason: notes || null,
+        });
+      }
       // Split batches are let in: voidBlocker allows fixing their notes.
       const batch = await lockBatch(tx, batchId, { allowSplit: true });
       if (batch.error !== undefined) return { error: batch.error };
@@ -2219,18 +2297,10 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
         archivedFixBlocker(event.type, archivedStage(batch), "text") ?? textFixBlocker(event.type);
       if (blocker) return { error: blocker };
       if (isAdd) {
-        const newNotes = withAddedText(event, text);
-        if (newNotes && newNotes.length > MAX_NOTES_LENGTH) {
-          const room = MAX_NOTES_LENGTH - (newNotes.length - text.length);
-          return {
-            error:
-              room > 0
-                ? `You can add up to ${room} more characters.`
-                : "There's no room left in these notes. Change them with \"Wrong notes\" instead.",
-          };
-        }
+        const added = notesWith(event, text);
+        if (added.error !== undefined) return { error: added.error };
         await replaceEvents(tx, batchId, [
-          { ...event, notes: newNotes, reason: notes || null, keepsCreatedAt: true },
+          { ...event, notes: added.notes, reason: notes || null, keepsCreatedAt: true },
         ]);
         return { ok: true };
       }

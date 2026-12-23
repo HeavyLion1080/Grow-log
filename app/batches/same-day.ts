@@ -114,6 +114,25 @@ export function sameDayEvents(all: StageEventOption[], picked: Picked, timeZone:
 }
 
 /**
+ * The other batches' events of the same type on the same day as the picked one, to add the same
+ * follow-up to their notes (T179). The date doesn't change, so a guess or a split original doesn't
+ * matter. One per batch, the latest, since only one can change at once. Archived batches are only
+ * counted: theirs can be added to on their own page.
+ */
+export function sameDayToAdd(all: StageEventOption[], picked: Picked, timeZone: string) {
+  const day = dayIn(timeZone, picked.occurredAt);
+  const latest = new Map<string, StageEventOption>();
+  for (const e of all) {
+    if (e.batchId === picked.batchId || e.type !== picked.type) continue;
+    if (dayIn(timeZone, e.occurredAt) !== day) continue;
+    // A batch's own are in the order they happened.
+    latest.set(e.batchId, e);
+  }
+  const listed = [...latest.values()].filter((e) => !e.isArchived);
+  return { listed, archived: latest.size - listed.length };
+}
+
+/**
  * The other batches' events of the same type on the same day as the picked one, to undo along with
  * it (T101). Whether a date is a guess doesn't matter here. Left out and only counted: archived
  * batches, split originals (the batches split from them would change too), and batches with a later
