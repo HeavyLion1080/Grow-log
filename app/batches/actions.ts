@@ -1201,7 +1201,7 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
       if (batch.error !== undefined) return { error: batch.error };
 
       const event = batch.own.find((e) => e.id === eventId);
-      if (!event) return { error: await missingEvent(tx, batchId, eventId) };
+      if (!event) return { error: (await missingEvent(tx, batchId, eventId)).message };
       const blocker =
         archivedFixBlocker(event.type, archivedStage(batch)) ?? voidBlocker(event.type, batch.own);
       if (blocker) return { error: blocker };
@@ -1300,7 +1300,7 @@ async function fixPopStart(
   // Read after the lock, so a save this one waited for is counted.
   const active = await readActiveEvents(tx, ...pop.map((b) => b.id));
   const pickedStart = active.find((e) => e.id === eventId);
-  if (!pickedStart) return { error: await missingEvent(tx, batchId, eventId) };
+  if (!pickedStart) return { error: (await missingEvent(tx, batchId, eventId)).message };
   if (pickedStart.batchId !== batchId || pickedStart.type !== "sown") {
     return { error: "Only the sown date can be changed for a whole seed pop." };
   }
@@ -1463,13 +1463,16 @@ type Blocked = { id: string; name: string; reason: string };
  * The message for an event a fix form picked that no longer counts (T178). Only read on that
  * error, so a normal save does no extra query. In the save's transaction, after its lock.
  */
-async function missingEvent(tx: Transaction, batchId: string, eventId: string): Promise<string> {
+async function missingEvent(tx: Transaction, batchId: string, eventId: string) {
+  // On the batch the form was for, which owns the event in every fix today. An event carried over
+  // from a split's original would need that batch's ID.
   const [void_] = await tx
     .select({ id: events.id })
     .from(events)
     .where(and(eq(events.voidsEventId, eventId), eq(events.batchId, batchId)))
     .limit(1);
-  return missingEventMessage(void_ !== undefined);
+  const wasVoided = void_ !== undefined;
+  return { wasVoided, message: missingEventMessage(wasVoided) };
 }
 
 /**
@@ -1515,14 +1518,13 @@ async function lockSameStep(
     nearby?: boolean;
   },
 ) {
-  const changedSince = CHANGED_SINCE;
   // Which batch each ticked event is on. Read without a lock: an event never moves to another batch.
   const ticked = await tx
     .select({ id: events.id, batchId: events.batchId })
     .from(events)
     .where(inArray(events.id, alsoEventIds));
   if (ticked.length < alsoEventIds.length) {
-    return { error: `One of the ticked batches doesn't exist anymore. ${changedSince}` };
+    return { error: `One of the ticked batches doesn't exist anymore. ${CHANGED_SINCE}` };
   }
   const pairs = [{ id: eventId, batchId }, ...ticked.filter((e) => e.id !== eventId)];
 
@@ -1537,7 +1539,7 @@ async function lockSameStep(
     return { error: pickedBatch?.error ?? "That batch doesn't exist." };
   }
   const picked = pickedBatch.own.find((e) => e.id === eventId);
-  if (!picked) return { error: await missingEvent(tx, batchId, eventId) };
+  if (!picked) return { error: (await missingEvent(tx, batchId, eventId)).message };
   if (kind === "step" && !isSharedStep(picked.type)) {
     return { error: "Only stage events can be changed on several batches at once." };
   }
@@ -1570,7 +1572,7 @@ async function lockSameStep(
       daysApart(timeZone, event.occurredAt, picked.occurredAt) > window ||
       (kind === "move" && event.zoneId !== picked.zoneId)
     ) {
-      block(changedSince);
+      block(CHANGED_SINCE);
       continue;
     }
     // An archived batch's Fix a mistake only has its notes (T158), so it's never listed, and a
@@ -1718,7 +1720,7 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
       if (batch.error !== undefined) return { error: batch.error };
 
       const event = batch.own.find((e) => e.id === eventId);
-      if (!event) return { error: await missingEvent(tx, batchId, eventId) };
+      if (!event) return { error: (await missingEvent(tx, batchId, eventId)).message };
       const blocker =
         archivedFixBlocker(event.type, archivedStage(batch)) ??
         dateFixBlocker(event.type, batch.own);
@@ -1914,7 +1916,7 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
       if (batch.error !== undefined) return { error: batch.error };
 
       const move = batch.own.find((e) => e.id === eventId);
-      if (!move) return { error: await missingEvent(tx, batchId, eventId) };
+      if (!move) return { error: (await missingEvent(tx, batchId, eventId)).message };
       const blocker =
         archivedFixBlocker(move.type, archivedStage(batch)) ?? zoneFixBlocker(move.type);
       if (blocker) return { error: blocker };
@@ -1966,7 +1968,7 @@ export async function fixWeight(formData: FormData): Promise<VoidState> {
       if (batch.error !== undefined) return { error: batch.error };
 
       const event = batch.own.find((e) => e.id === eventId);
-      if (!event) return { error: await missingEvent(tx, batchId, eventId) };
+      if (!event) return { error: (await missingEvent(tx, batchId, eventId)).message };
       if (!isWeightType(event.type)) return { error: "Only a harvest or dry done has a weight." };
       const blocker =
         archivedFixBlocker(event.type, archivedStage(batch), "weight") ??
@@ -2039,11 +2041,11 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
 
       const event = batch.own.find((e) => e.id === eventId);
       if (!event) {
-        const message = await missingEvent(tx, batchId, eventId);
+        const { wasVoided, message } = await missingEvent(tx, batchId, eventId);
         // Fixed elsewhere since the form opened, so it was logged again under a new ID.
         return {
           error:
-            isAdd && message === CHANGED_SINCE
+            isAdd && wasVoided
               ? "These notes changed since the form opened, maybe on another device. " +
                 "Close this and open it again to add to them."
               : message,
