@@ -77,6 +77,7 @@ Every system needs the hub. A system marked **needs** another only works once th
 | [Smoke and heat alert](#19-smoke-and-heat-alert) | Phone alert on smoke or a room too hot | $25 a room | $25 |
 | [Power meter](#20-power-meter-later) | Power use of the AC and dehumidifier, cost per harvest | $100 a panel | later |
 | [Water temp and chilling](#21-water-temp-and-chilling-later) | Keeps the reservoirs cool | $20 a chiller, plus the chiller | later |
+| [Mother reservoir](#22-mother-reservoir-mixing-station) | Mixes and feeds every reservoir from one tank | $1,405 + $587 a reservoir | next room |
 | **Abdul's room without pH, EC, CO2 and the later ones** | | | **$2,151** |
 | **With pH and EC on both reservoirs** | | | **$3,901** |
 
@@ -352,6 +353,46 @@ Abdul doesn't watch water temp now, but wants the system to nudge him into it (D
 | Water temp probe, if there's no pH reading | $15 (est.) | Amazon |
 
 The chiller itself isn't priced. Check its watts against the plug's motor rating first, like the dehumidifier.
+
+### 22. Mother reservoir (mixing station)
+
+From Abdul, Dec 23, for the next room of 4 to 5 tables, each with its own 50-gallon reservoir. One mother tank mixes for all of them, so pH and EC dosing is bought once instead of per reservoir (T194). How it works:
+
+1. A table's reservoir reads low.
+2. The mother tank fills with water, then doses each nutrient one at a time, mixing between them, in Athena's order (check the handbook in `docs/` when building: Balance, Core, Grow or Bloom, CalMag is the order to confirm). Then it checks pH and EC and corrects them.
+3. One pump sends the mix through a manifold: a pipe with an electric valve on the line to each reservoir. Only the valve to the low reservoir opens, so one pump serves every reservoir. A last valve sends the water back into the mother tank, which is how it mixes.
+4. When a reservoir's pH drifts, the mother tank can mix a small batch, e.g. 2 or 3 gallons with pH up or down, and send it there. It holds one mix at a time, so that waits until it's empty, and the reservoir needs room for it. Faster: pH dosing pumps on each reservoir (option below).
+
+**The mother tank, once:**
+
+| Item | Price | Where |
+|---|---|---|
+| 50-gallon tank with lid | $80 (est.) | Home Depot or a hydro store |
+| Water fill: valve, float valve backstop, fittings | $95 | See [reservoir refill](#7-reservoir-refill) |
+| Level sensor | $44 | See [reservoir level](#6-reservoir-level) |
+| One pump for mixing and sending, e.g. Superior Pump 91016, and its Shelly plug | $73 | [Home Depot](https://homedepot.com/p/Superior-Pump-1-6-HP-Submersible-Thermoplastic-Oil-Free-Utility-Pump-91016/314147900) |
+| Manifold: PVC pipe, fittings, a hand shutoff valve per line | $40 (est.) | Home Depot |
+| Mixing return valve, 3/4" 12V, closed without power | $33 | [eBay](https://www.ebay.com/itm/120937421000) |
+| Valve controller: ESP32 with an 8-relay board (up to 7 reservoirs) | $25 (est.) | Amazon |
+| 12V 5A power supply for the valves | $15 (est.) | Amazon |
+| pH and EC reading | $480 | See [pH](#13-ph) and [EC](#14-ec) |
+| 5 Atlas dosing pumps: Balance, Core, Grow or Bloom, CalMag, pH down | $475 | [RobotShop](https://www.robotshop.com/products/atlas-scientific-ezo-pmp-embedded-dosing-pump-blue) |
+| Pump power supply, tubing, jugs for the concentrates | $45 (est.) | Amazon |
+| **Total, once** | **$1,405** | |
+
+**Each reservoir it feeds:**
+
+| Item | Price | Where |
+|---|---|---|
+| Valve on its manifold line, 3/4" 12V, closed without power | $33 | [eBay](https://www.ebay.com/itm/120937421000) |
+| Level sensor | $44 | See [reservoir level](#6-reservoir-level) |
+| pH and EC reading, to see it drift | $480 | See [pH](#13-ph) and [EC](#14-ec) |
+| Tubing from the manifold | $15 (est.) | Home Depot |
+| Leak sensor | $15 (est.) | Amazon |
+| **Total, per reservoir** | **$587** | |
+| Option: pH up and down pumps on the reservoir itself | +$205 | See [pH](#13-ph) |
+
+**Total = $1,405 + $587 × reservoirs.** 4 reservoirs: $3,753. 5 reservoirs: $4,340. With this, the reservoirs need no refill system or EC dosing of their own. Athena Pro is a powder, so mix it into liquid concentrates for the pumps first. Every extra product is another $95 pump. Tools: as pH, plus PVC cement and a pipe cutter ($15 est.).
 
 ### Know before buying
 
