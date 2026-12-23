@@ -49,52 +49,240 @@ From Abdul, Dec 21, 2026. Read the grow room's sensors into the app, send alerts
 
 ## Shopping list, by system
 
-Best value, not the cheapest. US prices found Dec 21, 2026, before tax and shipping. **(est.)** means I found no price and it's a guess. Buy the hub once, then only the systems you want. If you go over a system's limit, add another one.
+Redone Dec 23, 2026, from Abdul: one list per system, each with its parts, prices and where to buy them, so systems can be bought one at a time. US prices before tax and shipping, found Dec 21 to 23. **(est.)** means I found no price and it's a guess. Prices change: check the store before buying. Power isn't a limit (Abdul, Dec 23: there's plenty, and more circuits can be added), but every big motor or heater still needs its own circuit sized for it.
 
-**How the limits work:** equipment that runs for hours should use at most 80% of what a circuit is rated for: 12A on a 15A circuit, 16A on a 20A, 24A on a 30A. Amps = watts ÷ volts. Everything else on the same breaker counts too.
+Every system needs the hub. A system marked **needs** another only works once that one is in.
 
-| System | Price | Up to |
+| System | What it does | Price each | Abdul's room |
+|---|---|---|---|
+| [Tools](#tools-buy-once) | Put everything together | $166 once | $166 |
+| [Hub](#1-hub-the-central-controller) | Reads every sensor, switches everything, sends it all to Grow Log | $287 | $287 |
+| [Room sensors](#2-room-sensors) | Temp and humidity | $15 a spot | $30 (2) |
+| [Lights](#3-lights) | Light schedule, and lights off if too hot | $20 a light | $80 (4) |
+| [Fans](#4-fans) | Fans on and off | $20 a group | $40 (2 groups) |
+| [Climate control](#5-climate-control-ac-heater-humidifier-dehumidifier) | AC, heater, humidifier, dehumidifier | $12 to $82 a device | $146 |
+| [Reservoir level](#6-reservoir-level) | How full each tank is, in % | $44 a tank | $88 (2) |
+| [Reservoir refill](#7-reservoir-refill) | Fills a tank when low, stops when full | $95 a tank | $190 (2) |
+| [Flood table watering](#8-flood-table-watering) | Fill pumps and circulation pumps | $35 a table | $110 |
+| [Soil moisture](#9-soil-moisture) | Dry-back, to know when to water | $188 for 4 probes | $188 |
+| [Dehumidifier emptying](#10-dehumidifier-emptying) | Empties its bucket when nearly full | $127 | $127 |
+| [IPM misting](#11-ipm-misting) | Sprays IPM on a schedule, lights off | $272 a tank | $544 (2) |
+| [Leak sensors](#12-leak-sensors) | Alert when water is on the floor | $15 a spot | $60 (4) |
+| [pH](#13-ph) | Reads and corrects a reservoir's pH | $217 reading, $205 dosing | $844 (2) |
+| [EC](#14-ec) | Reads and feeds a reservoir to its EC | $263 reading, $190 dosing | $906 (2) |
+| [CO2](#15-co2-optional) | CO2 reading only | $130 a room | optional |
+| **Abdul's room without pH, EC and CO2** | | | **$2,056** |
+| **With pH and EC on both reservoirs** | | | **$3,806** |
+
+Not included: the lights, ACs, fans, pumps, heater, humidifier and dehumidifier themselves (the second AC is still to buy), and an electrician.
+
+### Tools (buy once)
+
+Most systems are plug-in. The ones built from small boards (reservoir level, soil moisture, IPM tank level, pH and EC) need a few pins soldered and wires screwed in. Nothing needs mains wiring except the dehumidifier's switch, if it's needed, which an electrician does.
+
+| Item | Price | Where |
 |---|---|---|
-| **Hub** (needed first) | $217 | One grow. Several rooms if the signal reaches |
-| **Lights, 120V** | $20 a light | 1 light per plug, 1,400W (12A). For 800W lights: 1 per 15A circuit, 2 per 20A circuit |
-| **Lights, 240V or many** | $145 | 4 lights of 1,000W, 4,000W in all, on its own circuit. The breaker must match the controller's plug and manual. On 120V only 3 lights of 800W |
-| **Light check** | $20 (est.) | 1 room. Needed with the 4-light controller |
-| **Temp and humidity** | $15 a spot | 1 spot. Use 2 per room, at canopy height |
-| **Fans** | $20 a group | Several small fans on one power strip, about 3A (360W) in all, switched together |
-| **Small pump** | $20 a pump | 1 pump, about 3A (360W) |
-| **Humidifier or small heater** | $20 each | 1 device. Heater up to 1,400W, so not a 1,500W one |
-| **Dehumidifier or other big motor** | $82 each, plus an electrician | 1 circuit, 24A |
-| **AC with a remote** | $12 each | 1 AC of any size, since it only sends the remote's signal |
-| **Leak or overflow** | $15 a spot (est.) | 1 spot |
-| **Tank level** | $44 a tank | 1 tank, up to about 14 feet deep. Can't read the top inch or so under the sensor |
-| **Soil moisture** | $28 a board + $40 a probe | About 4 probes on one board. Use 2 per table |
-| **pH reading** | $217 a tank | 1 tank, water temp included |
-| **pH dosing** | $110 for one direction, $95 for the second | 1 tank, up to 105 ml a minute. Needs pH reading |
-| **EC reading** | $263 a tank | 1 tank |
-| **EC dosing** | $190 a tank | 1 tank, a two-part nutrient (2 pumps). Needs EC reading |
-| **CO2 reading** | $130 a room | 1 room, readings only |
-| **Light meter (PAR)** | $33 a spot | 1 spot, rough until calibrated |
+| Pinecil V2 soldering iron | $26 | Pine64 store |
+| USB-C power adapter, 65W PD, for the iron | $20 (est.) | Amazon |
+| Solder and flux | $10 (est.) | Amazon |
+| Wire stripper and crimper | $20 (est.) | Home Depot or Amazon |
+| Multimeter | $25 (est.) | Home Depot or Amazon |
+| Jumper wires and lever wire connectors | $15 (est.) | Amazon |
+| Small screwdriver set | $15 (est.) | Amazon |
+| Step drill bit, for holes in tank lids and boxes | $20 (est.) | Home Depot |
+| Thread tape, zip ties, heat shrink | $15 (est.) | Home Depot |
+| **Total** | **$166** | |
 
-The 3A limits for fans and pumps are my own safe limit, since the plug's maker only gives a rating for loads without a motor. A bigger motor needs the $82 switch.
+Also needed, assumed owned: a drill, and a computer to set up the hub.
 
-**Smallest start: about $272.** The hub, 2 light plugs (2 lights) and 1 temp and humidity sensor.
+### 1. Hub (the central controller)
 
-### Parts in each system
+A Raspberry Pi running Home Assistant. Every sensor and switch talks to it by radio (Zigbee) or Wi-Fi. It runs the rules itself, and sends the readings and what it switched to Grow Log over the internet. Nothing else is needed to get the data into the app: the rest is software (T142).
 
-- **Hub:** Raspberry Pi 5 4 GB ($110), 27W power supply ($12), case and cooler ($16), 128 GB USB SSD ($30 est.), Home Assistant Connect ZBT-2 radio ($49).
-- **Lights 120V, fans, pumps, humidifier, heater:** Shelly Plug US Gen4 ($20). It measures the power of what's plugged into it, so the app can see that it didn't turn on, or didn't turn off.
-- **Lights 240V or many:** a 4-light controller, LTL Master 4 or Autopilot 4-light (about $96 to $146, counted as $125), with a Shelly plug on its trigger cord ($20). If you already own a controller with a trigger cord, you only need the $20 plug. That plug only measures the trigger, not the lights, so add a light check.
-- **Temp and humidity:** Sonoff SNZB-02P (±0.4°F, ±2%).
-- **Big motor:** Shelly 1PM Gen4 UL ($30) switching a Packard C230B contactor ($22) in a box ($30 est.). Mains wiring, so have an electrician do it. The Shelly can't measure the machine here, so the app notices a dead dehumidifier by the humidity not falling.
-- **AC:** Seeed XIAO Smart IR Mate.
-- **Leak or overflow:** Sonoff SNZB-05P.
-- **Tank level:** DFRobot A02YYUW ($16), ESP32 board ($10 est.), its power supply ($8 est.), box ($10 est.).
-- **Soil moisture:** THC-S probes ($30 to $50 each), ESP32 and RS485 adapter ($20 est.), power supply ($8 est.). Probes often come with the same address, so set them up one at a time.
-- **pH reading:** Atlas EZO pH circuit ($46), isolated board ($33), probe ($80 est.), water temp probe ($15 est., since pH and EC change with temperature), ESP32 ($10 est.) and its power supply ($8 est.), calibration liquid ($25 est.).
-- **EC reading:** Atlas K 1.0 kit with probe, circuit and calibration liquid ($230), isolated board ($33). Shares the pH reading's board, power and temp probe; add $33 without it.
-- **Dosing:** Atlas EZO-PMP pump ($95 each), and one motor power supply and tubing per tank ($15 est., counted with pH dosing).
-- **CO2:** Apollo AIR-1 with CO2.
-- **Light meter:** AS7341 sensor ($15 est.), ESP32 ($10 est.), power supply ($8 est.).
+| Item | Price | Where |
+|---|---|---|
+| Raspberry Pi 5, 4 GB | $110 | An official Raspberry Pi reseller, e.g. [PiShop](https://www.pishop.us/) or [Adafruit](https://www.adafruit.com/) |
+| Official 27W USB-C power supply | $12 | Same store |
+| Case with cooler | $16 | Same store |
+| 128 GB USB SSD (more reliable than an SD card) | $30 (est.) | Amazon |
+| Home Assistant Connect ZBT-2 (Zigbee radio) | $49 | Home Assistant resellers |
+| Small battery backup for the hub and router | $70 (est.) | Amazon or Best Buy |
+| **Total** | **$287** | |
+
+Tools: none. Keep it outside the humid room if the signal reaches.
+
+### 2. Room sensors
+
+| Item | Price | Where |
+|---|---|---|
+| Sonoff SNZB-02P temp and humidity (±0.4°F, ±2%) | $15 each | [Sonoff](https://sonoff.tech/en-us/products/sonoff-zigbee-temperature-and-humidity-sensor-snzb-02p) or Amazon |
+
+Two per room at canopy height: **$30**. Tools: none.
+
+### 3. Lights
+
+| Item | Price | Where |
+|---|---|---|
+| Shelly Plug US Gen4, one per light | $20 each | [Shelly](https://www.shelly.com/blogs/documentation/shelly-plug-us-gen4) or Amazon |
+
+Four lights: **$80**. It measures the power, so the app knows a light that didn't come on. Each plug goes straight into the wall, never into a power strip. Replaces the timer strips. Tools: none.
+
+### 4. Fans
+
+| Item | Price | Where |
+|---|---|---|
+| Shelly Plug US Gen4, one per group of fans on a power strip | $20 each | Shelly or Amazon |
+
+Six fans in 2 groups of 3: **$40**. Tools: none.
+
+### 5. Climate control (AC, heater, humidifier, dehumidifier)
+
+Needs: room sensors.
+
+| Item | Price | Where |
+|---|---|---|
+| Seeed XIAO Smart IR Mate, one per AC (sends the remote's signal) | $12 each | [RobotShop](https://www.robotshop.com/products/seeedstudio-xiao-smart-ir-mate) |
+| Shelly Plug US Gen4 for the heater | $20 | Shelly or Amazon |
+| Shelly Plug US Gen4 for the humidifier | $20 | Shelly or Amazon |
+| Dehumidifier switch: Shelly 1PM Gen4 UL | $30 | [Shelly](https://us.shelly.com/products/shelly-1pm-ul) |
+| Packard C230B contactor | $22 | [eBay](https://www.ebay.com/itm/175409524477) |
+| Electrical box for it | $30 (est.) | Home Depot |
+| **Total, 2 ACs** | **$146** | |
+
+The dehumidifier's $82 switch is mains wiring, so an electrician puts it in. At 575W, a smart plug rated for motors may do instead: check its motor rating first. Tools: none, apart from the electrician's.
+
+### 6. Reservoir level
+
+An ultrasonic sensor above the water, so the app knows how full the tank is in % and in gallons, from the tank's depth. It can't read the top inch or so under the sensor.
+
+| Item | Price | Where |
+|---|---|---|
+| DFRobot A02YYUW waterproof ultrasonic sensor | $16 | [DFRobot](https://www.dfrobot.com/product-1935.html) |
+| ESP32 board | $10 (est.) | Amazon |
+| 5V USB power supply | $8 (est.) | Amazon |
+| Small waterproof box | $10 (est.) | Amazon |
+| **Total, per tank** | **$44** | |
+
+Two reservoirs: **$88**. Tools: soldering iron (maybe, for the board's pins), drill and step bit for the lid.
+
+### 7. Reservoir refill
+
+Needs: reservoir level. Opens a water valve when the tank is low and closes it when full (T191). A float valve in the tank is the backstop: it closes by itself if the hub fails, so the tank can never overflow.
+
+| Item | Price | Where |
+|---|---|---|
+| 3/4" brass solenoid valve, 12V, closed without power | $33 | [eBay](https://www.ebay.com/itm/120937421000) |
+| 12V 2A power supply for the valve | $10 (est.) | Amazon |
+| Shelly Plug US Gen4 to switch the power supply | $20 | Shelly or Amazon |
+| Kerick mini float valve (backstop) | $12 | [Zoro](https://zoro.com/kerick-float-valve-and-float-with-fixed-arm-m252/i/G1406833) |
+| Hose, hose thread adapters and fittings | $20 (est.) | Home Depot |
+| **Total, per tank** | **$95** | |
+
+Two reservoirs: **$190**. The valve has pipe thread, not hose thread, so it needs adapters. Fed from whatever water you fill with now (tap or RO). Tools: thread tape, drill and step bit.
+
+### 8. Flood table watering
+
+Needs: leak sensors, and reservoir level to stop on an empty tank.
+
+| Item | Price | Where |
+|---|---|---|
+| Shelly Plug US Gen4 per fill pump | $20 each | Shelly or Amazon |
+| Sonoff SNZB-05P overflow sensor per table | $15 each (est.) | Amazon |
+| Shelly Plug US Gen4 per circulation pump | $20 each | Shelly or Amazon |
+
+Two tables and two circulation pumps: **$110**. Tools: none.
+
+### 9. Soil moisture
+
+| Item | Price | Where |
+|---|---|---|
+| THC-S soil probe (moisture, temp, EC) | $40 each (est.) | Amazon or AliExpress |
+| ESP32 board with RS485 adapter | $20 (est.) | Amazon |
+| Power supply | $8 (est.) | Amazon |
+
+One board and 4 probes, 2 per table: **$188**. Set each probe up on its own first, since they often come with the same address. Tools: soldering iron, wire stripper, screwdriver.
+
+### 10. Dehumidifier emptying
+
+Needs: reservoir level (for the bucket), leak sensors. Works like Abdul described: when the bucket reads 80%, the pump starts; at 5%, it stops (T191).
+
+| Item | Price | Where |
+|---|---|---|
+| Reservoir level kit, for the bucket | $44 | See [reservoir level](#6-reservoir-level) |
+| Small submersible utility pump, e.g. Superior Pump 91016 | $53 | [Home Depot](https://homedepot.com/p/Superior-Pump-1-6-HP-Submersible-Thermoplastic-Oil-Free-Utility-Pump-91016/314147900) |
+| Shelly Plug US Gen4 for the pump | $20 | Shelly or Amazon |
+| Hose to a drain | $10 (est.) | Home Depot |
+| **Total** | **$127** | |
+
+Simpler, without the hub: a condensate pump with its own float, e.g. Little Giant VCMA-15ULS ($67 at [Walmart](https://www.walmart.com/c/kp/vcma-15ul)), which empties itself and has a safety switch. On a Shelly plug ($20) the app still sees it run. First check whether the dehumidifier has a drain outlet: then it can drain straight into the bucket or a drain. Tools: drill and step bit.
+
+### 11. IPM misting
+
+Needs: reservoir level (for each IPM tank), leak sensors. Two tanks (Athena IPM, and a Bacillus), each with its own pump and line of misters, so products never mix. Sprays on the grower's schedule with the lights off, or by hand from the app. You fill and measure each tank by hand at first (e.g. 90 mL/gal of Athena IPM); dosing the product by pump is another $95 pump later.
+
+| Item | Price | Where |
+|---|---|---|
+| 5-gallon food-safe bucket with lid | $10 (est.) | Home Depot |
+| 12V diaphragm pump, up to 100 psi | $55 (est.; 80 psi ones from $24) | [VEVOR](https://www.vevor.com/s/12v-diaphragm-sprayer-pump) |
+| 12V 5A power supply for the pump | $15 (est.) | Amazon |
+| Shelly Plug US Gen4 for the pump's power supply | $20 | Shelly or Amazon |
+| Misting kit: nozzles, tubing, fittings, one line | $78 | [DripWorks](https://www.dripworks.com/greenhouse-misting-kit) |
+| Inline filter and anti-drip check valves | $15 (est.) | Amazon |
+| Small aquarium pump to keep the mix stirred (oils separate) | $15 (est.) | Amazon |
+| Shelly Plug US Gen4 for the stirring pump | $20 | Shelly or Amazon |
+| Reservoir level kit, so the pump never runs dry | $44 | See [reservoir level](#6-reservoir-level) |
+| **Total, per tank** | **$272** | |
+
+Two tanks: **$544**. Check the misting kit's pressure rating against the pump's. Tools: drill and step bit, thread tape, a tubing cutter or sharp knife.
+
+### 12. Leak sensors
+
+| Item | Price | Where |
+|---|---|---|
+| Sonoff SNZB-05P water leak sensor | $15 each (est.) | Amazon |
+
+Four spots (under each reservoir, the IPM tanks and the dehumidifier bucket): **$60**. Tools: none.
+
+### 13. pH
+
+Needs: reservoir level, and a circulation pump running.
+
+| Item | Price | Where |
+|---|---|---|
+| **Reading:** Atlas EZO pH circuit | $46 | [Atlas Scientific](https://atlas-scientific.com/shop/) |
+| Atlas isolated carrier board | $33 | [Atlas Scientific](https://atlas-scientific.com/carrier-boards/electrically-isolated-ezo-carrier-board-gen-2/) |
+| Lab-grade pH probe | $80 (est.) | Atlas Scientific |
+| Water temp probe | $15 (est.) | Atlas Scientific or Amazon |
+| ESP32 board and power supply | $18 (est.) | Amazon |
+| Calibration liquids | $25 (est.) | Atlas Scientific |
+| **Reading total, per reservoir** | **$217** | |
+| **Dosing:** Atlas EZO-PMP pump, pH down | $95 | [RobotShop](https://www.robotshop.com/products/atlas-scientific-ezo-pmp-embedded-dosing-pump-blue) |
+| Atlas EZO-PMP pump, pH up | $95 | RobotShop |
+| Motor power supply and tubing | $15 (est.) | Amazon |
+| **Dosing total, per reservoir** | **$205** | |
+
+Two reservoirs: **$844**. Tools: soldering iron, screwdriver.
+
+### 14. EC
+
+Needs: pH reading (shares its board, power and temp probe), reservoir level. To feed the right amount, the app needs the water's volume, which the reservoir level gives in gallons.
+
+| Item | Price | Where |
+|---|---|---|
+| **Reading:** Atlas K 1.0 conductivity kit (probe, circuit, calibration liquid) | $230 | [RobotShop](https://www.robotshop.com/products/atlas-scientific-conductivity-sensor-k-10-kit) |
+| Second isolated carrier board | $33 | Atlas Scientific |
+| **Reading total, per reservoir** | **$263** | |
+| **Dosing:** 2 Atlas EZO-PMP pumps (Core, and Grow or Bloom) | $190 | RobotShop |
+
+Two reservoirs: **$906**. Athena Pro is a powder, so mix it into liquid concentrates first. Every extra product needs another $95 pump. Tools: as pH.
+
+### 15. CO2 (optional)
+
+| Item | Price | Where |
+|---|---|---|
+| Apollo AIR-1 with CO2 sensor | $130 | [Local Smart Home Guide](https://localsmarthomeguide.com/products/apollo-air-1/) |
+
+Readings only. Adding CO2 needs its own alarm and shutoff (see the safety rules).
 
 ### Know before buying
 
@@ -113,26 +301,6 @@ The 3A limits for fans and pumps are my own safe limit, since the plug's maker o
 ### Abdul's flower room
 
 From Dec 21: 4 lights of 800W, 2 circulation pumps, 2 pumps that fill the flood tables, 6 fans, a VEVOR 125-pint dehumidifier (125 is at saturation; listings say about 60 pints a day at AHAM test conditions, model OL60D, 575W and 5A on its label, starts again by itself when power comes back), a small heater of about 600W and a small humidifier (both start again by themselves when power comes back, Abdul, Dec 23), a Whynter ARC-1230WN portable AC (12,000 BTU SACC, 1,298W, has a remote and Wi-Fi). Two 50-gallon reservoirs (confirmed Dec 22). Peat now, maybe coco later. Athena Pro. 2 flood tables, each fed by its own reservoir.
-
-| What | System | Price |
-|---|---|---|
-| Hub | Hub | $217 |
-| 2 temp and humidity spots | 2 sensors | $30 |
-| 4 lights on 120V | 4 plugs, one per light | $80 |
-| 6 fans | 2 groups of 3, so one failed plug doesn't stop them all | $40 |
-| Portable AC | 1 remote sender | $12 |
-| Dehumidifier | 1 big motor switch, plus an electrician | $82 |
-| Heater and humidifier | 2 plugs | $40 |
-| 2 circulation pumps | 2 plugs | $40 |
-| 2 fill pumps | 2 plugs and 2 overflow sensors | $70 |
-| 2 reservoirs | 2 tank levels | $88 |
-| Soil moisture, 2 tables | 1 board and 4 probes | $188 |
-| **Room without pH and EC** | | **$887** |
-| pH and EC reading, per reservoir | | $480 |
-| pH dosing (1 direction) and EC dosing, per reservoir | | $300 |
-| **Everything, 1 reservoir dosed** | | **$1,667** |
-| **Everything, 2 reservoirs dosed** | | **$2,447** |
-
 - **Lights:** on 120V, on two power strip timers today (probably BN-LINK), 2 lights on each. At full power the four draw about 27A, about 13.5A per strip. Each strip is on its own 20A breaker (limit 16A), believed to have nothing else on it, which leaves about 2.5A spare. Confirm once: switch off each breaker and check only its two lights go out. The plugs replace the timers: each goes straight into a wall outlet, never into a power strip.
 - **Dehumidifier:** the VEVOR OL60D is 575W (5A, 5.9A at most), less than the 830W guessed before. That may be small enough for a plain smart plug rated for motors instead of the $82 switch: check the plug's motor rating before buying.
 - **AC:** Whynter ARC-1230WN, chosen Dec 22 over the ARC-14S (9,500 BTU SACC). About 12,000 BTU SACC is the most a consumer portable gets. At full power the lights make about 10,900 BTU an hour and the dehumidifier about 2,000, so about 12,900 before fans and pumps: still more than it cools, so a second, smaller AC is needed, as Abdul already prefers. At 1,298W (about 11A) it needs its own circuit: it has one, a 20A breaker (limit 16A).
@@ -141,12 +309,15 @@ From Dec 21: 4 lights of 800W, 2 circulation pumps, 2 pumps that fill the flood 
 - **pH target:** Athena's chart gives peat a slightly higher range than coco (about 5.9 to 6.2 against 5.5 to 5.8 in one version). Versions differ, so set it from the current chart, and make it a setting per medium.
 - **Athena Pro:** a powder, so it has to be mixed into two liquid concentrates before pumps can dose it: Core, and Grow or Bloom. That fits the two EC pumps, with the second one switched from Grow to Bloom. Follow Athena's own instructions for the concentrate. Every extra product dosed needs another $95 pump.
 
-**Buy in this order:**
-1. Hub, 2 sensors, lights: **$327**. Test for a few weeks.
-2. AC, fans, heater, humidifier, dehumidifier: $174
-3. Tank levels, soil moisture and all pumps: $386. Overflow sensors must work before a fill pump is automated
-4. pH and EC reading on one reservoir: $480
-5. Dosing on that reservoir, only once its readings have proved right: $300
+**Buy in this order (Abdul's room):**
+1. Tools, hub, room sensors and light plugs: **$563**. Test for a few weeks.
+2. Fans and climate control: $186
+3. Reservoir level and leak sensors: $148
+4. Dehumidifier emptying: $127
+5. Reservoir refill: $190
+6. Flood table watering and soil moisture: $298. Overflow sensors must work before a fill pump is automated
+7. IPM misting: $544
+8. pH, then EC, one reservoir first. Dosing only once its readings have matched a hand meter for a few weeks
 
 ### More rooms
 
@@ -168,7 +339,7 @@ Watch out for:
 
 ## Still to decide
 
-1. **Abdul's room:** the second AC's size. (The heater and humidifier start again by themselves after a power cut: Abdul, Dec 23.)
+1. **Abdul's room:** the second AC's model, about 8,000 BTU. Power isn't a limit: there's plenty, and circuits can be added (Abdul, Dec 23). (The heater and humidifier start again by themselves after a power cut: Abdul, Dec 23.)
 2. **IPM misting:** a small tank that fills, doses IPM, mixes, then sprays through misters above the canopy, on the same pump parts as watering. Misting in flower risks bud rot, but the app doesn't stop it at flip: each schedule has an end the grower sets ("until this day"), or none, since some spray into flower on purpose, e.g. foliar feeds (Abdul, Dec 23: it's up to the grower, not the app). What goes in the tank (Abdul, Dec 23): Athena IPM, Dr. Zymes and ZeroTol (heard as "Zerotral" on a call: confirm the name). Each product gets its own tank, never mixed (Abdul, Dec 23), and best its own line of misters, so the parts list needs a tank, pump and mister line per product. At the least, each gets its own tank: if they share one set of misters, a fourth tank of clean water flushes the lines for a set time before switching to another product, so products never mix in the lines. When it sprays (Abdul, Dec 23): on a schedule the grower sets, by itself, and also started by hand from the app. The schedule is the must-have. Athena's Handbook (Metric, V20) only covers one spray, IPW (Integrated Plant Wash, a leaf wash of citric acid and horticultural oils, all stages): 24 mL/L twice a week, or 32 mL/L three times a week, in RO water. Its rules shape the timing: water the substrate fully first, spray only while the grow lights are off, at about 22 °C and 55 to 65% humidity, and leave 3 to 4 hours to dry before they come on. So a spray schedule is tied to the room's light schedule, and can run a watering and set the AC and dehumidifier first. Athena's IPM Book (V19) has the rest, read Dec 23:
   - **Athena IPM** (peppermint and cinnamon oil, citric acid; contact kill): rated against foliar pests (mites, thrips, aphids, whiteflies, fungus gnats) and powdery mildew, 0 against botrytis, pythium, fusarium and septoria. Its charts run from veg week 1 to flower week 3: 90 mL/gal twice a week to prevent, 120 three times a week with some pests, and for an infestation a pattern of days, e.g. 2 days on and 1 off over 9 days (spider mites, powdery mildew) or 1 on and 2 off over 14 days (whiteflies). Same rules as IPW: water the substrate first, lights off, about 72 °F and 55 to 65%, 3 to 4 hours to dry. It must not run through irrigation lines (a drench is by sump pump and hose).
   - **Mixing:** Athena IPM and Athena Stack (kelp, 7 mL/gal) are a tested tank mix, so those two can share a tank. Sulfur is sprayed every 14 days, and always 7 days apart from IPM. Otherwise "not all products mix": jar test first.
