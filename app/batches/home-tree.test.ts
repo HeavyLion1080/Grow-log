@@ -4,7 +4,7 @@ import {
   homeHref,
   readHomeView,
   stageByRoom,
-  stageByStrain,
+  byStrain,
   type HomeNode,
 } from "./home-tree";
 
@@ -51,13 +51,17 @@ describe("Home's view from its link (T182a)", () => {
     expect(readHomeView({})).toEqual({ by: "stage", then: "room" });
     expect(readHomeView({ then: "strain" })).toEqual({ by: "stage", then: "strain" });
     expect(readHomeView({ by: "nonsense", then: "nonsense" })).toEqual({ by: "stage", then: "room" });
-    expect(readHomeView({ by: "room" })).toEqual({ by: "room" });
+    // Links from before T182b open by location.
+    expect(readHomeView({ by: "room" })).toEqual({ by: "room", then: "location" });
+    expect(readHomeView({ by: "room", then: "strain" })).toEqual({ by: "room", then: "strain" });
+    expect(readHomeView({ by: "room", then: "room" })).toEqual({ by: "room", then: "location" });
   });
 
   test("links back to each view", () => {
     expect(homeHref({ by: "stage", then: "room" })).toBe("/");
     expect(homeHref({ by: "stage", then: "strain" })).toBe("/?then=strain");
-    expect(homeHref({ by: "room" })).toBe("/?by=room");
+    expect(homeHref({ by: "room", then: "location" })).toBe("/?by=room");
+    expect(homeHref({ by: "room", then: "strain" })).toBe("/?by=room&then=strain");
   });
 });
 
@@ -86,7 +90,7 @@ describe("a stage by room (T182a)", () => {
 
 describe("a stage by strain (T182a)", () => {
   test("strains by name, phenos by number, a seed pop under its phenos", () => {
-    const tree = stageByStrain("Veg", [
+    const tree = byStrain("Veg", [
       batch("g3", "A1", { phenoId: "g3", phenoNumber: 3 }),
       batch("z1", "A1", { strainId: "zkittlez", strainName: "Zkittlez", phenoId: "z1" }),
       batch("g1a", "A1"),
@@ -99,7 +103,7 @@ describe("a stage by strain (T182a)", () => {
   });
 
   test("names the breeder when two strains share a name", () => {
-    const tree = stageByStrain("Veg", [
+    const tree = byStrain("Veg", [
       batch("a", "A1"),
       batch("b", "A1", { strainId: "other", breeder: "Seed Junky", phenoId: "o1" }),
     ]);
@@ -107,14 +111,24 @@ describe("a stage by strain (T182a)", () => {
   });
 
   test("a pheno carries its Keeper and Mother tags", () => {
-    const [strain] = stageByStrain("Veg", [batch("a", "A1", { isKeeper: true, isMother: true })]);
+    const [strain] = byStrain("Veg", [batch("a", "A1", { isKeeper: true, isMother: true })]);
     expect(strain.children[0]).toMatchObject({ isKeeper: true, hasMother: true });
   });
 });
 
 test("a strain with one pheno and one batch is one strain level holding that pheno (T182a)", () => {
-  const [strain] = stageByStrain("Veg", [batch("only", "A1")]);
+  const [strain] = byStrain("Veg", [batch("only", "A1")]);
   expect(strain.kind).toBe("strain");
   expect(strain.children).toHaveLength(1);
   expect(strain.children[0]).toMatchObject({ kind: "pheno", batchCount: 1 });
+});
+
+test("in a room by strain (T182b), a pheno's batches go in grow order, then most days", () => {
+  const [strain] = byStrain("veg", [
+    batch("flower", "A1", { stage: "Flower" }),
+    batch("veg-new", "A1", { stageStartedAt: new Date(Date.UTC(2026, 10, 9, 12)) }),
+    batch("veg-old", "A2"),
+  ]);
+  expect(shape([strain])).toEqual([["Gelato", ["#1", "veg-old", "veg-new", "flower"]]]);
+  expect(strain.key).toBe("veg:gelato");
 });

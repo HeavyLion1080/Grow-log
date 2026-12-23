@@ -129,7 +129,7 @@ export function stageDayLabel(stage: Stage, day: number): string {
 }
 
 /**
- * The day of a stage several batches are in, e.g. a seed pop folded into one line on Home (T48):
+ * The day of a stage several batches are in, e.g. a level's range on Home (T182):
  * "Seedling day 9" if they're all on it, else "Veg day 12 to 14 (week 2)", or "Flower day 20 to
  * 23 (weeks 3 to 4)" across a week. Veg and flower show the week, like `stageDayLabel`. `days`
  * leaves out batches whose start date is unknown; with none left, it says the start is unknown.

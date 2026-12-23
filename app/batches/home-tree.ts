@@ -1,24 +1,30 @@
 import type { RoomOption } from "./batch-form";
 import { placesOf } from "./batch-view";
+import { byStage } from "./room-groups";
 import { byDaysInStage, type GroupBatch } from "./stage-groups";
 
 // Home's views (T182): what's under each stage, by room or by strain, as levels that open one at a
 // time. Given what `stageGroups` put in one stage, so the totals match. Worked out, never stored.
 
 /** How Home is laid out, from its link only (`?by=` and `&then=`). Never saved. */
-export type HomeView = { by: "stage"; then: "room" | "strain" } | { by: "room" };
+export type HomeView =
+  | { by: "stage"; then: "room" | "strain" }
+  | { by: "room"; then: "location" | "strain" };
 
 type Param = string | string[] | undefined;
 
-/** Home's view from its link. Anything missing or unknown is By stage, then by room. */
+/**
+ * Home's view from its link. Anything missing or unknown is By stage, then by room, and By room
+ * alone is by location, so links from before T182b still work.
+ */
 export function readHomeView({ by, then }: { by?: Param; then?: Param }): HomeView {
-  if (by === "room") return { by: "room" };
+  if (by === "room") return { by: "room", then: then === "strain" ? "strain" : "location" };
   return { by: "stage", then: then === "strain" ? "strain" : "room" };
 }
 
 /** The link for a view: "/" for the one Home starts on. */
 export function homeHref(view: HomeView): string {
-  if (view.by === "room") return "/?by=room";
+  if (view.by === "room") return view.then === "strain" ? "/?by=room&then=strain" : "/?by=room";
   return view.then === "strain" ? "/?then=strain" : "/";
 }
 
@@ -124,10 +130,11 @@ export function stageByRoom<T extends TreeBatch>(
 }
 
 /**
- * One stage's batches by strain (T182a): strains by name, with the breeder when two share a name,
- * then phenos by number, then most days in the stage.
+ * Batches by strain, under one stage (T182a) or one room (T182b): strains by name, with the
+ * breeder when two share a name, then phenos by number, then stage in grow order and most days in
+ * the stage. `prefix` (the stage or room) keeps keys apart between sections.
  */
-export function stageByStrain<T extends TreeBatch>(stage: string, batches: T[]): HomeNode<T>[] {
+export function byStrain<T extends TreeBatch>(prefix: string, batches: T[]): HomeNode<T>[] {
   const strains = new Map<string, T[]>();
   for (const b of batches) strains.set(b.strainId, [...(strains.get(b.strainId) ?? []), b]);
   const names = [...strains.values()].map(([b]) => b.strainName.toLowerCase());
@@ -144,13 +151,13 @@ export function stageByStrain<T extends TreeBatch>(stage: string, batches: T[]):
       const children = [...phenos.entries()]
         .sort(([, [a]], [, [b]]) => a.phenoNumber - b.phenoNumber)
         .map(([phenoId, ofPheno]) => ({
-          ...node<T>(`${stage}:${phenoId}`, "pheno", `#${ofPheno[0].phenoNumber}`, {
-            batches: ofPheno.toSorted(byDaysInStage),
+          ...node<T>(`${prefix}:${phenoId}`, "pheno", `#${ofPheno[0].phenoNumber}`, {
+            batches: ofPheno.toSorted((a, b) => byStage(a, b) || byDaysInStage(a, b)),
           }),
           isKeeper: ofPheno[0].isKeeper,
           hasMother: ofPheno.some((b) => b.isMother),
         }));
-      return node<T>(`${stage}:${strainId}`, "strain", label, { children });
+      return node<T>(`${prefix}:${strainId}`, "strain", label, { children });
     })
     .sort(
       (a, b) =>

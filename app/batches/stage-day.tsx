@@ -82,8 +82,8 @@ export function AutoflowerAge({ sownAt, isEstimated }: { sownAt: Date; isEstimat
 }
 
 /**
- * The stage and day of several batches on one line, e.g. a seed pop on Home (T48): "Veg day 12 to
- * 14 (week 2)". Batches whose start date is unknown are counted on their own.
+ * The stage and day of several batches on one line, e.g. a level's range on Home (T182): "Veg day 12
+ * to 14 (week 2)". Batches whose start date is unknown are counted on their own.
  */
 export function StageDayRange({
   stage,

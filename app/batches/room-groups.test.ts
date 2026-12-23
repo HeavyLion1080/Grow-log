@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Stage } from "./batch-status";
 import { roomGroups } from "./room-groups";
-import { homeLines, stageGroups } from "./stage-groups";
+import { stageGroups } from "./stage-groups";
 
 const batch = (id: string, stage: Stage | undefined, zoneId: string | null, day = 1, more = {}) => ({
   id,
@@ -64,7 +64,11 @@ describe("roomGroups (T46)", () => {
       ],
       rooms,
     );
-    expect(layout(result)[0]).toEqual(["Veg room", ["Bench 1", "seedling", "vegOld", "vegNew", "flower"]]);
+    expect(layout(result)[0]).toEqual([
+      "Veg room",
+      ["Bench 1", "seedling", "vegOld", "vegNew", "flower"],
+      ["Bench 2"],
+    ]);
   });
 
   test("a batch with no move yet, or a zone not on a room, goes under no zone", () => {
@@ -73,7 +77,7 @@ describe("roomGroups (T46)", () => {
       rooms,
     );
     expect(result.noZone.map((b) => b.id)).toEqual(["none", "gone"]);
-    expect(layout(result)).toEqual([["Veg room", ["Bench 1", "a1"]]]);
+    expect(layout(result)).toEqual([["Veg room", ["Bench 1", "a1"], ["Bench 2"]]]);
   });
 
   test("counts the same batches and plants as by stage, given what stageGroups put on Home", () => {
@@ -97,35 +101,18 @@ describe("roomGroups (T46)", () => {
     ).toBe(plants(groups.map((g) => g.plantCount)));
     expect(result.rooms.map((r) => r.batchCount)).toEqual([1, 1]);
   });
-
-  test("a pop in veg and flower on one table folds into a line for each stage", () => {
-    const pop = { seedPopId: "pop" };
-    const result = roomGroups(
-      [
-        batch("v1", "Veg", "A1", 1, pop),
-        batch("f1", "Flower", "A1", 1, pop),
-        batch("v2", "Veg", "A2", 1, pop),
-        batch("f2", "Flower", "A2", 1, pop),
-      ],
-      rooms,
-    );
-    const lines = homeLines(result.rooms[0].tables[0].batches);
-    expect(
-      lines.map((l) => (l.kind === "pop" ? l.batches.map((b) => b.id) : l.batch.id)),
-    ).toEqual([
-      ["v1", "v2"],
-      ["f1", "f2"],
-    ]);
-    expect(new Set(lines.map((l) => l.kind === "pop" && l.key)).size).toBe(2);
-  });
 });
 
 describe("empty tables and rooms (T169)", () => {
-  test("a room's tables with nothing on Home are named, in the Rooms page's order", () => {
+  test("a room lists its tables with nothing on Home too, in the Rooms page's order", () => {
     const result = roomGroups([batch("a1", "Veg", "A1")], rooms);
-    expect(result.rooms[0].emptyTables).toEqual([
-      { id: "t2", name: "Bench 2", hasDried: false, zoneCount: 1, freeZones: 1 },
-    ]);
+    expect(result.rooms[0].tables[1]).toMatchObject({
+      name: "Bench 2",
+      batches: [],
+      hasDried: false,
+      zoneCount: 1,
+      freeZones: 1,
+    });
   });
 
   test("a table or room with only dried batches isn't called free", () => {
@@ -133,9 +120,7 @@ describe("empty tables and rooms (T169)", () => {
       { zoneId: "B1", plantCount: 2 },
       { zoneId: "E1", plantCount: 2 },
     ]);
-    expect(result.rooms[0].emptyTables).toEqual([
-      { id: "t2", name: "Bench 2", hasDried: true, zoneCount: 1, freeZones: 0 },
-    ]);
+    expect(result.rooms[0].tables[1]).toMatchObject({ hasDried: true, zoneCount: 1, freeZones: 0 });
     expect(result.empty).toEqual([
       { id: "flower", name: "Flower room", hasDried: false },
       { id: "empty", name: "Empty room", hasDried: true },
@@ -146,9 +131,7 @@ describe("empty tables and rooms (T169)", () => {
 describe("empty tables' zones (T175)", () => {
   test("an empty table says how many zones it has", () => {
     const result = roomGroups([batch("b1", "Veg", "B1")], rooms);
-    expect(result.rooms[0].emptyTables).toEqual([
-      { id: "t1", name: "Bench 1", hasDried: false, zoneCount: 3, freeZones: 3 },
-    ]);
+    expect(result.rooms[0].tables[0]).toMatchObject({ batches: [], zoneCount: 3, freeZones: 3 });
   });
 });
 
@@ -188,11 +171,43 @@ describe("free zones (T176)", () => {
       rooms,
     );
     expect(bench1(result)).toEqual({ zoneCount: 3, freeZones: 2 });
-    expect(result.rooms[0].emptyTables[0]).toMatchObject({ zoneCount: 1, freeZones: 1 });
+    expect(result.rooms[0].tables[1]).toMatchObject({ zoneCount: 1, freeZones: 1 });
   });
 });
 
 test("a dried batch with no plants left doesn't mark its table (T176)", () => {
   const result = roomGroups([batch("a1", "Veg", "A1")], rooms, [{ zoneId: "B1", plantCount: 0 }]);
-  expect(result.rooms[0].emptyTables[0]).toMatchObject({ hasDried: false, freeZones: 1 });
+  expect(result.rooms[0].tables[1]).toMatchObject({ hasDried: false, freeZones: 1 });
+});
+
+describe("a table's zones (T182b)", () => {
+  const big = [
+    {
+      id: "r",
+      name: "Room",
+      tables: [{ id: "t", name: "Bench", zones: zones("B2", "A1", "A2", "A3", "A10", "B1", "B3", "C1") }],
+    },
+  ];
+  const lines = (result: ReturnType<typeof roomGroups<ReturnType<typeof batch>>>) =>
+    result.rooms[0].tables[0].zones.map((z) =>
+      z.kind === "empty"
+        ? `${z.firstLabel} to ${z.lastLabel}`
+        : `${z.label}${z.hasDried ? " dried" : ""}${z.batches.map((b) => ` ${b.id}`).join("")}`,
+    );
+
+  test("every zone in label order, runs of empty ones in a row folded, never across rows", () => {
+    const result = roomGroups([batch("x", "Veg", "A1"), batch("y", "Veg", "B3")], big);
+    expect(lines(result)).toEqual(["A1 x", "A2 to A10", "B1 to B2", "B3 y", "C1"]);
+  });
+
+  test("a zone with only a dried batch breaks a run and says so", () => {
+    const result = roomGroups([batch("x", "Veg", "C1")], big, [{ zoneId: "A2", plantCount: 1 }]);
+    expect(lines(result).slice(0, 3)).toEqual(["A1", "A2 dried", "A3 to A10"]);
+  });
+
+  test("labels typed by hand before T13 are each their own row", () => {
+    const old = [{ ...big[0], tables: [{ id: "t", name: "Bench", zones: zones("Left", "Right") }] }];
+    const result = roomGroups([batch("x", "Veg", "Left")], old);
+    expect(lines(result)).toEqual(["Left x", "Right"]);
+  });
 });
