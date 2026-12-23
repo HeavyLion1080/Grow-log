@@ -82,7 +82,7 @@ export function BatchForm({
     !existing && origin === "clone" && pheno && day
       ? sameDayCuts(cuts, pheno.id, day, deviceTimeZone())
       : [];
-  const sendsFor = [phenoId, zoneId, day].join(" ");
+  const sendsFor = [phenoId, zoneId, day, origin].join(" ");
   const warning = state.warning && sentFor === sendsFor ? state.warning : undefined;
 
   return (
@@ -105,7 +105,11 @@ export function BatchForm({
         <select
           required
           value={strainId}
-          onChange={(e) => setStrainId(e.target.value)}
+          onChange={(e) => {
+            setStrainId(e.target.value);
+            // The pheno box starts over with the strain.
+            setPhenoId("");
+          }}
           className={inputClass}
         >
           <option value="">Pick a strain</option>
@@ -142,7 +146,7 @@ export function BatchForm({
         <p className="text-sm text-amber-700 dark:text-amber-500">
           {strain.name} #{pheno.number} already has{" "}
           {cutThatDay.length === 1 ? "a batch" : `${cutThatDay.length} batches`} (
-          {cutThatDay.reduce((sum, c) => sum + c.plantCount, 0)} cuts) cut that day
+          {cutThatDay.reduce((sum, c) => sum + c.plantCount, 0)} plants) cut that day
           {cutThatDay.some((c) => c.isEstimated) && ", by a guessed date"}:{" "}
           {cutThatDay.map((c) => `${c.label}${c.zoneName ? ` in ${c.zoneName}` : ""}`).join(", ")}.
         </p>
