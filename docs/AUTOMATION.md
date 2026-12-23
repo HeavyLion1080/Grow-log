@@ -49,7 +49,7 @@ From Abdul, Dec 21, 2026. Read the grow room's sensors into the app, send alerts
 
 ## Shopping list, by system
 
-Redone Dec 23, 2026, from Abdul. Automation is one system: the hub, plus add-ons. Every add-on stands alone, with its own parts and its own total, so a grower buys only the ones they want, e.g. water level alone, just to see how full a tank is, without any pump. An add-on that can't work without another says so under **Needs**, and its total leaves that one out, so nothing is counted twice. **Works with** lists the add-ons it can team up with; how they do is in [AUTOMATION-INTERACTIONS.md](AUTOMATION-INTERACTIONS.md). A room or a grow is then just a list of add-ons and how many of each, and one hub runs every room its signal reaches.
+Redone Dec 23, 2026, from Abdul. Automation is one system: the hub, plus add-ons. Every add-on stands alone, with its own parts and its own total, so a grower buys only the ones they want, e.g. water level alone, just to see how full a tank is, without any pump. An add-on that can't work without another says so under **Needs**, and its total leaves that one out, so nothing is counted twice. **Works with** lists the add-ons it can team up with; how they do is in [AUTOMATION-GUIDE.md](AUTOMATION-GUIDE.md), with what each add-on does on its own. A room or a grow is then just a list of add-ons and how many of each, and one hub runs every room its signal reaches.
 
 US prices before tax and shipping, found Dec 21 to 23. **(est.)** means I found no price and it's a guess. Prices change: check the store before buying. Not included: the equipment being controlled (lights, ACs, fans, pumps, heater, humidifier, dehumidifier, chiller) and an electrician.
 
