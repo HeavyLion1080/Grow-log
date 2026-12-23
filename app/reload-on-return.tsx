@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { announceReload } from "./list-reload";
 import { stillTyped } from "./typed-forms";
 
 /** Shorter trips away don't load the page again: a glance at another app shouldn't cost data. */
@@ -10,14 +11,20 @@ const MIN_AWAY_MS = 5_000;
 /**
  * Loads the page's data again when the grower comes back to the tab or the home-screen app, so a
  * change made on another device shows without a reload (T49). The day numbers already follow the
- * clock by themselves (`useToday`). On home, a batch's page and the weighing screen (T156).
+ * clock by themselves (`useToday`). On home, a batch's page and the weighing screen (T156), and the
+ * Batches list and the room pages (T167).
  *
  * A reload keeps what's typed in a form that stays on the page, but a form can go: a weighing
  * screen row someone else weighed turns into "done". So it waits while a form holds typing that
- * wasn't saved, says so, and reloads once it's saved or cleared. Forms typed in are noted from their `input` and `change` events, and
- * stop counting once they're closed or their boxes are back as they were drawn. Picks made with a
- * button, and boxes the page controls, aren't seen that way: a reload only loses those if the
- * form itself goes, e.g. the batch was archived on another phone, whose save would be refused.
+ * wasn't saved, says so, and reloads once it's saved or cleared. Forms typed in are noted from their
+ * `input` and `change` events, and stop counting once they're closed or their boxes are back as they
+ * were drawn. Picks made with a button, and text boxes the page controls, aren't seen that way: a
+ * reload only loses those if the form itself goes, e.g. the batch was archived on another phone,
+ * whose save would be refused.
+ *
+ * The reload right on return is announced, so the Batches list lets go of the cards it only kept
+ * after a save (`useReloaded`). The one that waited for a save isn't, or that save's own message
+ * would go with its card.
  */
 export function ReloadOnReturn() {
   const router = useRouter();
@@ -51,6 +58,9 @@ export function ReloadOnReturn() {
       }
       if (!leftAt || Date.now() - leftAt < MIN_AWAY_MS) return;
       if (prune() === 0) {
+        // It may still say it's waiting, from before the page was left.
+        stopWaiting();
+        announceReload();
         router.refresh();
         return;
       }
@@ -68,7 +78,8 @@ export function ReloadOnReturn() {
       document.removeEventListener("input", onTyping, true);
       document.removeEventListener("change", onTyping, true);
       document.removeEventListener("visibilitychange", onChange);
-      clearInterval(timer);
+      // Next keeps a page that was left, with what it showed, so the notice would still be there.
+      stopWaiting();
     };
   }, [router]);
   if (!isWaiting) return null;

@@ -2,6 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { useReloaded } from "../list-reload";
 import type { RoomOption } from "./batch-form";
 import type { Stage } from "./batch-status";
 import {
@@ -12,6 +13,7 @@ import {
   filterNames,
   GROUPS,
   hasFilter,
+  keptShown,
   leavesOutOthers,
   MOTHER_FILTERS,
   type MotherFilter,
@@ -71,13 +73,16 @@ export function BatchViewList({ batches, split, archived, rooms }: Props) {
   const query = viewQuery(view);
 
   // What has matched since the view was picked, so a batch that stops matching after a save stays.
+  // Coming back to the page starts it over with what matches now (T167).
   const [seen, setSeen] = useState<{ query: string; shown: Shown }>({ query, shown: new Map() });
-  const shown: Shown = seen.query === query ? seen.shown : new Map();
+  const { isReloaded, done } = useReloaded(batches);
+  const shown = keptShown(seen, query, isReloaded);
   const list = arrange(batches, view, rooms, shown, clock);
   const matching = [...list.groups.flatMap((g) => g.batches), ...list.dried].filter(
     (b) => !list.stale.has(b.id),
   );
-  if (seen.query !== query || matching.some((b) => shown.get(b.id) !== b)) {
+  if (isReloaded) done();
+  if (isReloaded || seen.query !== query || matching.some((b) => shown.get(b.id) !== b)) {
     setSeen({ query, shown: new Map([...shown, ...matching.map((b) => [b.id, b] as const)]) });
   }
 
@@ -104,8 +109,8 @@ export function BatchViewList({ batches, split, archived, rooms }: Props) {
       {list.stale.has(b.id) && (
         <p className="text-sm text-amber-700 dark:text-amber-500">
           {list.stale.get(b.id) === "dried"
-            ? "Dried, so it moves to Dried batches when you change the view or reload."
-            : "No longer matches the filter. It leaves this list when you change the view or reload."}
+            ? "Dried, so it moves to Dried batches when you change the view or come back to the page."
+            : "No longer matches the filter. It leaves this list when you change the view or come back to the page."}
         </p>
       )}
       {b.card}

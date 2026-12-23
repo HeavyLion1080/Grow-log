@@ -463,6 +463,18 @@ function grouping(group: GroupBy | undefined, batches: ViewBatch[], places: Map<
 /** Where a batch was on the list: the one its group's heading was made from. */
 export type Shown = ReadonlyMap<string, ViewBatch>;
 
+/**
+ * What `arrange` keeps in place after a save: everything that matched since this view was picked.
+ * Another view, or coming back to the page (T167), starts it over, so nothing is kept then.
+ */
+export function keptShown(
+  seen: { query: string; shown: Shown },
+  query: string,
+  isReloaded: boolean,
+): Shown {
+  return seen.query === query && !isReloaded ? seen.shown : new Map();
+}
+
 export type ArrangedGroup<T> = Group & {
   /** The ones that match, then sorted in with them the `stale` ones. */
   batches: T[];

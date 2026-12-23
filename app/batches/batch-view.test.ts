@@ -10,6 +10,7 @@ import {
   filterNames,
   findChoices,
   hasFilter,
+  keptShown,
   matchesSearch,
   matchingBatches,
   readView,
@@ -366,6 +367,27 @@ describe("dried batches", () => {
     const list = lay(batches, view({ stage: "Dried" }));
     expect([list.matchCount, list.totalCount, list.dried.length]).toEqual([2, 2, 0]);
     expect(lay(batches, view({ stage: "Flower" })).dried).toEqual([]);
+  });
+});
+
+describe("coming back to the list (T167)", () => {
+  const before = [batch("a"), batch("b")];
+  const seen = { query: "?room=flower", shown: new Map(before.map((b) => [b.id, b])) as Shown };
+  const now = [before[0], { ...before[1], zoneId: "va1" }];
+  const staleIn = (shown: Shown) => [...lay(now, view({ room: "flower" }), shown).stale.keys()];
+
+  it("keeps what a save made stop matching, until the grower comes back", () => {
+    expect(staleIn(keptShown(seen, "?room=flower", false))).toEqual(["b"]);
+    expect(staleIn(keptShown(seen, "?room=flower", true))).toEqual([]);
+  });
+
+  it("puts a batch that was only just dried with the dried ones after coming back", () => {
+    const dried = [before[0], { ...before[1], stage: "Dried" as const }];
+    expect(lay(dried, view(), keptShown(seen, "?room=flower", true)).dried.map((b) => b.id)).toEqual(["b"]);
+  });
+
+  it("starts over with another view too", () => {
+    expect(keptShown(seen, "?stage=Veg", false).size).toBe(0);
   });
 });
 

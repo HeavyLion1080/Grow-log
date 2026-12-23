@@ -7,15 +7,15 @@ type Field = {
   defaultValue?: string;
   checked?: boolean;
   defaultChecked?: boolean;
-  options?: ArrayLike<{ selected: boolean; defaultSelected: boolean }>;
+  options?: ArrayLike<{ selected: boolean; defaultSelected: boolean; disabled?: boolean }>;
 };
 
 /** A form that was typed in, as far as the page can tell. */
 export type TypedForm = { isConnected: boolean; elements: ArrayLike<object> };
 
 /**
- * True if the field is as the page drew it. Only works for fields the page doesn't control: React
- * keeps a controlled field's default equal to its value, so it always looks untouched.
+ * True if the field is as the page drew it. Text, number and date boxes the page controls always
+ * look untouched, since React keeps their default equal to their value.
  */
 function isUntouched(element: object): boolean {
   const field = element as Field;
@@ -23,9 +23,18 @@ function isUntouched(element: object): boolean {
     return field.checked === field.defaultChecked;
   }
   if (field.options) {
-    return Array.from(field.options).every((o) => o.selected === o.defaultSelected);
+    const options = Array.from(field.options);
+    // A list drawn without a default, like "Pick a zone", starts on its first choice, which the
+    // browser doesn't mark as the default. Without this, a form that was only reset after a save,
+    // like Add batch, would count as typed in for good (T167).
+    if (!options.some((o) => o.defaultSelected)) {
+      const first = options.find((o) => !o.disabled);
+      return !first || first.selected;
+    }
+    return options.every((o) => o.selected === o.defaultSelected);
   }
-  return field.value === field.defaultValue;
+  // Buttons are in a form's fields too, with a value but no default, and can't be typed in.
+  return field.defaultValue === undefined || field.value === field.defaultValue;
 }
 
 /**

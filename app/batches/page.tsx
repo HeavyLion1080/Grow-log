@@ -1,6 +1,7 @@
 import { requirePageAccess } from "@/app/access/require-access";
 import { databaseBadge } from "@/app/database-badge";
 import { HomeLink } from "@/app/home-link";
+import { ReloadOnReturn } from "@/app/reload-on-return";
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -278,6 +279,8 @@ export default function BatchesPage({
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
       <HomeLink />
+      {/* E.g. a batch moved on another phone (T167). */}
+      <ReloadOnReturn />
       <h1 className="text-2xl font-semibold">Batches</h1>
       <Suspense fallback={<p className="text-zinc-500">Loading form…</p>}>
         <NewBatch searchParams={searchParams} />

@@ -6,8 +6,14 @@ const form = (isConnected: boolean, ...elements: object[]) => ({ isConnected, el
 
 describe("forms that hold typing (T156)", () => {
   test("a half-typed weight still counts", () => {
-    const row = form(true, box("45"), { type: "submit", value: "", defaultValue: "" });
+    const row = form(true, box("45"), { type: "submit", value: "" });
     expect(stillTyped([row])).toEqual([row]);
+  });
+
+  test("a button never counts, so a cleared or reset form with one doesn't either (T167)", () => {
+    const save = { type: "submit", value: "" };
+    const addAnyway = { type: "submit", value: "yes" };
+    expect(stillTyped([form(true, box(""), save, addAnyway)])).toEqual([]);
   });
 
   test("a form that closed, or a weighing screen row that was weighed, doesn't", () => {
@@ -29,5 +35,14 @@ describe("forms that hold typing (T156)", () => {
     expect(stillTyped([form(true, { options })])).toHaveLength(1);
     const asDrawn = options.map((o) => ({ ...o, selected: o.defaultSelected }));
     expect(stillTyped([form(true, { options: asDrawn })])).toEqual([]);
+  });
+
+  test("a list drawn without a default is untouched on its first choice, e.g. after a reset (T167)", () => {
+    const list = (picked: number) => ({
+      options: [0, 1, 2].map((i) => ({ selected: i === picked, defaultSelected: false })),
+    });
+    expect(stillTyped([form(true, box(""), list(0))])).toEqual([]);
+    expect(stillTyped([form(true, box(""), list(1))])).toHaveLength(1);
+    expect(stillTyped([form(true, { options: [] })])).toEqual([]);
   });
 });
