@@ -1,6 +1,13 @@
 import type { EventType } from "@/db/event-types";
 import { describe, expect, test } from "vitest";
-import { cutsOf, duplicateCut, duplicateQuestion, sameDayCuts } from "./same-day-cuts";
+import {
+  cutsOf,
+  duplicateCut,
+  duplicateExisting,
+  duplicateQuestion,
+  existingQuestion,
+  sameDayCuts,
+} from "./same-day-cuts";
 
 const NY = "America/New_York";
 const cloned = (at: Date, more = {}) => ({
@@ -72,6 +79,39 @@ describe("same-day cuts (T181)", () => {
     const cut = duplicateCut(cuts, "p1", "2026-12-22", NY, "a1")!;
     expect(duplicateQuestion("Lemon Cherry Gelato #1", "Dec 22", cut)).toBe(
       "You already have Lemon Cherry Gelato #1 cut Dec 22 in Veg · Bench 1 · A1: Tray 1. This looks like a duplicate. Add it anyway?",
+    );
+  });
+});
+
+describe("an existing batch entered twice (T183)", () => {
+  const veg = (label: string, more = {}) =>
+    batch(label, sevenPm, { stage: "Veg" as const, isMother: false, ...more }) as ReturnType<
+      typeof batch
+    > & { isMother: boolean };
+
+  test("finds a current batch of the pheno in that stage and zone now", () => {
+    const list = [veg("Moved on", { zoneId: "b3" }), veg("Tray 1")];
+    expect(duplicateExisting(list, "p1", "Veg", "a1")?.label).toBe("Tray 1");
+    // By where it is now, not where it was added.
+    expect(duplicateExisting(list, "p1", "Veg", "b3")?.label).toBe("Moved on");
+  });
+
+  test("leaves out another pheno, stage or zone, and batches that don't count", () => {
+    expect(duplicateExisting([veg("Tray 1")], "p2", "Veg", "a1")).toBeUndefined();
+    expect(duplicateExisting([veg("Tray 1")], "p1", "Flower", "a1")).toBeUndefined();
+    expect(duplicateExisting([veg("Tray 1")], "p1", "Veg", "b3")).toBeUndefined();
+    const gone = [veg("Split original", { splitInto: [{}] }), veg("Undone", { isSplitUndone: true })];
+    expect(duplicateExisting(gone, "p1", "Veg", "a1")).toBeUndefined();
+  });
+
+  test("the question says where it is, its stage and its plants", () => {
+    expect(existingQuestion("Grapefruity #1", veg("Jan clones"), names("a1"))).toBe(
+      "You already have Grapefruity #1 in Veg · Bench 1 · A1, in veg: Jan clones (12 plants). This looks like a duplicate. Add it anyway?",
+    );
+    expect(
+      existingQuestion("Grapefruity #1", veg("Mom", { plantCount: 1, isMother: true }), undefined),
+    ).toBe(
+      "You already have Grapefruity #1, in veg: Mom (1 plant, a mother). This looks like a duplicate. Add it anyway?",
     );
   });
 });

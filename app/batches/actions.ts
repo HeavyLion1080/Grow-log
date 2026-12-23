@@ -31,7 +31,13 @@ import {
 } from "./batch-status";
 import { dayIn, pickedTime } from "./event-time";
 import { loadBatches } from "./batch-data";
-import { cutsOf, duplicateCut, duplicateQuestion } from "./same-day-cuts";
+import {
+  cutsOf,
+  duplicateCut,
+  duplicateExisting,
+  duplicateQuestion,
+  existingQuestion,
+} from "./same-day-cuts";
 import { firstEvents, stageOriginError } from "./first-events";
 import {
   isCurrentStage,
@@ -419,8 +425,9 @@ function readFirstEvents(
 
 /**
  * The duplicate question for a new clone batch (T181), if a current batch of the pheno was cut on
- * the picked day and is in that zone now. Worked out from `loadBatches`, like the form's yellow
- * line, so both follow the same rules. None if the label is taken: that save is refused anyway.
+ * the picked day and is in that zone now, or for one that's already growing (T183), if one is in
+ * that stage and zone now. Worked out from `loadBatches`, like the form's yellow line, so both
+ * follow the same rules. None if the label is taken: that save is refused anyway.
  */
 async function duplicateCheck(
   formData: FormData,
@@ -428,21 +435,30 @@ async function duplicateCheck(
   zoneId: string,
   label: string,
 ): Promise<string | undefined> {
+  const isExisting = formData.get("isExisting") === "on";
+  const stage = formData.get("stage");
   const day = String(formData.get("date") ?? "");
   const timeZone = String(formData.get("timeZone") ?? "");
-  if (!day || !timeZone) return undefined;
+  // Something's missing, so the save is refused with its own message.
+  if (isExisting ? !isCurrentStage(stage) : !day || !timeZone) return undefined;
   const { batches: loaded, zoneNames } = await loadBatches();
   const ofPheno = loaded.filter((b) => b.phenoId === phenoId);
   if (ofPheno.some((b) => b.label.toLowerCase() === label.toLowerCase())) return undefined;
+  if (ofPheno.length === 0) return undefined;
+  const name = `${ofPheno[0].strainName} #${ofPheno[0].phenoNumber}`;
+  if (isExisting) {
+    if (!isCurrentStage(stage)) return undefined;
+    const same = duplicateExisting(ofPheno, phenoId, stage, zoneId);
+    return same && existingQuestion(name, same, zoneNames.get(zoneId));
+  }
   const cut = duplicateCut(cutsOf(ofPheno, (id) => zoneNames.get(id)), phenoId, day, timeZone, zoneId);
   if (!cut) return undefined;
-  const [first] = ofPheno;
   const dayText = new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     timeZone: "UTC",
   });
-  return duplicateQuestion(`${first.strainName} #${first.phenoNumber}`, dayText, cut);
+  return duplicateQuestion(name, dayText, cut);
 }
 
 /**
@@ -472,10 +488,18 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
   }
   if (!zoneId) return { error: "Pick a starting zone." };
 
-  // A new clone batch of a pheno already cut that day into the same zone (T181). A warning, not a
-  // guard: read before the transaction, like the list it matches. Add existing batch isn't asked.
-  if (origin === "clone" && formData.get("isExisting") !== "on") {
-    const question = await duplicateCheck(formData, phenoId, zoneId, label);
+  // A new clone batch of a pheno already cut that day into the same zone (T181), or an existing one
+  // of a pheno that's already in that stage and zone (T183). A warning, not a guard: read before the
+  // transaction, like the list it matches. A new batch from seed isn't asked.
+  if (origin === "clone" || formData.get("isExisting") === "on") {
+    let question: string | undefined;
+    try {
+      question = await duplicateCheck(formData, phenoId, zoneId, label);
+    } catch (err) {
+      // Returned instead of thrown so the form keeps what was typed.
+      console.error("createBatch failed", err);
+      return { error: "Couldn't save the batch. Please try again." };
+    }
     if (question && question !== String(formData.get("acceptedWarning") ?? "")) {
       return { warning: question };
     }

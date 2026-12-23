@@ -5,7 +5,7 @@ import { ORIGIN_LABELS, ORIGINS, type Origin } from "@/db/origins";
 import type { RoomType } from "@/db/room-types";
 import { createBatch, type CreateBatchState } from "./actions";
 import { ExistingFields } from "./existing-fields";
-import { CURRENT_STAGES } from "./existing-steps";
+import { CURRENT_STAGES, type CurrentStage } from "./existing-steps";
 import { MAX_PLANT_COUNT } from "./limits";
 import { sameDayCuts, type Cut } from "./same-day-cuts";
 import { TestDatabaseNote } from "./test-database";
@@ -50,8 +50,10 @@ export function BatchForm({
   const [pickedDate, setPickedDate] = useState<string>();
   const [phenoId, setPhenoId] = useState("");
   const [zoneId, setZoneId] = useState("");
+  // Only for an existing batch.
+  const [stage, setStage] = useState<CurrentStage>();
   // What the last save was for, so a duplicate question goes away once the pheno, zone or day
-  // changes (T181). The server asks again for the new ones.
+  // (T181), or an existing batch's stage (T183), changes. The server asks again for the new ones.
   const [sentFor, setSentFor] = useState("");
   const today = useToday();
 
@@ -77,12 +79,13 @@ export function BatchForm({
   const phenos = strain?.phenos ?? [];
   const day = pickedDate ?? today;
   const pheno = phenos.find((p) => p.id === phenoId);
-  // A new clone batch only: Pop seeds makes new phenos, and an existing one has its own dates.
+  // A new clone batch only: Pop seeds makes new phenos, and an existing one is asked about by its
+  // stage and zone when it's saved (T183).
   const cutThatDay =
     !existing && origin === "clone" && pheno && day
       ? sameDayCuts(cuts, pheno.id, day, deviceTimeZone())
       : [];
-  const sendsFor = [phenoId, zoneId, day, origin].join(" ");
+  const sendsFor = [phenoId, zoneId, day, origin, stage].join(" ");
   const warning = state.warning && sentFor === sendsFor ? state.warning : undefined;
 
   return (
@@ -211,7 +214,11 @@ export function BatchForm({
       </label>
 
       {existing ? (
-        <ExistingFields stages={CURRENT_STAGES} isAutoflower={strain?.isAutoflower ?? false} />
+        <ExistingFields
+          stages={CURRENT_STAGES}
+          isAutoflower={strain?.isAutoflower ?? false}
+          onStageChange={setStage}
+        />
       ) : (
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium">

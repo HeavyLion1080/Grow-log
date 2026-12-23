@@ -3,7 +3,8 @@ import { isCurrent, type Stage } from "./batch-status";
 import { isUnknownStart } from "./day-counter";
 import { dayIn } from "./event-time";
 
-// Clone batches of a pheno cut on the day a new one is added (T181). Worked out, never stored.
+// Batches that a new one looks like a duplicate of. Worked out, never stored. A new clone batch is
+// compared by the day it was cut (T181), one that's already growing by its stage now (T183).
 
 /** A current clone batch, as the Add batch form and its save check it. */
 export type Cut = {
@@ -67,6 +68,34 @@ export function duplicateCut(
   zoneId: string,
 ): Cut | undefined {
   return sameDayCuts(cuts, phenoId, day, timeZone).find((c) => c.zoneId === zoneId);
+}
+
+/**
+ * A current batch of the pheno that's in this stage and zone now, so one added with Add existing
+ * batch looks like the same plants entered twice (T183). Dates aren't compared, since they're often
+ * guesses.
+ */
+export function duplicateExisting<
+  T extends Omit<CutBatch, "history"> & { isMother: boolean },
+>(batches: T[], phenoId: string, stage: Stage, zoneId: string): T | undefined {
+  return batches.find(
+    (b) => isCurrent(b) && b.phenoId === phenoId && b.stage === stage && b.zoneId === zoneId,
+  );
+}
+
+/** The question asked before saving it. Sent back to accept it, like `duplicateQuestion`. */
+export function existingQuestion(
+  name: string,
+  batch: { label: string; plantCount: number; stage?: Stage; isMother: boolean },
+  zoneName: string | undefined,
+): string {
+  const where = zoneName ? ` in ${zoneName}` : "";
+  const plants =
+    batch.plantCount === 0
+      ? "no plants left"
+      : `${batch.plantCount} ${batch.plantCount === 1 ? "plant" : "plants"}`;
+  const mother = batch.isMother ? ", a mother" : "";
+  return `You already have ${name}${where}, in ${batch.stage?.toLowerCase()}: ${batch.label} (${plants}${mother}). This looks like a duplicate. Add it anyway?`;
 }
 
 /** The question asked before saving a likely duplicate. Sent back to accept it. */
