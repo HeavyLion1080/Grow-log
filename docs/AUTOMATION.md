@@ -169,7 +169,7 @@ Watch out for:
 ## Still to decide
 
 1. **Abdul's room:** the second AC's size. (The heater and humidifier start again by themselves after a power cut: Abdul, Dec 23.)
-2. **IPM misting:** a small tank that fills, doses IPM, mixes, then sprays through misters above the canopy, on the same pump parts as watering. Misting in flower risks bud rot, so it probably stops at flip or soon after. What goes in the tank (Abdul, Dec 23): Athena IPM, Dr. Zymes and ZeroTol (heard as "Zerotral" on a call: confirm the name). Each product gets its own tank, never mixed (Abdul, Dec 23), so the parts list needs a tank and dosing per product. Which products to keep, from Athena's handbook, is still to do once Abdul sends the PDF.
+2. **IPM misting:** a small tank that fills, doses IPM, mixes, then sprays through misters above the canopy, on the same pump parts as watering. Misting in flower risks bud rot, so it probably stops at flip or soon after. What goes in the tank (Abdul, Dec 23): Athena IPM, Dr. Zymes and ZeroTol (heard as "Zerotral" on a call: confirm the name). Each product gets its own tank, never mixed (Abdul, Dec 23), and its own line of misters, so the parts list needs a tank, pump and mister line per product. Which products to keep, from Athena's handbook, is still to do once Abdul sends the PDF.
 
 ## Where the prices come from
 
