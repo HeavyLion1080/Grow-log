@@ -232,7 +232,8 @@ function NodeView({
   const labels = n.kind === "table" ? zoneLabels : undefined;
   return (
     <details open={isOnly}>
-      <summary className="cursor-pointer">
+      {/* Tall enough to tap with one hand, like the nav links. */}
+      <summary className="min-h-11 cursor-pointer">
         <span className="font-medium">{n.label}</span>
         {n.isKeeper && <span className={`${tagClass} ml-2`}>Keeper</span>}
         {n.hasMother && <span className={`${tagClass} ml-2`}>Mother</span>}
@@ -441,6 +442,7 @@ function BatchRow({
         <StageDay stage={b.stage} startedAt={b.stageStartedAt} isEstimated={b.isStageStartEstimated} />
         {b.isRooted && <RootedTag rooted={b.rooted} isMother={b.isMother} />}
         {b.isMother && <span className={tagClass}>Mother</span>}
+        {b.isKeeper && <span className={tagClass}>Keeper</span>}
       </div>
       {b.sown && <AutoflowerAge sownAt={b.sown.occurredAt} isEstimated={b.sown.isEstimated} />}
       <p className="text-sm text-zinc-600 dark:text-zinc-400">

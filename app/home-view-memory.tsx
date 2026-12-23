@@ -7,6 +7,8 @@ import { useEffect, useSyncExternalStore } from "react";
 // tab. Like the Batches list's way back (`app/batches/list-link.tsx`), with its own key.
 
 const KEY = "homeHref";
+/** Sent after saving, so a page Next keeps hidden updates its Home button too. */
+const EVENT = "homehrefchange";
 
 // Storage can be blocked or full. Then Home starts on its first view.
 function read(): string {
@@ -23,13 +25,17 @@ export function RememberHomeView({ href }: { href: string }) {
     try {
       sessionStorage.setItem(KEY, href);
     } catch {}
+    window.dispatchEvent(new Event(EVENT));
   }, [href]);
   return null;
 }
 
-const neverChanges = () => () => {};
+function subscribe(onChange: () => void) {
+  window.addEventListener(EVENT, onChange);
+  return () => window.removeEventListener(EVENT, onChange);
+}
 
 /** Where the Home button goes: the view last shown on Home in this tab, or "/". */
 export function useHomeHref(): string {
-  return useSyncExternalStore(neverChanges, read, () => "/");
+  return useSyncExternalStore(subscribe, read, () => "/");
 }

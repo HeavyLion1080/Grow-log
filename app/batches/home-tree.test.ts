@@ -111,3 +111,10 @@ describe("a stage by strain (T182a)", () => {
     expect(strain.children[0]).toMatchObject({ isKeeper: true, hasMother: true });
   });
 });
+
+test("a strain with one pheno and one batch is one strain level holding that pheno (T182a)", () => {
+  const [strain] = stageByStrain("Veg", [batch("only", "A1")]);
+  expect(strain.kind).toBe("strain");
+  expect(strain.children).toHaveLength(1);
+  expect(strain.children[0]).toMatchObject({ kind: "pheno", batchCount: 1 });
+});
