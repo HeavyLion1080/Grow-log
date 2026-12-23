@@ -2,7 +2,8 @@
 
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
-import { asc, eq, inArray, max, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, max, or, sql } from "drizzle-orm";
+import { CHANGED_SINCE, missingEventMessage } from "./stale-event";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { isOrigin, type Origin } from "@/db/origins";
@@ -1200,7 +1201,7 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
       if (batch.error !== undefined) return { error: batch.error };
 
       const event = batch.own.find((e) => e.id === eventId);
-      if (!event) return { error: "That event isn't on this batch, or is already voided." };
+      if (!event) return { error: await missingEvent(tx, batchId, eventId) };
       const blocker =
         archivedFixBlocker(event.type, archivedStage(batch)) ?? voidBlocker(event.type, batch.own);
       if (blocker) return { error: blocker };
@@ -1299,7 +1300,7 @@ async function fixPopStart(
   // Read after the lock, so a save this one waited for is counted.
   const active = await readActiveEvents(tx, ...pop.map((b) => b.id));
   const pickedStart = active.find((e) => e.id === eventId);
-  if (!pickedStart) return { error: "That event isn't on this batch, or is already voided." };
+  if (!pickedStart) return { error: await missingEvent(tx, batchId, eventId) };
   if (pickedStart.batchId !== batchId || pickedStart.type !== "sown") {
     return { error: "Only the sown date can be changed for a whole seed pop." };
   }
@@ -1458,7 +1459,18 @@ async function planDateFix(
 
 type Blocked = { id: string; name: string; reason: string };
 
-const CHANGED_SINCE = "It changed since the form opened. Close the form and open it again.";
+/**
+ * The message for an event a fix form picked that no longer counts (T178). Only read on that
+ * error, so a normal save does no extra query. In the save's transaction, after its lock.
+ */
+async function missingEvent(tx: Transaction, batchId: string, eventId: string): Promise<string> {
+  const [void_] = await tx
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.voidsEventId, eventId), eq(events.batchId, batchId)))
+    .limit(1);
+  return missingEventMessage(void_ !== undefined);
+}
 
 /**
  * Which harvest moves the grower left ticked to go along (T154), by harvest event ID, as the form
@@ -1525,7 +1537,7 @@ async function lockSameStep(
     return { error: pickedBatch?.error ?? "That batch doesn't exist." };
   }
   const picked = pickedBatch.own.find((e) => e.id === eventId);
-  if (!picked) return { error: "That event isn't on this batch, or is already voided." };
+  if (!picked) return { error: await missingEvent(tx, batchId, eventId) };
   if (kind === "step" && !isSharedStep(picked.type)) {
     return { error: "Only stage events can be changed on several batches at once." };
   }
@@ -1706,7 +1718,7 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
       if (batch.error !== undefined) return { error: batch.error };
 
       const event = batch.own.find((e) => e.id === eventId);
-      if (!event) return { error: "That event isn't on this batch, or is already voided." };
+      if (!event) return { error: await missingEvent(tx, batchId, eventId) };
       const blocker =
         archivedFixBlocker(event.type, archivedStage(batch)) ??
         dateFixBlocker(event.type, batch.own);
@@ -1902,7 +1914,7 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
       if (batch.error !== undefined) return { error: batch.error };
 
       const move = batch.own.find((e) => e.id === eventId);
-      if (!move) return { error: "That event isn't on this batch, or is already voided." };
+      if (!move) return { error: await missingEvent(tx, batchId, eventId) };
       const blocker =
         archivedFixBlocker(move.type, archivedStage(batch)) ?? zoneFixBlocker(move.type);
       if (blocker) return { error: blocker };
@@ -1954,7 +1966,7 @@ export async function fixWeight(formData: FormData): Promise<VoidState> {
       if (batch.error !== undefined) return { error: batch.error };
 
       const event = batch.own.find((e) => e.id === eventId);
-      if (!event) return { error: "That event isn't on this batch, or is already voided." };
+      if (!event) return { error: await missingEvent(tx, batchId, eventId) };
       if (!isWeightType(event.type)) return { error: "Only a harvest or dry done has a weight." };
       const blocker =
         archivedFixBlocker(event.type, archivedStage(batch), "weight") ??
@@ -2026,13 +2038,17 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
       if (batch.error !== undefined) return { error: batch.error };
 
       const event = batch.own.find((e) => e.id === eventId);
-      if (!event && isAdd) {
-        // Fixed on another device since the form opened, so it was logged again under a new ID.
+      if (!event) {
+        const message = await missingEvent(tx, batchId, eventId);
+        // Fixed elsewhere since the form opened, so it was logged again under a new ID.
         return {
-          error: "These notes changed on another device. Close this and open it again to add to them.",
+          error:
+            isAdd && message === CHANGED_SINCE
+              ? "These notes changed since the form opened, maybe on another device. " +
+                "Close this and open it again to add to them."
+              : message,
         };
       }
-      if (!event) return { error: "That event isn't on this batch, or is already voided." };
       const isNote = event.type === "note";
       // A note is only its text, so it can't be emptied. Other events' notes are optional (T163).
       if (isNote && !text) return { error: "Type the note's right text." };
