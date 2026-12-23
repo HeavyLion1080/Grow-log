@@ -112,7 +112,7 @@ The 3A limits for fans and pumps are my own safe limit, since the plug's maker o
 
 ### Abdul's flower room
 
-From Dec 21: 4 lights of 800W, 2 circulation pumps, 2 pumps that fill the flood tables, 6 fans, a VEVOR 125-pint dehumidifier (125 is at saturation; listings say about 60 pints a day at AHAM test conditions, model OL60D, 575W and 5A on its label, starts again by itself when power comes back), a small heater of about 600W, a small humidifier, a Whynter ARC-1230WN portable AC (12,000 BTU SACC, 1,298W, has a remote and Wi-Fi). Two 50-gallon reservoirs (confirmed Dec 22). Peat now, maybe coco later. Athena Pro. 2 flood tables, each fed by its own reservoir.
+From Dec 21: 4 lights of 800W, 2 circulation pumps, 2 pumps that fill the flood tables, 6 fans, a VEVOR 125-pint dehumidifier (125 is at saturation; listings say about 60 pints a day at AHAM test conditions, model OL60D, 575W and 5A on its label, starts again by itself when power comes back), a small heater of about 600W and a small humidifier (both start again by themselves when power comes back, Abdul, Dec 23), a Whynter ARC-1230WN portable AC (12,000 BTU SACC, 1,298W, has a remote and Wi-Fi). Two 50-gallon reservoirs (confirmed Dec 22). Peat now, maybe coco later. Athena Pro. 2 flood tables, each fed by its own reservoir.
 
 | What | System | Price |
 |---|---|---|
@@ -168,7 +168,7 @@ Watch out for:
 
 ## Still to decide
 
-1. **Abdul's room:** whether the heater and humidifier restart after a power cut, and the second AC.
+1. **Abdul's room:** the second AC's size. (The heater and humidifier start again by themselves after a power cut: Abdul, Dec 23.)
 2. **IPM misting:** a small tank that fills, doses IPM, mixes, then sprays through misters above the canopy, on the same pump parts as watering. Misting in flower risks bud rot, so it probably stops at flip or soon after.
 
 ## Where the prices come from
