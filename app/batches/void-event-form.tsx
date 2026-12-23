@@ -25,7 +25,7 @@ import { EstimatedTag } from "./estimated-tag";
 import { EVENT_NAMES } from "./event-names";
 import { fixBlocker, type Fix } from "./fix-blockers";
 import { StepDateField } from "./existing-fields";
-import { moveSavedOnStage, moveSavedWithHarvest, splitNotes } from "./existing-steps";
+import { harvestSavedWithMove, moveSavedOnStage, moveSavedWithHarvest, splitNotes } from "./existing-steps";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { ZoneFields } from "./move-form";
 import { formatDay, MovedStartNote } from "./moved-start-note";
@@ -244,6 +244,20 @@ function VoidForm({
   const canTakeMoves = (harvestMove !== undefined && !harvestMoveBlocker) || othersMovable.length > 0;
   const takesHarvestMoves = offersHarvestMove && isHarvestMoveTicked && canTakeMoves;
   const onlyMoves = (harvestMoveBlocker ? 1 : 0) + othersWithMove.length - othersMovable.length;
+  // The harvest saved with a picked move, to change or undo along with it (T174). It starts ticked,
+  // but not if that would turn its exact date into a guess, or undo a weighed one, which probably
+  // did happen. Per event and fix, so a tick on one never goes along with the other.
+  const moveHarvest =
+    picked?.type === "moved" && (isDateFix || fix === "void")
+      ? harvestSavedWithMove(events.toReversed(), picked)
+      : undefined;
+  const keepsExactDate =
+    isDateFix && picked?.isEstimated === true && moveHarvest?.isEstimated === false;
+  const keepsWeight = fix === "void" && moveHarvest?.weightGrams != null;
+  const [moveHarvestTick, setMoveHarvestTick] = useState<{ key: string; isTicked: boolean }>();
+  const takesMoveHarvest =
+    moveHarvest !== undefined &&
+    (moveHarvestTick?.key === alsoKey ? moveHarvestTick.isTicked : !keepsExactDate && !keepsWeight);
   // Batches listed but left out on the last save, for the message after it.
   const [leftOut, setLeftOut] = useState(0);
   // What was undone on them, since a voided event is no longer in the list after the save.
@@ -460,6 +474,13 @@ function VoidForm({
     if (fix === "void" && picked?.weightGrams != null) {
       return `The event and its weight, ${formatGrams(picked.weightGrams)}, stay saved but no longer count. This can't be undone, but you can log the event again.`;
     }
+    if (fix === "void" && takesMoveHarvest) {
+      const weight =
+        moveHarvest.weightGrams != null
+          ? `, and neither does the harvest's weight, ${formatGrams(moveHarvest.weightGrams)}`
+          : "";
+      return `The move and the harvest stay saved but no longer count${weight}. This can't be undone, but you can log them again.`;
+    }
     if (fix === "void") {
       return isSplit
         ? "The event stays saved but no longer counts. This can't be undone. If it happened after the split, log it on the new batches."
@@ -475,6 +496,9 @@ function VoidForm({
     if (picked && isStart(picked.type)) {
       return "The old event stays saved but no longer counts. The same event is logged on the right date, along with the batch's first move if that came right after it on the same day.";
     }
+    if (takesMoveHarvest) {
+      return "The old move and harvest stay saved but no longer count. Both are logged on the right date, and keep their notes and weight. If the new date is a guess, both are tagged as estimated.";
+    }
     const withMove = takesMove
       ? " The batch's move has no date of its own, so it goes along, unless that would put it on the other side of another move."
       : "";
@@ -486,7 +510,9 @@ function VoidForm({
     if (fix === "void" && picked && isMulti && !pending) {
       return `Undo ${EVENT_NAMES[picked.type]} on ${alsoTicked.length + 1} batches`;
     }
-    if (fix === "void") return pending ? "Voiding…" : "Void event";
+    if (fix === "void") {
+      return pending ? "Voiding…" : takesMoveHarvest ? "Void both events" : "Void event";
+    }
     if (pending) return "Saving…";
     if (state.warning) return "Change anyway";
     if (fix === "zone") return isMulti ? `Change zone for ${alsoTicked.length + 1} batches` : "Change zone";
@@ -877,6 +903,40 @@ function VoidForm({
               ))}
             </>
           )}
+        </div>
+      )}
+
+      {moveHarvest && (
+        <div className="flex flex-col gap-1 text-sm">
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              checked={takesMoveHarvest}
+              onChange={(e) => setMoveHarvestTick({ key: alsoKey, isTicked: e.target.checked })}
+              className="mt-1"
+            />
+            <span>
+              {fix === "void" ? "Also undo" : "Also change"} the harvest on{" "}
+              {formatDay(moveHarvest.occurredAt)}
+              {moveHarvest.weightGrams !== null && `, ${formatGrams(moveHarvest.weightGrams)}`},
+              logged with this move
+            </span>
+          </label>
+          {keepsExactDate && (
+            <p className="text-zinc-600 dark:text-zinc-400">
+              The harvest has an exact date and this move&apos;s is only a guess, so it starts
+              unticked.
+            </p>
+          )}
+          {keepsWeight && (
+            <p className="text-zinc-600 dark:text-zinc-400">
+              The harvest was weighed, so it probably did happen. It starts unticked.
+            </p>
+          )}
+          <p className="text-zinc-600 dark:text-zinc-400">
+            For several batches at once, pick the harvest instead.
+          </p>
+          {takesMoveHarvest && <input type="hidden" name="moveHarvest" value={moveHarvest.id} />}
         </div>
       )}
 

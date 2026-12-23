@@ -11,6 +11,7 @@ import {
   moveFollowsStart,
   moveAlong,
   moveSavedOnStage,
+  harvestSavedWithMove,
   moveSavedWithHarvest,
   moveWithStart,
   readStepDates,
@@ -444,6 +445,14 @@ describe("the move saved with a harvest (T154)", () => {
     expect(moveSavedWithHarvest([harvest, note, hang], harvest)).toBeUndefined();
     const flip = e("flipped", at(10));
     expect(moveSavedWithHarvest([flip, hang], flip)).toBeUndefined();
+  });
+
+  test("the harvest is found from its move by the same rule (T174)", () => {
+    const flip = e("flipped", at(1));
+    expect(harvestSavedWithMove([flip, harvest, hang], hang)).toBe(harvest);
+    const later = e("moved", at(12));
+    expect(harvestSavedWithMove([flip, harvest, hang, later], later)).toBeUndefined();
+    expect(harvestSavedWithMove([harvest, e("note", at(10)), hang], hang)).toBeUndefined();
   });
 
   test("is still found after the move's zone was fixed, which keeps its time", () => {

@@ -14,7 +14,9 @@ import { zoneName } from "../rooms/zone-names";
 import {
   MOVED_BACK,
   UNDONE_WITH_HARVEST,
+  UNDONE_WITH_MOVE,
   WENT_WITH_HARVEST,
+  WENT_WITH_MOVE,
   WENT_WITH_STAGE,
   WENT_WITH_START,
 } from "./app-reasons";
@@ -42,6 +44,7 @@ import {
 } from "./same-day-cuts";
 import { firstEvents, stageOriginError } from "./first-events";
 import {
+  harvestSavedWithMove,
   isCurrentStage,
   keepsMoveOrder,
   knownDate,
@@ -1311,8 +1314,11 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
       if (blocker) return { error: blocker };
       const along = harvestMoveToUndo(batch, event, harvestMoves);
       if (along.error) return { error: along.error };
+      const pair = pairedHarvest(batch, event, formData);
+      if (pair.error !== undefined) return { error: pair.error };
 
       await insertVoids(tx, [
+        ...(pair.harvest ? [{ ...pair.harvest, reason: UNDONE_WITH_MOVE }] : []),
         { ...event, reason: notes || null },
         ...(along.move ? [{ ...along.move, reason: UNDONE_WITH_HARVEST }] : []),
       ]);
@@ -1484,6 +1490,11 @@ async function planDateFix(
    * if it showed none. Left out if unticked, so the harvest's move stays.
    */
   harvestMove?: { shownId: string | undefined },
+  /**
+   * The grower picked the harvest's move, and left "also the harvest" ticked (T174). `event` is the
+   * harvest, so both follow the same rules as when the harvest was picked.
+   */
+  pickedMove?: ActiveEvent,
 ): Promise<DateFixPlan> {
   const { type } = event;
   const split = batch.own.find((e) => e.type === "split");
@@ -1531,8 +1542,9 @@ async function planDateFix(
   if (placed.error !== undefined) return { error: placed.error };
   if (move && along?.isHarvestMove && !keepsMoveOrder(batch.own, move, placed.occurredAt)) {
     return {
-      error:
-        "The move saved with the harvest can't go along: it would pass another move. Untick it, or fix that move first.",
+      error: pickedMove
+        ? "On that date this move would pass another move, so the batch could end up in the wrong zone. Fix that other move first."
+        : "The move saved with the harvest can't go along: it would pass another move. Untick it, or fix that move first.",
     };
   }
   if (move && !keepsMoveOrder(batch.own, move, placed.occurredAt)) {
@@ -1556,6 +1568,17 @@ async function planDateFix(
     );
   }
 
+  if (pickedMove) {
+    // Never only the harvest, when it's the move that was picked.
+    if (move?.id !== pickedMove.id) return { error: CHANGED_SINCE };
+    // Both get the picked date as it is, a guess or exact, so neither looks better known than it is.
+    // The grower's reason stays on the move they picked.
+    const both: Replacement[] = [
+      { ...withGuess(event, guess), reason: WENT_WITH_MOVE },
+      { ...withGuess(move, guess), reason },
+    ];
+    return { warning, movedStart, fixed: both.map((e) => ({ ...e, occurredAt })) };
+  }
   const fixed: Replacement[] = [{ ...withGuess(event, guess), reason }];
   if (move) fixed.push({ ...move, reason: along?.isHarvestMove ? WENT_WITH_HARVEST : WENT_WITH_STAGE });
   return { warning, movedStart, fixed: fixed.map((e) => ({ ...e, occurredAt })) };
@@ -1592,6 +1615,24 @@ function readHarvestMoves(formData: FormData): Map<string, string> | undefined {
       return [eventId, moveId];
     }),
   );
+}
+
+/**
+ * The harvest to change or undo along with its move (T174), if the grower left it ticked. The form
+ * sends the harvest it showed, so the save is refused if the pair changed since.
+ */
+function pairedHarvest(
+  batch: LockedBatch,
+  event: ActiveEvent,
+  formData: FormData,
+): { harvest?: ActiveEvent; error?: undefined } | { harvest?: undefined; error: string } {
+  const shownId = String(formData.get("moveHarvest") ?? "");
+  if (!shownId || event.type !== "moved") return {};
+  const harvest = harvestSavedWithMove(batch.own, event);
+  if (harvest?.id !== shownId) return { error: CHANGED_SINCE };
+  // The same for a date and an undo: neither works after a split, and a harvest isn't a start.
+  const blocker = voidBlocker(harvest.type, batch.own);
+  return blocker ? { error: blocker } : { harvest };
 }
 
 /** The move a harvest's form showed, for planDateFix, or undefined if it stays where it is. */
@@ -1837,14 +1878,17 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
         await replaceEvents(tx, batchId, placed.fixed);
         return { ok: true };
       }
+      const pair = pairedHarvest(batch, event, formData);
+      if (pair.error !== undefined) return { error: pair.error };
       const planned = await planDateFix(
         tx,
         batch,
-        event,
+        pair.harvest ?? event,
         known,
         timeZone,
         notes || null,
-        shownMove(harvestMoves, eventId),
+        pair.harvest ? { shownId: event.id } : shownMove(harvestMoves, eventId),
+        pair.harvest && event,
       );
       if (planned.error !== undefined) return { error: planned.error };
       const { warning, movedStart, fixed } = planned;

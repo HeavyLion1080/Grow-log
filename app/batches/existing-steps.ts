@@ -253,6 +253,14 @@ export function moveSavedWithHarvest<T extends { type: string; occurredAt: Date 
     : undefined;
 }
 
+/** The other way round (T174): the harvest a move was saved with, by the same rule. */
+export function harvestSavedWithMove<T extends { type: string; occurredAt: Date }>(
+  own: T[],
+  move: T,
+): T | undefined {
+  return own.find((e) => e.type === "harvested" && moveSavedWithHarvest(own, e) === move);
+}
+
 /**
  * The move that takes a stage event's new date along with it, and why (T154): a move with no date
  * saved on that stage always does (`moveSavedOnStage`), and a harvest's move only if the grower

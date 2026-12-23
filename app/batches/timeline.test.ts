@@ -6,6 +6,8 @@ import {
   STRAIN_NOW_AUTOFLOWER,
   MOVED_BACK,
   UNDONE_WITH_HARVEST,
+  UNDONE_WITH_MOVE,
+  WENT_WITH_MOVE,
   WENT_WITH_HARVEST,
   isAppReason,
 } from "./app-reasons";
@@ -291,6 +293,8 @@ describe("counting the grower's own fixes (T54)", () => {
     // A harvest's move that went along or was undone with it (T154) is the app's.
     expect(isAppReason(WENT_WITH_HARVEST)).toBe(true);
     expect(isAppReason(UNDONE_WITH_HARVEST)).toBe(true);
+    expect(isAppReason(WENT_WITH_MOVE)).toBe(true);
+    expect(isAppReason(UNDONE_WITH_MOVE)).toBe(true);
     const list = items([
       event("seed", "sown", 1),
       event("archive", "archived", 5),
