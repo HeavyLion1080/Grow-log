@@ -3,8 +3,8 @@
 export const MAX_PHENOS_PER_ADD = 100;
 
 /**
- * The highest pheno number there can be (T92). A pheno can't be removed, and pops go on after the
- * highest number, so a typo like 1700 would push every later pop up for good.
+ * The highest pheno number there can be (T92). Pops go on after the highest number, so a typo like
+ * 1700 pushes every later pop up, until it's removed (T159).
  */
 export const MAX_PHENO_NUMBER = 9999;
 
@@ -122,5 +122,5 @@ export function farWarning(numbers: number[], highest: number): string | undefin
   const far = farAbove(numbers, highest);
   if (far.length === 0) return undefined;
   const top = Math.max(...numbers);
-  return `${numberList(far)} ${far.length === 1 ? "is" : "are"} far past the next new number, #${highest + 1}. Seed pops will go on after #${top} from then on, and a pheno can't be removed. Add ${far.length === 1 ? "it" : "them"} anyway?`;
+  return `${numberList(far)} ${far.length === 1 ? "is" : "are"} far past the next new number, #${highest + 1}. Seed pops will go on after #${top} from then on, and a number that has had a batch can't be removed. Add ${far.length === 1 ? "it" : "them"} anyway?`;
 }

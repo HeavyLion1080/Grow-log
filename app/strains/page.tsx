@@ -12,6 +12,9 @@ import { loadBatches } from "../batches/batch-data";
 import { isCurrent } from "../batches/batch-status";
 import { hasMotherOf, lastHarvestOf } from "./strain-facts";
 import { LastHarvest } from "./last-harvest";
+import { loadPhenoEdits } from "./pheno-edits";
+import { phenoBlocker } from "./pheno-use";
+import { RemovePhenosForm } from "./remove-phenos-form";
 import { TestDatabaseProvider } from "../batches/test-database";
 import { AddPhenosForm } from "./add-phenos-form";
 import { EditKeepers } from "./edit-keepers-form";
@@ -23,11 +26,12 @@ async function StrainList() {
   await connection();
   await requirePageAccess();
 
-  const [allStrains, allPhenos, { batches: allBatches }] = await Promise.all([
+  const [allStrains, allPhenos, { batches: allBatches }, phenoEdits] = await Promise.all([
     db.select().from(strains).orderBy(asc(strains.name), asc(strains.breeder)),
     db.select().from(phenos).orderBy(asc(phenos.number)),
     // Like every page that shows batches, so the counts match (T99).
     loadBatches(),
+    loadPhenoEdits(),
   ]);
 
   if (allStrains.length === 0) {
@@ -43,6 +47,14 @@ async function StrainList() {
     // The Batches page only filters by a strain it lists a batch of: current, split or archived,
     // not one from an undone split.
     const hasBatches = strainBatches.some((b) => !b.isSplitUndone);
+    // Phenos that can be removed (T159). Any batch counts here, also from an undone split.
+    const emptyPhenos = strainPhenos.map((p) => ({
+      pheno: p,
+      blocker: phenoBlocker(
+        { ...p, hasBatch: strainBatches.some((b) => b.phenoId === p.id) },
+        phenoEdits,
+      ),
+    }));
     const hasMother = hasMotherOf(strainBatches);
     const lastHarvest = lastHarvestOf(strainBatches);
     return {
@@ -111,7 +123,16 @@ async function StrainList() {
             strainId={strain.id}
             phenos={strainPhenos.map(({ id, number, isKeeper }) => ({ id, number, isKeeper }))}
           />
-          <AddPhenosForm strainId={strain.id} highest={highest} />
+          <AddPhenosForm strainId={strain.id} highest={highest}>
+            <RemovePhenosForm
+              strainId={strain.id}
+              phenos={emptyPhenos
+                .filter((e) => !e.blocker)
+                .map(({ pheno }) => ({ id: pheno.id, number: pheno.number }))}
+              keepers={emptyPhenos.filter((e) => e.blocker === "keeper").map((e) => e.pheno.number)}
+              edited={emptyPhenos.filter((e) => e.blocker === "edit").map((e) => e.pheno.number)}
+            />
+          </AddPhenosForm>
         </>
       ),
     };

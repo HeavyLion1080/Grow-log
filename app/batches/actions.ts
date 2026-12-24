@@ -115,7 +115,7 @@ export type PopSeedsState = {
   error?: string;
   added?: string;
   strainChanged?: boolean;
-  /** Not saved: the strain got new phenos since the form opened, so the numbers would change. */
+  /** Not saved: phenos were added or removed since the form opened, so the numbers would change. */
   phenosChanged?: boolean;
 };
 export type MoveBatchState = {
@@ -610,7 +610,7 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
       if (typeof numbers === "string") return { error: numbers };
       if (numbers.join(",") !== shown) {
         return {
-          error: `This strain got new phenos since the form opened. Nothing was saved. ${popPreview(numbers)} Check and save again.`,
+          error: `This strain's phenos changed since the form opened. Nothing was saved. ${popPreview(numbers)} Check and save again.`,
           phenosChanged: true,
         };
       }

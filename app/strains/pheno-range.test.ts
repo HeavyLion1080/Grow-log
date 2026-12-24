@@ -61,10 +61,10 @@ describe("numbers far past the next one", () => {
     expect(farWarning([13, 14], 12)).toBeUndefined();
     expect(farWarning([101], 0)).toBeUndefined();
     expect(farWarning([1, 7, 1700], 10)).toBe(
-      "#1700 is far past the next new number, #11. Seed pops will go on after #1700 from then on, and a pheno can't be removed. Add it anyway?",
+      "#1700 is far past the next new number, #11. Seed pops will go on after #1700 from then on, and a number that has had a batch can't be removed. Add it anyway?",
     );
     expect(farWarning([500, 501], 0)).toBe(
-      "#500 and #501 are far past the next new number, #1. Seed pops will go on after #501 from then on, and a pheno can't be removed. Add them anyway?",
+      "#500 and #501 are far past the next new number, #1. Seed pops will go on after #501 from then on, and a number that has had a batch can't be removed. Add them anyway?",
     );
   });
 });
