@@ -9,6 +9,7 @@ So it isn't repeated under each one:
 - **See it live in the app:** every reading and every device's state (on, off, how long it's run), from anywhere.
 - **History:** every reading and every switch is kept, with graphs, and with why it was switched (schedule, rule, by hand).
 - **Switch it from anywhere:** anything that turns on and off can be turned on or off by hand from the app, also away from home. Switched by hand always wins over schedules and rules, until it's handed back.
+- **Override a safety stop (Abdul, Dec 24):** a sensor can be wrong. If a safety rule stops something, e.g. a pump because of a leak, the grower can say the sensor is faulty and carry on. They confirm it first, it lasts a limited time, then the safety rule is back on. Just switching the device on by hand does not get past a safety stop.
 - **Schedules:** anything that turns on and off can follow a schedule: at set times every day, on set days of the week (e.g. Monday, Thursday and Friday), every few days (e.g. every other day), or on one date. Each run has a start time and how long it runs, or a start and an end time. A schedule can have a first and last day (e.g. veg week 1 to flower week 3), and repeats until then. It's set up for weeks or months ahead.
 - **Targets and alerts:** anything that reads can have a target or a range. Outside it for a set time, it sends an alert. An alert is a push notification, or an urgent call and text for the serious ones (T195).
 - **Pause:** a grower can pause one device, or all automation in a room, e.g. while working in it.
@@ -119,7 +120,7 @@ Measures the power of the big machines in the breaker panel, like an AC or dehum
 
 # Part 2: what each add-on can do with the others
 
-Each link is a rule on the hub: "when this reads X, do Y until it reads Z". The grower sets the numbers. Each one names the exact device it switches. Safety links always win over the others, then the grower's switching by hand, schedules, then targets. Each link is listed under both add-ons, so each add-on's section is complete.
+Each link is a rule on the hub: "when this reads X, do Y until it reads Z". The grower sets the numbers. Each one names the exact device it switches. Safety links always win over the others, unless the grower overrides one for a limited time (Part 1), then the grower's switching by hand, schedules, then targets. Each link is listed under both add-ons, so each add-on's section is complete.
 
 ## Climate
 
@@ -313,3 +314,4 @@ A spray uses six add-ons, in this order: flood table watering floods first; ligh
 - What a rule does when two sensors disagree.
 - Two reservoirs low at once on a mother reservoir: which goes first (T194).
 - How long a mix needs before reading again, per tank size.
+- How long a safety override lasts, and whether smoke and high CO2 can be overridden too.
