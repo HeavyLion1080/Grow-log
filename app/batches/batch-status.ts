@@ -112,9 +112,9 @@ export function archivedFixBlocker(
   if (type === "harvested" || type === "dry_done") {
     return fix === "weight"
       ? undefined
-      : "This batch is archived, so only its weight can be fixed. Unarchive it first, under Archived batches on the Batches page, to change anything else.";
+      : "This batch is archived, so only its weight can be fixed. Unarchive it first, with the Unarchive button on its page, to change anything else.";
   }
-  return "This batch is archived, so only its notes and weights can be fixed. Unarchive it first, under Archived batches on the Batches page.";
+  return "This batch is archived, so only its notes and weights can be fixed. Unarchive it first, with the Unarchive button on its page.";
 }
 
 /** What "Fix a mistake" lists on an archived batch: its notes, harvests and dry dones (T158, T162). */

@@ -80,6 +80,12 @@ describe("fixes on an archived batch (T158, T162)", () => {
     }
   });
 
+  test("says where the Unarchive button is (T207)", () => {
+    for (const type of ["harvested", "moved"] as EventType[]) {
+      expect(archivedFixBlocker(type, "Archived")).toMatch(/the Unarchive button on its page/);
+    }
+  });
+
   test("anything can be fixed on a batch that isn't archived, as before", () => {
     expect(archivedFixBlocker("harvested", "Dried")).toBeUndefined();
     expect(archivedFixBlocker("moved", undefined)).toBeUndefined();

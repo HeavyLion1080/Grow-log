@@ -481,7 +481,7 @@ function TableView({
             <li key={z.id}>
               <div className="flex items-baseline gap-2">
                 <ZoneTag label={z.label} />
-                {z.hasDried && <span className="text-sm text-zinc-500">and a dried batch</span>}
+                {z.hasDried && <span className="text-sm text-zinc-500">also holds a dried batch</span>}
               </div>
               <BatchList batches={z.batches} zoneNames={zoneNames} hidePlace />
             </li>

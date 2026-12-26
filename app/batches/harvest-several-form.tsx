@@ -16,7 +16,7 @@ import type { RoomOption } from "./batch-form";
 import type { FilterBatch, PhenoRef } from "./batch-view";
 import { NO_ZONE } from "./checklist-groups";
 import { FormBar, KeepInView } from "./form-bar";
-import { harvestCheck, strainsOf } from "./harvest";
+import { harvestCheck, isWetWeightDay, strainsOf } from "./harvest";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { HiddenTicks, useListFilter } from "./list-filter";
 import { TestDatabaseNote } from "./test-database";
@@ -34,7 +34,13 @@ type Props = {
 };
 
 /** What was saved, and in which room, since the room leaves the list once it's all harvested. */
-type FormState = HarvestBatchesState & { roomId?: string; roomName?: string; hiddenCount?: number };
+type FormState = HarvestBatchesState & {
+  roomId?: string;
+  roomName?: string;
+  /** The day it was harvested, as YYYY-MM-DD. */
+  day?: string;
+  hiddenCount?: number;
+};
 
 /** With more strains than this in the room, "By strain" starts folded. */
 const FEW_STRAINS = 4;
@@ -124,6 +130,7 @@ function HarvestSeveralForm({
       ...(await harvestBatches(formData)),
       roomId,
       roomName: String(formData.get("roomName") ?? ""),
+      day: String(formData.get("date") ?? ""),
       hiddenCount,
     }),
     {},
@@ -136,6 +143,7 @@ function HarvestSeveralForm({
           saved={state.saved}
           onMoveThese={onMoveThese}
           roomName={state.roomName}
+          day={state.day ?? ""}
           hiddenCount={state.hiddenCount ?? 0}
           onClose={onClose}
         />
@@ -325,6 +333,7 @@ function HarvestSeveralForm({
 function Saved({
   saved: { harvested, plants, alreadyHarvested, noPlants, batchIds },
   roomName,
+  day,
   hiddenCount,
   onMoveThese,
   onClose,
@@ -332,10 +341,12 @@ function Saved({
   saved: NonNullable<HarvestBatchesState["saved"]>;
   onMoveThese?: (batchIds: string[]) => void;
   roomName?: string;
+  day: string;
   hiddenCount: number;
   onClose: () => void;
 }) {
   const isOne = harvested === 1;
+  const isWetDay = isWetWeightDay(day, useToday());
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
       <p role="status" className="text-green-700">
@@ -348,8 +359,9 @@ function Saved({
       <p>
         <Link href="/weigh" className={tapLinkClass}>
           {isOne ? "Weigh it" : "Weigh them"}
-        </Link>{" "}
-        today if you want a wet weight, since {isOne ? "it loses" : "they lose"} water from now on.
+        </Link>
+        {isWetDay &&
+          ` today if you want a wet weight, since ${isOne ? "it loses" : "they lose"} water from now on.`}
       </p>
       <p>
         {roomName
