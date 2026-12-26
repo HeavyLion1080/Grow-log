@@ -1,6 +1,6 @@
 import { WEIGHED_AS_NAMES } from "../../db/weighed-as";
 import { EVENT_NAMES } from "./event-names";
-import { formatDay } from "./moved-start-note";
+import { formatDay } from "./format-day";
 import type { TimelineItem } from "./timeline";
 import { formatGrams } from "./weights";
 

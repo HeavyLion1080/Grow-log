@@ -1,15 +1,10 @@
 "use client";
 
-import { formatDay } from "../batches/moved-start-note";
+import { formatCalendarDay, formatTime } from "../batches/format-day";
 import { deviceTimeZone, useToday } from "../batches/use-today";
 import { removeReading } from "./reading-actions";
 import { readingAgeText, readingDay, spotText, valuesText, type RoomReading } from "./readings";
 import { RemoveButton } from "./remove-button";
-
-const timeText = (d: Date) =>
-  d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-/** A calendar day (YYYY-MM-DD) as "Dec 31, 2026". Noon UTC is that day in every US time zone. */
-export const dayText = (day: string) => formatDay(new Date(`${day}T12:00:00Z`));
 
 /** One line per spot reading, and one for a day's low and high. */
 type Line = { id: string; text: string; sortKey: number };
@@ -21,7 +16,7 @@ function linesOf(list: RoomReading[]): Line[] {
     .filter((r) => r.kind === "spot")
     .map((r) => ({
       id: r.id,
-      text: `${timeText(r.takenAt)} · ${spotText(r)}`,
+      text: `${formatTime(r.takenAt)} · ${spotText(r)}`,
       sortKey: r.takenAt.getTime(),
     }));
   const pair = low ?? high;
@@ -58,7 +53,7 @@ export function ReadingList({ readings }: { readings: RoomReading[] }) {
     <ul className="flex flex-col gap-4">
       {days.map((day) => (
         <li key={day} className="flex flex-col gap-1">
-          <h3 className="font-medium">{dayText(day)}</h3>
+          <h3 className="font-medium">{formatCalendarDay(day)}</h3>
           <ul className="flex flex-col gap-1">
             {linesOf(byDay.get(day)!)
               .sort((a, b) => b.sortKey - a.sortKey)
@@ -87,7 +82,7 @@ export function ReadingList({ readings }: { readings: RoomReading[] }) {
 }
 
 /**
- * A room's newest reading in one line, e.g. "Latest: Dec 31, 3:15 PM · 64.2°F · 58% · dew point
+ * A room's newest reading in one line, e.g. "Latest: Dec 31, 2026, 3:15 PM · 64.2°F · 58% · dew point
  * 49.1°F". A day's low and high show together. From 2 days back it's dimmed and says how old it
  * is, e.g. "(3 days ago)" (T175), so an old reading isn't read as the room now.
  */
@@ -96,11 +91,11 @@ export function LatestReading({ readings }: { readings: RoomReading[] }) {
   const [newest] = readings;
   if (!newest || !today) return null;
   const readOn = readingDay(newest, deviceTimeZone());
-  const day = dayText(readOn);
+  const day = formatCalendarDay(readOn);
   const age = readingAgeText(readOn, today);
   const text =
     newest.kind === "spot"
-      ? `${day}, ${timeText(newest.takenAt)} · ${spotText(newest)}`
+      ? `${day}, ${formatTime(newest.takenAt)} · ${spotText(newest)}`
       : `${day}, ${linesOf(readings.filter((r) => r.kind !== "spot"))
           .map((l) => l.text.replace(/^Day: /, ""))
           .join("")}`;

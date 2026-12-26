@@ -1,7 +1,7 @@
 "use client";
 
 import { EstimatedTag } from "../batches/estimated-tag";
-import { formatDay } from "../batches/moved-start-note";
+import { formatDay } from "../batches/format-day";
 import { useToday } from "../batches/use-today";
 
 /**

@@ -34,6 +34,7 @@ import {
   zoneFixBlocker,
 } from "./batch-status";
 import { dayIn, pickedTime } from "./event-time";
+import { formatCalendarDay } from "./format-day";
 import { loadBatches } from "./batch-data";
 import {
   cutsOf,
@@ -485,12 +486,7 @@ async function duplicateCheck(
   }
   const cut = duplicateCut(cutsOf(ofPheno, (id) => zoneNames.get(id)), phenoId, day, timeZone, zoneId);
   if (!cut) return undefined;
-  const dayText = new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
-  return duplicateQuestion(name, dayText, cut);
+  return duplicateQuestion(name, formatCalendarDay(day), cut);
 }
 
 /**
@@ -1004,7 +1000,7 @@ export async function harvestBatches(formData: FormData): Promise<HarvestBatches
           const flower = batch.logged.findLast((e) => changesStage(e.type))!;
           return refuse(
             batchId,
-            beforeFlowerError(formatDay(dayIn(timeZone, flower.occurredAt)), flower.isEstimated),
+            beforeFlowerError(formatCalendarDay(dayIn(timeZone, flower.occurredAt)), flower.isEstimated),
           );
         }
         harvests.push({
@@ -1054,23 +1050,13 @@ export async function harvestBatches(formData: FormData): Promise<HarvestBatches
   return result;
 }
 
-/** A calendar day (YYYY-MM-DD) as it's written in messages, e.g. "Dec 2, 2026". */
-function formatDay(day: string): string {
-  return new Date(day).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
-
 /**
  * Asks before a note moves a guessed start back, since a comment isn't expected to change a
  * plant's age. Names the day, so picking another early day asks again.
  */
 function noteWarning(day: string, movedStart: Replacement[]): string | undefined {
   if (movedStart.length === 0) return undefined;
-  return `${formatDay(day)} is before this batch's start date, which is only a guess. The start would move back to fit the note, and day counts from it would change.`;
+  return `${formatCalendarDay(day)} is before this batch's start date, which is only a guess. The start would move back to fit the note, and day counts from it would change.`;
 }
 
 /** Why the weighing screen won't take a batch: it already has this event, maybe from another phone. */
@@ -1079,11 +1065,7 @@ function alreadyWeighedError(
   timeZone: string,
 ): string {
   const what = done.type === "harvested" ? "harvested" : "logged as dry";
-  const date = new Date(dayIn(timeZone, done.occurredAt)).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
+  const date = formatCalendarDay(dayIn(timeZone, done.occurredAt));
   const weight = done.weightGrams === null ? "with no weight" : `at ${formatGrams(done.weightGrams)}`;
   return `Already ${what} on ${date}, ${weight}. To change it, use Fix a mistake on the batch's page.`;
 }

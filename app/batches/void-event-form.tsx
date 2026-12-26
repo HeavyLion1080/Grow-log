@@ -28,7 +28,8 @@ import { StepDateField } from "./existing-fields";
 import { harvestSavedWithMove, moveSavedOnStage, moveSavedWithHarvest, splitNotes } from "./existing-steps";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { ZoneFields } from "./move-form";
-import { formatDay, MovedStartNote } from "./moved-start-note";
+import { formatDay, formatTime, shortDay } from "./format-day";
+import { MovedStartNote } from "./moved-start-note";
 import {
   isSharedStep,
   sameDayEvents,
@@ -43,9 +44,6 @@ import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone } from "./use-today";
 import { WeightInput } from "./weight-input";
 import { formatGrams, isWeightType } from "./weights";
-
-/** "Dec 24", the device's day, to start a follow-up with (T172). */
-const shortDay = (at: Date) => at.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 /** What was wrong with the event. */
 const FIXES = [
@@ -822,7 +820,7 @@ function VoidForm({
                         <span className="text-zinc-500">
                           {" "}
                           · moved at{" "}
-                          {e.occurredAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+                          {formatTime(e.occurredAt)}
                         </span>
                       )}
                       {e.hasLaterMove && <span className="text-zinc-500"> · moved again since</span>}

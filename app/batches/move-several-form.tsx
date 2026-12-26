@@ -18,7 +18,7 @@ import {
 } from "./harvest-question";
 import { HiddenTicks, useListFilter } from "./list-filter";
 import { MoveFields } from "./move-form";
-import { formatDay } from "./moved-start-note";
+import { formatDay } from "./format-day";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone } from "./use-today";
 import { tapLinkClass } from "../tap-size";

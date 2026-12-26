@@ -5,7 +5,7 @@ import type { Stage } from "../batch-status";
 import { stageDayLabel } from "../day-counter";
 import { EstimatedTag } from "../estimated-tag";
 import { countedFrom } from "../guess-preview";
-import { formatDay } from "../moved-start-note";
+import { formatDay } from "../format-day";
 import { rooting, stageLengths, totalDays, type Rooting } from "../stage-lengths";
 import { deviceTimeZone, useToday } from "../use-today";
 

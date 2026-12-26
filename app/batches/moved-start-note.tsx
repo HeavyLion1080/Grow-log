@@ -1,3 +1,5 @@
+import { formatDay } from "./format-day";
+
 /** Says that a guessed start date moved back to make room for an earlier event. */
 export function MovedStartNote({ movedTo }: { movedTo: Date }) {
   return (
@@ -6,9 +8,4 @@ export function MovedStartNote({ movedTo }: { movedTo: Date }) {
       still tagged as estimated.
     </p>
   );
-}
-
-/** A date on the grower's device, e.g. "Oct 6, 2026". */
-export function formatDay(date: Date): string {
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }

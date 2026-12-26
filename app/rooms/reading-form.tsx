@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { formatDay } from "../batches/moved-start-note";
+import { formatCalendarDay } from "../batches/format-day";
 import { deviceTimeZone } from "../batches/use-today";
 import { addDayRange, addReading, type ReadingState } from "./reading-actions";
 
@@ -111,7 +111,7 @@ function ReadingForm({
       data.set("highId", ids.high);
       data.set("timeZone", deviceTimeZone());
       save = () => addDayRange(data);
-      saved = `Low and high saved for ${formatDay(new Date(`${data.get("day")}T12:00:00Z`))}.`;
+      saved = `Low and high saved for ${formatCalendarDay(String(data.get("day")))}.`;
     }
     startTransition(async () => {
       try {

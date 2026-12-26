@@ -5,7 +5,7 @@ import { BatchLink, SplitParts } from "../batch-links";
 import { EstimatedTag } from "../estimated-tag";
 import { EVENT_NAMES } from "../event-names";
 import { fixLabel } from "../fix-label";
-import { formatDay } from "../moved-start-note";
+import { formatDay, formatDayTime } from "../format-day";
 import { fixCount, type TimelineItem } from "../timeline";
 import { useToday } from "../use-today";
 import { formatGrams } from "../weights";
@@ -61,7 +61,7 @@ export function TimelineList({ items }: { items: TimelineItem[] }) {
                     <span className={`${tagClass} mr-1`}>changed along with it</span>
                   )}
                   <FixText item={item} />
-                  {today && ` · fixed ${fixedAt(item.voided.at)}`}
+                  {today && ` · fixed ${formatDayTime(item.voided.at)}`}
                   {item.voided.reason && `: ${item.voided.reason}`}
                 </p>
               )}
@@ -73,12 +73,6 @@ export function TimelineList({ items }: { items: TimelineItem[] }) {
       </ol>
     </div>
   );
-}
-
-/** When a fix was made (T53), e.g. "Dec 22, 2026, 6:40 PM", in the device's time zone. */
-function fixedAt(at: Date): string {
-  const time = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-  return `${formatDay(at)}, ${time}`;
 }
 
 function FixText({ item }: { item: TimelineItem }) {
