@@ -114,15 +114,15 @@ describe("mothers and last run (T166)", () => {
   const neverZ = strain("Z never", "A");
   const neverB = strain("B never", "A", { hasMother: true });
 
-  test("longest since last run: oldest harvest first, ties by name, never harvested last", () => {
+  test("longest since last run: never harvested first, then the oldest harvest, ties by name (T212)", () => {
     const sorted = sortStrains([neverZ, recent, tieB, neverB, old, tieA], "lastRun");
     expect(sorted.map((s) => s.name)).toEqual([
+      "B never",
+      "Z never",
       "Old run",
       "Tie A",
       "Tie B",
       "Recent",
-      "B never",
-      "Z never",
     ]);
   });
 
@@ -134,7 +134,7 @@ describe("mothers and last run (T166)", () => {
     const shown = sortStrains([growingMom, neverB, withMom, tieA], view.sort).filter((s) =>
       matchesStrain(s, view),
     );
-    expect(shown.map((s) => s.name)).toEqual(["Old run", "B never"]);
+    expect(shown.map((s) => s.name)).toEqual(["B never", "Old run"]);
   });
 
   test("the mothers filter and the sort go back into the link", () => {
