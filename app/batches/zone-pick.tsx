@@ -4,7 +4,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { gridOf } from "../rooms/zone-labels";
 import type { RoomOption } from "./batch-form";
 import { HiddenSelect, useHiddenSelect } from "./hidden-select";
-import { findZones, zonePlaces } from "./zone-search";
+import { enterTakes, findPlaces, zonePlaces, type Found } from "./zone-search";
 
 /** More matches than this aren't listed: typing one more word is quicker than scrolling. */
 const MAX_FOUND = 50;
@@ -29,10 +29,10 @@ type Props = {
 };
 
 /**
- * Picks a zone room by room (T205): tap a room, then a table, then a zone, or type to find it
- * (T100). It's open while nothing is picked, and folds to the zone's full name once one is. Opening
- * another room or table, or typing, clears the pick, so Save can't use the old zone by mistake, and
- * "Keep" brings it back.
+ * Picks a zone room by room (T205): tap a room, then a table, then a zone, or type to narrow down
+ * what's listed at each step (T100). It's open while nothing is picked, and folds to the zone's full
+ * name once one is. Opening another room or table, or typing, clears the pick, so Save can't use the
+ * old zone by mistake, and "Keep" brings it back.
  */
 export function ZonePick({ label, name, rooms, value, startRoomId, onPick }: Props) {
   const id = useId();
@@ -78,7 +78,8 @@ export function ZonePick({ label, name, rooms, value, startRoomId, onPick }: Pro
     setIsOpen(true);
     pick("");
   }
-  function goTo(nextRoomId?: string, nextTableId?: string) {
+  function goTo(nextRoomId?: string, nextTableId?: string, isTyping = false) {
+    setTyped("");
     setRoomId(nextRoomId);
     setTableId(nextTableId);
     const isElsewhere =
@@ -86,6 +87,8 @@ export function ZonePick({ label, name, rooms, value, startRoomId, onPick }: Pro
       ((nextRoomId && nextRoomId !== picked.roomId) ||
         (nextTableId && nextTableId !== picked.tableId));
     if (isElsewhere) clear();
+    // After Enter, the next step can be typed right away.
+    if (isTyping) return;
     // The button that was tapped is gone, so keyboards go on from the new list.
     requestAnimationFrame(() =>
       boxRef.current
@@ -144,7 +147,9 @@ export function ZonePick({ label, name, rooms, value, startRoomId, onPick }: Pro
   }
 
   const isTyping = typed.trim() !== "";
-  const found = isTyping ? findZones(places, typed) : [];
+  const found = findPlaces(rooms, places, { roomId: room?.id, tableId: table?.id }, typed);
+  const open = (f: Found, isTyped = false) =>
+    f.zoneId ? choose(f.zoneId) : goTo(f.roomId, f.tableId, isTyped);
   const grid = table && gridOf(table.zones.map((z) => z.label));
 
   return (
@@ -163,7 +168,7 @@ export function ZonePick({ label, name, rooms, value, startRoomId, onPick }: Pro
       <input
         type="text"
         aria-label={`Type to find: ${label}`}
-        placeholder="Type to find, e.g. bench 2 a1"
+        placeholder={!room ? "Type a room" : !table ? "Type a table" : "Type a zone"}
         autoComplete="off"
         autoCorrect="off"
         value={typed}
@@ -175,9 +180,10 @@ export function ZonePick({ label, name, rooms, value, startRoomId, onPick }: Pro
         }}
         onKeyDown={(e) => {
           if (e.key !== "Enter") return;
-          // Never saves the form. Picks the first match, if there is one.
+          // Never saves the form. Only picks a zone if it's clear which one.
           e.preventDefault();
-          if (found.length > 0) choose(found[0].id);
+          const taken = enterTakes(found, typed);
+          if (taken) open(taken, true);
         }}
         className={inputClass}
       />
@@ -185,9 +191,14 @@ export function ZonePick({ label, name, rooms, value, startRoomId, onPick }: Pro
       {isTyping ? (
         <>
           <div className="flex max-h-72 flex-col gap-1 overflow-y-auto">
-            {found.slice(0, MAX_FOUND).map((z) => (
-              <button key={z.id} type="button" onClick={() => choose(z.id)} className={choiceClass}>
-                {z.name}
+            {found.slice(0, MAX_FOUND).map((f) => (
+              <button
+                key={f.zoneId ?? f.tableId ?? f.roomId}
+                type="button"
+                onClick={() => open(f)}
+                className={choiceClass}
+              >
+                {f.name}
               </button>
             ))}
           </div>

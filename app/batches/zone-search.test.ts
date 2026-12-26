@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoomOption } from "./batch-form";
-import { findZones, zonePlaces } from "./zone-search";
+import { enterTakes, findPlaces, findZones, zonePlaces } from "./zone-search";
 
 const table = (room: string, name: string, labels: string[]) => ({
   id: `${room}-${name}`,
@@ -59,5 +59,58 @@ describe("finding a zone by typing (T100)", () => {
   it("finds nothing for nothing, or for only signs", () => {
     expect(find("  ")).toEqual([]);
     expect(find("(*")).toEqual([]);
+  });
+});
+
+describe("typing one step at a time (T100)", () => {
+  const apt: RoomOption[] = [
+    { id: "af", name: "Apt Flower", tables: [table("af", "Table 1", ["A1", "A2", "A10"]), table("af", "Table 2", ["A1"])] },
+    { id: "av", name: "Apt Veg", tables: [table("av", "Shelf 1", ["A1"]), table("av", "Shelf 2", ["A1"])] },
+    { id: "g", name: "Garage", tables: [table("g", "Table 1", ["A1"])] },
+  ];
+  const names = (typed: string, open: { roomId?: string; tableId?: string } = {}) =>
+    findPlaces(apt, zonePlaces(apt), open, typed).map((f) => f.name);
+
+  it("lists only rooms first", () => {
+    expect(names("apt")).toEqual(["Apt Flower", "Apt Veg"]);
+    expect(names("APT fl")).toEqual(["Apt Flower"]);
+    expect(findPlaces(apt, zonePlaces(apt), {}, "apt veg")).toEqual([{ name: "Apt Veg", roomId: "av" }]);
+  });
+
+  it("lists the open room's tables, then the open table's zones", () => {
+    expect(names("tab", { roomId: "af" })).toEqual(["Table 1", "Table 2"]);
+    expect(names("a1", { roomId: "af", tableId: "af-Table 1" })).toEqual(["A1", "A10"]);
+  });
+
+  it("goes on to tables and zones if no room fits", () => {
+    expect(names("table 1")).toEqual(["Apt Flower · Table 1", "Garage · Table 1"]);
+    expect(names("apt flower table 1 a2")).toEqual(["Apt Flower · Table 1 · A2"]);
+    expect(names("table 2 a1", { roomId: "af" })).toEqual(["Apt Flower · Table 2 · A1"]);
+  });
+
+  it("finds another room from inside one", () => {
+    expect(names("apt veg", { roomId: "af", tableId: "af-Table 1" })).toEqual(["Apt Veg"]);
+  });
+
+  it("opens another table by name from an open one, without picking a zone", () => {
+    expect(findPlaces(apt, zonePlaces(apt), { roomId: "af", tableId: "af-Table 1" }, "table 2")).toEqual([
+      { name: "Table 2", roomId: "af", tableId: "af-Table 2" },
+    ]);
+  });
+
+  it("only takes a zone on Enter if it's clear which one", () => {
+    const enter = (typed: string, open: { roomId?: string; tableId?: string } = {}) =>
+      enterTakes(findPlaces(apt, zonePlaces(apt), open, typed), typed)?.name;
+    expect(enter("apt")).toBe("Apt Flower");
+    expect(enter("a1")).toBeUndefined();
+    expect(enter("apt flower table 1 a2")).toBe("Apt Flower · Table 1 · A2");
+    expect(enter("a1", { roomId: "af", tableId: "af-Table 1" })).toBe("A1");
+    expect(enter("a", { roomId: "af", tableId: "af-Table 1" })).toBeUndefined();
+    expect(enter("attic")).toBeUndefined();
+  });
+
+  it("finds nothing for nothing, or for what isn't there", () => {
+    expect(names(" ")).toEqual([]);
+    expect(names("attic")).toEqual([]);
   });
 });
