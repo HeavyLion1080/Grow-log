@@ -31,6 +31,7 @@ import type { Transaction } from "../app/batches/saved-events.ts";
 import { insertRoom, insertTable } from "../app/rooms/new-room.ts";
 import { gridOf } from "../app/rooms/zone-labels.ts";
 import { insertStrain } from "../app/strains/new-strain.ts";
+import { databaseReason } from "./database-error.mts";
 import { COUNTS_SQL, parseConnection, pooledRefusal, type Connection } from "./backup-target.mts";
 import { askHidden } from "./docker-pg.mts";
 import {
@@ -347,7 +348,7 @@ try {
   });
 } catch (err) {
   await pool.end();
-  const message = err instanceof Stop ? err.message : `The database refused it: ${(err as Error).message}`;
+  const message = err instanceof Stop ? err.message : `The database refused it: ${databaseReason(err)}`;
   stop(`\n${message}\n\nNothing was saved.`);
 }
 await pool.end();

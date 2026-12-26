@@ -25,16 +25,15 @@ The rest of Phase 1, grouped Dec 26 so tickets that touch the same code are buil
 
 | Batch | Tickets | Why together | Tested together by | Risk |
 | --- | --- | --- | --- | --- |
-| 2. Test data | T13c2 | On its own, early: every later batch is tested on it | Reset dev, run it, check stages and day counts | Low: dev only |
 | 3. Harvest and move questions | T214, T198, T199 | All ask or warn before a move or harvest is saved or fixed | One set of moves into a drying room and date fixes, with guessed and exact dates | High: event history and the current zone |
 | 4. Phenos and strain names | T160, T203, T216, T165 | All about a strain's numbers and names, and their migrations share one backup | Pops, removals and searches on a seed and a clone strain | Medium: a migration, and numbers must never be reused |
 | 5. Settings, and male or female | T80, T124 | Both need the first Settings page and a migration | Changing each setting, then weighing and marking males | High: T124 archives plants by itself |
 | 6. New growers | T75, T197, T13d | All fill an empty app, and onboarding can offer the import | An empty dev, set up once by hand and once from a sheet | High: big, and saves a whole grow at once. Split it if the plan gets long |
 | 7. Backups | T13c11, T13c12 | The restore that T13c12 needs is also the first quarterly check | Restoring one automatic backup | Medium: little code, but it handles live's password |
-| 8. Picker extras | T217, T218 | Both small additions to what batch 1 (the pickers, done) built | Picking a free zone, and logging a second cut's clones | Low: only shows things and links |
+| 8. Picker extras | T217, T218, T219 | All small additions to what batch 1 (the pickers, done) built, or the order it lists rooms in | Picking a free zone, logging a second cut's clones, and rooms saved together | Low: only shows things and links |
 
 Each ticket by risk:
-- **Low:** T160, T197, T13c2, T13c11, T217, T218.
+- **Low:** T160, T197, T13c11, T217, T218, T219.
 - **Medium:** T214, T165, T216, T80, T13c12.
 - **High:** T199, T198, T203, T124, T75, T13d. These get a test of a save forced to fail, or of undoing it, wherever they save.
 
@@ -65,7 +64,85 @@ Grouped Dec 26, high risk first, then the rest by feature. Suggested order, not 
 
 Not in a batch: T168 (replaced by T182, which is done, so it needs no work) and T197 (goes with T75 in Phase 1's batch 6, since both check the entry sheet).
 
-Phases 3 to 8 aren't grouped yet.
+### Phases 3 to 8, after Phase 2
+
+Grouped Dec 26, in an order where each batch comes after the ones it needs. Suggested, not approved as plans yet. Look at a phase's groups again when it starts, since real use will change some tickets. New features are often on their own here: they're bigger than the fixes in Phases 1 and 2.
+
+#### Phase 3: environment and feeding
+
+| Batch | Tickets | Why together | Tested together by | Risk |
+| --- | --- | --- | --- | --- |
+| 1. Room climate | T21, T22, T86 | All read the room readings that are there already, and show on the room and batch pages. After T188, whose Environment page they use | A batch moved from veg to flower, with a reading outside its room's target | Medium: T86 needs a migration |
+| 2. Reservoirs | T20, T23 | A fill needs a reservoir and its EC and pH readings | Two tables on one reservoir, filled with a saved recipe | High: a migration that changes the readings table, which holds real readings |
+| 3. Feeding | T117, T24 | Both say what a table was fed, and ticking off a feeding can log it. After T18 (Today) | A week of a feeding program, with one table watered by hand | High: one save covers many batches, and a migration |
+
+#### Phase 4: plant data, harvest and pheno profiles
+
+| Batch | Tickets | Why together | Tested together by | Risk |
+| --- | --- | --- | --- | --- |
+| 1. Growth dates and height | T25, T25b, T50 | All add something to log that never changes the stage, in one migration | One photoperiod, one autoflower and one seed pop | Medium: a migration, and day counts must stay the same |
+| 2. What you see and do | T116, T26, T27 | All log how the plants look or respond, and share the choices and the 1 to 10. Settle T116 against note tags (T61) first | One batch rated, topped and with a pest, each fixed once | Medium: a migration |
+| 3. Tagged plants | T113, T114 | T114 is what happens at harvest to the plants T113 tags. After batches 1 and 2, for heights and choices | A batch of 12 with two tagged plants, harvested | High: it stands in front of every harvest and can split a batch |
+| 4. Dry and trim | T88, T89, T81 | All add to the same dry, from hanging to trimmed, in one migration | One batch from harvest to trimmed weight | Medium: weights must stay with the right batch |
+| 5. Harvests that don't fit one batch | T82, T84 | Both change which harvest a weight belongs to. Split T84 off if the plan gets long | Tops and lowers a week apart, then several plants weighed as one | High: double saves, and the history of combined batches |
+| 6. Hash and rosin | T127, T126 | A harvest for concentrate (T127) asks for the wash weights (T126) | A frozen batch washed and pressed, next to a dried one | High: changes harvest and move, and a room type can't easily be removed |
+| 7. Smoke review | T29 | On its own | A review, then a second one later in the cure | Medium: a migration |
+| 8. Pheno profile and keepers | T30, T71, T72, T73 | All are about picking keepers, and show on the profile | Two phenos compared, one dropped with a reason and its mother still growing | Medium: a migration, the averages are only worked out |
+| 9. Yield per space, and spot or plant | T128, T115 | Both add worked-out numbers to the profile. After batches 3, 4, 6 and 8 | A 4 by 8 foot table, and one spot with the same problem on three phenos | Medium: a migration for the table size |
+
+#### Phase 5: media, then the later list
+
+| Batch | Tickets | Why together | Tested together by | Risk |
+| --- | --- | --- | --- | --- |
+| 1. Loading one batch | T42 | On its own | Every kind of batch page, before and after | Medium: a wrong history would show, but nothing is saved |
+| 2. Finding space and spots | T177, T138 | Both help when standing in a room. T177 is better after T47 | Free zones on Home, then a scanned table on both kinds of phone | Low, but T138 needs the app's final address |
+| 3. Light readings | T38 | On its own, once there's a meter | A reading on a room, and its DLI at 18 and 12 hours of light | Medium: a migration |
+| 4. Photos and videos | T31, T33, T32 | T31 picks the storage the other two use. T32 also needs Today (T18). Split T32 off if the plan gets long | A photo and a trichome video from a phone, then a run's weekly photos | High: a new service that holds private photos |
+| 5. Logins | T34 | On its own | Two users, a lost phone signed out, and wrong passwords | High: a mistake locks everyone out or lets anyone in |
+| 6. Separate grows | T132 | On its own, right after logins. T13c12 comes first | Two users opening links to each other's grow | High: changes every table, page and save |
+| 7. Teams | T130 | On its own | Each role trying what it isn't allowed to do | High: who can change what |
+| 8. Push reminders | T36 | On its own. After logins, so each phone belongs to a user | A task due today, on an iPhone and an Android phone | Medium: a new dependency, and it needs a job that runs by itself |
+| 9. Offline | T35 | On its own | Two phones offline that change the same batch | High: late events can clash with newer ones |
+| 10. Clean-up | T39 | Last, once the features are in. Likely split by page | Every page on a phone | Medium: touches every page, but no saved data |
+
+#### Phase 6: automation
+
+Mostly one ticket at a time, since each one has to run safely in the real room before the next.
+
+| Batch | Tickets | Why together | Tested together by | Risk |
+| --- | --- | --- | --- | --- |
+| 1. The hub | T141 | Hands-on, no app code | Both sensors for a week without gaps | Low for the app. Check the breakers first |
+| 2. Readings from the hub | T142 | On its own. After T20 and T21 | A day without internet, then the missed readings | High: a new way in for data, with its own key, and a migration |
+| 3. Alerts | T143 | On its own. After T86 and T36 | A room that's too humid, and the hub unplugged | Medium: a missed alert is worse than an extra one |
+| 4. More sensors | T144, T145 | Both add sensors that only read and warn, on a table or a reservoir, in one migration. After T23 and T117 | A dry-back between two waterings, and an overdue probe | Medium: a migration, nothing is switched |
+| 5. Lights and fans | T146 | On its own: the first ticket that switches anything. After T16 | The hub, the Wi-Fi and the internet each turned off | High: real equipment |
+| 6. Temp and humidity | T147 | On its own | A week in range, and the hub cut off | High: real equipment |
+| 7. Watering | T148 | On its own. After T144 | A pump told to stay on, and a wet overflow sensor | High: it can flood the room |
+| 8. Dosing | T149 | On its own. After T145's readings matched a hand meter for a few weeks | A week in range, and a probe that jumps | High: it can ruin a whole reservoir |
+
+#### Phase 7: talk to it
+
+| Batch | Tickets | Why together | Tested together by | Risk |
+| --- | --- | --- | --- | --- |
+| 1. Typing | T104 | On its own: everything after it uses it | A fixed list of sentences, with one that fits two batches | High: a new service with a cost, and it logs events |
+| 2. Voice | T105 | On its own | Strain names and pheno numbers next to loud fans | Medium: a new service, but every entry is confirmed |
+| 3. Hands-free | T106 | On its own | 5 batches in a row, with one correction and one undo | High: small things save without a confirm |
+| 4. Many batches and questions | T107, T111 | Both answer questions. Split off flipping many batches if the plan gets long | A whole tent flipped, then a question about it and one about growing | High: one sentence changes many batches |
+| 5. Getting to know the grower | T110 | Last, since its answers change how all the others behave | A nickname, and a grower who picked "always ask" | Medium: a migration for the settings |
+
+#### Phase 8: breeding
+
+| Batch | Tickets | Why together | Tested together by | Risk |
+| --- | --- | --- | --- | --- |
+| 1. Crosses | T118 | On its own: everything after it uses it. After T124 | A cross with a known father, one with an unknown one, and one fixed | High: a new kind of record with two parents, and a migration |
+| 2. Pollen and seeds | T119, T120 | Both are stock that a cross makes or uses up, counted down the same way, in one migration. After T50 | Pollen used in a cross, and 20 seeds popped from a lot of 100 | High: counts must add up, also after a fix |
+| 3. Traits and family tree | T121, T122 | The tree shows each parent's traits | A cross, a self and a backcross | Medium: a migration for the new traits |
+| 4. Comparing offspring | T123, T125 | T125 builds on T123's comparison. After T30 and T115 | One parent used in several crosses, and one in a single cross | Medium: only worked out, but it must not claim too much |
+
+Not in a batch:
+- T78: low priority, Abdul dries in a separate room.
+- T37: there's no official way to get the data out of AC Infinity, and the hub (T142) does the same job.
+- T140: comes after everything else.
 
 ## Done so far
 
@@ -172,7 +249,7 @@ These tickets finish the MVP in CLAUDE.md: batches, events, moves, the day count
 - [x] **T13c14. Test database in the tab title** The amber strip (T13c10) is only on the page, but browser tabs are where localhost and live get mixed up. Add "(test)" to the tab title when `databaseBadge` says dev. Decide when planning: how, since `cacheComponents` makes a title read at request time harder (`generateMetadata` or a client component), and whether the favicon changes too. Decided (Dec 21): "Grow Log (test)", from `generateMetadata`, read when the page opens. The favicon stays the same. Done when: a tab on dev or a preview says so, and a live tab never does.
 - [x] **T13c15. Test database next to Save** The strip (T13c10) is at the top of the page, so on a phone it's easy to scroll past while weighing a harvest. Repeat a short "Test database" line next to Save on the log event, move, split and harvest forms when the strip is on. Decided (Dec 21): also on every other form that saves an event (Fix a mistake, the add and edit batch forms, Edit strain). Undo split and Unarchive are single buttons and don't have it. Done when: every form that saves an event says so on dev and previews, and never on live.
 - [x] **T13c16. Name the migrations in the build log** `scripts/migrate.mts` only prints how many migrations live has in total, so checking that a merge applied its migration (T13c4) means writing the count down before merging. Print the name of each migration it applies too. No database changes. Done when: the production build log of a ticket with a migration names that migration, and a build with none says no migration was applied.
-- [ ] **T13c2. Dev seed script** Events can never be deleted, so after a reset (T13b) the only way back to a known test state is entering it again by hand. Add a script that fills the `dev` branch with a sample room and tables, strains and phenos, and batches at every stage, including a split, an autoflower and a guessed start date. It only runs on the dev branch like the reset does (`devRefusal` in `scripts/reset-target.mts`), and runs right after `npm run db:reset`. The save code and sheet reader from T14a can be reused, with a sample sheet as the seed, but the seed also needs splits, harvests, losses and archives, which the import doesn't do, and it starts from a fully empty dev. Done when: one command takes `dev` from empty to a full set of test batches with the right stages and day counts, on both computers.
+- [x] **T13c2. Dev seed script** Events can never be deleted, so after a reset (T13b) the only way back to a known test state is entering it again by hand. Add a script that fills the `dev` branch with a sample room and tables, strains and phenos, and batches at every stage, including a split, an autoflower and a guessed start date. It only runs on the dev branch like the reset does (`devRefusal` in `scripts/reset-target.mts`), and runs right after `npm run db:reset`. The save code and sheet reader from T14a can be reused, with a sample sheet as the seed, but the seed also needs splits, harvests, losses and archives, which the import doesn't do, and it starts from a fully empty dev. Done when: one command takes `dev` from empty to a full set of test batches with the right stages and day counts, on both computers. Done (Dec 26): `npm run db:seed`, with the sample in `scripts/seed-plan.mts`. Its dates count back from the day it's run. It only fills an empty dev, in one transaction, after checking every batch's stage, day number, zone and plants. Not tried on the second computer yet.
 - [ ] **T13d. Onboarding** On first launch, ask: new garden or existing garden? Then set up rooms and zones, then strains and phenos. Then ask "Do you have plants growing right now?" If yes, go into Add existing batch (T10b), repeating until you're done. Every step can be skipped and finished later from the normal pages. The real grow was loaded with the one-time import (T14a), and T75 turns that into an Import button, so this is for the next new grower: build and test it on dev. Decide when planning: what counts as first launch, what the new and existing garden paths do differently, and how tables (T13) are set up here, since a room is always added with its first table. Done when: a new user can go from an empty app to a full room of batches with correct stages and day counts in one sitting.
 - [ ] **T80. Default way of weighing** The weighing forms always start "Weighed as" on whole plant (T28). Onboarding (T13d) asks the grower how they usually weigh at harvest and saves it as their default, and a Settings page lets them change it. The dropdown starts on their default. Decide when planning: whether the default is the grower's or the garden's once there are several users (T34), and where Settings lives, since the app has none yet. Done when: a grower who weighs with fan leaves off picks it once and every weighing form starts on it, and changing it in Settings changes where the forms start. The same Settings page could pick the weight units shown next to grams (T83 always shows ounces): grams only, grams and ounces, or grams and pounds from 1 lb up, which commercial rooms use for big totals. It could also remember whether Home opens by stage or by room (T46), on the device.
 - [ ] **T75. Import button** T14a loads a filled-in entry sheet with a script run from a terminal, which only works for someone with the code. Add an Import button in the app, so any grower can upload a sheet like it and load their rooms, strains and batches. Build it from the T14a script once that's proven on live. Decide when planning: the file format, how errors are shown, how it fits with onboarding (T13d), and whether keepers can be set on phenos made by Pop seeds rows (the script only takes keepers from the Strains tab). Done when: a grower with an empty app uploads a filled-in sheet and gets the same rooms, strains, batches and day counts as the script, a sheet with problems lists them all and saves nothing, and a second upload can't add duplicates.
@@ -193,6 +270,7 @@ These tickets finish the MVP in CLAUDE.md: batches, events, moves, the day count
 - [x] **T212. Never-harvested strains first under "Longest since last run"** From Abdul (Dec 25, testing the preview): the Strains sort "Longest since last run" (T166) puts strains never harvested last, as the T166 plan review suggested. Abdul wants them first, since they've waited longest. No database changes. Done when: with that sort, strains never harvested come first, then the oldest last harvest.
 - [x] **T213. Checkboxes, radios and text boxes big enough to tap** From the T209 review: T209 made every button and link at least 44 px, but checkboxes, radios and text boxes outside the checklist rows and Fix a mistake are still the browser's size (about 16 px for a box, 38 px for a text box). Make them as easy to hit with gloves on. Part of the UI clean-up (T39). No database changes. Done when: on a phone, every checkbox, radio and text box can be tapped in a 44 px area.
 - [x] **T215. Add a batch right after adding a cut** From the T204 plan review: a new seed strain links to Pop seeds with it picked (T180), but a strain from a cut only says "Strain added.", and logging its clones is the usual next step. Link to Add batch with the strain, its pheno and "Clone" picked. No database changes. Done when: after adding a cut, one tap opens Add batch with it filled in. Done (Dec 26): "Log its clones" fills in the strain, pheno and Clone, and keeps what was already typed in Add batch.
+- [ ] **T219. Keep rooms in a fixed order** From the T13c2 plan review: `loadRooms` sorts rooms only by when they were added, and rooms saved in one transaction, like the import's (T14a), all have the same time, so their order isn't guaranteed. Sort by name after that, with Room 2 before Room 10, like tables (`byTableOrder`). Done when: rooms added together always show in the same order.
 - [ ] **T216. A bought cut on a seed strain** From the T206 plan review: on a strain from seed, a cut kept as #1700 still makes the next pop start at #1701, since the app can't tell it from a keeper of a hunt from before the app. Let the grower mark a pheno as a cut, so pops skip it. Decide when planning: whether it goes with T161 (hunt or pack tag), and whether a start logged as the wrong kind (sown or cloned) can be fixed too, since that now changes pheno numbers. Done when: a seed strain with #1 to #10 and a marked cut #1700 pops #11 next.
 - [ ] **T217. Show what's in each zone in the picker** From the T205 plan review: growers picking a zone usually want a free one, but the zone picker only shows labels. Show what's there, e.g. "A3 · empty" or "A3 · Gelato #4", and how many zones each table has free, like Home by room does (T176). Only show it, never block, since zones can be shared. No database changes. Done when: in Move and Add batch, a free zone can be told from a used one before tapping it.
 - [ ] **T218. Log clones right after Add phenos** From the T215 plan review: "Log its clones" shows after adding a new strain from a cut, but a second cut of a strain is added with Add phenos, which has no link. Offer the same link there (`?cut=` in `app/batches/form-start.ts`) when one pheno was added to a strain from a cut. No database changes. Done when: after adding a cut's number to a strain, one tap opens Add batch with it filled in.
