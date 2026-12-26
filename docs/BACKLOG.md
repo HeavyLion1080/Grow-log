@@ -30,11 +30,11 @@ The rest of Phase 1, grouped Dec 26 so tickets that touch the same code are buil
 | 3. Harvest and move questions | T214, T198, T199 | All ask or warn before a move or harvest is saved or fixed | One set of moves into a drying room and date fixes, with guessed and exact dates | High: event history and the current zone |
 | 4. Phenos and strain names | T160, T203, T216, T165 | All about a strain's numbers and names, and their migrations share one backup | Pops, removals and searches on a seed and a clone strain | Medium: a migration, and numbers must never be reused |
 | 5. Settings, and male or female | T80, T124 | Both need the first Settings page and a migration | Changing each setting, then weighing and marking males | High: T124 archives plants by itself |
-| 6. New growers | T75, T13d | Both fill an empty app, and onboarding can offer the import | An empty dev, set up once by hand and once from a sheet | High: big, and saves a whole grow at once. Split it if the plan gets long |
+| 6. New growers | T75, T197, T13d | All fill an empty app, and onboarding can offer the import | An empty dev, set up once by hand and once from a sheet | High: big, and saves a whole grow at once. Split it if the plan gets long |
 | 7. Backups | T13c11, T13c12 | The restore that T13c12 needs is also the first quarterly check | Restoring one automatic backup | Medium: little code, but it handles live's password |
 
 Each ticket by risk:
-- **Low:** T215, T160, T13c2, T13c11.
+- **Low:** T215, T160, T197, T13c2, T13c11.
 - **Medium:** T205, T100, T214, T165, T216, T80, T13c12.
 - **High:** T199, T198, T203, T124, T75, T13d. These get a test of a save forced to fail, or of undoing it, wherever they save.
 
@@ -47,7 +47,30 @@ Notes for batch 1:
 
 Note for batch 3: T214 works out its question in the browser like Move does (`pageHarvestQuestion` and `harvestableNow` in `app/batches/harvest.ts`), over the ticked batches that are listed. The server still decides.
 
-Phase 2 idea: T185 + T187, one menu on the Batches page, since both change how the same forms open. The other phases aren't grouped yet.
+### Phase 2, after Phase 1
+
+Grouped Dec 26, high risk first, then the rest by feature. Suggested order, not approved as plans yet. Phase 2 still starts only after a week of real use (T14).
+
+| Batch | Tickets | Why together | Tested together by | Risk |
+| --- | --- | --- | --- | --- |
+| 1. Runs | T15 | On its own: the schedules need it | Flipping a run, fixing its flip date, and a save forced to fail | High: one save changes many batches, and a migration |
+| 2. Schedules and tasks | T17, T18, T19 | Each one builds on the one before | A run on day 21: its task shows, is ticked, or is missed | High: new kinds of events and a migration. Split T19 off if the plan gets long |
+| 3. Hide and rename zones | T65, T68, T64 | All change which zones the forms offer and what they're called, and share one migration | Hiding a used room, table and zone, then every form and old timeline | High: every form, and old history must still read right |
+| 4. Move a table | T66 | On its own | A table moved between rooms, then each batch's room on each day | High: changes which room a batch was in, and so its readings |
+| 5. Move a seed pop | T62 | On its own | A pop of 30 on the wrong strain, and a save forced to fail | High: pheno numbers, clones and flips change in one save |
+| 6. Split and archive notes | T171 | On its own | Fixing a note, with the batch archived or split the whole time | High: a mistake undoes a split or unarchives a batch |
+| 7. Fix several at once | T173, T200 | Both fix the same mistake on many batches in one save | A table on the wrong bench, and a typo added to 15 batches | High for T173, medium for T200 |
+| 8. Notes | T59, T61 | Both change the note form | One tagged note on a whole room, then filtering by its tag | Medium: a migration |
+| 9. Mothers | T63 | On its own | A mother with clones, also after it's split or archived | Medium: a migration |
+| 10. Expected harvest | T47 | On its own | Exact and guessed flips, an autoflower, and a strain with no time set | Medium: a migration, dates are only worked out |
+| 11. One menu on the Batches page | T185, T187 | Both change how the same forms open | Opening and saving every form from the menu and from a batch | Medium: many forms, no saved data changes |
+| 12. Room page | T188, T16 | Both build the room page. After batch 11, whose menu it uses | A room's plants, readings and light schedule, and harvesting it | Medium: T16 needs a migration |
+| 13. Home | T189, T190, T202 | All small changes to Home's rows | One walk through each of Home's views | Low |
+| 14. Opening and coming back | T196, T201 | Both are about what a page shows when it's opened | Two devices, and a day with only dry weights | Low |
+
+Not in a batch: T168 (replaced by T182, which is done, so it needs no work) and T197 (goes with T75 in Phase 1's batch 6, since both check the entry sheet).
+
+Phases 3 to 8 aren't grouped yet.
 
 ## Done so far
 
@@ -176,6 +199,8 @@ These tickets finish the MVP in CLAUDE.md: batches, events, moves, the day count
 - [x] **T213. Checkboxes, radios and text boxes big enough to tap** From the T209 review: T209 made every button and link at least 44 px, but checkboxes, radios and text boxes outside the checklist rows and Fix a mistake are still the browser's size (about 16 px for a box, 38 px for a text box). Make them as easy to hit with gloves on. Part of the UI clean-up (T39). No database changes. Done when: on a phone, every checkbox, radio and text box can be tapped in a 44 px area.
 - [ ] **T215. Add a batch right after adding a cut** From the T204 plan review: a new seed strain links to Pop seeds with it picked (T180), but a strain from a cut only says "Strain added.", and logging its clones is the usual next step. Link to Add batch with the strain, its pheno and "Clone" picked. No database changes. Done when: after adding a cut, one tap opens Add batch with it filled in.
 - [ ] **T216. A bought cut on a seed strain** From the T206 plan review: on a strain from seed, a cut kept as #1700 still makes the next pop start at #1701, since the app can't tell it from a keeper of a hunt from before the app. Let the grower mark a pheno as a cut, so pops skip it. Decide when planning: whether it goes with T161 (hunt or pack tag), and whether a start logged as the wrong kind (sown or cloned) can be fixed too, since that now changes pheno numbers. Done when: a seed strain with #1 to #10 and a marked cut #1700 pops #11 next.
+- [ ] **T217. Show what's in each zone in the picker** From the T205 plan review: growers picking a zone usually want a free one, but the zone picker only shows labels. Show what's there, e.g. "A3 · empty" or "A3 · Gelato #4", and how many zones each table has free, like Home by room does (T176). Only show it, never block, since zones can be shared. No database changes. Done when: in Move and Add batch, a free zone can be told from a used one before tapping it.
+- [ ] **T218. Log clones right after Add phenos** From the T215 plan review: "Log its clones" shows after adding a new strain from a cut, but a second cut of a strain is added with Add phenos, which has no link. Offer the same link there (`?cut=` in `app/batches/form-start.ts`) when one pheno was added to a strain from a cut. No database changes. Done when: after adding a cut's number to a strain, one tap opens Add batch with it filled in.
 
 ## Phase 2: runs, schedules and daily tasks
 
