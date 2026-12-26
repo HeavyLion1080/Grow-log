@@ -125,10 +125,10 @@ const SORTERS: Record<StrainSort, (a: StrainRow, b: StrainRow) => number> = {
   breeder: (a, b) => compareText(a.breeder, b.breeder) || byName(a, b),
   newest: (a, b) => b.createdAt - a.createdAt || byName(a, b),
   growing: (a, b) => b.growing - a.growing || byName(a, b),
-  // What hasn't been run in a while: the oldest harvest first. Never harvested is another question
-  // (seeds not popped yet), so those go last, by name (T166).
+  // What hasn't been run in a while: never harvested first, by name, since those have waited
+  // longest (T212), then the oldest harvest.
   lastRun: (a, b) =>
-    Number(!a.lastHarvest) - Number(!b.lastHarvest) ||
+    Number(!b.lastHarvest) - Number(!a.lastHarvest) ||
     (a.lastHarvest?.at ?? 0) - (b.lastHarvest?.at ?? 0) ||
     byName(a, b),
 };

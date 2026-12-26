@@ -135,6 +135,12 @@ export function StrainViewList({ strains }: { strains: ListedStrain[] }) {
                 </p>
               )}
               {s.card}
+              {/* Why it's on top: these go before the oldest harvest (T212). */}
+              {view.sort === "lastRun" && !s.lastHarvest && (
+                <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                  Never harvested{s.growing > 0 && ", growing now"}
+                </p>
+              )}
             </li>
           );
         })}

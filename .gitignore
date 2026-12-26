@@ -165,3 +165,6 @@ backups/
 
 # The T14 entry sheet holds the real grow (T14a): never commit it, or any other spreadsheet.
 *.xlsx
+
+# The code map made by /graphify, on this computer only.
+graphify-out/

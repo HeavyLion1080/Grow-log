@@ -76,7 +76,12 @@ export function RememberListView({ children }: { children: ReactNode }) {
     card.scrollIntoView({ block: "center" });
   }, []);
 
-  return <div onClickCapture={onClick}>{children}</div>;
+  // `contents`: only here for the taps, so what's inside lays out as if this weren't there.
+  return (
+    <div className="contents" onClickCapture={onClick}>
+      {children}
+    </div>
+  );
 }
 
 /** On a page that also links to batches: from there, "Back to Batches" goes to the whole list. */

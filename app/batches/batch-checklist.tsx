@@ -47,9 +47,9 @@ export function BatchChecklist({ items, rooms, name, ticked, onTick, startsOpen 
     return { isOpen, onToggle: () => setToggled((prev) => new Map(prev).set(id, !isOpen)) };
   };
   const rows = (inZone: ChecklistItem[]) => (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col">
       {inZone.map((b) => (
-        <label key={b.value} className="flex items-center gap-2 text-sm">
+        <label key={b.value} className="flex items-center gap-2 py-1 text-sm">
           <input
             type="checkbox"
             name={name}

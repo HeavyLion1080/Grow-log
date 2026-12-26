@@ -36,26 +36,26 @@ test("weeks start on days 1, 8, 15 and 22", () => {
 describe("guessPreview", () => {
   test("gives the date, day and week for the event that starts the stage", () => {
     expect(guessPreview({ kind: "weeks", weeks: 3 }, clock, () => "flipped")).toBe(
-      "About Nov 24, flower day 22 (week 4), counted from the flip",
+      "About Nov 24, 2026, flower day 22 (week 4), counted from the flip",
     );
     expect(guessPreview({ kind: "ago", days: 20 }, clock, () => "flowering")).toBe(
-      "About Nov 25, flower day 21 (week 3), counted from first pistils",
+      "About Nov 25, 2026, flower day 21 (week 3), counted from first pistils",
     );
     expect(guessPreview({ kind: "ago", days: 0 }, clock, () => "to_veg")).toBe(
-      "About Dec 15, veg day 1 (week 1)",
+      "About Dec 15, 2026, veg day 1 (week 1)",
     );
   });
 
   test("no week for stages counted in days", () => {
     const date = { kind: "ago", days: 9 } as const;
-    expect(guessPreview(date, clock, () => "sown")).toBe("About Dec 6, seedling day 10");
-    expect(guessPreview(date, clock, () => "cloned")).toBe("About Dec 6, clone day 10");
-    expect(guessPreview(date, clock, () => "harvested")).toBe("About Dec 6, drying day 10");
+    expect(guessPreview(date, clock, () => "sown")).toBe("About Dec 6, 2026, seedling day 10");
+    expect(guessPreview(date, clock, () => "cloned")).toBe("About Dec 6, 2026, clone day 10");
+    expect(guessPreview(date, clock, () => "harvested")).toBe("About Dec 6, 2026, drying day 10");
   });
 
-  test("only the date for other steps and for dried batches, with the year if it's another one", () => {
-    expect(guessPreview({ kind: "weeks", weeks: 3 }, clock)).toBe("About Nov 24");
-    expect(guessPreview({ kind: "ago", days: 7 }, clock, () => "dry_done")).toBe("About Dec 8");
+  test("only the date for other steps and for dried batches", () => {
+    expect(guessPreview({ kind: "weeks", weeks: 3 }, clock)).toBe("About Nov 24, 2026");
+    expect(guessPreview({ kind: "ago", days: 7 }, clock, () => "dry_done")).toBe("About Dec 8, 2026");
     expect(guessPreview({ kind: "weeks", weeks: 52 }, clock)).toBe("About Dec 16, 2025");
   });
 

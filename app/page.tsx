@@ -4,6 +4,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { loadBatches } from "./batches/batch-data";
 import { ForgetListView } from "./batches/list-link";
+import { JumpLinks } from "./jump-links";
 import { ReloadOnReturn } from "./reload-on-return";
 import { AutoflowerAge, RootedTag, StageDay, StageDayRange } from "./batches/stage-day";
 import { viewQuery } from "./batches/batch-view";
@@ -352,20 +353,23 @@ function RoomView({
   const { rooms: groups, noZone, empty } = roomGroups(onHome, rooms, dried);
   const typeOf = (id: string) => roomTypeLabel(rooms.find((r) => r.id === id));
   const noZonePlants = noZone.reduce((sum, b) => sum + b.plantCount, 0);
+  const jumps = groups.length + (noZone.length > 0 ? 1 : 0);
   return (
     <>
-      <nav aria-label="Rooms" className="flex flex-wrap gap-x-4">
-        {groups.map((r) => (
-          <a key={r.id} href={`#room-${r.id}`} className={tapLinkClass}>
-            {r.name} {r.batchCount}
-          </a>
-        ))}
-        {noZone.length > 0 && (
-          <a href="#no-zone" className={tapLinkClass}>
-            No zone yet {noZone.length}
-          </a>
-        )}
-      </nav>
+      {jumps > 1 && (
+        <JumpLinks label={`Jump to a room (${jumps})`}>
+          {groups.map((r) => (
+            <a key={r.id} href={`#room-${r.id}`} className={tapLinkClass}>
+              {r.name} {r.batchCount}
+            </a>
+          ))}
+          {noZone.length > 0 && (
+            <a href="#no-zone" className={tapLinkClass}>
+              No zone yet {noZone.length}
+            </a>
+          )}
+        </JumpLinks>
+      )}
       {groups.map((r) => {
         const used = r.tables.filter((t) => t.batches.length > 0);
         return (

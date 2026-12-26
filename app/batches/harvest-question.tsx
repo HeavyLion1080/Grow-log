@@ -5,7 +5,7 @@ import { OuncesHint } from "./weight-input";
 import { DEFAULT_WEIGHED_AS, WEIGHED_AS, WEIGHED_AS_NAMES } from "@/db/weighed-as";
 import { batchAndPlantCount, plantCountLabel } from "./batch-count";
 import { isWetWeightDay, type HarvestQuestion } from "./harvest";
-import { formatDay } from "./moved-start-note";
+import { formatCalendarDay } from "./format-day";
 import { useToday } from "./use-today";
 
 const primaryClass =
@@ -16,7 +16,7 @@ export function HarvestQuestionText({ question }: { question: HarvestQuestion })
   const { batches, plants, moving, day } = question;
   const isWetDay = isWetWeightDay(day, useToday());
   // Noon on the grower's device, so it stays that day in every time zone.
-  const on = formatDay(new Date(`${day}T12:00:00`));
+  const on = formatCalendarDay(day);
   const are = batches === 1 ? "is" : "are";
   const which =
     moving === 1

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { dayText } from "../../rooms/reading-list";
+import { formatCalendarDay } from "../format-day";
 import {
   conditionsText,
   dryConditions,
@@ -44,8 +44,8 @@ export function DryConditions({
   if (!dry) return null;
 
   const span = dry.isDrying
-    ? `Drying since ${dayText(dry.startDay)}, dry day ${dry.length}`
-    : `${dayText(dry.startDay)} to ${dayText(dry.endDay)}, ${daysText(dry.length)}`;
+    ? `Drying since ${formatCalendarDay(dry.startDay)}, dry day ${dry.length}`
+    : `${formatCalendarDay(dry.startDay)} to ${formatCalendarDay(dry.endDay)}, ${daysText(dry.length)}`;
   const names = dry.rooms.map((r) => r.roomName);
 
   return (
@@ -89,7 +89,7 @@ export function DryConditions({
                     {!dry.isDrying && number === dry.days.length
                       ? "Last day"
                       : `Day ${number}`}{" "}
-                    · {dayText(day)}
+                    · {formatCalendarDay(day)}
                   </span>
                   {rooms.map((room) => (
                     <span key={room.roomId}>

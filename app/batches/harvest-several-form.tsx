@@ -77,7 +77,7 @@ export function HarvestSeveral(props: Props) {
     </button>
   );
   // Not when the page opens, only after the form was closed.
-  return wasOpen ? <KeepInView>{button}</KeepInView> : button;
+  return wasOpen ? <KeepInView isInline>{button}</KeepInView> : button;
 }
 
 function HarvestSeveralForm({

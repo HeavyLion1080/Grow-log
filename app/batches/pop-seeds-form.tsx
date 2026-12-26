@@ -38,16 +38,31 @@ export function PopSeeds({
   rooms: RoomOption[];
   startStrainId?: string;
 }) {
-  const [start] = useState(() => startingPopStrain(strains, startStrainId));
-  const [isOpen, setIsOpen] = useState(start !== undefined);
+  /** `n` goes up with each link read, so the form starts over even for the same strain. */
+  const [start, setStart] = useState(() => ({
+    strainId: startingPopStrain(strains, startStrainId),
+    n: 0,
+  }));
+  const [isOpen, setIsOpen] = useState(start.strainId !== undefined);
   const [added, setAdded] = useState<string>();
   const formTop = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (startStrainId === undefined) return;
+    // From the link itself, on every visit: Next keeps a page that was left, with its state, so the
+    // form may already be here, closed or on another strain (T208).
+    const asked = new URLSearchParams(location.search).get("pop") ?? undefined;
+    if (asked === undefined) return;
+    const strain = startingPopStrain(strains, asked);
+    // The kept page can still have the list from before the strain was added. Its new one follows.
+    if (strain === undefined) return;
     // Read once: off the link, so Back to Batches or a reload doesn't open it again.
     window.history.replaceState(null, "", `${location.pathname}${withoutPop(location.search)}`);
-    formTop.current?.scrollIntoView({ block: "start" });
-  }, [startStrainId]);
+    queueMicrotask(() => {
+      setStart((prev) => ({ strainId: strain, n: prev.n + 1 }));
+      setIsOpen(true);
+      // Once the form is drawn.
+      requestAnimationFrame(() => formTop.current?.scrollIntoView({ block: "start" }));
+    });
+  }, [startStrainId, strains]);
 
   if (!isOpen) {
     return (
@@ -56,6 +71,7 @@ export function PopSeeds({
           type="button"
           onClick={() => {
             setAdded(undefined);
+            setStart((prev) => ({ strainId: undefined, n: prev.n }));
             setIsOpen(true);
           }}
           className="self-start rounded bg-zinc-900 px-4 py-2 text-white dark:bg-zinc-100 dark:text-zinc-900"
@@ -69,9 +85,11 @@ export function PopSeeds({
   return (
     <div ref={formTop} className="scroll-mt-4">
       <PopSeedsForm
+        // A new link starts the form over on its strain.
+        key={start.n}
         strains={strains}
         rooms={rooms}
-        startStrainId={start}
+        startStrainId={start.strainId}
         onClose={(message) => {
           setAdded(message);
           setIsOpen(false);

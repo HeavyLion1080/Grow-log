@@ -18,7 +18,7 @@ import {
 } from "./harvest-question";
 import { HiddenTicks, useListFilter } from "./list-filter";
 import { MoveFields } from "./move-form";
-import { formatDay } from "./moved-start-note";
+import { formatDay } from "./format-day";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone } from "./use-today";
 import { tapLinkClass } from "../tap-size";
@@ -66,7 +66,7 @@ export function MoveSeveral({ start, ...props }: Props & { start?: MoveStart }) 
       </button>
     );
     // Not when the page opens, only after the form was closed.
-    return wasOpen ? <KeepInView>{button}</KeepInView> : button;
+    return wasOpen ? <KeepInView isInline>{button}</KeepInView> : button;
   }
   return (
     <MoveSeveralForm

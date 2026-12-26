@@ -5,6 +5,8 @@ import { ReloadOnReturn } from "@/app/reload-on-return";
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
+import { startsFolded } from "./add-fold";
+import { AddSection } from "./add-section";
 import { getRoomOptions, loadBatches, loadStrains } from "./batch-data";
 import { BatchForm } from "./batch-form";
 import { cutsOf } from "./same-day-cuts";
@@ -27,11 +29,17 @@ import { VoidEvent } from "./void-event-form";
 import { tapLinkClass } from "../tap-size";
 import { harvestableNow } from "./harvest";
 
-async function NewBatch({ searchParams }: { searchParams: Promise<{ pop?: string | string[] }> }) {
+type PageParams = Record<string, string | string[] | undefined>;
+
+async function NewBatch({ searchParams }: { searchParams: Promise<PageParams> }) {
   await connection();
   await requirePageAccess();
   // A strain to pop seeds of, from "Make batches from this strain" on the Strains page (T180).
-  const { pop } = await searchParams;
+  const params = await searchParams;
+  const { pop } = params;
+  const link = new URLSearchParams(
+    Object.entries(params).flatMap(([name, value]) => (typeof value === "string" ? [[name, value]] : [])),
+  );
 
   const [{ allStrains, allPhenos, options }, roomOptions, loaded] = await Promise.all([
     loadStrains(),
@@ -60,7 +68,7 @@ async function NewBatch({ searchParams }: { searchParams: Promise<{ pop?: string
 
   if (allPhenos.length === 0 || roomOptions.length === 0) {
     return (
-      <div className="flex flex-col gap-1 text-zinc-500">
+      <div className="flex w-full flex-col gap-1 text-zinc-500">
         <TestDatabaseProvider isOn={isTestDatabase}>{popSeeds}</TestDatabaseProvider>
         {pop && roomOptions.length === 0 && (
           <p>To pop seeds of the strain you just added, add a room first.</p>
@@ -83,11 +91,13 @@ async function NewBatch({ searchParams }: { searchParams: Promise<{ pop?: string
 
   return (
     <TestDatabaseProvider isOn={isTestDatabase}>
-      <div className="flex flex-col gap-4">
-        {popSeeds}
-        <AddExistingBatch strains={options} rooms={roomOptions} />
-        <BatchForm strains={options} rooms={roomOptions} cuts={cuts} />
-      </div>
+      <AddSection isFolded={startsFolded(link.toString())}>
+        <div className="flex flex-col gap-4">
+          {popSeeds}
+          <AddExistingBatch strains={options} rooms={roomOptions} />
+          <BatchForm strains={options} rooms={roomOptions} cuts={cuts} />
+        </div>
+      </AddSection>
     </TestDatabaseProvider>
   );
 }
@@ -236,15 +246,15 @@ async function BatchList() {
   return (
     <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
       <RememberListView>
-        <div className="flex flex-col gap-6">
-          {/* Harvest several not only while something is in flower: it shows what was saved after the last harvest. */}
-          <SeveralForms
-            batches={rows}
-            others={others}
-            rooms={roomOptions}
-            showMove={current.length >= 2}
-            showHarvest={current.length > 0}
-          />
+        {/* Harvest several not only while something is in flower: it shows what was saved after the last harvest. */}
+        <SeveralForms
+          batches={rows}
+          others={others}
+          rooms={roomOptions}
+          showMove={current.length >= 2}
+          showHarvest={current.length > 0}
+        />
+        <div className="flex w-full flex-col gap-4">
           {current.length + split.length + archived.length === 0 ? (
             <p className="text-zinc-500">No current batches.</p>
           ) : (
@@ -276,20 +286,24 @@ async function BatchList() {
 export default function BatchesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ pop?: string | string[] }>;
+  searchParams: Promise<PageParams>;
 }) {
   return (
-    <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
+    <main className="mx-auto flex w-full max-w-xl flex-col gap-4 p-6">
       <HomeLink />
       {/* E.g. a batch moved on another phone (T167). */}
       <ReloadOnReturn />
       <h1 className="text-2xl font-semibold">Batches</h1>
-      <Suspense fallback={<p className="text-zinc-500">Loading form…</p>}>
-        <NewBatch searchParams={searchParams} />
-      </Suspense>
-      <Suspense fallback={<p className="text-zinc-500">Loading batches…</p>}>
-        <BatchList />
-      </Suspense>
+      {/* The add, Move several and Harvest several buttons share a row, so the first batch is on
+          screen when the page opens from a room (T208). Anything opened takes the whole width. */}
+      <div className="flex flex-wrap items-start gap-x-2 gap-y-4">
+        <Suspense fallback={<p className="w-full text-zinc-500">Loading form…</p>}>
+          <NewBatch searchParams={searchParams} />
+        </Suspense>
+        <Suspense fallback={<p className="w-full text-zinc-500">Loading batches…</p>}>
+          <BatchList />
+        </Suspense>
+      </div>
     </main>
   );
 }
