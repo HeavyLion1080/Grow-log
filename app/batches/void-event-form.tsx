@@ -61,6 +61,15 @@ const FIXES = [
 /** `pickedFor` is what was picked in the form when it was sent, from pickedKey. */
 type FixState = FixDateState & FixZoneState & VoidState & { pickedFor?: string };
 const initialState: FixState = {};
+
+/** A choice in "What was wrong?", filled in once picked. */
+const fixChoiceClass = [
+  "flex min-h-11 cursor-pointer items-center gap-2 rounded border border-zinc-300 px-3 text-sm",
+  "has-checked:border-zinc-900 has-checked:bg-zinc-900 has-checked:text-white",
+  "has-focus-visible:outline-2 has-focus-visible:outline-offset-2",
+  "dark:border-zinc-700 dark:has-checked:border-zinc-100 dark:has-checked:bg-zinc-100",
+  "dark:has-checked:text-zinc-900",
+].join(" ");
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
@@ -578,7 +587,7 @@ function VoidForm({
         {events.map((event) => {
           const blocker = blockerOf(event);
           return (
-            <label key={event.id} className="flex items-start gap-2 text-sm">
+            <label key={event.id} className="flex min-h-11 items-start gap-2 py-1 text-sm">
               <input
                 type="radio"
                 name="eventId"
@@ -624,29 +633,32 @@ function VoidForm({
         </p>
       )}
 
-      <fieldset className="flex flex-col gap-2">
+      <fieldset>
         <legend className="mb-2 text-sm font-medium">What was wrong?</legend>
-        {FIXES.filter(([value]) => !isArchived || value !== "zone").map(([value, label]) => (
-          <label key={value} className="flex items-center gap-2 text-sm">
-            <input
-              type="radio"
-              name="fix"
-              checked={fix === value}
-              onChange={() => {
-                setFix(value);
-                // The zone picker starts over too.
-                setPickedZoneId("");
-              }}
-            />
-            {value === "void" && isNote
-              ? "Remove note"
-              : value === "text" && picked && !isNote
-                ? "Wrong notes"
-                : value === "add" && isNote
-                  ? "Add to note"
-                  : label}
-          </label>
-        ))}
+        {/* Boxes that look like buttons, so they're clearly something to tap (T209). */}
+        <div className="flex flex-wrap gap-2">
+          {FIXES.filter(([value]) => !isArchived || value !== "zone").map(([value, label]) => (
+            <label key={value} className={fixChoiceClass}>
+              <input
+                type="radio"
+                name="fix"
+                checked={fix === value}
+                onChange={() => {
+                  setFix(value);
+                  // The zone picker starts over too.
+                  setPickedZoneId("");
+                }}
+              />
+              {value === "void" && isNote
+                ? "Remove note"
+                : value === "text" && picked && !isNote
+                  ? "Wrong notes"
+                  : value === "add" && isNote
+                    ? "Add to note"
+                    : label}
+            </label>
+          ))}
+        </div>
       </fieldset>
 
       {isDateFix && (

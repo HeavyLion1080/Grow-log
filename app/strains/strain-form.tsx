@@ -6,6 +6,7 @@ import type { Origin } from "@/db/origins";
 import { createStrain, type CreateStrainState } from "./actions";
 import { phenoNumbers } from "./pheno-range";
 import { StrainFields } from "./strain-fields";
+import { tapLinkClass } from "../tap-size";
 
 const initialState: CreateStrainState = {};
 const inputClass =
@@ -169,7 +170,7 @@ export function StrainForm() {
           {state.added?.origin === "seed" && (
             <>
               {" "}
-              <Link href={`/batches?pop=${state.added.id}`} className="underline">
+              <Link href={`/batches?pop=${state.added.id}`} className={tapLinkClass}>
                 Make batches from this strain
               </Link>{" "}
               with Pop seeds.

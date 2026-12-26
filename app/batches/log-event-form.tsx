@@ -13,8 +13,8 @@ import { isWeightType } from "./weights";
 const initialState: LogEventState = {};
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
-const smallButtonClass =
-  "rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700";
+const actionButtonClass =
+  "min-h-12 rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700";
 const submitClass =
   "rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900";
 
@@ -50,7 +50,7 @@ export function LogEvent({ batchId, isClone, isAutoflower, plantCount }: BatchPr
 
   if (!isOpen) {
     return (
-      <button type="button" onClick={() => setIsOpen(true)} className={`mt-2 ${smallButtonClass}`}>
+      <button type="button" onClick={() => setIsOpen(true)} className={`mt-2 ${actionButtonClass}`}>
         Log event
       </button>
     );
@@ -70,7 +70,7 @@ export function LogEvent({ batchId, isClone, isAutoflower, plantCount }: BatchPr
   return (
     <div className="mt-3 flex w-full flex-wrap gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
       {choices.map((c) => (
-        <button key={c} type="button" onClick={() => setChoice(c)} className={smallButtonClass}>
+        <button key={c} type="button" onClick={() => setChoice(c)} className={actionButtonClass}>
           {LABELS[c]}
         </button>
       ))}
@@ -87,7 +87,7 @@ export function AddNote({ batchId }: { batchId: string }) {
 
   if (!isOpen) {
     return (
-      <button type="button" onClick={() => setIsOpen(true)} className={`mt-2 ${smallButtonClass}`}>
+      <button type="button" onClick={() => setIsOpen(true)} className={`mt-2 ${actionButtonClass}`}>
         Add note
       </button>
     );

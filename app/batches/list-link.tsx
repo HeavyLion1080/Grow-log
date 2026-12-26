@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
-import { navLinkClass } from "../home-link";
+import { tapLinkClass } from "../tap-size";
 
 // "Back to Batches" returns to the list as the grower left it (T90), since the app on an iPhone's
 // home screen has no back button. The list's filters are in its link, so only that is kept, for
@@ -42,7 +42,7 @@ const neverChanges = () => () => {};
 export function BackToBatches() {
   const query = useSyncExternalStore(neverChanges, read, () => "");
   return (
-    <Link href={`/batches${query}`} onClick={() => save("1", RETURN_KEY)} className={navLinkClass}>
+    <Link href={`/batches${query}`} onClick={() => save("1", RETURN_KEY)} className={`${tapLinkClass} text-sm`}>
       Back to Batches
     </Link>
   );

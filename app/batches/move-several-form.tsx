@@ -21,6 +21,7 @@ import { MoveFields } from "./move-form";
 import { formatDay } from "./moved-start-note";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone } from "./use-today";
+import { tapLinkClass } from "../tap-size";
 
 /** What was saved, and how many ticked batches the filter hid. */
 type FormState = MoveBatchesState & { hiddenCount?: number };
@@ -59,7 +60,7 @@ export function MoveSeveral({ start, ...props }: Props & { start?: MoveStart }) 
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="self-start rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700"
+        className="min-h-12 self-start rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700"
       >
         Move several
       </button>
@@ -139,7 +140,7 @@ function MoveSeveralForm({
               <>
                 {" "}
                 Add it under{" "}
-                <Link href="/weigh" className="underline">
+                <Link href="/weigh" className={tapLinkClass}>
                   Weights
                 </Link>
                 .

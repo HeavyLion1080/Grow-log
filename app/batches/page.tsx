@@ -24,6 +24,7 @@ import { TestDatabaseProvider } from "./test-database";
 import { Unarchive } from "./unarchive-button";
 import { UndoSplit } from "./undo-split-button";
 import { VoidEvent } from "./void-event-form";
+import { tapLinkClass } from "../tap-size";
 
 async function NewBatch({ searchParams }: { searchParams: Promise<{ pop?: string | string[] }> }) {
   await connection();
@@ -65,13 +66,13 @@ async function NewBatch({ searchParams }: { searchParams: Promise<{ pop?: string
         )}
         <p>Before you can add a batch:</p>
         {allPhenos.length === 0 && (
-          <Link href="/strains" className="underline">
+          <Link href="/strains" className={tapLinkClass}>
             {/* Seeds can be popped already, so this is only about cuts (T180). */}
             {popSeeds ? "To add clones, add a strain with a pheno" : "Add a strain with at least one pheno"}
           </Link>
         )}
         {roomOptions.length === 0 && (
-          <Link href="/rooms" className="underline">
+          <Link href="/rooms" className={tapLinkClass}>
             Add a room with at least one zone
           </Link>
         )}
@@ -137,7 +138,7 @@ async function BatchList() {
   const currentCard = (b: LoadedBatch) => (
     <>
       <div className="flex items-baseline gap-2">
-        <Link href={`/batches/${b.id}`} className="font-medium underline">
+        <Link href={`/batches/${b.id}`} className={`${tapLinkClass} font-medium`}>
           {b.strainName} #{b.phenoNumber}
         </Link>
         <span className="text-sm text-zinc-500">{b.label}</span>
@@ -195,7 +196,7 @@ async function BatchList() {
   const splitCard = (b: LoadedBatch) => (
     <>
       <div className="flex items-baseline gap-2">
-        <Link href={`/batches/${b.id}`} className="font-medium underline">
+        <Link href={`/batches/${b.id}`} className={`${tapLinkClass} font-medium`}>
           {b.strainName} #{b.phenoNumber}
         </Link>
         <span className="text-sm text-zinc-500">{b.label}</span>
@@ -222,7 +223,7 @@ async function BatchList() {
   const archivedCard = (b: LoadedBatch) => (
     <>
       <div className="flex items-baseline gap-2">
-        <Link href={`/batches/${b.id}`} className="font-medium underline">
+        <Link href={`/batches/${b.id}`} className={`${tapLinkClass} font-medium`}>
           {b.strainName} #{b.phenoNumber}
         </Link>
         <span className="text-sm text-zinc-500">{b.label}</span>
