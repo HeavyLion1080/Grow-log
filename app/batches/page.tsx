@@ -25,6 +25,7 @@ import { Unarchive } from "./unarchive-button";
 import { UndoSplit } from "./undo-split-button";
 import { VoidEvent } from "./void-event-form";
 import { tapLinkClass } from "../tap-size";
+import { harvestableNow } from "./harvest";
 
 async function NewBatch({ searchParams }: { searchParams: Promise<{ pop?: string | string[] }> }) {
   await connection();
@@ -161,7 +162,7 @@ async function BatchList() {
       </p>
       {b.splitFrom && <p className="text-sm text-zinc-500">Split from {b.splitFrom.label}</p>}
       <div className="flex flex-wrap items-start gap-x-2">
-        <MoveBatch batchId={b.id} rooms={roomOptions} />
+        <MoveBatch batchId={b.id} rooms={roomOptions} harvestable={harvestableNow(b)} />
         <LogEvent
           batchId={b.id}
           isClone={b.isClone}

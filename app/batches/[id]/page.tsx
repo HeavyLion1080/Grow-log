@@ -26,6 +26,7 @@ import { DryConditions } from "./dry-conditions";
 import { dryReadings } from "../../rooms/reading-data";
 import { TimelineList } from "./timeline-list";
 import { WeightList } from "./weight-list";
+import { harvestableNow } from "../harvest";
 
 async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -121,7 +122,11 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
         <div className="flex flex-wrap items-start gap-x-2">
           {isCurrent(batch) && (
             <>
-              <MoveBatch batchId={batch.id} rooms={roomOptions} />
+              <MoveBatch
+                batchId={batch.id}
+                rooms={roomOptions}
+                harvestable={harvestableNow(batch)}
+              />
               <LogEvent
                 batchId={batch.id}
                 isClone={batch.isClone}

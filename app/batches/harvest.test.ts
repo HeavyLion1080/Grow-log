@@ -4,9 +4,12 @@ import {
   asksForHarvest,
   beforeFlowerError,
   harvestCheck,
+  harvestableNow,
   harvestKey,
+  pageHarvestQuestion,
   splitAsksForHarvest,
   strainsOf,
+  unaskedHarvestError,
   zoneFixHarvest,
 } from "./harvest";
 
@@ -139,5 +142,76 @@ describe("harvest after a zone fix (T153)", () => {
   it("between two drying rooms, says nothing", () => {
     const b = batch([first, flip, e("harvested", 20), late]);
     expect(zoneFixHarvest(b, late, "drying", "drying")).toBeUndefined();
+  });
+});
+
+describe("harvestableNow", () => {
+  const startedAt = new Date("2026-10-30T12:00:00Z");
+  it("is set in flower with plants left, with when flower started", () => {
+    expect(harvestableNow({ stage: "Flower", plantCount: 3, stageStartedAt: startedAt })).toEqual({
+      plants: 3,
+      flowerStartedAt: startedAt,
+    });
+  });
+  test.each([
+    ["Flower", 0],
+    ["Veg", 3],
+    ["Drying", 3],
+    ["Archived", 3],
+  ] as const)("is undefined in %s with %d plants", (stage, plantCount) => {
+    expect(harvestableNow({ stage, plantCount, stageStartedAt: startedAt })).toBeUndefined();
+  });
+});
+
+describe("pageHarvestQuestion", () => {
+  const ny = "America/New_York";
+  // A backdated flip on Oct 30 is saved at noon UTC.
+  const harvestable = { plants: 4, flowerStartedAt: new Date("2026-10-30T12:00:00Z") };
+
+  it("asks for a drying room, with the server's key", () => {
+    expect(pageHarvestQuestion("b1", harvestable, "drying", "2026-12-31", ny)).toEqual({
+      key: harvestKey("2026-12-31", ["b1"]),
+      day: "2026-12-31",
+      batches: 1,
+      plants: 4,
+      moving: 1,
+    });
+  });
+  it("asks on the day flower started", () => {
+    expect(pageHarvestQuestion("b1", harvestable, "drying", "2026-10-30", ny)).toBeDefined();
+  });
+  it("doesn't ask for a day before flower started", () => {
+    expect(pageHarvestQuestion("b1", harvestable, "drying", "2026-10-29", ny)).toBeUndefined();
+  });
+  it("reads the flower day on the device's calendar", () => {
+    // 11 pm on Oct 30 in New York is Oct 31 in UTC.
+    const lateFlip = { plants: 4, flowerStartedAt: new Date("2026-10-31T03:00:00Z") };
+    expect(pageHarvestQuestion("b1", lateFlip, "drying", "2026-10-30", ny)).toBeDefined();
+    expect(pageHarvestQuestion("b1", lateFlip, "drying", "2026-10-29", ny)).toBeUndefined();
+  });
+  it("asks with no flower date, like the server", () => {
+    expect(pageHarvestQuestion("b1", { plants: 4 }, "drying", "2026-12-31", ny)).toBeDefined();
+  });
+  test.each([
+    ["flower", harvestable],
+    ["veg", harvestable],
+    [undefined, harvestable],
+    ["drying", undefined],
+  ] as const)("doesn't ask for a %s room when harvestable is %o", (room, h) => {
+    expect(pageHarvestQuestion("b1", h, room, "2026-12-31", ny)).toBeUndefined();
+  });
+  it("doesn't ask with no date picked", () => {
+    expect(pageHarvestQuestion("b1", harvestable, "drying", "", ny)).toBeUndefined();
+  });
+});
+
+describe("unaskedHarvestError", () => {
+  it("refuses a harvest the server didn't ask about", () => {
+    expect(unaskedHarvestError("yes", "move")).toMatch(/tap Only move it\.$/);
+    // Move several's own question goes with the error, so it points to its Move button.
+    expect(unaskedHarvestError("yes", "moveSeveral")).toMatch(/tap Move to move them without the harvest\.$/);
+  });
+  test.each(["no", null, undefined])("lets %s through", (answer) => {
+    expect(unaskedHarvestError(answer, "move")).toBeUndefined();
   });
 });

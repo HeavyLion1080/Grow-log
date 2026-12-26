@@ -1,5 +1,6 @@
 import type { RoomType } from "@/db/room-types";
 import { batchStatus, changesStage, type Stage, type StatusEvent } from "./batch-status";
+import { dayIn } from "./event-time";
 import { moveSavedWithHarvest } from "./existing-steps";
 
 // What Harvest several (T91) does with each ticked batch, and when a move into a drying room asks
@@ -101,6 +102,54 @@ export type HarvestQuestion = {
 /** The question's key, the same for the same batches in any order. */
 export function harvestKey(day: string, batchIds: string[]): string {
   return [day, ...batchIds.toSorted()].join(" ");
+}
+
+/**
+ * What Move needs to ask about the harvest before Save (T210): the batch is in flower now with
+ * plants left, and when its current flower stage started. Undefined if it can't be harvested.
+ */
+export type Harvestable = { plants: number; flowerStartedAt?: Date };
+
+export function harvestableNow(batch: Standing & { stageStartedAt?: Date }): Harvestable | undefined {
+  if (harvestCheck(batch) !== "harvest") return undefined;
+  return { plants: batch.plantCount, flowerStartedAt: batch.stageStartedAt };
+}
+
+/**
+ * The question Move shows as soon as a drying zone is picked (T210), worked out in the browser
+ * since the day follows the device. The same rule as asksForHarvest: in flower now, and on the
+ * picked day, so not before the day its flower stage started. The server still checks, and asks
+ * or refuses if the page was out of date. Same key as the server's, so the answer counts there.
+ */
+export function pageHarvestQuestion(
+  batchId: string,
+  harvestable: Harvestable | undefined,
+  roomType: RoomType | undefined,
+  day: string,
+  timeZone: string,
+): HarvestQuestion | undefined {
+  if (!harvestable || roomType !== "drying" || !day) return undefined;
+  const { plants, flowerStartedAt } = harvestable;
+  // With no start date the server's rule still asks, so this does too.
+  if (flowerStartedAt && day < dayIn(timeZone, flowerStartedAt)) return undefined;
+  return { key: harvestKey(day, [batchId]), day, batches: 1, plants, moving: 1 };
+}
+
+/**
+ * Why "Harvest and move" is refused when the server has nothing to ask (T210): the page asked by
+ * itself, but the batches can't be harvested on that day any more, e.g. harvested on another phone.
+ * Saving only the move would quietly drop the harvest the grower asked for.
+ */
+export function unaskedHarvestError(
+  harvestToo: unknown,
+  form: "move" | "moveSeveral",
+): string | undefined {
+  if (harvestToo !== "yes") return undefined;
+  // Move still shows its own question and its answers. Move several only had the server's, which
+  // goes with this error, so its Move button is back.
+  return form === "move"
+    ? "This batch can't be harvested on that day any more, e.g. it was harvested on another phone, so nothing was saved. Pick another date, or tap Only move it."
+    : "None of the ticked batches can be harvested on that day any more, e.g. they were harvested on another phone, so nothing was saved. Pick another date, or tap Move to move them without the harvest.";
 }
 
 /** Why a batch can't be harvested on the picked day: its flower stage only started after it. */
