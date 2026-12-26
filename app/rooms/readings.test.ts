@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { activeEvents, carriedOver } from "../batches/batch-status";
 import {
+  readingAgeText,
+  conditionsText,
   cToF,
   dayRangeTime,
   dewPointC,
+  dewPointRange,
   dryConditions,
   dryWindow,
   fToC,
@@ -406,5 +409,54 @@ describe("dewPointC", () => {
   it("shows on a spot reading in °F, only when it has both", () => {
     expect(spotText({ tempC: fToC(64.2), humidity: 58 })).toBe("64.2°F · 58% · dew point 49.1°F");
     expect(spotText({ tempC: fToC(64.2), humidity: null })).toBe("64.2°F");
+  });
+});
+
+describe("dew point of a dry (T151)", () => {
+  const spot = (tempC: number | null, humidity: number | null) => ({ kind: "spot" as const, tempC, humidity });
+  const low = { kind: "day_low" as const, tempC: 15, humidity: 50 };
+  const high = { kind: "day_high" as const, tempC: 20, humidity: 65 };
+
+  it("comes from spot readings with both values, never a day's low and high", () => {
+    expect(dewPointRange([low, high])).toBeUndefined();
+    expect(dewPointRange([spot(20, null), spot(null, 50), spot(20, 0)])).toBeUndefined();
+    const range = dewPointRange([low, spot(20, 100), high, spot(25, 50)])!;
+    expect(range.low).toBeCloseTo(13.9, 1);
+    expect(range.high).toBeCloseTo(20, 5);
+  });
+
+  it("is shown with a room day's ranges, as one value when there's one reading", () => {
+    expect(conditionsText([spot(fToC(64.2), 58)])).toBe("64.2°F, 58%, dew point 49.1°F");
+    expect(conditionsText([low, high])).toBe("59–68°F, 50–65%");
+    expect(conditionsText([low, high, spot(fToC(64.2), 58)])).toBe(
+      "59–68°F, 50–65%, dew point 49.1°F",
+    );
+  });
+
+  it("is on a dried batch with spot readings, and not on one with only daily lows and highs", () => {
+    const spots = [
+      reading("dry", "2027-01-02T14:00:00Z", 15.56, 60),
+      reading("dry", "2027-01-03T14:00:00Z", 17, 55),
+    ];
+    const withSpots = dryConditions(dried, zoneRooms, spots, clock)!;
+    const points = [dewPointC(15.56, 60)!, dewPointC(17, 55)!];
+    expect(withSpots.dewPoint).toEqual({ low: Math.min(...points), high: Math.max(...points) });
+
+    const daily = spots.map((r, i) => ({ ...r, kind: i === 0 ? "day_low" : "day_high" }) as RoomReading);
+    const withDaily = dryConditions(dried, zoneRooms, daily, clock)!;
+    expect(withDaily.temp).toBeDefined();
+    expect(withDaily.dewPoint).toBeUndefined();
+  });
+});
+
+describe("readingAgeText (T175)", () => {
+  it("says nothing for today or yesterday", () => {
+    expect(readingAgeText("2026-12-22", "2026-12-22")).toBeUndefined();
+    expect(readingAgeText("2026-12-21", "2026-12-22")).toBeUndefined();
+  });
+
+  it("says how old it is from 2 days back, across a month", () => {
+    expect(readingAgeText("2026-12-20", "2026-12-22")).toBe("(2 days ago)");
+    expect(readingAgeText("2026-11-28", "2026-12-05")).toBe("(7 days ago)");
   });
 });

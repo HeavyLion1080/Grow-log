@@ -4,6 +4,7 @@ import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
+import type { Origin } from "@/db/origins";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { batches, phenos, strains } from "@/db/schema";
 import { batchStatus } from "../batches/batch-status";
@@ -18,14 +19,22 @@ import {
 import { byName } from "../batches/short-list";
 import { readKeeperChanges } from "./keepers";
 import { insertStrain } from "./new-strain";
+import { loadPhenoEdits } from "./pheno-edits";
 import { farWarning, numberList, phenoNumbers, takenError } from "./pheno-range";
+import { blockedError, phenoBlocker } from "./pheno-use";
 import { checkPhenoRows, checkStrainFields } from "./strain-checks";
 import { strainValues } from "./strain-values";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** `warning`: not saved, a pheno number is far past the next one. Send it back as acceptedWarning to save. */
-export type CreateStrainState = { error?: string; ok?: boolean; warning?: string };
+export type CreateStrainState = {
+  error?: string;
+  ok?: boolean;
+  warning?: string;
+  /** The strain just added, for "Make batches from this strain" (T180). */
+  added?: { id: string; origin: Origin };
+};
 
 /** Reads and checks the fields that adding and editing a strain have in common. */
 function readStrainFields(formData: FormData) {
@@ -51,7 +60,9 @@ export async function createStrain(
 
   // One number input per pheno row; checked keeper boxes send their row index.
   const keeperRows = new Set(formData.getAll("pheno_keeper").map(String));
-  const rows = formData.getAll("pheno_number").map((value, i) => ({
+  // A seed strain gets its phenos from Pop seeds (T180), so the form sends none. Ignored if sent.
+  const numbers = fields.origin === "seed" ? [] : formData.getAll("pheno_number");
+  const rows = numbers.map((value, i) => ({
     raw: String(value).trim(),
     isKeeper: keeperRows.has(String(i)),
   }));
@@ -64,9 +75,10 @@ export async function createStrain(
   );
   if (warning && warning !== String(formData.get("acceptedWarning") ?? "")) return { warning };
 
+  const id = crypto.randomUUID();
   try {
     await db.transaction(async (tx) => {
-      await insertStrain(tx, { id: crypto.randomUUID(), ...fields }, checked.phenoRows);
+      await insertStrain(tx, { id, ...fields }, checked.phenoRows);
     });
   } catch (err) {
     if (isUniqueViolation(err, "strains_name_breeder_unique")) {
@@ -78,7 +90,7 @@ export async function createStrain(
   }
 
   refresh();
-  return { ok: true };
+  return { ok: true, added: { id, origin: fields.origin } };
 }
 
 export type UpdateStrainState = {
@@ -255,6 +267,79 @@ export async function addPhenos(
   }
 
   if (result.added) refresh();
+  return result;
+}
+
+export type RemovePhenosState = { error?: string; removed?: string };
+
+/**
+ * Removes phenos that never had a batch (T159), e.g. a typo like #1700 that every later pop would
+ * go on after. All or nothing. Removing a number no plant ever had isn't reusing it (T92).
+ */
+export async function removePhenos(formData: FormData): Promise<RemovePhenosState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const strainId = String(formData.get("strainId") ?? "");
+  if (!UUID.test(strainId)) return { error: "Unknown strain." };
+  const ids = [...new Set(formData.getAll("phenoId").map((id) => String(id).toLowerCase()))];
+  if (ids.length === 0) return { error: "Tick a pheno to remove." };
+  if (!ids.every((id) => UUID.test(id))) return { error: "Unknown pheno." };
+
+  let result: RemovePhenosState;
+  try {
+    result = await db.transaction(async (tx): Promise<RemovePhenosState> => {
+      // Everything that adds a batch, a pop or an edit locks the strain first too.
+      const [strain] = await tx
+        .select({ id: strains.id })
+        .from(strains)
+        .where(eq(strains.id, strainId))
+        .for("update");
+      if (!strain) return { error: "That strain doesn't exist." };
+      const found = await tx
+        .select({ id: phenos.id, number: phenos.number, isKeeper: phenos.isKeeper })
+        .from(phenos)
+        .where(and(eq(phenos.strainId, strainId), inArray(phenos.id, ids)))
+        .orderBy(asc(phenos.id))
+        .for("update");
+      if (found.length !== ids.length) {
+        return { error: "Some of those phenos aren't on this strain any more. Nothing was removed." };
+      }
+
+      // Read after the locks. Any batch counts, also an archived one or one from an undone split.
+      const withBatch = new Set(
+        (
+          await tx
+            .selectDistinct({ phenoId: batches.phenoId })
+            .from(batches)
+            .where(inArray(batches.phenoId, ids))
+        ).map((b) => b.phenoId),
+      );
+      const edits = await loadPhenoEdits(tx);
+      const blocked = found.flatMap((p) => {
+        const blocker = phenoBlocker({ ...p, hasBatch: withBatch.has(p.id) }, edits);
+        return blocker ? [{ number: p.number, blocker }] : [];
+      });
+      if (blocked.length > 0) return { error: blockedError(blocked) };
+
+      await tx.delete(phenos).where(inArray(phenos.id, ids));
+      const left = await tx
+        .select({ number: phenos.number })
+        .from(phenos)
+        .where(eq(phenos.strainId, strainId));
+      const next = Math.max(0, ...left.map((p) => p.number)) + 1;
+      return {
+        removed: `Removed ${numberList(found.map((p) => p.number))}. The next new number is #${next}.`,
+      };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps its ticks.
+    console.error("removePhenos failed", err);
+    return { error: "Couldn't remove the phenos. Nothing was removed. Please try again." };
+  }
+
+  // Also after an error: a pheno may have got a batch on another device.
+  refresh();
   return result;
 }
 

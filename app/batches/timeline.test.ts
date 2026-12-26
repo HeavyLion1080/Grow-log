@@ -1,7 +1,18 @@
 import { describe, expect, test } from "vitest";
 import type { EventType } from "@/db/event-types";
 import type { WeighedAs } from "@/db/weighed-as";
-import { timelineOf, type TimelineBatch } from "./timeline";
+import {
+  WENT_WITH_START,
+  STRAIN_NOW_AUTOFLOWER,
+  MOVED_BACK,
+  UNDONE_WITH_HARVEST,
+  UNDONE_WITH_MOVE,
+  WENT_WITH_MOVE,
+  WENT_WITH_HARVEST,
+  isAppReason,
+} from "./app-reasons";
+import { activeEvents, batchStatus, carriedOver } from "./batch-status";
+import { fixCount, timelineOf, type TimelineBatch } from "./timeline";
 
 const event = (id: string, type: EventType, day: number, more = {}) => ({
   id,
@@ -57,7 +68,7 @@ describe("timelineOf", () => {
     const { items, lossesOn } = timeline(first);
     expect(items.map((i) => i.id)).toEqual(["split-1", "veg", "loss", "wrong-veg", "cloned"]);
     expect(items.filter((i) => i.voided).map((i) => [i.id, i.voided])).toEqual([
-      ["wrong-veg", { fix: "mistake", reason: "Wrong day" }],
+      ["wrong-veg", expect.objectContaining({ fix: "mistake", reason: "Wrong day", isAppChange: false })],
     ]);
     expect(items[0].splitInto).toEqual(first.splitInto);
     expect(lossesOn).toEqual([]);
@@ -185,5 +196,319 @@ describe("timelineOf", () => {
       ["weighed", 452.5, "whole_plant", "date"],
       ["harvest", null, null, "weight"],
     ]);
+  });
+});
+
+describe("what a note's fix was (T58)", () => {
+  const GUESS = "Estimated as 3 days before 2026-11-20.";
+  const fixOf = (from: ReturnType<typeof event>, to: ReturnType<typeof event> | undefined) => {
+    const logged = [
+      event("cloned", "cloned", 1),
+      from,
+      event("void", "voided", 20, { voidsEventId: from.id }),
+      ...(to ? [{ ...to, replacesEventId: from.id }] : []),
+    ];
+    const batch: TimelineBatch = { id: "b", label: "B", logged };
+    return timelineOf(batch, () => undefined, () => undefined).items.find((i) => i.id === from.id)
+      ?.voided?.fix;
+  };
+
+  test("new text is a text fix, also on a guessed note whose guess line stays", () => {
+    expect(fixOf(event("n", "note", 5, { notes: "Gnats" }), event("n2", "note", 5, { notes: "Fungus gnats" }))).toBe("text");
+    expect(
+      fixOf(
+        event("n", "note", 5, { notes: `Gnats\n${GUESS}`, isEstimated: true }),
+        event("n2", "note", 5, { notes: `Fungus gnats\n${GUESS}`, isEstimated: true }),
+      ),
+    ).toBe("text");
+  });
+
+  test("a date fix that only drops the guess line is still a date fix", () => {
+    expect(
+      fixOf(
+        event("n", "note", 5, { notes: `Gnats\n${GUESS}`, isEstimated: true }),
+        event("n2", "note", 6, { notes: "Gnats" }),
+      ),
+    ).toBe("date");
+  });
+
+  test("new notes on a flip or move are a text fix, a date fix on one still a date fix (T163)", () => {
+    expect(fixOf(event("f", "flipped", 5), event("f2", "flipped", 5, { notes: "Under 12/12" }))).toBe("text");
+    expect(
+      fixOf(
+        event("m", "moved", 5, { zoneId: "a1", notes: "Tent 2" }),
+        event("m2", "moved", 5, { zoneId: "a1", notes: null }),
+      ),
+    ).toBe("text");
+    expect(
+      fixOf(event("f", "flipped", 5, { notes: "12/12" }), event("f2", "flipped", 7, { notes: "12/12" })),
+    ).toBe("date");
+  });
+
+  test("other text on another date is a date fix, like old date fixes that dropped some (T163)", () => {
+    expect(
+      fixOf(event("f", "flipped", 5, { notes: "12/12" }), event("f2", "flipped", 7, { notes: null })),
+    ).toBe("date");
+  });
+
+  test("a fix with no link is still a mistake, and another kind of event still says so", () => {
+    expect(fixOf(event("n", "note", 5, { notes: "Gnats" }), undefined)).toBe("mistake");
+    expect(fixOf(event("f", "flipped", 5), event("f2", "flowering", 5))).toBe("type");
+  });
+});
+
+describe("counting the grower's own fixes (T54)", () => {
+  const items = (logged: ReturnType<typeof event>[]) =>
+    timelineOf({ id: "b", label: "B", logged }, () => undefined, () => undefined).items;
+
+  test("a start fix that took the first move along counts as 1, and the move still shows", () => {
+    const list = items([
+      event("seed", "sown", 1),
+      event("move", "moved", 1, { zoneId: "a1" }),
+      event("void-seed", "voided", 9, { voidsEventId: "seed", notes: "Typo" }),
+      event("void-move", "voided", 9, { voidsEventId: "move", notes: WENT_WITH_START }),
+      event("seed2", "sown", 2, { replacesEventId: "seed" }),
+      event("move2", "moved", 2, { zoneId: "a1", replacesEventId: "move" }),
+    ]);
+    expect(fixCount(list)).toBe(1);
+    expect(list.find((i) => i.id === "move")?.voided?.isAppChange).toBe(true);
+  });
+
+  test("changes made along with a strain or a moved-back start don't count", () => {
+    const list = items([
+      event("seed", "sown", 3, { isEstimated: true }),
+      event("flip", "flipped", 5),
+      event("void-seed", "voided", 9, { voidsEventId: "seed", notes: MOVED_BACK }),
+      event("void-flip", "voided", 9, { voidsEventId: "flip", notes: STRAIN_NOW_AUTOFLOWER }),
+      event("seed2", "sown", 1, { isEstimated: true, replacesEventId: "seed" }),
+      event("flower", "flowering", 5, { replacesEventId: "flip" }),
+    ]);
+    expect(list.filter((i) => i.voided)).toHaveLength(2);
+    expect(fixCount(list)).toBe(0);
+  });
+
+  test("a void with no reason, like Unarchive or Undo split, is the grower's", () => {
+    expect(isAppReason(null)).toBe(false);
+    expect(isAppReason("Wrong day")).toBe(false);
+    // A harvest's move that went along or was undone with it (T154) is the app's.
+    expect(isAppReason(WENT_WITH_HARVEST)).toBe(true);
+    expect(isAppReason(UNDONE_WITH_HARVEST)).toBe(true);
+    expect(isAppReason(WENT_WITH_MOVE)).toBe(true);
+    expect(isAppReason(UNDONE_WITH_MOVE)).toBe(true);
+    const list = items([
+      event("seed", "sown", 1),
+      event("archive", "archived", 5),
+      event("void", "voided", 6, { voidsEventId: "archive" }),
+    ]);
+    expect(fixCount(list)).toBe(1);
+  });
+});
+
+describe("a note whose text was fixed says so (T164)", () => {
+  const GUESS = "Estimated as 3 days before 2026-11-20.";
+  const editedOf = (logged: ReturnType<typeof event>[], id: string) =>
+    timelineOf({ id: "b", label: "B", logged }, () => undefined, () => undefined).items.find(
+      (i) => i.id === id,
+    );
+  const start = event("seed", "sown", 1);
+
+  test("a text fix marks the new note, not the old one", () => {
+    const logged = [
+      start,
+      event("n1", "note", 5, { notes: "Gnats" }),
+      event("v1", "voided", 6, { voidsEventId: "n1" }),
+      event("n2", "note", 5, { notes: "Fungus gnats", replacesEventId: "n1" }),
+    ];
+    expect(editedOf(logged, "n2")?.isEdited).toBe(true);
+    expect(editedOf(logged, "n1")?.isEdited).toBeUndefined();
+  });
+
+  test("a date fix alone doesn't, nor a guessed date made exact", () => {
+    expect(
+      editedOf(
+        [
+          start,
+          event("n1", "note", 5, { notes: "Gnats" }),
+          event("v1", "voided", 6, { voidsEventId: "n1" }),
+          event("n2", "note", 4, { notes: "Gnats", replacesEventId: "n1" }),
+        ],
+        "n2",
+      )?.isEdited,
+    ).toBeUndefined();
+    expect(
+      editedOf(
+        [
+          start,
+          event("n1", "note", 5, { notes: `Gnats\n${GUESS}`, isEstimated: true }),
+          event("v1", "voided", 6, { voidsEventId: "n1" }),
+          event("n2", "note", 5, { notes: "Gnats", replacesEventId: "n1" }),
+        ],
+        "n2",
+      )?.isEdited,
+    ).toBeUndefined();
+  });
+
+  test("a move whose notes were fixed says edited too (T163)", () => {
+    const logged = [
+      start,
+      event("m1", "moved", 1, { zoneId: "a1", notes: "Tent" }),
+      event("v1", "voided", 6, { voidsEventId: "m1" }),
+      event("m2", "moved", 1, { zoneId: "a1", notes: "Tent 2", replacesEventId: "m1" }),
+    ];
+    expect(editedOf(logged, "m2")?.isEdited).toBe(true);
+  });
+
+  test("a text fix, then a date fix, still says edited", () => {
+    const logged = [
+      start,
+      event("n1", "note", 5, { notes: "Gnats" }),
+      event("v1", "voided", 6, { voidsEventId: "n1" }),
+      event("n2", "note", 5, { notes: "Fungus gnats", replacesEventId: "n1" }),
+      event("v2", "voided", 7, { voidsEventId: "n2" }),
+      event("n3", "note", 3, { notes: "Fungus gnats", replacesEventId: "n2" }),
+    ];
+    expect(editedOf(logged, "n3")?.isEdited).toBe(true);
+  });
+
+  test("a note fixed on the original after a split shows edited on the new batch", () => {
+    const original: TimelineBatch = {
+      id: "o",
+      label: "O",
+      logged: [
+        start,
+        event("n1", "note", 5, { notes: "Gnats" }),
+        event("split", "split", 8),
+        event("v1", "voided", 9, { voidsEventId: "n1" }),
+        event("n2", "note", 5, { notes: "Fungus gnats", replacesEventId: "n1" }),
+      ],
+      splitInto: [{ id: "c", label: "C", startingPlantCount: 2 }],
+    };
+    const child: TimelineBatch = { id: "c", label: "C", logged: [], splitFrom: original };
+    const items = timelineOf(child, (id) => (id === "o" ? original : undefined), () => undefined).items;
+    expect(items.find((i) => i.id === "n2")?.isEdited).toBe(true);
+  });
+});
+
+describe("a zone fixed on a split original (T51)", () => {
+  // The original moved to the wrong zone on day 2, was split on day 8 into a child, and the child
+  // into a grandchild on day 9. Each new batch logged its own move at its split.
+  const original: TimelineBatch = {
+    id: "o",
+    label: "O",
+    logged: [
+      event("seed", "sown", 1),
+      event("m1", "moved", 2, { zoneId: "wrong" }),
+      event("split", "split", 8),
+      event("v1", "voided", 10, { voidsEventId: "m1" }),
+      event("m2", "moved", 2, { zoneId: "right", replacesEventId: "m1" }),
+    ],
+    splitInto: [{ id: "c", label: "C", startingPlantCount: 2 }],
+  };
+  const child: TimelineBatch = {
+    id: "c",
+    label: "C",
+    logged: [event("c-move", "moved", 8, { zoneId: "tent" }), event("c-split", "split", 9)],
+    splitFrom: original,
+    splitInto: [{ id: "g", label: "G", startingPlantCount: 1 }],
+  };
+  const grandchild: TimelineBatch = {
+    id: "g",
+    label: "G",
+    logged: [event("g-move", "moved", 9, { zoneId: "rack" })],
+    splitFrom: child,
+  };
+  const byId = (id: string) => ({ o: original, c: child, g: grandchild })[id];
+  const names = (zoneId: string) => zoneId.toUpperCase();
+
+  test("the new batches show the right zone in their history, not the wrong one", () => {
+    for (const batch of [child, grandchild]) {
+      const items = timelineOf(batch, byId, names).items;
+      expect(items.find((i) => i.id === "m2")?.zoneName).toBe("RIGHT");
+      expect(items.some((i) => i.id === "m1")).toBe(false);
+      // The fix was made on the original: its void only shows there, so it isn't counted here.
+      expect(fixCount(items)).toBe(0);
+    }
+    expect(fixCount(timelineOf(original, byId, names).items)).toBe(1);
+  });
+
+  test("where the new batches are now doesn't change", () => {
+    const carried = carriedOver(activeEvents(original.logged));
+    const childHistory = [...carried, ...activeEvents(child.logged)];
+    const grandHistory = [...carriedOver(childHistory), ...activeEvents(grandchild.logged)];
+    expect(batchStatus(2, childHistory).zoneId).toBe("tent");
+    expect(batchStatus(1, grandHistory).zoneId).toBe("rack");
+    expect(grandHistory.filter((e) => e.type === "moved").map((e) => e.zoneId)).toEqual([
+      "right",
+      "tent",
+      "rack",
+    ]);
+  });
+});
+
+describe("when a fix was made (T53)", () => {
+  const at = (day: number, hour: number) => new Date(Date.UTC(2026, 11, day, hour));
+  test("each fixed row has its own void's time, also when fixed twice", () => {
+    const logged = [
+      event("seed", "sown", 1),
+      event("f1", "flipped", 5),
+      { ...event("v1", "voided", 9, { voidsEventId: "f1" }), occurredAt: at(9, 15) },
+      event("f2", "flipped", 6, { replacesEventId: "f1" }),
+      { ...event("v2", "voided", 12, { voidsEventId: "f2", notes: WENT_WITH_START }), occurredAt: at(12, 8) },
+      event("f3", "flipped", 7, { replacesEventId: "f2" }),
+    ];
+    const items = timelineOf({ id: "b", label: "B", logged }, () => undefined, () => undefined).items;
+    const byId = (id: string) => items.find((i) => i.id === id)?.voided;
+    expect(byId("f1")?.at).toEqual(at(9, 15));
+    expect(byId("f2")?.at).toEqual(at(12, 8));
+    expect(byId("f2")?.isAppChange).toBe(true);
+    expect(byId("f3")).toBeUndefined();
+  });
+});
+
+describe("notes added to (T172)", () => {
+  const voidedOf = (from: ReturnType<typeof event>, to: ReturnType<typeof event>) => {
+    const logged = [
+      event("cloned", "cloned", 1),
+      from,
+      event("void", "voided", 20, { voidsEventId: from.id }),
+      { ...to, replacesEventId: from.id },
+    ];
+    const batch: TimelineBatch = { id: "b", label: "B", logged };
+    return timelineOf(batch, () => undefined, () => undefined).items.find((i) => i.id === from.id)
+      ?.voided;
+  };
+
+  test("text added under the notes is marked as an addition, still a text fix", () => {
+    const voided = voidedOf(
+      event("f", "flipped", 5, { notes: "Defoliated" }),
+      event("f2", "flipped", 5, { notes: "Defoliated\nDec 8: took it well" }),
+    );
+    expect(voided?.fix).toBe("text");
+    expect(voided?.isAddedTo).toBe(true);
+  });
+
+  test("changed notes, or a date fix, aren't an addition", () => {
+    expect(
+      voidedOf(
+        event("f", "flipped", 5, { notes: "Defoliated" }),
+        event("f2", "flipped", 5, { notes: "Defoliated lightly" }),
+      )?.isAddedTo,
+    ).toBeUndefined();
+    expect(
+      voidedOf(
+        event("f", "flipped", 5, { notes: "Defoliated" }),
+        event("f2", "flipped", 7, { notes: "Defoliated\nmore" }),
+      )?.isAddedTo,
+    ).toBeUndefined();
+  });
+
+  test("a Wrong notes fix that only adds a line is called an addition too", () => {
+    // Nothing tells the two apart, and it's what happened to the notes.
+    expect(
+      voidedOf(
+        event("n", "note", 5, { notes: "Gnats" }),
+        event("n2", "note", 5, { notes: "Gnats\nSprayed" }),
+      )?.isAddedTo,
+    ).toBe(true);
   });
 });

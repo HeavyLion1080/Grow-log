@@ -1,5 +1,6 @@
 import { requirePageAccess } from "@/app/access/require-access";
 import { HomeLink } from "@/app/home-link";
+import { ReloadOnReturn } from "@/app/reload-on-return";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { AddTable } from "./add-table-form";
@@ -56,6 +57,7 @@ export default function RoomsPage() {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
       <HomeLink />
+      <ReloadOnReturn />
       <h1 className="text-2xl font-semibold">Rooms</h1>
       <RoomForm />
       <Suspense fallback={<p className="text-zinc-500">Loading rooms…</p>}>

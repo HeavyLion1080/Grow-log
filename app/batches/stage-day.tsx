@@ -1,7 +1,14 @@
 "use client";
 
 import type { Stage } from "./batch-status";
-import { ageLabel, dayNumber, hasDayCount, rootedLabel, stageDayLabel } from "./day-counter";
+import {
+  ageLabel,
+  dayNumber,
+  hasDayCount,
+  rootedLabel,
+  stageDayLabel,
+  stageDayRangeLabel,
+} from "./day-counter";
 import { EstimatedTag } from "./estimated-tag";
 import { tagClass } from "./tag-class";
 import { deviceTimeZone, useToday } from "./use-today";
@@ -71,5 +78,34 @@ export function AutoflowerAge({ sownAt, isEstimated }: { sownAt: Date; isEstimat
       {ageLabel(dayNumber(sownAt, { today, timeZone: deviceTimeZone() }))}
       {isEstimated && <EstimatedTag />}
     </p>
+  );
+}
+
+/**
+ * The stage and day of several batches on one line, e.g. a level's range on Home (T182): "Veg day 12
+ * to 14 (week 2)". Batches whose start date is unknown are counted on their own.
+ */
+export function StageDayRange({
+  stage,
+  starts,
+}: {
+  stage?: Stage;
+  starts: { startedAt?: Date; isEstimated: boolean }[];
+}) {
+  // Empty on the server, like in StageDay.
+  const today = useToday();
+
+  if (!stage) return <span>No stage yet</span>;
+  const known = starts.filter((s) => s.startedAt !== undefined);
+  if (!hasDayCount(stage) || (!today && known.length > 0)) return <span>{stage}</span>;
+  const clock = today ? { today, timeZone: deviceTimeZone() } : undefined;
+  const days = clock ? known.map((s) => dayNumber(s.startedAt!, clock)) : [];
+  const unknown = starts.length - known.length;
+  return (
+    <span>
+      {stageDayRangeLabel(stage, days)}
+      {known.some((s) => s.isEstimated) && <EstimatedTag />}
+      {unknown > 0 && known.length > 0 && ` · ${unknown} with start date unknown`}
+    </span>
   );
 }

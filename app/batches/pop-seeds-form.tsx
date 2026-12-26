@@ -1,11 +1,12 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { MAX_PHENOS_PER_ADD } from "../strains/pheno-range";
 import { popSeeds, type PopSeedsState } from "./actions";
 import type { RoomOption } from "./batch-form";
 import { ExistingFields } from "./existing-fields";
 import { popNumbers, popPreview } from "./pop-numbers";
+import { startingPopStrain, withoutPop } from "./pop-start";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { ZoneOptions } from "./zone-options";
@@ -24,10 +25,29 @@ const initialState: PopSeedsState = {};
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
-/** A Pop seeds button that opens the form. Closing the form clears it. */
-export function PopSeeds({ strains, rooms }: { strains: PopStrainOption[]; rooms: RoomOption[] }) {
-  const [isOpen, setIsOpen] = useState(false);
+/**
+ * A Pop seeds button that opens the form. Closing the form clears it. `startStrainId`, from a
+ * `?pop=` link (T180), opens it with that strain picked, if it's listed.
+ */
+export function PopSeeds({
+  strains,
+  rooms,
+  startStrainId,
+}: {
+  strains: PopStrainOption[];
+  rooms: RoomOption[];
+  startStrainId?: string;
+}) {
+  const [start] = useState(() => startingPopStrain(strains, startStrainId));
+  const [isOpen, setIsOpen] = useState(start !== undefined);
   const [added, setAdded] = useState<string>();
+  const formTop = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (startStrainId === undefined) return;
+    // Read once: off the link, so Back to Batches or a reload doesn't open it again.
+    window.history.replaceState(null, "", `${location.pathname}${withoutPop(location.search)}`);
+    formTop.current?.scrollIntoView({ block: "start" });
+  }, [startStrainId]);
 
   if (!isOpen) {
     return (
@@ -47,27 +67,33 @@ export function PopSeeds({ strains, rooms }: { strains: PopStrainOption[]; rooms
     );
   }
   return (
-    <PopSeedsForm
-      strains={strains}
-      rooms={rooms}
-      onClose={(message) => {
-        setAdded(message);
-        setIsOpen(false);
-      }}
-    />
+    <div ref={formTop} className="scroll-mt-4">
+      <PopSeedsForm
+        strains={strains}
+        rooms={rooms}
+        startStrainId={start}
+        onClose={(message) => {
+          setAdded(message);
+          setIsOpen(false);
+        }}
+      />
+    </div>
   );
 }
 
 function PopSeedsForm({
   strains,
   rooms,
+  startStrainId,
   onClose,
 }: {
   strains: PopStrainOption[];
   rooms: RoomOption[];
+  startStrainId?: string;
   onClose: (added?: string) => void;
 }) {
-  const [strainId, setStrainId] = useState("");
+  // When T100 makes this a SearchPick, it must start on this strain too.
+  const [strainId, setStrainId] = useState(startStrainId ?? "");
   const [count, setCount] = useState("");
   const [isExisting, setIsExisting] = useState(false);
   const [pickedDate, setPickedDate] = useState<string>();

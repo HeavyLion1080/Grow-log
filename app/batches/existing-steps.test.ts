@@ -1,20 +1,28 @@
+import type { EventType } from "@/db/event-types";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { activeEvents, batchStatus } from "./batch-status";
 import { dayNumber, daysToRoot, stageStartedAt } from "./day-counter";
 import { dayIn } from "./event-time";
 import {
+  type ExistingEvent,
   existingEvents,
   keepsMoveOrder,
   knownDate,
   moveFollowsStart,
+  moveAlong,
   moveSavedOnStage,
+  harvestSavedWithMove,
+  moveSavedWithHarvest,
   moveWithStart,
   readStepDates,
   startMovedBack,
-  withGuess,
-  type ExistingEvent,
   type StepDate,
   type StepDates,
+  withGuess,
+  isOnlyDayPrefix,
+  notesAdded,
+  withAddedText,
+  withOwnText,
 } from "./existing-steps";
 import { stageLengths } from "./stage-lengths";
 
@@ -379,4 +387,127 @@ describe("keepsMoveOrder", () => {
   test("can't go later past a move at the same time as its old one", () => {
     expect(keepsMoveOrder([move, event("moved", at(10))], move, at(11))).toBe(false);
   });
+});
+
+describe("withOwnText (T58)", () => {
+  test("puts the new text above how the date was guessed, and keeps that line", () => {
+    const guess = "Estimated as 3 days before 2026-11-20.";
+    expect(withOwnText({ isEstimated: true, notes: `Gnats\n${guess}` }, "Fungus gnats")).toBe(
+      `Fungus gnats\n${guess}`,
+    );
+    expect(withOwnText({ isEstimated: false, notes: "Gnats" }, "Fungus gnats")).toBe("Fungus gnats");
+  });
+
+  test("empty text leaves only the guess line, or no notes at all (T163)", () => {
+    const guess = "Estimated as 3 days before 2026-11-20.";
+    expect(withOwnText({ isEstimated: true, notes: `Gnats\n${guess}` }, "")).toBe(guess);
+    expect(withOwnText({ isEstimated: false, notes: "Gnats" }, "")).toBe(null);
+  });
+
+  test("a move saved on its stage is still found once its own notes are taken off (T163)", () => {
+    const events = eventsFor("Flower", "clone", { to_veg: ago(20), flower: ago(20) });
+    const move = events.find((e) => e.type === "moved")!;
+    const guessOnly = move.notes;
+    const withText = { ...move, notes: `Into tent 2\n${guessOnly}` };
+    const emptied = { ...move, notes: withOwnText(withText, "") };
+    expect(emptied.notes).toBe(guessOnly);
+    const fixed = events.map((e) => (e === move ? emptied : e));
+    const flip = fixed.find((e) => e.type === "flipped")!;
+    expect(moveSavedOnStage(fixed, flip, timeZone)).toBe(emptied);
+  });
+});
+
+describe("the move saved with a harvest (T154)", () => {
+  const at = (day: number, hour = 12) => new Date(Date.UTC(2026, 11, day, hour));
+  const e = (type: EventType, occurredAt: Date, more = {}) => ({
+    type,
+    occurredAt,
+    isEstimated: false,
+    notes: null as string | null,
+    ...more,
+  });
+  const harvest = e("harvested", at(10));
+  const hang = e("moved", at(10));
+
+  test("is the next event, a move at the exact same time", () => {
+    expect(moveSavedWithHarvest([e("flipped", at(1)), harvest, hang], harvest)).toBe(hang);
+  });
+
+  test("also when logged on their own for the same past day, since they share its time", () => {
+    // pickedTime gives a backdated move the time of the batch's latest event that day.
+    const loggedLater = e("moved", at(10), { notes: "Hung in the dry room" });
+    expect(moveSavedWithHarvest([harvest, loggedLater], harvest)).toBe(loggedLater);
+  });
+
+  test("not a move at another time, after another event, or with an event that isn't a harvest", () => {
+    expect(moveSavedWithHarvest([harvest, e("moved", at(11))], harvest)).toBeUndefined();
+    const note = e("note", at(10), { notes: "Smells great" });
+    expect(moveSavedWithHarvest([harvest, note, hang], harvest)).toBeUndefined();
+    const flip = e("flipped", at(10));
+    expect(moveSavedWithHarvest([flip, hang], flip)).toBeUndefined();
+  });
+
+  test("the harvest is found from its move by the same rule (T174)", () => {
+    const flip = e("flipped", at(1));
+    expect(harvestSavedWithMove([flip, harvest, hang], hang)).toBe(harvest);
+    const later = e("moved", at(12));
+    expect(harvestSavedWithMove([flip, harvest, hang, later], later)).toBeUndefined();
+    expect(harvestSavedWithMove([harvest, e("note", at(10)), hang], hang)).toBeUndefined();
+  });
+
+  test("is still found after the move's zone was fixed, which keeps its time", () => {
+    const fixed = { ...hang, zoneId: "right" };
+    expect(moveSavedWithHarvest([harvest, fixed], harvest)).toBe(fixed);
+  });
+
+  test("goes along only if ticked, while a move saved on its stage always does", () => {
+    expect(moveAlong([harvest, hang], harvest, timeZone, true)).toEqual({
+      move: hang,
+      isHarvestMove: true,
+    });
+    expect(moveAlong([harvest, hang], harvest, timeZone, false)).toBeUndefined();
+    const events = eventsFor("Flower", "clone", { to_veg: ago(20), flower: ago(20) });
+    const flip = events.find((x) => x.type === "flipped")!;
+    expect(moveAlong(events, flip, timeZone, false)?.isHarvestMove).toBe(false);
+    expect(moveAlong(events, flip, timeZone, false)?.move.type).toBe("moved");
+  });
+});
+
+describe("withAddedText and notesAdded (T172)", () => {
+  const guess = "Estimated as 3 days before 2026-11-20.";
+
+  test("adds under the grower's text, and keeps the guess line last", () => {
+    const flip = { isEstimated: true, notes: `Defoliated\n${guess}` };
+    expect(withAddedText(flip, "Took it well")).toBe(`Defoliated\nTook it well\n${guess}`);
+    expect(withAddedText({ isEstimated: false, notes: "Gnats" }, "Gone")).toBe("Gnats\nGone");
+  });
+
+  test("with no text of its own, the added text is all of it", () => {
+    expect(withAddedText({ isEstimated: false, notes: null }, "Gone")).toBe("Gone");
+    expect(withAddedText({ isEstimated: true, notes: guess }, "Gone")).toBe(`Gone\n${guess}`);
+  });
+
+  test("tells an addition from a change", () => {
+    const before = { isEstimated: true, notes: `Gnats\n${guess}` };
+    const added = { isEstimated: true, notes: `Gnats\nGone\n${guess}` };
+    expect(notesAdded(before, added)).toBe(true);
+    expect(notesAdded(before, { isEstimated: true, notes: `Fungus gnats\n${guess}` })).toBe(false);
+    expect(notesAdded(before, { isEstimated: true, notes: `Gnats2\n${guess}` })).toBe(false);
+    expect(notesAdded({ isEstimated: false, notes: null }, { isEstimated: false, notes: "Gone" })).toBe(
+      false,
+    );
+  });
+});
+
+test("a follow-up that's only the date it starts with is nothing typed (T172)", () => {
+  expect(isOnlyDayPrefix("Dec 24:")).toBe(true);
+  expect(isOnlyDayPrefix(" Dec 4: ")).toBe(true);
+  expect(isOnlyDayPrefix("Dec 24: took it well")).toBe(false);
+  expect(isOnlyDayPrefix("Gnats")).toBe(false);
+});
+
+test("an addition to notes with Windows line breaks is still an addition (T172)", () => {
+  expect(
+    notesAdded({ isEstimated: false, notes: "a\r\nb" }, { isEstimated: false, notes: "a\nb\nc" }),
+  ).toBe(true);
 });

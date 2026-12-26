@@ -123,12 +123,50 @@ type Noted = Pick<DatedEvent, "isEstimated" | "notes">;
  * Splits an event's notes into the grower's own and how its date was guessed. The guess is always
  * the last line, and only on an estimated event.
  */
-function splitNotes({ isEstimated, notes }: Noted): { own: string | null; guess?: string } {
+export function splitNotes({ isEstimated, notes }: Noted): { own: string | null; guess?: string } {
   if (!isEstimated || notes === null) return { own: notes };
   const lineBreak = notes.lastIndexOf("\n");
   const guess = notes.slice(lineBreak + 1);
   if (!FIXED_GUESSES.includes(guess) && !AGO_GUESS.test(guess)) return { own: notes };
   return { own: lineBreak === -1 ? null : notes.slice(0, lineBreak), guess };
+}
+
+/**
+ * An event's notes with new text from the grower (T58, T163). Keeps the line on how its date was
+ * guessed, if it was, under the new text. Empty text leaves only that line, or no notes at all.
+ */
+export function withOwnText(event: Noted, text: string): string | null {
+  const { guess } = splitNotes(event);
+  if (!text) return guess ?? null;
+  return guess ? `${text}\n${guess}` : text;
+}
+
+/**
+ * An event's notes with a follow-up added under the grower's own text (T172), e.g. how the plants
+ * took a feed a few days later. The line on how its date was guessed stays last.
+ */
+export function withAddedText(event: Noted, added: string): string | null {
+  const { own } = splitNotes(event);
+  return withOwnText(event, own ? `${own}\n${added}` : added);
+}
+
+/**
+ * True if `after`'s own text is `before`'s with more added under it (T172), so a fix only added to
+ * the notes. Not when there was no text before: that's the first text, not an addition.
+ */
+export function notesAdded(before: Noted, after: Noted): boolean {
+  // Notes saved before T172 may have Windows line breaks.
+  const old = splitNotes(before).own?.replaceAll("\r\n", "\n");
+  const now = splitNotes(after).own?.replaceAll("\r\n", "\n");
+  return !!old && !!now && now.length > old.length + 1 && now.startsWith(`${old}\n`);
+}
+
+/**
+ * True if a follow-up is only the date the "Add" box starts with, e.g. "Dec 24:", so nothing was
+ * typed (T172).
+ */
+export function isOnlyDayPrefix(text: string): boolean {
+  return /^[A-Z][a-z]{2} \d{1,2}:?$/.test(text.trim());
 }
 
 /** True if the grower didn't know when the batch started, so its date only stands in for one. */
@@ -195,6 +233,49 @@ export function startMovedBack<T extends DatedEvent>(
   const takesMove =
     next && moveFollowsStart(start, next, timeZone) && splitNotes(next).guess === MOVE_WITH_START;
   return takesMove ? [moved, { ...next, occurredAt }] : [moved];
+}
+
+/**
+ * The move that goes with a harvest (T154): the batch's next event, a move at the exact same time.
+ * "Harvest and move" (T79) saves them that way, but so can a harvest and a move logged separately
+ * for the same past day, since a backdated event takes the time of the batch's latest event that
+ * day (`pickedTime`). Either way they happened together, so the grower is asked, never assumed.
+ * `own` is the batch's events that still count, oldest first.
+ */
+export function moveSavedWithHarvest<T extends { type: string; occurredAt: Date }>(
+  own: T[],
+  harvest: T,
+): T | undefined {
+  if (harvest.type !== "harvested") return undefined;
+  const next = own[own.indexOf(harvest) + 1];
+  return next?.type === "moved" && next.occurredAt.getTime() === harvest.occurredAt.getTime()
+    ? next
+    : undefined;
+}
+
+/** The other way round (T174): the harvest a move was saved with, by the same rule. */
+export function harvestSavedWithMove<T extends { type: string; occurredAt: Date }>(
+  own: T[],
+  move: T,
+): T | undefined {
+  return own.find((e) => e.type === "harvested" && moveSavedWithHarvest(own, e) === move);
+}
+
+/**
+ * The move that takes a stage event's new date along with it, and why (T154): a move with no date
+ * saved on that stage always does (`moveSavedOnStage`), and a harvest's move only if the grower
+ * left it ticked (`withHarvestMove`).
+ */
+export function moveAlong<T extends DatedEvent>(
+  own: T[],
+  stageEvent: T,
+  timeZone: string,
+  withHarvestMove: boolean,
+): { move: T; isHarvestMove: boolean } | undefined {
+  const onStage = moveSavedOnStage(own, stageEvent, timeZone);
+  if (onStage) return { move: onStage, isHarvestMove: false };
+  const withHarvest = withHarvestMove ? moveSavedWithHarvest(own, stageEvent) : undefined;
+  return withHarvest && { move: withHarvest, isHarvestMove: true };
 }
 
 /**

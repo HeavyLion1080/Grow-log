@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useState, type ReactNode } from "react";
 import { addPhenos, type AddPhenosState } from "./actions";
 import { numberList, phenoNumbers } from "./pheno-range";
 
@@ -10,9 +10,18 @@ const inputClass =
 
 /**
  * Adds phenos to a saved strain: a range from a second seed pack, or a list of cuts that come with
- * their own numbers (T92). `highest` is the strain's highest pheno number, or 0.
+ * their own numbers (T92). `highest` is the strain's highest pheno number, or 0. `children` go in
+ * the same fold: the form that removes phenos (T159).
  */
-export function AddPhenosForm({ strainId, highest }: { strainId: string; highest: number }) {
+export function AddPhenosForm({
+  strainId,
+  highest,
+  children,
+}: {
+  strainId: string;
+  highest: number;
+  children?: ReactNode;
+}) {
   const [typed, setTyped] = useState("");
   const [state, save, pending] = useActionState(
     async (_prev: AddPhenosState, formData: FormData) => {
@@ -29,7 +38,9 @@ export function AddPhenosForm({ strainId, highest }: { strainId: string; highest
 
   return (
     <details className="mt-2 text-sm">
-      <summary className="cursor-pointer text-zinc-600 dark:text-zinc-400">Add phenos</summary>
+      <summary className="cursor-pointer text-zinc-600 dark:text-zinc-400">
+        Add or remove phenos
+      </summary>
       <form
         // Not action={save}: React clears the form after an action, even a failed one.
         onSubmit={(e) => {
@@ -94,6 +105,7 @@ export function AddPhenosForm({ strainId, highest }: { strainId: string; highest
       </form>
       {state.error && !pending && <p className="mt-1 text-red-600">{state.error}</p>}
       {state.added && !pending && <p className="mt-1 text-green-700">{state.added}</p>}
+      {children}
     </details>
   );
 }

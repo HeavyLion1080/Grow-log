@@ -1,6 +1,8 @@
 "use client";
 
-import { startTransition, useActionState, useRef, useState } from "react";
+import Link from "next/link";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
+import type { Origin } from "@/db/origins";
 import { createStrain, type CreateStrainState } from "./actions";
 import { phenoNumbers } from "./pheno-range";
 import { StrainFields } from "./strain-fields";
@@ -27,6 +29,13 @@ export function StrainForm() {
   const [rows, setRows] = useState<Row[]>(emptyRows);
   const [typed, setTyped] = useState("");
   const [rangeError, setRangeError] = useState<string>();
+  // Seed or Clone (T180): the Phenos box is only for a cut.
+  const [origin, setOrigin] = useState<Origin>();
+  // A browser that restores the form on Back can tick a radio without telling React.
+  useEffect(() => {
+    const checked = formRef.current?.querySelector<HTMLInputElement>("input[name=origin]:checked");
+    if (checked) setOrigin(checked.value as Origin);
+  }, []);
 
   // After a strain is saved, go back to a single empty row.
   const [lastState, setLastState] = useState(state);
@@ -35,6 +44,7 @@ export function StrainForm() {
     if (state.ok) {
       setRows(emptyRows);
       setTyped("");
+      setOrigin(undefined);
     }
   }
 
@@ -67,14 +77,29 @@ export function StrainForm() {
       }}
       className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
     >
-      <StrainFields />
+      <StrainFields onOriginChange={setOrigin} />
 
-      <fieldset className="flex flex-col gap-2">
+      {origin === undefined && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">Pick where it came from.</p>
+      )}
+      {origin === "seed" && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          No phenos yet: Pop seeds makes them when you sow, numbered #1, #2… in the order they&apos;re
+          sown, across every pack of this strain. A number is never used twice.
+        </p>
+      )}
+
+      {/* Only for a cut. Disabled, not removed, for a seed, so nothing in it is sent and what was
+          typed comes back on switching to Clone (T180). */}
+      <fieldset
+        disabled={origin !== "clone"}
+        hidden={origin !== "clone"}
+        className="flex flex-col gap-2"
+      >
         <legend className="mb-1 text-sm font-medium">Phenos</legend>
 
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          Leave this empty for a new seed pack: Pop seeds makes the phenos when you sow. For a cut,
-          add its number, e.g. 33.
+          Add the cut&apos;s pheno number, e.g. 33.
         </p>
 
         {/* Quick add. This input has no name, so it isn't submitted. */}
@@ -138,7 +163,20 @@ export function StrainForm() {
           <p>{state.warning}</p>
         </div>
       )}
-      {state.ok && !pending && <p className="text-sm text-green-700">Strain added.</p>}
+      {state.ok && !pending && (
+        <p className="text-sm text-green-700">
+          Strain added.
+          {state.added?.origin === "seed" && (
+            <>
+              {" "}
+              <Link href={`/batches?pop=${state.added.id}`} className="underline">
+                Make batches from this strain
+              </Link>{" "}
+              with Pop seeds.
+            </>
+          )}
+        </p>
+      )}
 
       <button
         type="submit"

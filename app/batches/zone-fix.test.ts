@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { EventType } from "@/db/event-types";
 import { voidBlocker, zoneFixBlocker } from "./batch-status";
-import { sameZoneWarning, zoneFixPlace } from "./zone-fix";
+import { sameZoneWarning, zoneFixOutcome, zoneFixPlace } from "./zone-fix";
 
 const noon = new Date("2026-12-01T12:00:00Z");
 const later = new Date("2026-12-05T12:00:00Z");
@@ -62,12 +62,22 @@ describe("zoneFixBlocker", () => {
   const types = (...all: EventType[]) => all.map((type) => ({ type }));
 
   test("allows a batch's only move, which can't be voided", () => {
-    expect(zoneFixBlocker("moved", types("sown", "moved"))).toBeUndefined();
+    expect(zoneFixBlocker("moved")).toBeUndefined();
     expect(voidBlocker("moved", types("sown", "moved"))).toContain("Wrong zone");
   });
 
-  test("refuses other events, and moves on a batch that was split", () => {
-    expect(zoneFixBlocker("sown", types("sown", "moved"))).toBe("Only moves have a zone.");
-    expect(zoneFixBlocker("moved", types("sown", "moved", "split"))).toContain("after a split");
+  test("refuses other events, not moves on a batch that was split (T51)", () => {
+    expect(zoneFixBlocker("sown")).toBe("Only moves have a zone.");
+    expect(zoneFixBlocker("moved")).toBeUndefined();
+  });
+});
+
+describe("zoneFixOutcome (T51)", () => {
+  const e = (type: string) => ({ type });
+  test("a split original's current zone never changes, nor one that moved again since", () => {
+    const first = e("moved");
+    expect(zoneFixOutcome([e("sown"), first, e("split")], first)).toBe("split");
+    expect(zoneFixOutcome([e("sown"), first, e("moved")], first)).toBe("movedAgain");
+    expect(zoneFixOutcome([e("sown"), first, e("flipped")], first)).toBe("current");
   });
 });

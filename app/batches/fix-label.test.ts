@@ -11,7 +11,14 @@ const label = (fix: FixKind, to: Partial<Replacement> | null, from: Partial<Time
     lossCount: null,
     notes: null,
     ...from,
-    voided: { fix, reason: null, replacement: to ? { ...base, ...to } : undefined },
+    voided: {
+      fix,
+      reason: null,
+      isAppChange: false,
+      at: day(2),
+      replacement: to ? { ...base, ...to } : undefined,
+      ...from.voided,
+    },
   });
 };
 
@@ -32,14 +39,32 @@ describe("fixLabel", () => {
     expect(label("zone", { type: "moved" })?.text).toBe("Zone changed");
     expect(label("type", { type: "flowering" })?.text).toBe("Changed to Started flowering");
     expect(label("weight", { weightGrams: 452.5, weighedAs: "fan_leaves_off" })?.text).toBe(
-      "Weight changed to 452.5 g (fan leaves off)",
+      "Weight changed to 452.5 g (16 oz), fan leaves off",
     );
-    expect(label("weight", { weightGrams: 90 })?.text).toBe("Weight changed to 90 g");
+    expect(label("weight", { weightGrams: 90 })?.text).toBe("Weight changed to 90 g (3.17 oz)");
     expect(label("weight", {})?.text).toBe("Weight removed");
   });
 
   it("keeps calling one that never happened a mistake, and leaves the rest alone", () => {
     expect(label("mistake", null)?.text).toBe("Marked as a mistake");
     expect(fixLabel({ occurredAt: day(1), isEstimated: false } as TimelineItem)).toBeUndefined();
+  });
+});
+
+describe("a note's text (T58)", () => {
+  it("says the text changed", () => {
+    expect(label("text", { type: "note" }, { type: "note" })?.text).toBe("Text changed");
+  });
+
+  it("says the notes changed on any other event (T163)", () => {
+    expect(label("text", { type: "flipped" })?.text).toBe("Notes changed");
+  });
+});
+
+describe("notes added to (T172)", () => {
+  it("says the notes or text were added to", () => {
+    const added = { voided: { isAddedTo: true } } as unknown as Partial<TimelineItem>;
+    expect(label("text", {}, added)?.text).toBe("Notes added to");
+    expect(label("text", { type: "note" }, { type: "note", ...added })?.text).toBe("Text added to");
   });
 });

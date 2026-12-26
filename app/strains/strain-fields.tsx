@@ -1,11 +1,20 @@
-import { ORIGIN_LABELS, ORIGINS } from "@/db/origins";
+import { ORIGIN_LABELS, ORIGINS, type Origin } from "@/db/origins";
 import type { Strain } from "@/db/schema";
 
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
-/** The fields that adding and editing a strain have in common. Filled in if `strain` is set. */
-export function StrainFields({ strain }: { strain?: Strain }) {
+/**
+ * The fields that adding and editing a strain have in common. Filled in if `strain` is set.
+ * `onOriginChange` hears when Seed or Clone is picked (T180).
+ */
+export function StrainFields({
+  strain,
+  onOriginChange,
+}: {
+  strain?: Strain;
+  onOriginChange?: (origin: Origin) => void;
+}) {
   return (
     <>
       <label className="flex flex-col gap-1">
@@ -51,6 +60,7 @@ export function StrainFields({ strain }: { strain?: Strain }) {
                 value={o}
                 required
                 defaultChecked={strain?.origin === o}
+                onChange={() => onOriginChange?.(o)}
               />
               {ORIGIN_LABELS[o]}
             </label>

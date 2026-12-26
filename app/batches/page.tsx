@@ -1,11 +1,13 @@
 import { requirePageAccess } from "@/app/access/require-access";
 import { databaseBadge } from "@/app/database-badge";
 import { HomeLink } from "@/app/home-link";
+import { ReloadOnReturn } from "@/app/reload-on-return";
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { getRoomOptions, loadBatches, loadStrains } from "./batch-data";
 import { BatchForm } from "./batch-form";
+import { cutsOf } from "./same-day-cuts";
 import { isArchivedBatch, isCurrent } from "./batch-status";
 import { BatchViewList } from "./batch-view-list";
 import { AddExistingBatch } from "./existing-batch";
@@ -23,14 +25,19 @@ import { Unarchive } from "./unarchive-button";
 import { UndoSplit } from "./undo-split-button";
 import { VoidEvent } from "./void-event-form";
 
-async function NewBatch() {
+async function NewBatch({ searchParams }: { searchParams: Promise<{ pop?: string | string[] }> }) {
   await connection();
   await requirePageAccess();
+  // A strain to pop seeds of, from "Make batches from this strain" on the Strains page (T180).
+  const { pop } = await searchParams;
 
-  const [{ allStrains, allPhenos, options }, roomOptions] = await Promise.all([
+  const [{ allStrains, allPhenos, options }, roomOptions, loaded] = await Promise.all([
     loadStrains(),
     getRoomOptions(),
+    loadBatches(),
   ]);
+  // Current clone batches, for Add batch's line about ones cut the same day (T181).
+  const cuts = cutsOf(loaded.batches, (id) => loaded.zoneNames.get(id));
 
   const isTestDatabase = databaseBadge(process.env) === "dev";
 
@@ -45,6 +52,7 @@ async function NewBatch() {
         highest: Math.max(0, ...allPhenos.filter((p) => p.strainId === id).map((p) => p.number)),
       }))}
       rooms={roomOptions}
+      startStrainId={typeof pop === "string" ? pop : undefined}
     />
   );
 
@@ -52,10 +60,14 @@ async function NewBatch() {
     return (
       <div className="flex flex-col gap-1 text-zinc-500">
         <TestDatabaseProvider isOn={isTestDatabase}>{popSeeds}</TestDatabaseProvider>
+        {pop && roomOptions.length === 0 && (
+          <p>To pop seeds of the strain you just added, add a room first.</p>
+        )}
         <p>Before you can add a batch:</p>
         {allPhenos.length === 0 && (
           <Link href="/strains" className="underline">
-            Add a strain with at least one pheno
+            {/* Seeds can be popped already, so this is only about cuts (T180). */}
+            {popSeeds ? "To add clones, add a strain with a pheno" : "Add a strain with at least one pheno"}
           </Link>
         )}
         {roomOptions.length === 0 && (
@@ -72,7 +84,7 @@ async function NewBatch() {
       <div className="flex flex-col gap-4">
         {popSeeds}
         <AddExistingBatch strains={options} rooms={roomOptions} />
-        <BatchForm strains={options} rooms={roomOptions} />
+        <BatchForm strains={options} rooms={roomOptions} cuts={cuts} />
       </div>
     </TestDatabaseProvider>
   );
@@ -102,7 +114,7 @@ async function BatchList() {
   await connection();
   await requirePageAccess();
 
-  const { batches, roomOptions, zoneNames, stageEvents } = await loadBatches();
+  const { batches, roomOptions, zoneNames, stageEvents, moveEvents } = await loadBatches();
   // Batches made by a split that was undone don't count.
   const split = batches.filter((b) => !b.isSplitUndone && b.splitInto);
   const current = batches.filter(isCurrent);
@@ -160,6 +172,7 @@ async function BatchList() {
             batchId={b.id}
             label={b.label}
             plantCount={b.plantCount}
+            stage={b.stage}
             zoneId={b.zoneId}
             takenLabels={b.takenLabels}
             rooms={roomOptions}
@@ -171,6 +184,7 @@ async function BatchList() {
           stageStart={b.stageStart}
           pop={b.pop}
           stageEvents={stageEvents}
+          moveEvents={moveEvents}
           rooms={roomOptions}
           splitFrom={b.splitFrom}
         />
@@ -196,6 +210,7 @@ async function BatchList() {
           batchId={b.id}
           events={b.voidChoices}
           stageEvents={stageEvents}
+          moveEvents={moveEvents}
           rooms={roomOptions}
           isSplit
           splitFrom={b.splitFrom}
@@ -220,11 +235,6 @@ async function BatchList() {
     <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
       <RememberListView>
         <div className="flex flex-col gap-6">
-          {current.some((b) => b.stage === "Flower" || b.stage === "Drying") && (
-            <Link href="/weigh" className="self-start underline">
-              Weigh harvest or dry weights
-            </Link>
-          )}
           {/* Harvest several not only while something is in flower: it shows what was saved after the last harvest. */}
           <SeveralForms
             batches={rows}
@@ -261,13 +271,19 @@ async function BatchList() {
   );
 }
 
-export default function BatchesPage() {
+export default function BatchesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ pop?: string | string[] }>;
+}) {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
       <HomeLink />
+      {/* E.g. a batch moved on another phone (T167). */}
+      <ReloadOnReturn />
       <h1 className="text-2xl font-semibold">Batches</h1>
       <Suspense fallback={<p className="text-zinc-500">Loading form…</p>}>
-        <NewBatch />
+        <NewBatch searchParams={searchParams} />
       </Suspense>
       <Suspense fallback={<p className="text-zinc-500">Loading batches…</p>}>
         <BatchList />

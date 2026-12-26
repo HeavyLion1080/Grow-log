@@ -41,31 +41,95 @@ export type StageEventOption = {
   splitInto?: number;
   /** Archived batches have no Fix a mistake button, so they're only counted. */
   isArchived: boolean;
+  /** Harvests only: the move saved with it, which can go along (T154). */
+  harvestMoveId?: string;
+  /** That move is the batch's only one, so it can't be undone with the harvest. */
+  isHarvestMoveOnly?: boolean;
 };
 
 type Picked = Pick<StageEventOption, "eventId" | "batchId" | "type" | "occurredAt" | "isEstimated">;
+
+/** How far a harvest or dry done looks for the same event on other days (T85). */
+export const NEARBY_DAYS = 2;
+
+/**
+ * A room is chopped or bucked over 1 to 3 days, so a harvest or dry done also lists other batches'
+ * on nearby days (T85). A flip happens on one day, so the rest only list the same day.
+ */
+export function takesNearby(type: EventType): boolean {
+  return type === "harvested" || type === "dry_done";
+}
+
+/** Whole days between two moments in the device's calendar, so a clock change never counts. */
+export function daysApart(timeZone: string, a: Date, b: Date): number {
+  const day = (d: Date) => Date.parse(`${dayIn(timeZone, d)}T00:00:00Z`);
+  return Math.round(Math.abs(day(a) - day(b)) / 86_400_000);
+}
+
+type Dated = Pick<Picked, "occurredAt" | "isEstimated">;
+
+/**
+ * True if another batch's event gets the picked one's new date. On the same day, the seed pop rule
+ * (T40, `goesAlong`). On a nearby day (T85), a guess always can and an exact date only if the
+ * picked one is exact too, so a guess never overwrites an exact date; nearby ones start unticked.
+ */
+export function goesAlongNearby(picked: Dated, other: Dated, timeZone: string): boolean {
+  if (daysApart(timeZone, picked.occurredAt, other.occurredAt) === 0) {
+    return goesAlong(picked, other, timeZone);
+  }
+  return other.isEstimated || !picked.isEstimated;
+}
 
 /**
  * The other batches' events of the same type on the same day as the picked one, in the device's
  * time zone. `goesAlong` follows the seed pop rule (T40): if the picked date is a guess, an exact
  * date stays as it is. Archived batches are only counted. The picked batch is left out, also a
- * second event of its own on that day.
+ * second event of its own on that day. A harvest or dry done also has `nearby`: other batches'
+ * within NEARBY_DAYS days, one per batch, the closest (T85), with the same guess rule.
  */
 export function sameDayEvents(all: StageEventOption[], picked: Picked, timeZone: string) {
-  const day = dayIn(timeZone, picked.occurredAt);
-  const matches = all.filter(
-    (e) =>
-      e.batchId !== picked.batchId &&
-      e.type === picked.type &&
-      dayIn(timeZone, e.occurredAt) === day,
-  );
+  const others = all.filter((e) => e.batchId !== picked.batchId && e.type === picked.type);
+  const apart = (e: StageEventOption) => daysApart(timeZone, picked.occurredAt, e.occurredAt);
+  const matches = others.filter((e) => apart(e) === 0);
   const listed = matches.filter((e) => !e.isArchived);
+  const sameDayBatches = new Set(listed.map((e) => e.batchId));
+  const closest = new Map<string, StageEventOption>();
+  if (takesNearby(picked.type)) {
+    for (const e of others) {
+      const days = apart(e);
+      if (days === 0 || days > NEARBY_DAYS || e.isArchived || sameDayBatches.has(e.batchId)) continue;
+      const other = closest.get(e.batchId);
+      if (!other || days < apart(other)) closest.set(e.batchId, e);
+    }
+  }
+  const near = [...closest.values()];
   return {
     goesAlong: listed.filter((e) => goesAlong(picked, e, timeZone)),
     /** Exact dates of their own, while the picked one is a guess. */
     staying: listed.filter((e) => !goesAlong(picked, e, timeZone)),
     archived: matches.length - listed.length,
+    nearby: near.filter((e) => goesAlongNearby(picked, e, timeZone)),
+    nearbyStaying: near.filter((e) => !goesAlongNearby(picked, e, timeZone)).length,
   };
+}
+
+/**
+ * The other batches' events of the same type on the same day as the picked one, to add the same
+ * follow-up to their notes (T179). The date doesn't change, so a guess or a split original doesn't
+ * matter. One per batch, the latest, since only one can change at once. Archived batches are only
+ * counted: theirs can be added to on their own page.
+ */
+export function sameDayToAdd(all: StageEventOption[], picked: Picked, timeZone: string) {
+  const day = dayIn(timeZone, picked.occurredAt);
+  const latest = new Map<string, StageEventOption>();
+  for (const e of all) {
+    if (e.batchId === picked.batchId || e.type !== picked.type) continue;
+    if (dayIn(timeZone, e.occurredAt) !== day) continue;
+    // A batch's own are in the order they happened.
+    latest.set(e.batchId, e);
+  }
+  const listed = [...latest.values()].filter((e) => !e.isArchived);
+  return { listed, archived: latest.size - listed.length };
 }
 
 /**
@@ -130,4 +194,62 @@ export function groupedWarning(warnings: { name: string; warning: string }[]): s
     })
     .toSorted((a, b) => a.localeCompare(b))
     .join(" ");
+}
+
+/**
+ * One move on one batch, for fixing the zone of several batches at once (T41b). Only a batch's own
+ * moves: the ones carried over from before a split belong to the original, and are fixed there.
+ */
+export type MoveOption = {
+  eventId: string;
+  batchId: string;
+  occurredAt: Date;
+  isEstimated: boolean;
+  /** Where this move went. */
+  zoneId: string;
+  name: string;
+  label: string;
+  /** Where the batch is now, to group the list by zone. */
+  currentZoneId?: string;
+  /** It moved again after this, so its current zone won't change. */
+  hasLaterMove: boolean;
+  /** Split originals only: how many batches it was split into. Its plants are in those (T51). */
+  splitInto?: number;
+  isArchived: boolean;
+};
+
+type PickedMove = Pick<MoveOption, "eventId" | "batchId" | "occurredAt" | "zoneId">;
+
+/**
+ * The other batches' moves into the same zone on the same day as the picked one, in the device's
+ * time zone (T41b). Nothing links moves saved together, but a pop's first moves and one Move
+ * several usually have the same time, so those are `together` and start ticked; other moves into
+ * that zone that day are listed too, unticked. Archived batches are only counted. Split originals
+ * are listed since T51.
+ * The picked batch is left out, also another move of its own that day.
+ */
+export function sameDayMoves(all: MoveOption[], picked: PickedMove, timeZone: string) {
+  const day = dayIn(timeZone, picked.occurredAt);
+  const matches = all.filter(
+    (e) =>
+      e.batchId !== picked.batchId &&
+      e.zoneId === picked.zoneId &&
+      dayIn(timeZone, e.occurredAt) === day,
+  );
+  const kept = matches.filter((e) => !e.isArchived);
+  // One move per batch, since only one can change at once: the one at the picked time, else the latest.
+  const isPickedTime = (e: MoveOption) => e.occurredAt.getTime() === picked.occurredAt.getTime();
+  const perBatch = new Map<string, MoveOption>();
+  for (const e of kept) {
+    const other = perBatch.get(e.batchId);
+    if (!other || (!isPickedTime(other) && (isPickedTime(e) || e.occurredAt >= other.occurredAt))) {
+      perBatch.set(e.batchId, e);
+    }
+  }
+  const listed = [...perBatch.values()];
+  return {
+    listed,
+    together: listed.filter((e) => e.occurredAt.getTime() === picked.occurredAt.getTime()),
+    archived: matches.length - kept.length,
+  };
 }

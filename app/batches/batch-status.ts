@@ -51,8 +51,9 @@ export function carriedOver<T extends { type: EventType }>(active: T[]): T[] {
   return active.filter((e) => e.type !== "loss" && e.type !== "split");
 }
 
-// What can still be fixed on a batch after it was split. Moves and losses can't, since that
-// would change where the plants were or how many there were to split.
+// What can still be fixed on a batch after it was split. Moves and losses can't be voided or
+// re-dated, since that would change where the plants were or how many there were to split. A
+// move's zone is the exception (T51, zoneFixBlocker), and any event's notes (T163).
 const FIXABLE_AFTER_SPLIT: EventType[] = [
   "rooted",
   "to_veg",
@@ -79,6 +80,48 @@ export function voidBlocker(type: EventType, active: { type: EventType }[]): str
   return undefined;
 }
 
+/**
+ * Why an event's notes can't be fixed with "Wrong text" or "Wrong notes" (T163), or undefined if
+ * they can. A split's can't, since voiding it undoes the split, and an archive's can't, since
+ * voiding it unarchives the batch. Everything else keeps its date, zone, count and weight, also a
+ * start, a batch's only move, and moves and losses on a split original, so nothing but the notes
+ * changes. Voided and edited events are never offered.
+ */
+export function textFixBlocker(type: EventType): string | undefined {
+  if (type === "split" || type === "archived") {
+    return "The notes on a split or an archive can't be changed yet.";
+  }
+  return undefined;
+}
+
+/**
+ * Why an event on an archived batch can't be fixed this way, or undefined if it can (T158, T162).
+ * Its notes can be fixed any way, since cure notes come in after the batch is archived, and a
+ * harvest or dry done can get another weight (`fix` "weight"), e.g. a forgotten tare, since a
+ * weight never changes the stage, zone or plant count. Any event's notes can be fixed (`fix`
+ * "text", T163), since that changes nothing else: the page only offers its notes, harvests and dry
+ * dones, but the server would take another event's too, which is harmless. Anything else waits
+ * until it's unarchived, like logging (T60).
+ */
+export function archivedFixBlocker(
+  type: EventType,
+  stage: Stage | undefined,
+  fix?: "weight" | "text",
+): string | undefined {
+  if (stage !== "Archived" || type === "note" || fix === "text") return undefined;
+  if (type === "harvested" || type === "dry_done") {
+    return fix === "weight"
+      ? undefined
+      : "This batch is archived, so only its weight can be fixed. Unarchive it first, under Archived batches on the Batches page, to change anything else.";
+  }
+  return "This batch is archived, so only its notes and weights can be fixed. Unarchive it first, under Archived batches on the Batches page.";
+}
+
+/** What "Fix a mistake" lists on an archived batch: its notes, harvests and dry dones (T158, T162). */
+export function archivedFixChoices<T extends { type: EventType }>(choices: T[]): T[] {
+  return choices.filter((e) => e.type === "note" || e.type === "harvested" || e.type === "dry_done");
+}
+
 /** Why an event can't get a new date, or undefined if it can. Same as voiding, except for the start. */
 export function dateFixBlocker(
   type: EventType,
@@ -95,14 +138,13 @@ export function canBeSplit(active: { type: EventType }[]): boolean {
   return !active.some((e) => e.type === "harvested" || e.type === "dry_done");
 }
 
-/** Why an event can't get another zone, or undefined if it can. A batch's only move can. */
-export function zoneFixBlocker(
-  type: EventType,
-  active: { type: EventType }[],
-): string | undefined {
-  if (type !== "moved") return "Only moves have a zone.";
-  if (active.some((e) => e.type === "split")) return "A move's zone can't be changed after a split.";
-  return undefined;
+/**
+ * Why an event can't get another zone, or undefined if it can. A batch's only move can, and so can
+ * a move on a split original (T51): each new batch logged its own move at the split, so where they
+ * are now never changes, only the history they carry over from it.
+ */
+export function zoneFixBlocker(type: EventType): string | undefined {
+  return type === "moved" ? undefined : "Only moves have a zone.";
 }
 
 export type StatusEvent = { type: EventType; zoneId: string | null; lossCount: number | null };

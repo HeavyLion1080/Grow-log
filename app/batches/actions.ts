@@ -2,36 +2,64 @@
 
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
-import { asc, eq, inArray, max, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, max, or, sql } from "drizzle-orm";
+import { CHANGED_SINCE, missingEventMessage } from "./stale-event";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { isOrigin, type Origin } from "@/db/origins";
+import type { RoomType } from "@/db/room-types";
+import type { WeighedAs } from "@/db/weighed-as";
 import { batches, DEFAULT_USER_ID, events, phenos, rooms, strains, tables, zones } from "@/db/schema";
 import { zoneName } from "../rooms/zone-names";
+import {
+  MOVED_BACK,
+  UNDONE_WITH_HARVEST,
+  UNDONE_WITH_MOVE,
+  WENT_WITH_HARVEST,
+  WENT_WITH_MOVE,
+  WENT_WITH_STAGE,
+  WENT_WITH_START,
+} from "./app-reasons";
 import { batchCount, plantTotal } from "./batch-count";
 import {
+  archivedFixBlocker,
   batchStatus,
   canBeSplit,
   carriedOver,
   changesStage,
   dateFixBlocker,
   isStart,
+  textFixBlocker,
   voidBlocker,
   zoneFixBlocker,
 } from "./batch-status";
 import { dayIn, pickedTime } from "./event-time";
+import { loadBatches } from "./batch-data";
+import {
+  cutsOf,
+  duplicateCut,
+  duplicateExisting,
+  duplicateQuestion,
+  existingQuestion,
+} from "./same-day-cuts";
 import { firstEvents, stageOriginError } from "./first-events";
 import {
+  harvestSavedWithMove,
   isCurrentStage,
   keepsMoveOrder,
   knownDate,
   moveFollowsStart,
-  moveSavedOnStage,
+  moveAlong,
+  moveSavedWithHarvest,
   moveWithStart,
   readStepDate,
   readStepDates,
+  isOnlyDayPrefix,
+  splitNotes,
   startMovedBack,
   withGuess,
+  withAddedText,
+  withOwnText,
   type ExistingEvent,
   type KnownDate,
 } from "./existing-steps";
@@ -55,22 +83,39 @@ import {
   beforeFlowerError,
   harvestCheck,
   harvestKey,
+  splitAsksForHarvest,
+  zoneFixHarvest,
   type HarvestQuestion,
+  type ZoneFixHarvest,
 } from "./harvest";
-import { groupedWarning, hasLaterStage, isSharedStep } from "./same-day";
+import {
+  daysApart,
+  goesAlongNearby,
+  groupedWarning,
+  hasLaterStage,
+  isSharedStep,
+  NEARBY_DAYS,
+  takesNearby,
+} from "./same-day";
 import { goesAlong } from "./seed-pop";
 import { byName } from "./short-list";
 import { isLaterStep, isStep, orderWarning, stepBlocker, stepsFor } from "./stage-order";
 import { formatGrams, isWeightType, parseWeight, readWeighedAs } from "./weights";
-import { sameZoneWarning, zoneFixPlace } from "./zone-fix";
+import { sameZoneWarning, zoneFixOutcome, zoneFixPlace } from "./zone-fix";
 
 /** `strainChanged`: the form asked for a flip but the strain is an autoflower now, or the other way. */
-export type CreateBatchState = { error?: string; ok?: boolean; strainChanged?: boolean };
+export type CreateBatchState = {
+  error?: string;
+  ok?: boolean;
+  strainChanged?: boolean;
+  /** Not saved: a batch of this pheno cut that day is already in that zone (T181). */
+  warning?: string;
+};
 export type PopSeedsState = {
   error?: string;
   added?: string;
   strainChanged?: boolean;
-  /** Not saved: the strain got new phenos since the form opened, so the numbers would change. */
+  /** Not saved: phenos were added or removed since the form opened, so the numbers would change. */
   phenosChanged?: boolean;
 };
 export type MoveBatchState = {
@@ -96,6 +141,8 @@ export type MoveBatchesState = {
     moved: number;
     /** Harvested along with the move into a drying room. */
     harvested: number;
+    /** The harvest was saved with a wet weight, which only works for one batch (T79). */
+    isWeighed: boolean;
     /** The plants left now in the moved batches, like on the page, also for a backdated move. */
     plants: number;
     /** Already in that zone on that date, so nothing was saved for them. */
@@ -136,7 +183,17 @@ export type LogEventState = {
   isStale?: boolean;
 };
 
-export type SplitPart = { label: string; plantCount: number; isMother: boolean; zoneId: string };
+export type SplitPart = {
+  label: string;
+  plantCount: number;
+  isMother: boolean;
+  zoneId: string;
+  /** Harvested with the split (T153). Needed if it goes into a drying room while in flower. */
+  harvest?: boolean;
+  /** Its wet weight in grams as typed, optional, and how it was weighed. Only with `harvest`. */
+  weight?: string;
+  weighedAs?: string;
+};
 export type SplitInput = {
   batchId: string;
   date: string;
@@ -144,13 +201,20 @@ export type SplitInput = {
   notes: string;
   parts: SplitPart[];
 };
-export type SplitState = { error?: string; ok?: boolean };
+export type SplitState = {
+  error?: string;
+  ok?: boolean;
+  /** Not saved: the stage or a room changed since the page loaded, so it loads again. */
+  isStale?: boolean;
+};
 
 export type VoidState = {
   error?: string;
   ok?: boolean;
   /** Not saved: the batches it couldn't be undone on, and why. */
   blocked?: { id: string; name: string; reason: string }[];
+  /** How many batches' notes it was added to, if it was several at once (T179). */
+  batchesAdded?: number;
   /** How many batches it was undone on, if it was several at once. */
   batchesUndone?: number;
 };
@@ -178,17 +242,28 @@ export type FixZoneState = {
   warning?: string;
   /** The batch has a later move, so its current zone didn't change. */
   hasLaterMove?: boolean;
+  /** Fixed on several batches at once (T41b): how many changed. */
+  batchesChanged?: number;
+  /** Of those, how many had moved again since, so their current zone didn't change. */
+  movedAgain?: number;
+  /** Of those, how many were split originals (T51): only the history of their new batches changed. */
+  splitOriginals?: number;
+  /** One batch, a split original (T51): only the history of the batches split from it changed. */
+  wasSplit?: boolean;
+  /** One batch: what to say about its harvest (T153). */
+  harvest?: ZoneFixHarvest;
+  /** Several batches: how many are still in flower, in a drying room now (T153). */
+  stillInFlower?: number;
+  /** Several batches: how many keep a harvest saved with the move, not in a drying room now. */
+  harvestsKept?: number;
+  /** The batches that kept the whole save from going through, and why. */
+  blocked?: { id: string; name: string; reason: string }[];
 };
 
 // Moves, events and splits on an archived batch (T60). Unarchive, edits and fixes still work.
 const ARCHIVED_ERROR =
   "This batch is archived, so nothing new can be logged on it. Unarchive it first, on its page or under Archived batches on the Batches page.";
 
-// Saved as the reason when the app changes a date by itself. The grower's own reason stays on the
-// event they picked.
-const WENT_WITH_START = "Date went along with the start.";
-const WENT_WITH_STAGE = "Date went along with the stage it was saved on.";
-const MOVED_BACK = "Date moved back to fit an earlier event.";
 
 /**
  * Reads the history a batch carries on from the batch it was split from, and from the one
@@ -380,6 +455,44 @@ function readFirstEvents(
 }
 
 /**
+ * The duplicate question for a new clone batch (T181), if a current batch of the pheno was cut on
+ * the picked day and is in that zone now, or for one that's already growing (T183), if one is in
+ * that stage and zone now. Worked out from `loadBatches`, like the form's yellow line, so both
+ * follow the same rules. None if the label is taken: that save is refused anyway.
+ */
+async function duplicateCheck(
+  formData: FormData,
+  phenoId: string,
+  zoneId: string,
+  label: string,
+): Promise<string | undefined> {
+  const isExisting = formData.get("isExisting") === "on";
+  const stage = formData.get("stage");
+  const day = String(formData.get("date") ?? "");
+  const timeZone = String(formData.get("timeZone") ?? "");
+  // Something's missing, so the save is refused with its own message.
+  if (isExisting ? !isCurrentStage(stage) : !day || !timeZone) return undefined;
+  const { batches: loaded, zoneNames } = await loadBatches();
+  const ofPheno = loaded.filter((b) => b.phenoId === phenoId);
+  if (ofPheno.some((b) => b.label.toLowerCase() === label.toLowerCase())) return undefined;
+  if (ofPheno.length === 0) return undefined;
+  const name = `${ofPheno[0].strainName} #${ofPheno[0].phenoNumber}`;
+  if (isExisting) {
+    if (!isCurrentStage(stage)) return undefined;
+    const same = duplicateExisting(ofPheno, phenoId, stage, zoneId);
+    return same && existingQuestion(name, same, zoneNames.get(zoneId));
+  }
+  const cut = duplicateCut(cutsOf(ofPheno, (id) => zoneNames.get(id)), phenoId, day, timeZone, zoneId);
+  if (!cut) return undefined;
+  const dayText = new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+  return duplicateQuestion(name, dayText, cut);
+}
+
+/**
  * Saves a batch with its first events, all or nothing: "sown" or "cloned" and "moved", plus the
  * steps in between if it's already growing.
  */
@@ -405,6 +518,23 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
     return { error: `Plant count must be a whole number from 1 to ${MAX_PLANT_COUNT}.` };
   }
   if (!zoneId) return { error: "Pick a starting zone." };
+
+  // A new clone batch of a pheno already cut that day into the same zone (T181), or an existing one
+  // of a pheno that's already in that stage and zone (T183). A warning, not a guard: read before the
+  // transaction, like the list it matches. A new batch from seed isn't asked.
+  if (origin === "clone" || formData.get("isExisting") === "on") {
+    let question: string | undefined;
+    try {
+      question = await duplicateCheck(formData, phenoId, zoneId, label);
+    } catch (err) {
+      // Returned instead of thrown so the form keeps what was typed.
+      console.error("createBatch failed", err);
+      return { error: "Couldn't save the batch. Please try again." };
+    }
+    if (question && question !== String(formData.get("acceptedWarning") ?? "")) {
+      return { warning: question };
+    }
+  }
 
   const batchId = crypto.randomUUID();
 
@@ -480,7 +610,7 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
       if (typeof numbers === "string") return { error: numbers };
       if (numbers.join(",") !== shown) {
         return {
-          error: `This strain got new phenos since the form opened. Nothing was saved. ${popPreview(numbers)} Check and save again.`,
+          error: `This strain's phenos changed since the form opened. Nothing was saved. ${popPreview(numbers)} Check and save again.`,
           phenosChanged: true,
         };
       }
@@ -596,6 +726,17 @@ async function prepareMove(tx: Transaction, batchId: string, fields: MoveFields)
 
 type PreparedMove = Exclude<Awaited<ReturnType<typeof prepareMove>>, { error: string }>;
 
+/** The type of the room each zone is in, by zone ID. */
+async function roomTypes(tx: Transaction, zoneIds: string[]): Promise<Map<string, RoomType>> {
+  const found = await tx
+    .select({ zoneId: zones.id, type: rooms.type })
+    .from(zones)
+    .innerJoin(tables, eq(zones.tableId, tables.id))
+    .innerJoin(rooms, eq(tables.roomId, rooms.id))
+    .where(inArray(zones.id, zoneIds));
+  return new Map(found.map((z) => [z.zoneId, z.type]));
+}
+
 /**
  * Saves moves, all to the same zone. If that zone is in a drying room, batches still in flower were
  * probably cut the same day, so it asks first whether to log their harvest too (T79). Nothing is
@@ -611,13 +752,8 @@ async function saveMoves(
   | { error: string; askHarvest?: undefined }
   | { askHarvest?: undefined; error?: undefined; harvested: number }
 > {
-  const [room] = await tx
-    .select({ type: rooms.type })
-    .from(zones)
-    .innerJoin(tables, eq(zones.tableId, tables.id))
-    .innerJoin(rooms, eq(tables.roomId, rooms.id))
-    .where(eq(zones.id, zoneId));
-  const inFlower = room?.type === "drying" ? moves.filter((m) => m.asksForHarvest) : [];
+  const isDrying = (await roomTypes(tx, [zoneId])).get(zoneId) === "drying";
+  const inFlower = isDrying ? moves.filter((m) => m.asksForHarvest) : [];
 
   if (inFlower.length > 0) {
     const key = harvestKey(day, inFlower.map((m) => m.event.batchId));
@@ -645,7 +781,7 @@ async function saveMoves(
     };
   }
   if (harvestGrams !== null && harvests.length > 1) {
-    return { error: "A weight can only go with one batch. Weigh them on the weighing screen." };
+    return { error: "A weight can only go with one batch. Leave it out, and add the weights under Weights on Home after." };
   }
   for (const { event, movedStart } of moves) await replaceEvents(tx, event.batchId, movedStart);
   if (harvests.length > 0) {
@@ -772,6 +908,7 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
         saved: {
           moved: moves.length,
           harvested: saved.harvested,
+          isWeighed: saved.harvested > 0 && fields.harvestGrams !== null,
           plants: plantTotal(moves),
           skipped,
           withLaterMove: moves.filter((m) => m.hasLaterMove).length,
@@ -1077,25 +1214,29 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
  */
 async function voidStepOnBatches(
   tx: Transaction,
-  { reason, ...ticked }: {
+  { reason, harvestMoves, ...ticked }: {
     batchId: string;
     eventId: string;
     alsoEventIds: string[];
     timeZone: string;
     reason: string | null;
+    harvestMoves?: Map<string, string>;
   },
 ): Promise<VoidState> {
   const locked = await lockSameStep(tx, ticked);
   if (locked.error !== undefined) return { error: locked.error };
   const { rows, blocked, total } = locked;
 
+  const movesToo: ActiveEvent[] = [];
   for (const { id, name, batch, event } of rows) {
+    const along = harvestMoveToUndo(batch, event, harvestMoves);
     const blocker = batch.own.some((e) => e.type === "split")
       ? "It was split, so the batches split from it would change too. Undo it there by itself."
       : hasLaterStage(batch.own, event)
         ? "It has a later stage, so undoing this wouldn't bring back the stage before. Undo that one first."
-        : voidBlocker(event.type, batch.own);
+        : (voidBlocker(event.type, batch.own) ?? along.error);
     if (blocker) blocked.push({ id, name, reason: blocker });
+    if (along.move) movesToo.push(along.move);
   }
   if (blocked.length > 0) {
     blocked.sort(byName);
@@ -1105,8 +1246,29 @@ async function voidStepOnBatches(
     };
   }
 
-  await insertVoids(tx, rows.map(({ event }) => ({ ...event, reason })));
+  await insertVoids(tx, [
+    ...rows.map(({ event }) => ({ ...event, reason })),
+    ...movesToo.map((move) => ({ ...move, reason: UNDONE_WITH_HARVEST })),
+  ]);
   return { ok: true, batchesUndone: rows.length };
+}
+
+/**
+ * The move saved with a harvest, to undo along with it (T154), if the grower left that ticked and
+ * the batch still has the move the form showed. The batch's only move can't be undone.
+ */
+function harvestMoveToUndo(
+  batch: LockedBatch,
+  event: ActiveEvent,
+  harvestMoves: Map<string, string> | undefined,
+): { move?: ActiveEvent; error?: string } {
+  const shown = shownMove(harvestMoves, event.id);
+  if (!shown) return {};
+  const move = moveSavedWithHarvest(batch.own, event);
+  if (move?.id !== shown.shownId) return { error: CHANGED_SINCE };
+  if (!move) return {};
+  const blocker = voidBlocker(move.type, batch.own);
+  return blocker ? { error: `${blocker} Untick the move to undo only the harvest.` } : { move };
 }
 
 /**
@@ -1121,6 +1283,7 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
   const eventId = String(formData.get("eventId") ?? "");
   const notes = String(formData.get("notes") ?? "").trim();
   const alsoEventIds = [...new Set(formData.getAll("alsoEventId").map((id) => String(id)))];
+  const harvestMoves = readHarvestMoves(formData);
 
   if (!batchId) return { error: "Pick a batch." };
   if (!eventId) return { error: "Pick an event." };
@@ -1139,6 +1302,7 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
           alsoEventIds,
           timeZone,
           reason: notes || null,
+          harvestMoves,
         });
       }
       // Split batches are let in because voidBlocker allows fixing their stage events and notes.
@@ -1146,11 +1310,20 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
       if (batch.error !== undefined) return { error: batch.error };
 
       const event = batch.own.find((e) => e.id === eventId);
-      if (!event) return { error: "That event isn't on this batch, or is already voided." };
-      const blocker = voidBlocker(event.type, batch.own);
+      if (!event) return { error: (await missingEvent(tx, batchId, eventId)).message };
+      const blocker =
+        archivedFixBlocker(event.type, archivedStage(batch)) ?? voidBlocker(event.type, batch.own);
       if (blocker) return { error: blocker };
+      const along = harvestMoveToUndo(batch, event, harvestMoves);
+      if (along.error) return { error: along.error };
+      const pair = pairedHarvest(batch, event, formData);
+      if (pair.error !== undefined) return { error: pair.error };
 
-      await insertVoids(tx, [{ ...event, reason: notes || null }]);
+      await insertVoids(tx, [
+        ...(pair.harvest ? [{ ...pair.harvest, reason: UNDONE_WITH_MOVE }] : []),
+        { ...event, reason: notes || null },
+        ...(along.move ? [{ ...along.move, reason: UNDONE_WITH_HARVEST }] : []),
+      ]);
       return { ok: true };
     });
   } catch (err) {
@@ -1239,10 +1412,16 @@ async function fixPopStart(
   // Read after the lock, so a save this one waited for is counted.
   const active = await readActiveEvents(tx, ...pop.map((b) => b.id));
   const pickedStart = active.find((e) => e.id === eventId);
-  if (!pickedStart) return { error: "That event isn't on this batch, or is already voided." };
+  if (!pickedStart) return { error: (await missingEvent(tx, batchId, eventId)).message };
   if (pickedStart.batchId !== batchId || pickedStart.type !== "sown") {
     return { error: "Only the sown date can be changed for a whole seed pop." };
   }
+  const pickedBatch = pop.find((b) => b.id === batchId);
+  const pickedStage =
+    pickedBatch &&
+    batchStatus(pickedBatch.startingPlantCount, active.filter((e) => e.batchId === batchId)).stage;
+  const archived = archivedFixBlocker("sown", pickedStage);
+  if (archived) return { error: archived };
 
   const fixed: Replacement[][] = [];
   const blocked: { id: string; name: string; reason: string }[] = [];
@@ -1255,7 +1434,8 @@ async function fixPopStart(
       fixed.push(placed.fixed);
       continue;
     }
-    // An archived batch has no Fix a mistake button.
+    // Archived batches of the pop go along (T158): they were sown that day too. Only the picked
+    // batch can't be archived, since an archived batch only offers its notes.
     const isArchived = batchStatus(startingPlantCount, own).stage === "Archived";
     blocked.push({
       id,
@@ -1278,6 +1458,10 @@ async function fixPopStart(
 }
 
 type LockedBatch = Exclude<Awaited<ReturnType<typeof lockBatch>>, { error: string }>;
+
+/** A locked batch's stage, for archivedFixBlocker. */
+const archivedStage = (batch: LockedBatch) =>
+  batchStatus(batch.startingPlantCount, batch.logged).stage;
 
 type DateFixPlan =
   | { error: string }
@@ -1303,6 +1487,16 @@ async function planDateFix(
   { day, pickedAt, guess }: KnownDate,
   timeZone: string,
   reason: string | null,
+  /**
+   * The grower left "also the move" ticked on a harvest (T154): the move it showed, or undefined
+   * if it showed none. Left out if unticked, so the harvest's move stays.
+   */
+  harvestMove?: { shownId: string | undefined },
+  /**
+   * The grower picked the harvest's move, and left "also the harvest" ticked (T174). `event` is the
+   * harvest, so both follow the same rules as when the harvest was picked.
+   */
+  pickedMove?: ActiveEvent,
 ): Promise<DateFixPlan> {
   const { type } = event;
   const split = batch.own.find((e) => e.type === "split");
@@ -1339,10 +1533,22 @@ async function planDateFix(
     return { ...placed, others, occurredAt };
   };
 
-  // Moves stay locked after a split.
-  let move = isStep(type) && !split ? moveSavedOnStage(batch.own, event, timeZone) : undefined;
+  if (harvestMove && moveSavedWithHarvest(batch.own, event)?.id !== harvestMove.shownId) {
+    return { error: CHANGED_SINCE };
+  }
+  // Moves stay locked after a split, and a harvested batch is never split.
+  const along =
+    isStep(type) && !split ? moveAlong(batch.own, event, timeZone, harvestMove !== undefined) : undefined;
+  let move = along?.move;
   let placed = place(move);
   if (placed.error !== undefined) return { error: placed.error };
+  if (move && along?.isHarvestMove && !keepsMoveOrder(batch.own, move, placed.occurredAt)) {
+    return {
+      error: pickedMove
+        ? "On that date this move would pass another move, so the batch could end up in the wrong zone. Fix that other move first."
+        : "The move saved with the harvest can't go along: it would pass another move. Untick it, or fix that move first.",
+    };
+  }
   if (move && !keepsMoveOrder(batch.own, move, placed.occurredAt)) {
     // It stays where it is, so the event has to fit around it.
     move = undefined;
@@ -1364,35 +1570,109 @@ async function planDateFix(
     );
   }
 
+  if (pickedMove) {
+    // Never only the harvest, when it's the move that was picked.
+    if (move?.id !== pickedMove.id) return { error: CHANGED_SINCE };
+    // Both get the picked date as it is, a guess or exact, so neither looks better known than it is.
+    // The grower's reason stays on the move they picked.
+    const both: Replacement[] = [
+      { ...withGuess(event, guess), reason: WENT_WITH_MOVE },
+      { ...withGuess(move, guess), reason },
+    ];
+    return { warning, movedStart, fixed: both.map((e) => ({ ...e, occurredAt })) };
+  }
   const fixed: Replacement[] = [{ ...withGuess(event, guess), reason }];
-  if (move) fixed.push({ ...move, reason: WENT_WITH_STAGE });
+  if (move) fixed.push({ ...move, reason: along?.isHarvestMove ? WENT_WITH_HARVEST : WENT_WITH_STAGE });
   return { warning, movedStart, fixed: fixed.map((e) => ({ ...e, occurredAt })) };
 }
 
 type Blocked = { id: string; name: string; reason: string };
 
 /**
+ * The message for an event a fix form picked that no longer counts (T178). Only read on that
+ * error, so a normal save does no extra query. In the save's transaction, after its lock.
+ */
+async function missingEvent(tx: Transaction, batchId: string, eventId: string) {
+  // On the batch the form was for, which owns the event in every fix today. An event carried over
+  // from a split's original would need that batch's ID.
+  const [void_] = await tx
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.voidsEventId, eventId), eq(events.batchId, batchId)))
+    .limit(1);
+  const wasVoided = void_ !== undefined;
+  return { wasVoided, message: missingEventMessage(wasVoided) };
+}
+
+/**
+ * Which harvest moves the grower left ticked to go along (T154), by harvest event ID, as the form
+ * showed them: the move's ID, "" if it showed none, or "-" to leave that batch's move, which is
+ * its only one, as it is in a bulk undo. Undefined if the box was unticked.
+ */
+function readHarvestMoves(formData: FormData): Map<string, string> | undefined {
+  if (formData.get("withHarvestMoves") !== "on") return undefined;
+  return new Map(
+    formData.getAll("harvestMove").map((pair) => {
+      const [eventId, moveId = ""] = String(pair).split(":");
+      return [eventId, moveId];
+    }),
+  );
+}
+
+/**
+ * The harvest to change or undo along with its move (T174), if the grower left it ticked. The form
+ * sends the harvest it showed, so the save is refused if the pair changed since.
+ */
+function pairedHarvest(
+  batch: LockedBatch,
+  event: ActiveEvent,
+  formData: FormData,
+): { harvest?: ActiveEvent; error?: undefined } | { harvest?: undefined; error: string } {
+  const shownId = String(formData.get("moveHarvest") ?? "");
+  if (!shownId || event.type !== "moved") return {};
+  const harvest = harvestSavedWithMove(batch.own, event);
+  if (harvest?.id !== shownId) return { error: CHANGED_SINCE };
+  // The same for a date and an undo: neither works after a split, and a harvest isn't a start.
+  const blocker = voidBlocker(harvest.type, batch.own);
+  return blocker ? { error: blocker } : { harvest };
+}
+
+/** The move a harvest's form showed, for planDateFix, or undefined if it stays where it is. */
+function shownMove(harvestMoves: Map<string, string> | undefined, eventId: string) {
+  const shown = harvestMoves?.get(eventId);
+  if (!harvestMoves || shown === "-") return undefined;
+  return { shownId: shown || undefined };
+}
+
+/**
  * Locks the picked batch and those of the ticked events, for changing the same stage event on several
- * batches at once, and checks that each is still the same event on the same day. `rows` are the
- * batches that passed, the picked one first, and `blocked` the ones that didn't, and why.
+ * batches at once, and checks that each is still the same event on the same day. With `kind` "move"
+ * (T41b), they're moves into the same zone as the picked one on its day. `rows` are the batches that
+ * passed, the picked one first, and `blocked` the ones that didn't, and why.
  */
 async function lockSameStep(
   tx: Transaction,
-  { batchId, eventId, alsoEventIds, timeZone }: {
+  { batchId, eventId, alsoEventIds, timeZone, kind = "step", nearby = false }: {
     batchId: string;
     eventId: string;
     alsoEventIds: string[];
     timeZone: string;
+    /** "notes" is a stage event too, but only its notes change (T179). */
+    kind?: "step" | "move" | "notes";
+    /**
+     * Only the date fix passes this (T85): a harvest or dry done on a nearby day is let in too. A
+     * bulk undo or zone fix never is.
+     */
+    nearby?: boolean;
   },
 ) {
-  const changedSince = "It changed since the form opened. Close the form and open it again.";
   // Which batch each ticked event is on. Read without a lock: an event never moves to another batch.
   const ticked = await tx
     .select({ id: events.id, batchId: events.batchId })
     .from(events)
     .where(inArray(events.id, alsoEventIds));
   if (ticked.length < alsoEventIds.length) {
-    return { error: `One of the ticked batches doesn't exist anymore. ${changedSince}` };
+    return { error: `One of the ticked batches doesn't exist anymore. ${CHANGED_SINCE}` };
   }
   const pairs = [{ id: eventId, batchId }, ...ticked.filter((e) => e.id !== eventId)];
 
@@ -1407,11 +1687,14 @@ async function lockSameStep(
     return { error: pickedBatch?.error ?? "That batch doesn't exist." };
   }
   const picked = pickedBatch.own.find((e) => e.id === eventId);
-  if (!picked) return { error: "That event isn't on this batch, or is already voided." };
-  if (!isSharedStep(picked.type)) {
+  if (!picked) return { error: (await missingEvent(tx, batchId, eventId)).message };
+  if (kind !== "move" && !isSharedStep(picked.type)) {
     return { error: "Only stage events can be changed on several batches at once." };
   }
-  const pickedDay = dayIn(timeZone, picked.occurredAt);
+  if (kind === "move" && picked.type !== "moved") {
+    return { error: "Only moves can get another zone." };
+  }
+  const window = nearby && takesNearby(picked.type) ? NEARBY_DAYS : 0;
 
   const rows: { id: string; name: string; batch: LockedBatch; event: ActiveEvent }[] = [];
   const blocked: Blocked[] = [];
@@ -1434,14 +1717,20 @@ async function lockSameStep(
     if (
       !event ||
       event.type !== picked.type ||
-      dayIn(timeZone, event.occurredAt) !== pickedDay
+      daysApart(timeZone, event.occurredAt, picked.occurredAt) > window ||
+      (kind === "move" && event.zoneId !== picked.zoneId)
     ) {
-      block(changedSince);
+      block(CHANGED_SINCE);
       continue;
     }
-    // An archived batch has no Fix a mistake button, so it's never listed.
-    if (event !== picked && batchStatus(batch.startingPlantCount, batch.own).stage === "Archived") {
-      block("It was archived. Unarchive it first, under Archived batches on the Batches page.");
+    // An archived batch's Fix a mistake only has its notes (T158), so it's never listed, and a
+    // form left open from before it was archived is refused, the picked batch too.
+    if (archivedStage(batch) === "Archived") {
+      block(
+        kind === "notes"
+          ? "It was archived. Add to its notes on its own page instead."
+          : "It was archived. Unarchive it first, under Archived batches on the Batches page.",
+      );
       continue;
     }
     rows.push({ id: pair.batchId, name, batch, event });
@@ -1461,6 +1750,7 @@ async function fixStepOnBatches(
     known,
     reason,
     acceptedWarning,
+    harvestMoves,
     ...ticked
   }: {
     batchId: string;
@@ -1470,10 +1760,11 @@ async function fixStepOnBatches(
     timeZone: string;
     reason: string | null;
     acceptedWarning: string;
+    harvestMoves?: Map<string, string>;
   },
 ): Promise<FixDateState> {
   const { timeZone } = ticked;
-  const locked = await lockSameStep(tx, ticked);
+  const locked = await lockSameStep(tx, { ...ticked, nearby: true });
   if (locked.error !== undefined) return { error: locked.error };
   const { picked, rows, blocked, total } = locked;
 
@@ -1481,7 +1772,7 @@ async function fixStepOnBatches(
   const warnings: { name: string; warning: string }[] = [];
   for (const { id, name, batch, event } of rows) {
     const block = (why: string) => blocked.push({ id, name, reason: why });
-    if (event !== picked && !goesAlong(picked, event, timeZone)) {
+    if (event !== picked && !goesAlongNearby(picked, event, timeZone)) {
       block("It has an exact date, and this one's is only a guess. Untick it.");
       continue;
     }
@@ -1490,7 +1781,15 @@ async function fixStepOnBatches(
       block(blocker);
       continue;
     }
-    const plan = await planDateFix(tx, batch, event, known, timeZone, reason);
+    const plan = await planDateFix(
+      tx,
+      batch,
+      event,
+      known,
+      timeZone,
+      reason,
+      shownMove(harvestMoves, event.id),
+    );
     if (plan.error !== undefined) {
       block(plan.error);
       continue;
@@ -1549,6 +1848,7 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
     return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }
   const alsoEventIds = [...new Set(formData.getAll("alsoEventId").map((id) => String(id)))];
+  const harvestMoves = readHarvestMoves(formData);
 
   let result: FixDateState;
   try {
@@ -1562,6 +1862,7 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
           timeZone,
           reason: notes || null,
           acceptedWarning,
+          harvestMoves,
         });
       }
       if (formData.get("wholePop") === "on") {
@@ -1571,8 +1872,10 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
       if (batch.error !== undefined) return { error: batch.error };
 
       const event = batch.own.find((e) => e.id === eventId);
-      if (!event) return { error: "That event isn't on this batch, or is already voided." };
-      const blocker = dateFixBlocker(event.type, batch.own);
+      if (!event) return { error: (await missingEvent(tx, batchId, eventId)).message };
+      const blocker =
+        archivedFixBlocker(event.type, archivedStage(batch)) ??
+        dateFixBlocker(event.type, batch.own);
       if (blocker) return { error: blocker };
       const { type } = event;
 
@@ -1582,7 +1885,18 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
         await replaceEvents(tx, batchId, placed.fixed);
         return { ok: true };
       }
-      const planned = await planDateFix(tx, batch, event, known, timeZone, notes || null);
+      const pair = pairedHarvest(batch, event, formData);
+      if (pair.error !== undefined) return { error: pair.error };
+      const planned = await planDateFix(
+        tx,
+        batch,
+        pair.harvest ?? event,
+        known,
+        timeZone,
+        notes || null,
+        pair.harvest ? { shownId: event.id } : shownMove(harvestMoves, eventId),
+        pair.harvest && event,
+      );
       if (planned.error !== undefined) return { error: planned.error };
       const { warning, movedStart, fixed } = planned;
       if (warning && warning !== acceptedWarning) return { warning };
@@ -1599,6 +1913,121 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
 
   if (result.ok) refresh();
   return result;
+}
+
+/** A zone's full name, e.g. "Flower room 1 · Table 2 · A1", or undefined if it doesn't exist. */
+async function zoneNamed(tx: Transaction, zoneId: string): Promise<string | undefined> {
+  const [zone] = await tx
+    .select({ label: zones.label, table: tables.name, room: rooms.name })
+    .from(zones)
+    .innerJoin(tables, eq(zones.tableId, tables.id))
+    .innerJoin(rooms, eq(tables.roomId, rooms.id))
+    .where(eq(zones.id, zoneId));
+  return zone && zoneName(zone.room, zone.table, zone.label);
+}
+
+/**
+ * Voids a move and logs it again with another zone (T41), keeping its date, notes and "estimated"
+ * tag, in its place among the batch's other events (zoneFixPlace).
+ */
+async function replaceMoveZone(
+  tx: Transaction,
+  batch: LockedBatch,
+  move: ActiveEvent,
+  zoneId: string,
+  reason: string | null,
+) {
+  const { occurredAt, keepsCreatedAt } = zoneFixPlace(batch.own, move);
+  await insertVoids(tx, [{ ...move, reason }]);
+  await tx.insert(events).values({
+    id: crypto.randomUUID(),
+    replacesEventId: move.id,
+    type: "moved",
+    occurredAt,
+    isEstimated: move.isEstimated,
+    batchId: move.batchId,
+    userId: DEFAULT_USER_ID,
+    zoneId,
+    notes: move.notes,
+    // Copied inside the database, because a JavaScript date would round it.
+    createdAt: keepsCreatedAt
+      ? sql`(select created_at from events where id = ${move.id})`
+      : sql`clock_timestamp()`,
+  });
+}
+
+/**
+ * Gives the same move on several batches another zone at once (T41b): the picked one, and the
+ * ticked moves of other batches, which must still go to the same zone on the same day. Every check
+ * is made before the first change, and each batch is then fixed like on its own. If one is
+ * refused, none change.
+ */
+async function fixZoneOnBatches(
+  tx: Transaction,
+  {
+    zoneId,
+    zoneName: name,
+    reason,
+    acceptedWarning,
+    ...ticked
+  }: {
+    batchId: string;
+    eventId: string;
+    alsoEventIds: string[];
+    timeZone: string;
+    zoneId: string;
+    zoneName: string;
+    reason: string | null;
+    acceptedWarning: string;
+  },
+): Promise<FixZoneState> {
+  const locked = await lockSameStep(tx, { ...ticked, kind: "move" });
+  if (locked.error !== undefined) return { error: locked.error };
+  const { rows, blocked, total } = locked;
+
+  const fixes: { batch: LockedBatch; move: ActiveEvent }[] = [];
+  const warnings: { name: string; warning: string }[] = [];
+  for (const { id, name: batchName, batch, event } of rows) {
+    // The picked one too. Split originals are let in (T51), archived batches aren't.
+    const blocker =
+      archivedFixBlocker(event.type, archivedStage(batch)) ?? zoneFixBlocker(event.type);
+    if (blocker) {
+      blocked.push({ id, name: batchName, reason: blocker });
+      continue;
+    }
+    if (event.zoneId === zoneId) {
+      blocked.push({ id, name: batchName, reason: "The move already goes to that zone." });
+      continue;
+    }
+    const warning = sameZoneWarning(batch.own, event, zoneId, name);
+    if (warning) warnings.push({ name: batchName, warning });
+    fixes.push({ batch, move: event });
+  }
+
+  if (blocked.length > 0) {
+    blocked.sort(byName);
+    return {
+      error: `Nothing was changed. ${blocked.length} of the ${total} batches can't get the new zone.`,
+      blocked,
+    };
+  }
+  const warning = groupedWarning(warnings);
+  if (warning && warning !== acceptedWarning) return { warning };
+
+  const types = await roomTypes(tx, [zoneId, ...fixes.flatMap(({ move }) => move.zoneId ?? [])]);
+  const harvests = fixes.map(({ batch, move }) =>
+    zoneFixHarvest(batch, move, types.get(move.zoneId ?? ""), types.get(zoneId)),
+  );
+  for (const { batch, move } of fixes) await replaceMoveZone(tx, batch, move, zoneId, reason);
+  const outcomes = fixes.map(({ batch, move }) => zoneFixOutcome(batch.own, move));
+  return {
+    ok: true,
+    batchesChanged: fixes.length,
+    movedAgain: outcomes.filter((o) => o === "movedAgain").length,
+    splitOriginals: outcomes.filter((o) => o === "split").length,
+    stillInFlower: harvests.filter((h) => h === "notHarvested").length,
+    harvestsKept: harvests.filter((h) => h && h !== "notHarvested").length,
+  };
 }
 
 /**
@@ -1622,50 +2051,51 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
   if (notes.length > MAX_NOTES_LENGTH) {
     return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }
+  const alsoEventIds = [...new Set(formData.getAll("alsoEventId").map((id) => String(id)))];
+  const timeZone = String(formData.get("timeZone") ?? "");
 
   let result: FixZoneState;
   try {
     result = await db.transaction(async (tx): Promise<FixZoneState> => {
-      // Split batches are let in so zoneFixBlocker can say why their moves are locked.
+      const zone = await zoneNamed(tx, zoneId);
+      if (!zone) return { error: "That zone doesn't exist." };
+      if (alsoEventIds.length > 0) {
+        if (!timeZone) return { error: "Pick a valid date." };
+        return fixZoneOnBatches(tx, {
+          batchId,
+          eventId,
+          alsoEventIds,
+          timeZone,
+          zoneId,
+          zoneName: zone,
+          reason: notes || null,
+          acceptedWarning,
+        });
+      }
+      // Split originals are let in: a move's zone can be fixed there too (T51).
       const batch = await lockBatch(tx, batchId, { allowSplit: true });
       if (batch.error !== undefined) return { error: batch.error };
 
       const move = batch.own.find((e) => e.id === eventId);
-      if (!move) return { error: "That event isn't on this batch, or is already voided." };
-      const blocker = zoneFixBlocker(move.type, batch.own);
+      if (!move) return { error: (await missingEvent(tx, batchId, eventId)).message };
+      const blocker =
+        archivedFixBlocker(move.type, archivedStage(batch)) ?? zoneFixBlocker(move.type);
       if (blocker) return { error: blocker };
       if (move.zoneId === zoneId) return { error: "The move already goes to that zone." };
 
-      const [zone] = await tx
-        .select({ label: zones.label, table: tables.name, room: rooms.name })
-        .from(zones)
-        .innerJoin(tables, eq(zones.tableId, tables.id))
-        .innerJoin(rooms, eq(tables.roomId, rooms.id))
-        .where(eq(zones.id, zoneId));
-      if (!zone) return { error: "That zone doesn't exist." };
-      const name = zoneName(zone.room, zone.table, zone.label);
-      const warning = sameZoneWarning(batch.own, move, zoneId, name);
+      const warning = sameZoneWarning(batch.own, move, zoneId, zone);
       if (warning && warning !== acceptedWarning) return { warning };
 
-      const { occurredAt, keepsCreatedAt } = zoneFixPlace(batch.own, move);
-      await insertVoids(tx, [{ ...move, reason: notes || null }]);
-      await tx.insert(events).values({
-        id: crypto.randomUUID(),
-        replacesEventId: move.id,
-        type: "moved",
-        occurredAt,
-        isEstimated: move.isEstimated,
-        batchId,
-        userId: DEFAULT_USER_ID,
-        zoneId,
-        notes: move.notes,
-        // Copied inside the database, because a JavaScript date would round it.
-        createdAt: keepsCreatedAt
-          ? sql`(select created_at from events where id = ${move.id})`
-          : sql`clock_timestamp()`,
-      });
-      const after = batch.own.slice(batch.own.indexOf(move) + 1);
-      return { ok: true, hasLaterMove: after.some((e) => e.type === "moved") };
+      const types = await roomTypes(tx, [zoneId, ...(move.zoneId ? [move.zoneId] : [])]);
+      const harvest = zoneFixHarvest(batch, move, types.get(move.zoneId ?? ""), types.get(zoneId));
+      await replaceMoveZone(tx, batch, move, zoneId, notes || null);
+      const outcome = zoneFixOutcome(batch.own, move);
+      return {
+        ok: true,
+        hasLaterMove: outcome === "movedAgain",
+        wasSplit: outcome === "split",
+        harvest,
+      };
     });
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
@@ -1706,9 +2136,11 @@ export async function fixWeight(formData: FormData): Promise<VoidState> {
       if (batch.error !== undefined) return { error: batch.error };
 
       const event = batch.own.find((e) => e.id === eventId);
-      if (!event) return { error: "That event isn't on this batch, or is already voided." };
+      if (!event) return { error: (await missingEvent(tx, batchId, eventId)).message };
       if (!isWeightType(event.type)) return { error: "Only a harvest or dry done has a weight." };
-      const blocker = voidBlocker(event.type, batch.own);
+      const blocker =
+        archivedFixBlocker(event.type, archivedStage(batch), "weight") ??
+        voidBlocker(event.type, batch.own);
       if (blocker) return { error: blocker };
       const weighed = readWeighedAs(event.type, weight.grams, formData.get("weighedAs"));
       if (weighed.error !== undefined) return { error: weighed.error };
@@ -1736,6 +2168,164 @@ export async function fixWeight(formData: FormData): Promise<VoidState> {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("fixWeight failed", err);
     return { error: "Couldn't change the weight. Nothing was saved. Please try again." };
+  }
+
+  if (result.ok) refresh();
+  return result;
+}
+
+/** An event's notes with `text` under them (T172), or why it doesn't fit. */
+function notesWith(
+  event: ActiveEvent,
+  text: string,
+): { notes: string | null; error?: undefined } | { error: string } {
+  const notes = withAddedText(event, text);
+  if (!notes || notes.length <= MAX_NOTES_LENGTH) return { notes };
+  const room = MAX_NOTES_LENGTH - (notes.length - text.length);
+  return {
+    error:
+      room > 0
+        ? `You can add up to ${room} more characters.`
+        : "There's no room left in these notes. Change them with \"Wrong notes\" instead.",
+  };
+}
+
+/**
+ * Adds the same follow-up to the same stage event's notes on several batches (T179), e.g. after a
+ * feed: under each one's own notes, as if it was added to one by one. If one is refused, none
+ * change.
+ */
+async function addNotesOnBatches(
+  tx: Transaction,
+  { text, reason, ...ticked }: {
+    batchId: string;
+    eventId: string;
+    alsoEventIds: string[];
+    timeZone: string;
+    text: string;
+    reason: string | null;
+  },
+): Promise<VoidState> {
+  const locked = await lockSameStep(tx, { ...ticked, kind: "notes" });
+  if (locked.error !== undefined) return { error: locked.error };
+  const { rows, blocked, total } = locked;
+
+  const changes: Replacement[][] = [];
+  for (const { id, name, event } of rows) {
+    const added = notesWith(event, text);
+    if (added.error !== undefined) blocked.push({ id, name, reason: added.error });
+    else changes.push([{ ...event, notes: added.notes, reason, keepsCreatedAt: true }]);
+  }
+  if (blocked.length > 0) {
+    blocked.sort(byName);
+    return {
+      error: `Nothing was added. It doesn't work for ${blocked.length} of the ${total} batches.`,
+      blocked,
+    };
+  }
+  await replaceInBatches(tx, changes);
+  return { ok: true, batchesAdded: changes.length };
+}
+
+/**
+ * Gives a note new text (T58), or any other event new notes (T163): voids it and logs it again
+ * with the grower's new text, all or nothing. Its date, "estimated" tag with how the date was
+ * guessed, place among the batch's other events, zone, count and weight stay. Also on an archived
+ * batch (T158) or a split original, since nothing but the notes changes (`textFixBlocker`).
+ */
+export async function fixNoteText(formData: FormData): Promise<VoidState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const batchId = String(formData.get("batchId") ?? "");
+  const eventId = String(formData.get("eventId") ?? "");
+  // One kind of line break, so an addition is found as one on the timeline (T172).
+  const text = String(formData.get("text") ?? "").replaceAll("\r\n", "\n").trim();
+  const notes = String(formData.get("notes") ?? "").trim();
+  // "add" puts the text under the event's notes instead of in their place (T172).
+  const isAdd = formData.get("mode") === "add";
+
+  if (!batchId) return { error: "Pick a batch." };
+  if (!eventId) return { error: "Pick an event." };
+  // The box starts with today's date, so that alone is nothing typed.
+  if (isAdd && (!text || isOnlyDayPrefix(text))) return { error: "Type what to add." };
+  const alsoEventIds = [...new Set(formData.getAll("alsoEventId").map((id) => String(id)))];
+  if (alsoEventIds.length > 0 && !isAdd) {
+    return { error: "Only adding to notes works on several batches at once." };
+  }
+  const timeZone = String(formData.get("timeZone") ?? "");
+  if (alsoEventIds.length > 0 && pickedTime("2000-01-01", timeZone).error !== undefined) {
+    return { error: "Couldn't read your time zone. Reload the page and try again." };
+  }
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  let result: VoidState;
+  try {
+    result = await db.transaction(async (tx): Promise<VoidState> => {
+      if (alsoEventIds.length > 0) {
+        return addNotesOnBatches(tx, {
+          batchId,
+          eventId,
+          alsoEventIds,
+          timeZone,
+          text,
+          reason: notes || null,
+        });
+      }
+      // Split batches are let in: voidBlocker allows fixing their notes.
+      const batch = await lockBatch(tx, batchId, { allowSplit: true });
+      if (batch.error !== undefined) return { error: batch.error };
+
+      const event = batch.own.find((e) => e.id === eventId);
+      if (!event) {
+        const { wasVoided, message } = await missingEvent(tx, batchId, eventId);
+        // Fixed elsewhere since the form opened, so it was logged again under a new ID.
+        return {
+          error:
+            isAdd && wasVoided
+              ? "These notes changed since the form opened, maybe on another device. " +
+                "Close this and open it again to add to them."
+              : message,
+        };
+      }
+      const isNote = event.type === "note";
+      // A note is only its text, so it can't be emptied. Other events' notes are optional (T163).
+      if (isNote && !text) return { error: "Type the note's right text." };
+      const blocker =
+        archivedFixBlocker(event.type, archivedStage(batch), "text") ?? textFixBlocker(event.type);
+      if (blocker) return { error: blocker };
+      if (isAdd) {
+        const added = notesWith(event, text);
+        if (added.error !== undefined) return { error: added.error };
+        await replaceEvents(tx, batchId, [
+          { ...event, notes: added.notes, reason: notes || null, keepsCreatedAt: true },
+        ]);
+        return { ok: true };
+      }
+      if ((splitNotes(event).own ?? "").trim() === text) {
+        if (isNote) return { error: "The note already says that." };
+        return { error: text ? "Those notes are already there." : "This has no notes to take off." };
+      }
+      // With the line on how its date was guessed, which the grower doesn't type.
+      const newNotes = withOwnText(event, text);
+      if (newNotes && newNotes.length > MAX_NOTES_LENGTH) {
+        const most = MAX_NOTES_LENGTH - (newNotes.length - text.length);
+        return {
+          error: `${isNote ? "The note" : "The notes"} can't be longer than ${most} characters.`,
+        };
+      }
+
+      await replaceEvents(tx, batchId, [
+        { ...event, notes: newNotes, reason: notes || null, keepsCreatedAt: true },
+      ]);
+      return { ok: true };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("fixNoteText failed", err);
+    return { error: "Couldn't change the notes. Nothing was saved. Please try again." };
   }
 
   if (result.ok) refresh();
@@ -1793,6 +2383,9 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
     plantCount: Number(p?.plantCount),
     isMother: p?.isMother === true,
     zoneId: String(p?.zoneId ?? ""),
+    harvest: typeof p?.harvest === "boolean" ? p.harvest : undefined,
+    weight: String(p?.weight ?? ""),
+    weighedAs: p?.weighedAs,
   }));
   const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
 
@@ -1809,6 +2402,17 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
   if (dateError !== undefined) return { error: dateError };
   if (notes.length > MAX_NOTES_LENGTH) {
     return { error: `Notes can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+  const weighed: ((typeof parts)[number] & { grams: number | null; how: WeighedAs | null })[] = [];
+  for (const p of parts) {
+    const weight = parseWeight(p.weight);
+    if (weight.error !== undefined) return { error: `${p.label}: ${weight.error}` };
+    if (weight.grams !== null && !p.harvest) {
+      return { error: `${p.label}: a weight was typed, but it isn't being harvested.` };
+    }
+    const as = readWeighedAs("harvested", weight.grams, p.weighedAs);
+    if (as.error !== undefined) return { error: `${p.label}: ${as.error}` };
+    weighed.push({ ...p, grams: weight.grams, how: as.weighedAs });
   }
 
   let result: SplitState;
@@ -1847,8 +2451,28 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
         };
       }
 
+      // A new batch going into a drying room while in flower was probably cut the same day (T153). The
+      // form asks for each one, so an answer that doesn't fit means it was open while the stage or
+      // the room's type changed.
+      const types = await roomTypes(tx, parts.map((p) => p.zoneId));
+      for (const p of parts) {
+        const asks = splitAsksForHarvest(stage, types.get(p.zoneId));
+        if (asks && p.harvest === undefined) {
+          return {
+            error: `"${p.label}" is going into a drying room while it's in flower. Pick if it's being harvested, then save again.`,
+            isStale: true,
+          };
+        }
+        if (!asks && p.harvest) {
+          return {
+            error: `"${p.label}" can't be harvested with this split any more: the batch isn't in flower now, or that room isn't a drying room. Nothing was saved. Check it and save again.`,
+            isStale: true,
+          };
+        }
+      }
+
       const splitEventId = crypto.randomUUID();
-      const newBatches = parts.map((p) => ({ ...p, id: crypto.randomUUID() }));
+      const newBatches = weighed.map((p) => ({ ...p, id: crypto.randomUUID() }));
       await tx.insert(events).values({
         id: splitEventId,
         type: "split",
@@ -1869,6 +2493,23 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
           splitEventId,
         })),
       );
+      // On the new batch only, never the original. At the same time as its move but saved before it,
+      // like "Harvest and move" (T79), so the two are found as a pair (`moveSavedWithHarvest`).
+      const harvested = newBatches.filter((b) => b.harvest);
+      if (harvested.length > 0) {
+        await tx.insert(events).values(
+          harvested.map((b) => ({
+            id: crypto.randomUUID(),
+            type: "harvested" as const,
+            occurredAt,
+            batchId: b.id,
+            userId: DEFAULT_USER_ID,
+            weightGrams: b.grams,
+            weighedAs: b.how,
+            createdAt: sql`clock_timestamp()`,
+          })),
+        );
+      }
       await tx.insert(events).values(
         newBatches.map((b) => ({
           id: crypto.randomUUID(),
@@ -1892,7 +2533,7 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
     return { error: "Couldn't split the batch. Nothing was saved. Please try again." };
   }
 
-  if (result.ok) refresh();
+  if (result.ok || result.isStale) refresh();
   return result;
 }
 
@@ -1927,8 +2568,15 @@ export async function undoSplit(batchId: string): Promise<VoidState> {
       if (!split) return { error: "That batch isn't split." };
 
       for (const { id, label } of locked.filter((b) => b.id !== batchId)) {
-        // Every new batch has its first move. Anything more was logged after the split.
-        if ((await readActiveEvents(tx, id)).length > 1) {
+        // Every new batch has its first move, and a harvest if it was cut with the split (T153).
+        // Anything more was logged after the split.
+        const own = await readActiveEvents(tx, id);
+        if (own.some((e) => e.type === "harvested")) {
+          return {
+            error: `"${label}" has a harvest logged, so the split can't be undone. Undo the harvest first, on that batch's page: "Fix a mistake", then "Didn't happen".`,
+          };
+        }
+        if (own.length > 1) {
           return {
             error: `"${label}" has had something logged since the split, so it can't be undone.`,
           };

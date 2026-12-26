@@ -21,6 +21,19 @@ export function zoneFixPlace<T extends Placed>(
 }
 
 /**
+ * What a zone fix did to where the batch is now: nothing on a split original, whose plants are in
+ * the batches split from it (T51); nothing if it moved again since; or its current zone changed.
+ */
+export function zoneFixOutcome<T extends { type: string }>(
+  own: T[],
+  move: T,
+): "split" | "movedAgain" | "current" {
+  if (own.some((e) => e.type === "split")) return "split";
+  const after = own.slice(own.indexOf(move) + 1);
+  return after.some((e) => e.type === "moved") ? "movedAgain" : "current";
+}
+
+/**
  * Why a move's new zone looks wrong, or undefined if it looks fine. Only looks at the batch's own
  * moves: the first one after a split often stays in the original's zone.
  */

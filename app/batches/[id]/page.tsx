@@ -1,13 +1,14 @@
 import { requirePageAccess } from "@/app/access/require-access";
 import { databaseBadge } from "@/app/database-badge";
 import { HomeAndBack } from "@/app/home-link";
+import { ReloadOnReturn } from "@/app/reload-on-return";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { loadBatches, loadStrains } from "../batch-data";
 import { BackToBatches } from "../list-link";
 import { BatchLink, SplitParts } from "../batch-links";
-import { isArchivedBatch, isCurrent } from "../batch-status";
+import { archivedFixChoices, isArchivedBatch, isCurrent } from "../batch-status";
 import { EditBatch } from "../edit-batch-form";
 import { countedFrom } from "../guess-preview";
 import { AddNote, LogEvent } from "../log-event-form";
@@ -31,7 +32,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   await connection();
   await requirePageAccess();
 
-  const [{ batches, roomOptions, zoneNames, stageEvents }, strains] = await Promise.all([
+  const [{ batches, roomOptions, zoneNames, stageEvents, moveEvents }, strains] = await Promise.all([
     loadBatches(),
     loadStrains(),
   ]);
@@ -134,6 +135,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                   batchId={batch.id}
                   label={batch.label}
                   plantCount={batch.plantCount}
+                  stage={batch.stage}
                   zoneId={batch.zoneId}
                   takenLabels={batch.takenLabels}
                   rooms={roomOptions}
@@ -146,6 +148,16 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               <Unarchive batchId={batch.id} />
               {/* E.g. how the cure went, without unarchiving (T155). */}
               <AddNote batchId={batch.id} />
+              {/* Its notes and weights only, e.g. a cure note or a forgotten tare, without unarchiving (T158, T162). */}
+              {archivedFixChoices(batch.voidChoices).length > 0 && (
+                <VoidEvent
+                  batchId={batch.id}
+                  events={archivedFixChoices(batch.voidChoices)}
+                  rooms={roomOptions}
+                  splitFrom={batch.splitFrom}
+                  isArchived
+                />
+              )}
             </>
           )}
           {batch.splitInto && (
@@ -159,6 +171,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               stageStart={batch.splitInto ? undefined : batch.stageStart}
               pop={batch.pop}
               stageEvents={stageEvents}
+              moveEvents={moveEvents}
               rooms={roomOptions}
               isSplit={batch.splitInto !== undefined}
               splitFrom={batch.splitFrom}
@@ -231,6 +244,8 @@ export default function BatchPage({ params }: PageProps<"/batches/[id]">) {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
       <HomeAndBack back={<BackToBatches />} />
+      {/* E.g. a move or harvest logged on another phone (T156). */}
+      <ReloadOnReturn />
       <Suspense fallback={<p className="text-zinc-500">Loading batch…</p>}>
         <BatchDetail params={params} />
       </Suspense>

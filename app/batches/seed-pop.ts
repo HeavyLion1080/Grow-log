@@ -30,7 +30,9 @@ export function goesAlong(picked: Start, other: Start, timeZone: string): boolea
  * The first and last pheno number of a pop. Undefined if a batch was changed to another pheno and
  * the numbers no longer run on, since "#1 to #30" would then be wrong.
  */
-function phenoNumbers(pop: PopStart[]): { first: number; last: number } | undefined {
+export function phenoNumbers(
+  pop: Pick<PopStart, "strainId" | "phenoNumber">[],
+): { first: number; last: number } | undefined {
   const numbers = new Set(pop.map((s) => s.phenoNumber));
   const first = Math.min(...numbers);
   const last = Math.max(...numbers);

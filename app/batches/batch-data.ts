@@ -5,6 +5,8 @@ import { loadRooms } from "../rooms/room-data";
 import { zoneName } from "../rooms/zone-names";
 import type { RoomOption, StrainOption } from "./batch-form";
 import {
+  archivedFixBlocker,
+  textFixBlocker,
   activeEvents,
   batchStatus,
   canBeSplit,
@@ -15,7 +17,8 @@ import {
   zoneFixBlocker,
 } from "./batch-status";
 import { ageStart, currentStageStart, isStageStartEstimated, stageStartedAt } from "./day-counter";
-import { isSharedStep, type StageEventOption } from "./same-day";
+import { moveSavedWithHarvest } from "./existing-steps";
+import { isSharedStep, type MoveOption, type StageEventOption } from "./same-day";
 import type { PopStart } from "./seed-pop";
 
 // Server-side only. Every page that shows batches loads them here, so their numbers always match.
@@ -26,7 +29,12 @@ import type { PopStart } from "./seed-pop";
  */
 export async function getRoomOptions(): Promise<RoomOption[]> {
   return (await loadRooms())
-    .map(({ id, name, tables }) => ({ id, name, tables: tables.filter((t) => t.zones.length > 0) }))
+    .map(({ id, name, type, tables }) => ({
+      id,
+      name,
+      type,
+      tables: tables.filter((t) => t.zones.length > 0),
+    }))
     .filter((r) => r.tables.length > 0);
 }
 
@@ -183,9 +191,13 @@ export async function loadBatches() {
           weightGrams: e.weightGrams,
           weighedAs: e.weighedAs,
           notes: e.notes,
-          voidBlocker: voidBlocker(e.type, own),
-          dateFixBlocker: dateFixBlocker(e.type, own),
-          zoneFixBlocker: zoneFixBlocker(e.type, own),
+          // What the server refuses on an archived batch, so the form shows it too (T162).
+          voidBlocker: archivedFixBlocker(e.type, status.stage) ?? voidBlocker(e.type, own),
+          dateFixBlocker: archivedFixBlocker(e.type, status.stage) ?? dateFixBlocker(e.type, own),
+          zoneFixBlocker: archivedFixBlocker(e.type, status.stage) ?? zoneFixBlocker(e.type),
+          weightFixBlocker:
+            archivedFixBlocker(e.type, status.stage, "weight") ?? voidBlocker(e.type, own),
+          textFixBlocker: archivedFixBlocker(e.type, status.stage, "text") ?? textFixBlocker(e.type),
         }))
         .reverse(),
     };
@@ -211,13 +223,43 @@ export async function loadBatches() {
                 zoneId: b.zoneId,
                 splitInto: b.splitInto?.length,
                 isArchived: b.stage === "Archived",
+                harvestMoveId: moveSavedWithHarvest(activeByBatch.get(b.id) ?? [], e)?.id,
+                isHarvestMoveOnly:
+                  (activeByBatch.get(b.id) ?? []).filter((m) => m.type === "moved").length <= 1,
               },
             ]
           : [],
       ),
     );
 
-  return { batches: all, roomOptions, zoneNames, stageEvents };
+  // Every move that can get another zone along with another batch's (T41b). A batch's own only:
+  // those carried over from before a split are the original's.
+  const moveEvents: MoveOption[] = all
+    .filter((b) => !b.isSplitUndone)
+    .flatMap((b) => {
+      const own = activeByBatch.get(b.id) ?? [];
+      return own.flatMap((e, i) =>
+        e.type === "moved" && e.zoneId
+          ? [
+              {
+                eventId: e.id,
+                batchId: b.id,
+                occurredAt: e.occurredAt,
+                isEstimated: e.isEstimated,
+                zoneId: e.zoneId,
+                name: `${b.strainName} #${b.phenoNumber}`,
+                label: b.label,
+                currentZoneId: b.zoneId ?? undefined,
+                hasLaterMove: own.slice(i + 1).some((later) => later.type === "moved"),
+                splitInto: b.splitInto?.length,
+                isArchived: b.stage === "Archived",
+              },
+            ]
+          : [],
+      );
+    });
+
+  return { batches: all, roomOptions, zoneNames, stageEvents, moveEvents };
 }
 
 /** Each batch's events, in the order given. */

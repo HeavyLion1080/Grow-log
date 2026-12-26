@@ -1,0 +1,23 @@
+import { describe, expect, test } from "vitest";
+import { fixBlocker } from "./fix-blockers";
+
+describe("fixBlocker", () => {
+  test("an archived batch's harvest takes Wrong weight, also once undefined fields are dropped (T162)", () => {
+    // As the browser gets it: weightFixBlocker was undefined on the server, so it's not there.
+    const harvest = { type: "harvested" as const, voidBlocker: "archived", dateFixBlocker: "archived" };
+    expect(fixBlocker("weight", harvest)).toBeUndefined();
+    expect(fixBlocker("date", harvest)).toBe("archived");
+    expect(fixBlocker("void", harvest)).toBe("archived");
+  });
+
+  test("a weight fix follows its own blocker, and only fits a harvest or dry done", () => {
+    expect(fixBlocker("weight", { type: "dry_done", weightFixBlocker: "split" })).toBe("split");
+    expect(fixBlocker("weight", { type: "moved" })).toMatch(/Only a harvest or dry done/);
+  });
+
+  test("Wrong notes follows its own blocker, on any event (T163)", () => {
+    expect(fixBlocker("text", { type: "note" })).toBeUndefined();
+    expect(fixBlocker("text", { type: "flipped", voidBlocker: "split" })).toBeUndefined();
+    expect(fixBlocker("text", { type: "split", textFixBlocker: "no" })).toBe("no");
+  });
+});

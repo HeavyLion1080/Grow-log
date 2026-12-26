@@ -1,0 +1,38 @@
+import type { EventType } from "@/db/event-types";
+import { isWeightType } from "./weights";
+
+// What "Fix a mistake" can do with each event. Shared by the form (browser) and its tests.
+
+export type Fix = "date" | "zone" | "weight" | "text" | "add" | "void";
+
+/** The blockers `loadBatches` works out for each event. Undefined ones don't reach the browser. */
+export type FixChoice = {
+  type: EventType;
+  voidBlocker?: string;
+  dateFixBlocker?: string;
+  zoneFixBlocker?: string;
+  weightFixBlocker?: string;
+  textFixBlocker?: string;
+};
+
+/**
+ * Why the event can't be fixed this way, or undefined if it can. Each field is read as it is: a
+ * field that was undefined on the server is missing in the browser, and missing means allowed.
+ */
+export function fixBlocker(fix: Fix, e: FixChoice): string | undefined {
+  switch (fix) {
+    case "date":
+      return e.dateFixBlocker;
+    case "zone":
+      return e.zoneFixBlocker;
+    case "weight":
+      // fixWeight voids it and logs it again, so it's like voiding, except on an archived batch (T162).
+      return isWeightType(e.type) ? e.weightFixBlocker : "Only a harvest or dry done has a weight.";
+    case "text":
+    case "add":
+      // Any event's notes, except a split's or an archive's (T163). Adding to them too (T172).
+      return e.textFixBlocker;
+    case "void":
+      return e.voidBlocker;
+  }
+}

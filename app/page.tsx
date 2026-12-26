@@ -5,22 +5,55 @@ import { connection } from "next/server";
 import { loadBatches } from "./batches/batch-data";
 import { ForgetListView } from "./batches/list-link";
 import { ReloadOnReturn } from "./reload-on-return";
-import { AutoflowerAge, RootedTag, StageDay } from "./batches/stage-day";
+import { AutoflowerAge, RootedTag, StageDay, StageDayRange } from "./batches/stage-day";
+import { viewQuery } from "./batches/batch-view";
+import { byStage, roomGroups, type TableGroup } from "./batches/room-groups";
+import {
+  allBatches,
+  homeHref,
+  readHomeView,
+  stageByRoom,
+  byStrain,
+  type HomeNode,
+  type HomeView,
+} from "./batches/home-tree";
+import { HomeSpot } from "./home-spot";
+import { RememberHomeView } from "./home-view-memory";
+import { loadLatestReadings } from "./rooms/reading-data";
+import { LatestReading } from "./rooms/reading-list";
 import { stageGroups, type GroupName } from "./batches/stage-groups";
 import { tagClass } from "./batches/tag-class";
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const sectionId = (name: GroupName) => name.toLowerCase().replaceAll(" ", "-");
+/** "3 of 8 zones free", or "full" (T176). */
+const freeText = (t: { zoneCount: number; freeZones: number }) =>
+  t.freeZones === 0 ? "full" : `${t.freeZones} of ${counted(t.zoneCount, "zone", "zones")} free`;
 
-async function Dashboard() {
+type HomeParams = { by?: string | string[]; then?: string | string[] };
+
+async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }) {
   await connection();
   await requirePageAccess();
 
-  const { batches, zoneNames } = await loadBatches();
+  const view = readHomeView(await searchParams);
+  const [{ batches, zoneNames, roomOptions }, latest] = await Promise.all([
+    loadBatches(),
+    // Only the room view shows readings (T169).
+    view.by === "room" ? loadLatestReadings() : undefined,
+  ]);
   const { groups, driedCount } = stageGroups(batches);
+  // A zone's label alone, for rows under their room and table (T175).
+  const zoneLabels: ZoneNames = new Map(
+    roomOptions.flatMap((r) => r.tables.flatMap((t) => t.zones.map((z) => [z.id, z.label] as const))),
+  );
 
   return (
-    <div className="flex flex-col gap-8">
+    // So Home from a batch's page opens the same levels again, at that batch (T184).
+    <HomeSpot href={homeHref(view)}>
+      {/* So Home from another page comes back to this view (T182a). */}
+      <RememberHomeView href={homeHref(view)} />
+      {groups.length > 0 && <ViewSwitch view={view} />}
       {groups.length === 0 ? (
         <p className="text-zinc-500">
           Nothing growing right now.{" "}
@@ -28,7 +61,7 @@ async function Dashboard() {
             Add a batch
           </Link>
         </p>
-      ) : (
+      ) : view.by === "stage" ? (
         <nav aria-label="Stages" className="flex flex-wrap gap-x-4 gap-y-2">
           {groups.map((g) => (
             <a key={g.name} href={`#${sectionId(g.name)}`} className="underline">
@@ -36,53 +69,38 @@ async function Dashboard() {
             </a>
           ))}
         </nav>
-      )}
+      ) : null}
 
-      {groups.some((g) => g.name === "Flower" || g.name === "Drying") && (
-        <Link href="/weigh" className="self-start underline">
-          Weigh harvest or dry weights
-        </Link>
+      {view.by === "room" ? (
+        <RoomView
+          onHome={groups.flatMap((g) => g.batches)}
+          // Off Home, but still in their zones, so those tables aren't free (T169).
+          dried={batches.filter((b) => !b.isSplitUndone && !b.splitInto && b.stage === "Dried")}
+          rooms={roomOptions}
+          readings={latest ?? new Map()}
+          zoneNames={zoneNames}
+          zoneLabels={zoneLabels}
+          then={view.then}
+        />
+      ) : (
+        groups.map((g) => (
+          <section key={g.name} id={sectionId(g.name)} className="flex scroll-mt-4 flex-col gap-2">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <h2 className="text-lg font-medium">{g.name}</h2>
+              <span className="text-sm text-zinc-500">{totals(g.batches.length, g.plantCount)}</span>
+            </div>
+            <Nodes
+              nodes={
+                view.then === "strain"
+                  ? byStrain(g.name, g.batches)
+                  : stageByRoom(g.name, g.batches, roomOptions)
+              }
+              zoneNames={zoneNames}
+              zoneLabels={zoneLabels}
+            />
+          </section>
+        ))
       )}
-
-      {groups.map((g) => (
-        <section key={g.name} id={sectionId(g.name)} className="flex scroll-mt-4 flex-col gap-2">
-          <div className="flex flex-wrap items-baseline gap-x-2">
-            <h2 className="text-lg font-medium">{g.name}</h2>
-            <span className="text-sm text-zinc-500">
-              {counted(g.batches.length, "batch", "batches")} ·{" "}
-              {counted(g.plantCount, "plant", "plants")}
-            </span>
-          </div>
-          <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
-            {g.batches.map((b) => (
-              <li key={b.id} className="py-2">
-                <div className="flex flex-wrap items-baseline gap-x-2">
-                  <Link href={`/batches/${b.id}`} className="font-medium underline">
-                    {b.strainName} #{b.phenoNumber}
-                  </Link>
-                  <span className="text-sm text-zinc-500">{b.label}</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-x-2 text-sm">
-                  <StageDay
-                    stage={b.stage}
-                    startedAt={b.stageStartedAt}
-                    isEstimated={b.isStageStartEstimated}
-                  />
-                  {b.isRooted && <RootedTag rooted={b.rooted} isMother={b.isMother} />}
-                  {b.isMother && <span className={tagClass}>Mother</span>}
-                </div>
-                {b.sown && (
-                  <AutoflowerAge sownAt={b.sown.occurredAt} isEstimated={b.sown.isEstimated} />
-                )}
-                <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                  {counted(b.plantCount, "plant", "plants")} ·{" "}
-                  {(b.zoneId && zoneNames.get(b.zoneId)) ?? "No zone yet"}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
 
       {driedCount > 0 && (
         <p className="text-sm text-zinc-500">
@@ -93,11 +111,437 @@ async function Dashboard() {
           .
         </p>
       )}
+    </HomeSpot>
+  );
+}
+
+type HomeBatch = Awaited<ReturnType<typeof loadBatches>>["batches"][number];
+type ZoneNames = Map<string, string>;
+type RoomOptions = Awaited<ReturnType<typeof loadBatches>>["roomOptions"];
+
+const totals = (batches: number, plants: number) =>
+  `${counted(batches, "batch", "batches")} · ${counted(plants, "plant", "plants")}`;
+
+/**
+ * A room's type as a small label, e.g. "flower room" (T169). Left out when the name already says
+ * it, like "Flower 1" or "Dry room", so it doesn't read twice.
+ */
+function roomTypeLabel(room: RoomOptions[number] | undefined): string | undefined {
+  if (!room?.type) return undefined;
+  // "clon" so "Cloning room" counts too.
+  const word = room.type === "drying" ? "dry" : room.type === "clone" ? "clon" : room.type;
+  return room.name.toLowerCase().includes(word) ? undefined : `${room.type} room`;
+}
+
+/** A row of choices, the one showing not a link. */
+function Choices({ label, choices }: { label: string; choices: { label: string; href: string; isOn: boolean }[] }) {
+  return (
+    <nav aria-label={label} className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+      {choices.map((c) =>
+        c.isOn ? (
+          <span key={c.href} aria-current="page" className="font-medium">
+            {c.label}
+          </span>
+        ) : (
+          <Link key={c.href} href={c.href} className="underline">
+            {c.label}
+          </Link>
+        ),
+      )}
+    </nav>
+  );
+}
+
+/**
+ * How Home is laid out (T182): By stage or By room, then under By stage, by room or by strain, and
+ * under By room, by location or by strain.
+ */
+function ViewSwitch({ view }: { view: HomeView }) {
+  const stageRoom = { by: "stage", then: "room" } as const;
+  const roomLocation = { by: "room", then: "location" } as const;
+  return (
+    <div className="flex flex-col gap-1">
+      <Choices
+        label="View"
+        choices={[
+          { label: "By stage", href: homeHref(stageRoom), isOn: view.by === "stage" },
+          { label: "By room", href: homeHref(roomLocation), isOn: view.by === "room" },
+        ]}
+      />
+      {view.by === "stage" && (
+        <Choices
+          label="Then"
+          choices={[
+            { label: "Then by room", href: homeHref(stageRoom), isOn: view.then === "room" },
+            {
+              label: "by strain",
+              href: homeHref({ by: "stage", then: "strain" }),
+              isOn: view.then === "strain",
+            },
+          ]}
+        />
+      )}
+      {view.by === "room" && (
+        <Choices
+          label="Then"
+          choices={[
+            { label: "Then by location", href: homeHref(roomLocation), isOn: view.then === "location" },
+            {
+              label: "by strain",
+              href: homeHref({ by: "room", then: "strain" }),
+              isOn: view.then === "strain",
+            },
+          ]}
+        />
+      )}
     </div>
   );
 }
 
-export default function Home() {
+/**
+ * Levels under a stage (T182a) or a room (T182b), each tapped open. One with nothing beside it
+ * starts open, so a single room or table costs no tap. If a reload on return adds a second one, it
+ * closes again. `inRoom`: the room is the heading above, so rows start with their zone's label.
+ */
+function Nodes({
+  nodes,
+  zoneNames,
+  zoneLabels,
+  inRoom,
+}: {
+  nodes: HomeNode<HomeBatch>[];
+  zoneNames: ZoneNames;
+  zoneLabels: ZoneNames;
+  inRoom?: boolean;
+}) {
+  return (
+    <ul className="flex flex-col gap-2">
+      {nodes.map((n) => (
+        <li key={n.key}>
+          <NodeView
+            n={n}
+            isOnly={nodes.length === 1}
+            zoneNames={zoneNames}
+            zoneLabels={zoneLabels}
+            inRoom={inRoom}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One level: its summary, then what's under it. A pheno with one batch is just that batch. */
+function NodeView({
+  n,
+  isOnly,
+  zoneNames,
+  zoneLabels,
+  inRoom,
+}: {
+  n: HomeNode<HomeBatch>;
+  isOnly: boolean;
+  zoneNames: ZoneNames;
+  zoneLabels: ZoneNames;
+  inRoom?: boolean;
+}) {
+  // Under a room and table, a row starts with its zone's label; elsewhere it ends with its zone.
+  const labels = n.kind === "table" || inRoom ? zoneLabels : undefined;
+  if (n.kind === "pheno" && n.batches.length === 1) {
+    return <BatchRow b={n.batches[0]} zoneNames={zoneNames} zoneLabels={labels} />;
+  }
+  const batches = allBatches(n);
+  return (
+    <details open={isOnly} data-level={n.key}>
+      {/* Tall enough to tap with one hand, like the nav links. */}
+      <summary className="min-h-11 cursor-pointer">
+        <span className="font-medium">{n.label}</span>
+        {n.isKeeper && <span className={`${tagClass} ml-2`}>Keeper</span>}
+        {n.hasMother && <span className={`${tagClass} ml-2`}>Mother</span>}
+        <span className="block text-sm text-zinc-600 dark:text-zinc-400">
+          {totals(n.batchCount, n.plantCount)}
+        </span>
+        <StageRanges batches={batches} />
+      </summary>
+      <div className="mt-2 ml-3 border-l-2 border-zinc-200 pl-3 dark:border-zinc-800">
+        {n.children.length > 0 ? (
+          <Nodes nodes={n.children} zoneNames={zoneNames} zoneLabels={zoneLabels} inRoom={inRoom} />
+        ) : (
+          <BatchList
+            batches={n.batches}
+            zoneNames={zoneNames}
+            zoneLabels={labels}
+            // Under "No zone yet" already.
+            hidePlace={n.kind === "noZone"}
+          />
+        )}
+      </div>
+    </details>
+  );
+}
+
+/**
+ * A level's stage days (T182b): one range per stage in grow order, since a room or table can hold
+ * several, e.g. "Veg day 3 to 10 · Flower day 20". Under a stage it's just that stage's range.
+ */
+function StageRanges({ batches }: { batches: HomeBatch[] }) {
+  const stages = [...new Set(batches.toSorted(byStage).map((b) => b.stage))];
+  return (
+    <span className="block text-sm">
+      {stages.map((stage, i) => (
+        <span key={stage ?? "none"}>
+          {i > 0 && " · "}
+          <StageDayRange
+            stage={stage}
+            starts={batches
+              .filter((b) => b.stage === stage)
+              .map((b) => ({ startedAt: b.stageStartedAt, isEstimated: b.isStageStartEstimated }))}
+          />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** Batch rows in a list, e.g. under a zone or "No zone yet". */
+function BatchList({
+  batches,
+  zoneNames,
+  zoneLabels,
+  hidePlace,
+}: {
+  batches: HomeBatch[];
+  zoneNames: ZoneNames;
+  zoneLabels?: ZoneNames;
+  hidePlace?: boolean;
+}) {
+  return (
+    <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
+      {batches.map((b) => (
+        <li key={b.id} className="py-2">
+          <BatchRow b={b} zoneNames={zoneNames} zoneLabels={zoneLabels} hidePlace={hidePlace} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Home by room (T46, T182b): the same batches as by stage, room by room, for a walk through the
+ * grow. By location, each room lists every table, and a table every zone in order; by strain, a
+ * room's strains, phenos and batches. Rooms with nothing growing are named at the end.
+ */
+function RoomView({
+  onHome,
+  dried,
+  rooms,
+  readings,
+  zoneNames,
+  zoneLabels,
+  then,
+}: {
+  onHome: HomeBatch[];
+  dried: HomeBatch[];
+  rooms: RoomOptions;
+  readings: Awaited<ReturnType<typeof loadLatestReadings>>;
+  zoneNames: ZoneNames;
+  zoneLabels: ZoneNames;
+  then: "location" | "strain";
+}) {
+  const { rooms: groups, noZone, empty } = roomGroups(onHome, rooms, dried);
+  const typeOf = (id: string) => roomTypeLabel(rooms.find((r) => r.id === id));
+  const noZonePlants = noZone.reduce((sum, b) => sum + b.plantCount, 0);
+  return (
+    <>
+      <nav aria-label="Rooms" className="flex flex-wrap gap-x-4 gap-y-2">
+        {groups.map((r) => (
+          <a key={r.id} href={`#room-${r.id}`} className="underline">
+            {r.name} {r.batchCount}
+          </a>
+        ))}
+        {noZone.length > 0 && (
+          <a href="#no-zone" className="underline">
+            No zone yet {noZone.length}
+          </a>
+        )}
+      </nav>
+      {groups.map((r) => {
+        const used = r.tables.filter((t) => t.batches.length > 0);
+        return (
+          <section key={r.id} id={`room-${r.id}`} className="flex scroll-mt-4 flex-col gap-3">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <h2 className="text-lg font-medium">
+                {/* The Batches page filtered to this room, grouped by table. */}
+                <Link
+                  href={`/batches${viewQuery({ room: r.id, group: "table", sort: "newest" })}`}
+                  className="underline"
+                >
+                  {r.name}
+                </Link>
+              </h2>
+              {typeOf(r.id) && <span className={tagClass}>{typeOf(r.id)}</span>}
+              <span className="text-sm text-zinc-500">{totals(r.batchCount, r.plantCount)}</span>
+            </div>
+            <LatestReading readings={readings.get(r.id) ?? []} />
+            {then === "strain" ? (
+              <Nodes
+                nodes={byStrain(r.id, used.flatMap((t) => t.batches))}
+                zoneNames={zoneNames}
+                zoneLabels={zoneLabels}
+                inRoom
+              />
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {r.tables.map((t) => (
+                  <li key={`location:${t.id}`}>
+                    <TableView
+                      t={t}
+                      // Open when it's the only table with something on it (T182).
+                      isOnly={used.length === 1 && t.batches.length > 0}
+                      zoneNames={zoneNames}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        );
+      })}
+      {noZone.length > 0 && (
+        <section id="no-zone" className="flex scroll-mt-4 flex-col gap-2">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <h2 className="text-lg font-medium">No zone yet</h2>
+            <span className="text-sm text-zinc-500">{totals(noZone.length, noZonePlants)}</span>
+          </div>
+          <BatchList batches={noZone} zoneNames={zoneNames} hidePlace />
+        </section>
+      )}
+      {empty.length > 0 && (
+        <p className="text-sm text-zinc-500">
+          Nothing growing or drying in{" "}
+          {empty
+            .map((r) => {
+              const type = typeOf(r.id);
+              const what = [type, r.hasDried && "only dried batches"].filter(Boolean).join(", ");
+              return what ? `${r.name} (${what})` : r.name;
+            })
+            .join(", ")}
+          .
+        </p>
+      )}
+    </>
+  );
+}
+
+/**
+ * A table in Home by room, then by location (T182b): tapped open to every zone in order, each
+ * with its batches under its label. Runs of empty zones in a row are one line. A table with
+ * nothing on Home is one dimmed line.
+ */
+function TableView({
+  t,
+  isOnly,
+  zoneNames,
+}: {
+  t: TableGroup<HomeBatch>;
+  isOnly: boolean;
+  zoneNames: ZoneNames;
+}) {
+  if (t.batches.length === 0) {
+    return (
+      <p data-level={`location:${t.id}`} className="text-sm text-zinc-500">
+        {t.name} ·{" "}
+        {t.hasDried
+          ? `only dried batches · ${freeText(t)}`
+          : `empty · ${counted(t.zoneCount, "zone", "zones")}`}
+      </p>
+    );
+  }
+  return (
+    <details open={isOnly} data-level={`location:${t.id}`}>
+      <summary className="min-h-11 cursor-pointer">
+        <span className="font-medium">{t.name}</span>
+        <span className="block text-sm text-zinc-600 dark:text-zinc-400">
+          {totals(t.batches.length, t.plantCount)} · {freeText(t)}
+        </span>
+        <StageRanges batches={t.batches} />
+      </summary>
+      <ul className="mt-2 ml-3 flex flex-col gap-2 border-l-2 border-zinc-200 pl-3 dark:border-zinc-800">
+        {t.zones.map((z) =>
+          z.kind === "empty" ? (
+            <li key={`${z.firstLabel}-${z.lastLabel}`} className="text-sm text-zinc-500">
+              <ZoneTag label={`${z.firstLabel} to ${z.lastLabel}`} /> · empty
+            </li>
+          ) : z.batches.length === 0 ? (
+            <li key={z.id} className="text-sm text-zinc-500">
+              <ZoneTag label={z.label} /> · {z.hasDried ? "dried batch" : "empty"}
+            </li>
+          ) : (
+            <li key={z.id}>
+              <div className="flex items-baseline gap-2">
+                <ZoneTag label={z.label} />
+                {z.hasDried && <span className="text-sm text-zinc-500">and a dried batch</span>}
+              </div>
+              <BatchList batches={z.batches} zoneNames={zoneNames} hidePlace />
+            </li>
+          ),
+        )}
+      </ul>
+    </details>
+  );
+}
+
+/** A zone's label as the tag that starts a row in Home by room (T175), e.g. "A3". */
+function ZoneTag({ label }: { label: string }) {
+  return (
+    <span className="inline-block min-w-10 rounded bg-zinc-100 px-1.5 text-center text-sm font-medium whitespace-nowrap dark:bg-zinc-800">
+      {label}
+    </span>
+  );
+}
+
+/**
+ * One batch on Home: its name, stage day and where it is. With `zoneLabels` it starts with its
+ * zone's label instead of ending with the zone's full name (T175). With `hidePlace` it shows
+ * neither, since it's under its zone's label already (T182b).
+ */
+function BatchRow({
+  b,
+  zoneNames,
+  zoneLabels,
+  hidePlace,
+}: {
+  b: HomeBatch;
+  zoneNames: ZoneNames;
+  zoneLabels?: ZoneNames;
+  hidePlace?: boolean;
+}) {
+  const label = zoneLabels && b.zoneId ? zoneLabels.get(b.zoneId) : undefined;
+  return (
+    <>
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        {label && <ZoneTag label={label} />}
+        <Link href={`/batches/${b.id}`} className="font-medium underline">
+          {b.strainName} #{b.phenoNumber}
+        </Link>
+        <span className="text-sm text-zinc-500">{b.label}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-2 text-sm">
+        <StageDay stage={b.stage} startedAt={b.stageStartedAt} isEstimated={b.isStageStartEstimated} />
+        {b.isRooted && <RootedTag rooted={b.rooted} isMother={b.isMother} />}
+        {b.isMother && <span className={tagClass}>Mother</span>}
+        {b.isKeeper && <span className={tagClass}>Keeper</span>}
+      </div>
+      {b.sown && <AutoflowerAge sownAt={b.sown.occurredAt} isEstimated={b.sown.isEstimated} />}
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        {counted(b.plantCount, "plant", "plants")}
+        {!label && !hidePlace && <> · {(b.zoneId && zoneNames.get(b.zoneId)) ?? "No zone yet"}</>}
+      </p>
+    </>
+  );
+}
+
+export default function Home({ searchParams }: { searchParams: Promise<HomeParams> }) {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-6 p-6">
       <ForgetListView />
@@ -113,9 +557,12 @@ export default function Home() {
         <Link href="/strains" className="underline">
           Strains
         </Link>
+        <Link href="/weigh" className="underline">
+          Weights
+        </Link>
       </nav>
       <Suspense fallback={<p className="text-zinc-500">Loading batches…</p>}>
-        <Dashboard />
+        <Dashboard searchParams={searchParams} />
       </Suspense>
     </main>
   );

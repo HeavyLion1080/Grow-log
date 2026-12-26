@@ -1,5 +1,7 @@
 import type { EventType } from "@/db/event-types";
 import type { WeighedAs } from "@/db/weighed-as";
+import { isAppReason } from "./app-reasons";
+import { notesAdded, splitNotes } from "./existing-steps";
 
 type LoggedEvent = {
   id: string;
@@ -29,7 +31,7 @@ export type TimelineBatch = BatchLink & {
  * What was fixed about a voided event: its date, its zone, its weight, what kind of event it is (a
  * flip became "Started flowering" or the other way round), or that it never happened.
  */
-export type FixKind = "date" | "zone" | "weight" | "type" | "mistake";
+export type FixKind = "date" | "zone" | "weight" | "text" | "type" | "mistake";
 
 /** The event logged in place of a fixed one: what the fix changed it to. */
 export type Replacement = {
@@ -56,9 +58,24 @@ export type TimelineItem = {
   /** Set if it was logged on another batch, before this one was split off. */
   loggedOn?: BatchLink;
   /** Set if it was voided, also when it was logged again with another date, zone or type. */
-  voided?: { fix: FixKind; reason: string | null; replacement?: Replacement };
+  voided?: {
+    fix: FixKind;
+    reason: string | null;
+    /** The app changed it by itself, along with a fix or change of the grower's (T54). */
+    isAppChange: boolean;
+    /**
+     * When it was fixed (T53): the void's time, which `insertVoids` sets to the moment it was saved.
+     * Who fixed it shows once there are several users (T34).
+     */
+    at: Date;
+    replacement?: Replacement;
+    /** A notes fix that only added text under them (T172, "Add to notes"). */
+    isAddedTo?: true;
+  };
   /** The batches a split made, if it was this batch that was split. */
   splitInto?: SplitPartLink[];
+  /** An event that counts, whose notes were fixed at some point (T164, T163). */
+  isEdited?: true;
 };
 
 /**
@@ -70,10 +87,36 @@ function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixK
   if (event.type !== replacement.type) return "type";
   // Only moves have a zone. Some events from before T41 have one too, which a date fix drops.
   if (event.type === "moved" && event.zoneId !== replacement.zoneId) return "zone";
+  // A text fix keeps the date (T58), and a date fix keeps the grower's text, though not always
+  // the line on how the date was guessed, so only the grower's own text is compared, on any event
+  // (T163). Only when the time stayed too, so an old date fix that dropped some text isn't one.
+  if (
+    event.occurredAt.getTime() === replacement.occurredAt.getTime() &&
+    splitNotes(event).own !== splitNotes(replacement).own
+  ) {
+    return "text";
+  }
   // A weight fix keeps the date, and a date fix keeps the weight (fixWeight, replaceInBatches).
   const isReweighed =
     event.weightGrams !== replacement.weightGrams || event.weighedAs !== replacement.weighedAs;
   return isReweighed ? "weight" : "date";
+}
+
+/**
+ * True if the event's notes were fixed at some point (T164, any event since T163): one of the
+ * fixes it went through, back along its links, was a text fix. One only given another date, or
+ * whose guessed date was confirmed, wasn't. `byId` is every event logged on its batch.
+ */
+function wasTextFixed(note: LoggedEvent, byId: Map<string, LoggedEvent>): boolean {
+  // Each event replaces at most one, on the same batch, so this ends. The count guards a bad row.
+  let newer = note;
+  for (let steps = 0; newer.replacesEventId && steps < byId.size; steps++) {
+    const older = byId.get(newer.replacesEventId);
+    if (!older) return false;
+    if (fixKind(older, newer) === "text") return true;
+    newer = older;
+  }
+  return false;
 }
 
 /**
@@ -101,6 +144,7 @@ export function timelineOf(
     const isOwn = source === batch;
     const voids = new Map(logged.map((e) => [e.voidsEventId, e]));
     const replacements = new Map(logged.map((e) => [e.replacesEventId, e]));
+    const byId = new Map(logged.map((e) => [e.id, e]));
     for (const event of logged) {
       const voidedBy = voids.get(event.id);
       // A void shows on the event it voids.
@@ -127,6 +171,12 @@ export function timelineOf(
         voided: voidedBy && {
           fix: fixKind(event, replacement),
           reason: voidedBy.notes,
+          isAppChange: isAppReason(voidedBy.notes),
+          at: voidedBy.occurredAt,
+          isAddedTo:
+            replacement && fixKind(event, replacement) === "text" && notesAdded(event, replacement)
+              ? true
+              : undefined,
           replacement: replacement && {
             type: replacement.type,
             occurredAt: replacement.occurredAt,
@@ -140,8 +190,17 @@ export function timelineOf(
           },
         },
         splitInto: event.type === "split" && isOwn && !voidedBy ? splitInto : undefined,
+        isEdited: !voidedBy && wasTextFixed(event, byId) ? true : undefined,
       });
     }
   }
   return { items: items.reverse(), lossesOn };
+}
+
+/**
+ * How many of the timeline's fixes the grower made (T54). Changes the app made along with one,
+ * e.g. a first move that went along with its start, show but aren't counted.
+ */
+export function fixCount(items: Pick<TimelineItem, "voided">[]): number {
+  return items.filter((i) => i.voided && !i.voided.isAppChange).length;
 }

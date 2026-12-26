@@ -1,5 +1,6 @@
 import { requirePageAccess } from "@/app/access/require-access";
 import { HomeAndBack } from "@/app/home-link";
+import { ReloadOnReturn } from "@/app/reload-on-return";
 import { Suspense } from "react";
 import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
@@ -45,6 +46,8 @@ export default function RoomPage({ params }: PageProps<"/rooms/[id]">) {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
       <HomeAndBack href="/rooms">Back to Rooms</HomeAndBack>
+      {/* E.g. a reading added on another phone (T167). */}
+      <ReloadOnReturn />
       <Suspense fallback={<p className="text-zinc-500">Loading room…</p>}>
         <RoomDetail params={params} />
       </Suspense>

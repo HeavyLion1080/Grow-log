@@ -1,5 +1,8 @@
+"use client";
+
+import { useState } from "react";
 import { DEFAULT_WEIGHED_AS, WEIGHED_AS, WEIGHED_AS_NAMES, type WeighedAs } from "@/db/weighed-as";
-import { WEIGHT_LABELS, type WeightType } from "./weights";
+import { typedOunces, WEIGHT_LABELS, type WeightType } from "./weights";
 
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
@@ -20,23 +23,29 @@ export function WeightInput({
   defaultValue?: string;
   defaultWeighedAs?: WeighedAs | null;
 }) {
+  // Starts from the weight passed in, e.g. the one Wrong weight is fixing.
+  const [typed, setTyped] = useState(defaultValue ?? "");
   return (
-    <div className="flex flex-wrap items-end gap-3">
-      <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">
-          {WEIGHT_LABELS[type]}, in grams{isRequired ? "" : " (optional)"}
-        </span>
-        <input
-          name="weight"
-          type="text"
-          inputMode="decimal"
-          autoComplete="off"
-          required={isRequired}
-          defaultValue={defaultValue}
-          className={`${inputClass} w-32`}
-        />
-      </label>
-      {type === "harvested" && <WeighedAsSelect defaultValue={defaultWeighedAs ?? undefined} />}
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">
+            {WEIGHT_LABELS[type]}, in grams{isRequired ? "" : " (optional)"}
+          </span>
+          <input
+            name="weight"
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            required={isRequired}
+            defaultValue={defaultValue}
+            onChange={(e) => setTyped(e.target.value)}
+            className={`${inputClass} w-32`}
+          />
+        </label>
+        {type === "harvested" && <WeighedAsSelect defaultValue={defaultWeighedAs ?? undefined} />}
+      </div>
+      <OuncesHint typed={typed} />
     </div>
   );
 }
@@ -68,5 +77,14 @@ export function WeighedAsSelect({
         ))}
       </select>
     </label>
+  );
+}
+
+/** The weight being typed, in ounces (T83). Goes under the row, not in the label, so it's not read as the box's name. */
+export function OuncesHint({ typed }: { typed: string }) {
+  return (
+    <span aria-live="polite" className="text-sm text-zinc-600 dark:text-zinc-400">
+      {typedOunces(typed)}
+    </span>
   );
 }

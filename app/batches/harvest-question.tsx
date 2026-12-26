@@ -1,6 +1,7 @@
 "use client";
 
-import type { KeyboardEvent } from "react";
+import { useState, type KeyboardEvent } from "react";
+import { OuncesHint } from "./weight-input";
 import { DEFAULT_WEIGHED_AS, WEIGHED_AS, WEIGHED_AS_NAMES } from "@/db/weighed-as";
 import { batchAndPlantCount, plantCountLabel } from "./batch-count";
 import type { HarvestQuestion } from "./harvest";
@@ -30,7 +31,7 @@ export function HarvestQuestionText({ question }: { question: HarvestQuestion })
         <HarvestWeight />
       ) : (
         <p className="font-medium">
-          The harvest is saved with no weight. Add it later on the weighing screen, today if you
+          The harvest is saved with no weight. Add it later under Weights on Home, today if you
           want a wet weight, since they lose water from now on.
         </p>
       )}
@@ -46,10 +47,11 @@ const inputClass =
  * question away (`isHarvestWeightChange`).
  */
 function HarvestWeight() {
+  const [typed, setTyped] = useState("");
   return (
     <div data-harvest-weight className="flex flex-col gap-2">
       <p className="font-medium">
-        Type the wet weight now, or leave it blank and add it later on the weighing screen. Today is
+        Type the wet weight now, or leave it blank and add it later under Weights on Home. Today is
         best for a wet weight, since it loses water from now on.
       </p>
       <div className="flex flex-wrap items-end gap-2">
@@ -60,6 +62,7 @@ function HarvestWeight() {
             inputMode="decimal"
             autoComplete="off"
             placeholder="452.5"
+            onChange={(e) => setTyped(e.target.value)}
             className={`${inputClass} w-32`}
           />
         </label>
@@ -74,6 +77,8 @@ function HarvestWeight() {
           </select>
         </label>
       </div>
+      {/* Under the row, so the boxes and buttons beside it stay in line. */}
+      <OuncesHint typed={typed} />
     </div>
   );
 }

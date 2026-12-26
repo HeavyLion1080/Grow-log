@@ -195,7 +195,7 @@ export function leavesOutOthers(view: BatchView): boolean {
 }
 
 /** Text as it's searched: no capitals, accents or apostrophes, since a phone types a curly one. */
-function searchable(text: string): string {
+export function searchable(text: string): string {
   return text
     .normalize("NFD")
     .replace(/[\u0300-\u036f'\u2018\u2019`]/g, "")
@@ -318,7 +318,7 @@ export function filterChoices(
   };
 }
 
-const compareText = (a: string, b: string) =>
+export const compareText = (a: string, b: string) =>
   a.localeCompare(b, "en", { numeric: true, sensitivity: "base" });
 
 function byStrain(a: PhenoRef, b: PhenoRef): number {
@@ -462,6 +462,18 @@ function grouping(group: GroupBy | undefined, batches: ViewBatch[], places: Map<
 
 /** Where a batch was on the list: the one its group's heading was made from. */
 export type Shown = ReadonlyMap<string, ViewBatch>;
+
+/**
+ * What `arrange` keeps in place after a save: everything that matched since this view was picked.
+ * Another view, or coming back to the page (T167), starts it over, so nothing is kept then.
+ */
+export function keptShown(
+  seen: { query: string; shown: Shown },
+  query: string,
+  isReloaded: boolean,
+): Shown {
+  return seen.query === query && !isReloaded ? seen.shown : new Map();
+}
 
 export type ArrangedGroup<T> = Group & {
   /** The ones that match, then sorted in with them the `stale` ones. */

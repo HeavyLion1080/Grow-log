@@ -7,6 +7,7 @@ import { zoneName } from "../rooms/zone-names";
 import {
   fixEventDate,
   fixMoveZone,
+  fixNoteText,
   fixWeight,
   voidEvent,
   type FixDateState,
@@ -22,24 +23,38 @@ import { isStart } from "./batch-status";
 import { stillStartsStage, type StageStart } from "./day-counter";
 import { EstimatedTag } from "./estimated-tag";
 import { EVENT_NAMES } from "./event-names";
+import { fixBlocker, type Fix } from "./fix-blockers";
 import { StepDateField } from "./existing-fields";
-import { moveSavedOnStage } from "./existing-steps";
+import { harvestSavedWithMove, moveSavedOnStage, moveSavedWithHarvest, splitNotes } from "./existing-steps";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { ZoneFields } from "./move-form";
 import { formatDay, MovedStartNote } from "./moved-start-note";
-import { isSharedStep, sameDayEvents, sameDayToUndo, type StageEventOption } from "./same-day";
+import {
+  isSharedStep,
+  sameDayEvents,
+  sameDayMoves,
+  sameDayToAdd,
+  sameDayToUndo,
+  type MoveOption,
+  type StageEventOption,
+} from "./same-day";
 import { popFix, type PopStart } from "./seed-pop";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone } from "./use-today";
 import { WeightInput } from "./weight-input";
 import { formatGrams, isWeightType } from "./weights";
 
+/** "Dec 24", the device's day, to start a follow-up with (T172). */
+const shortDay = (at: Date) => at.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
 /** What was wrong with the event. */
-type Fix = "date" | "zone" | "weight" | "void";
 const FIXES = [
   ["date", "Wrong date"],
   ["zone", "Wrong zone"],
   ["weight", "Wrong weight"],
+  ["text", "Wrong text"],
+  // Not a mistake, but saved like one: a follow-up under the notes (T172).
+  ["add", "Add to notes"],
   ["void", "Didn't happen"],
 ] as const;
 
@@ -70,6 +85,32 @@ export type VoidChoice = {
   dateFixBlocker?: string;
   /** Why this event can't get another zone, if it can't. */
   zoneFixBlocker?: string;
+  /**
+   * Why this event can't get another weight, if it can't (T162): like voiding, except on an
+   * archived batch. `loadBatches` always works it out.
+   */
+  weightFixBlocker?: string;
+};
+
+/** One other batch in the "also" list: a stage event (T57, T101) or a move (T41b). */
+type AlsoItem = Pick<
+  StageEventOption,
+  | "eventId"
+  | "zoneId"
+  | "name"
+  | "label"
+  | "splitInto"
+  | "weightGrams"
+  | "isEstimated"
+  | "harvestMoveId"
+  | "isHarvestMoveOnly"
+> & {
+  /** A move saved at another time than the picked one, so it starts unticked. */
+  isApart?: boolean;
+  /** The same event on a nearby day (T85), so it starts unticked. */
+  isNearby?: boolean;
+  occurredAt?: Date;
+  hasLaterMove?: boolean;
 };
 
 type Props = {
@@ -82,10 +123,17 @@ type Props = {
   pop?: PopStart[];
   /** Every batch's stage events, so one can change (T57) or be undone (T101) along with this one's. */
   stageEvents?: StageEventOption[];
+  /** Every batch's own moves, so one's zone can change along with this one's (T41b). */
+  moveEvents?: MoveOption[];
   /** The batch was split, so it can't take new events. */
   isSplit?: boolean;
   /** The batch this one was split from, where its earlier events are. */
   splitFrom?: { id: string; label: string };
+  /**
+   * An archived batch: `events` are its notes, which can be fixed any way (T158), and its harvests
+   * and dry dones, which can only get another weight (T162).
+   */
+  isArchived?: boolean;
 };
 
 /** A Fix a mistake button that lists the batch's events, and fixes or voids the one picked. */
@@ -113,8 +161,10 @@ function VoidForm({
   stageStart,
   pop = [],
   stageEvents = [],
+  moveEvents = [],
   isSplit = false,
   splitFrom,
+  isArchived = false,
   onClose,
 }: Props & { onClose: () => void }) {
   const [fix, setFix] = useState<Fix>("date");
@@ -122,14 +172,7 @@ function VoidForm({
   const [pickedId, setPickedId] = useState("");
   const [isPopTicked, setIsPopTicked] = useState(true);
   const [pickedZoneId, setPickedZoneId] = useState("");
-  const blockerOf = (e: VoidChoice) =>
-    ({
-      date: e.dateFixBlocker,
-      zone: e.zoneFixBlocker,
-      // Like voiding: fixWeight voids it and logs it again.
-      weight: isWeightType(e.type) ? e.voidBlocker : "Only a harvest or dry done has a weight.",
-      void: e.voidBlocker,
-    })[fix];
+  const blockerOf = (e: VoidChoice) => fixBlocker(fix, e);
   // Nothing is picked if switching to another fix blocked the event.
   const picked = events.find((e) => e.id === pickedId && !blockerOf(e));
   const isNote = picked?.type === "note";
@@ -151,7 +194,37 @@ function VoidForm({
     fix === "void" && pickedStep
       ? sameDayToUndo(stageEvents, pickedStep, deviceTimeZone())
       : undefined;
-  const alsoListed = sameDay?.goesAlong ?? toUndo?.listed ?? [];
+  // The same, to add this follow-up to their notes too (T179). An archived batch's is only added to
+  // by itself, since the server won't take one along with others.
+  const toAdd =
+    fix === "add" && pickedStep && !isArchived
+      ? sameDayToAdd(stageEvents, pickedStep, deviceTimeZone())
+      : undefined;
+  // Other batches moved to the same zone on the same day, to change along with this one (T41b).
+  const sameMoves =
+    fix === "zone" && picked?.type === "moved" && picked.zoneId
+      ? sameDayMoves(
+          moveEvents,
+          { ...picked, eventId: picked.id, batchId, zoneId: picked.zoneId },
+          deviceTimeZone(),
+        )
+      : undefined;
+  const togetherIds = new Set(sameMoves?.together.map((e) => e.eventId));
+  const alsoListed: AlsoItem[] =
+    sameMoves?.listed.map((e) => ({
+      ...e,
+      zoneId: e.currentZoneId,
+      weightGrams: null,
+      isApart: !togetherIds.has(e.eventId),
+    })) ??
+    (sameDay && [
+      ...sameDay.goesAlong,
+      // On a nearby day (T85): listed with its day, unticked until the grower ticks it.
+      ...sameDay.nearby.map((e) => ({ ...e, isNearby: true })),
+    ]) ??
+    toUndo?.listed ??
+    toAdd?.listed ??
+    [];
   // Which event and fix the "also" box was ticked for, and the batches unticked since. With the fix,
   // so batches ticked for another date are never undone by switching to Didn't happen.
   const alsoKey = `${fix} ${picked?.id}`;
@@ -159,11 +232,40 @@ function VoidForm({
   const [untickedIds, setUntickedIds] = useState<ReadonlySet<string>>(new Set());
   const isAlso = alsoListed.length > 0 && alsoFor === alsoKey;
   const alsoTicked = isAlso ? alsoListed.filter((e) => !untickedIds.has(e.eventId)) : [];
-  const archivedCount = (sameDay ?? toUndo)?.archived ?? 0;
+  const archivedCount = (sameDay ?? toUndo ?? toAdd ?? sameMoves)?.archived ?? 0;
   const weighedTicked = toUndo
     ? alsoTicked.filter((e) => e.weightGrams !== null).length + (picked?.weightGrams != null ? 1 : 0)
     : 0;
   const isMulti = alsoTicked.length > 0;
+  // The move saved with a harvest, to change or undo along with it (T154). Listed newest first.
+  const harvestMove =
+    picked?.type === "harvested" && (isDateFix || fix === "void")
+      ? moveSavedWithHarvest(events.toReversed(), picked)
+      : undefined;
+  const othersWithMove = picked?.type === "harvested" ? alsoTicked.filter((e) => e.harvestMoveId) : [];
+  const offersHarvestMove = harvestMove !== undefined || othersWithMove.length > 0;
+  const [isHarvestMoveTicked, setIsHarvestMoveTicked] = useState(true);
+  // Undoing a batch's only move isn't possible, so then only its harvest is undone.
+  const harvestMoveBlocker = fix === "void" ? harvestMove?.voidBlocker : undefined;
+  const keepsOnlyMove = (e: AlsoItem) => fix === "void" && e.isHarvestMoveOnly === true;
+  const othersMovable = othersWithMove.filter((e) => !keepsOnlyMove(e));
+  const canTakeMoves = (harvestMove !== undefined && !harvestMoveBlocker) || othersMovable.length > 0;
+  const takesHarvestMoves = offersHarvestMove && isHarvestMoveTicked && canTakeMoves;
+  const onlyMoves = (harvestMoveBlocker ? 1 : 0) + othersWithMove.length - othersMovable.length;
+  // The harvest saved with a picked move, to change or undo along with it (T174). It starts ticked,
+  // but not if that would turn its exact date into a guess, or undo a weighed one, which probably
+  // did happen. Per event and fix, so a tick on one never goes along with the other.
+  const moveHarvest =
+    picked?.type === "moved" && (isDateFix || fix === "void")
+      ? harvestSavedWithMove(events.toReversed(), picked)
+      : undefined;
+  const keepsExactDate =
+    isDateFix && picked?.isEstimated === true && moveHarvest?.isEstimated === false;
+  const keepsWeight = fix === "void" && moveHarvest?.weightGrams != null;
+  const [moveHarvestTick, setMoveHarvestTick] = useState<{ key: string; isTicked: boolean }>();
+  const takesMoveHarvest =
+    moveHarvest !== undefined &&
+    (moveHarvestTick?.key === alsoKey ? moveHarvestTick.isTicked : !keepsExactDate && !keepsWeight);
   // Batches listed but left out on the last save, for the message after it.
   const [leftOut, setLeftOut] = useState(0);
   // What was undone on them, since a voided event is no longer in the list after the save.
@@ -175,6 +277,8 @@ function VoidForm({
         date: fixEventDate,
         zone: fixMoveZone,
         weight: fixWeight,
+        text: fixNoteText,
+        add: fixNoteText,
         void: voidEvent,
       }[fix];
       const result: FixState = await action(formData);
@@ -185,7 +289,10 @@ function VoidForm({
         !result.popChanged &&
         !result.batchesChanged &&
         !result.batchesUndone &&
-        !result.hasLaterMove
+        !result.batchesAdded &&
+        !result.hasLaterMove &&
+        !result.wasSplit &&
+        !result.harvest
       ) {
         onClose();
       }
@@ -196,12 +303,56 @@ function VoidForm({
   // An error or warning is only about what was picked then.
   const state = latest.ok || latest.pickedFor === pickedKey ? latest : initialState;
 
-  if (state.ok && state.hasLaterMove) {
+  if (state.ok && state.wasSplit) {
     return (
       <div className="mt-3 flex w-full flex-col gap-2 text-sm">
         <p className="text-green-700">
-          Zone changed. The current zone didn&apos;t change because this batch has a later move.
+          Zone changed. The batches split from this one show it in their history, and their
+          readings for those days follow it. Where they are now didn&apos;t change.
         </p>
+        <button type="button" onClick={onClose} className="self-start underline">
+          Close
+        </button>
+      </div>
+    );
+  }
+  if (state.ok && (state.hasLaterMove || state.harvest)) {
+    return (
+      <div className="mt-3 flex w-full flex-col gap-2 text-sm">
+        <p className="text-green-700">
+          Zone changed.
+          {state.hasLaterMove &&
+            " The current zone didn't change because this batch has a later move."}
+        </p>
+        {state.harvest === "notHarvested" && (
+          <p className="text-amber-700 dark:text-amber-500">
+            That&apos;s a drying room, and this batch is still in flower. If it was cut that day, log
+            the harvest with &quot;Log event&quot;.
+          </p>
+        )}
+        {(state.harvest === "harvestKept" || state.harvest === "harvestKeptOnlyMove") && (
+          <p className="text-amber-700 dark:text-amber-500">
+            The harvest logged with this move still counts. If the batch wasn&apos;t cut, undo the
+            harvest with &quot;Didn&apos;t happen&quot;
+            {state.harvest === "harvestKept" && ", and untick the move so the new zone stays"}.
+          </p>
+        )}
+        <button type="button" onClick={onClose} className="self-start underline">
+          Close
+        </button>
+      </div>
+    );
+  }
+  if (state.ok && state.batchesAdded) {
+    return (
+      <div className="mt-3 flex w-full flex-col gap-2 text-sm">
+        <p className="text-green-700">Added to the notes on {batchCount(state.batchesAdded)}.</p>
+        {leftOut > 0 && (
+          <p>
+            {leftOut === 1 ? "1 other batch" : `${leftOut} other batches`} with the same event on the
+            same day {leftOut === 1 ? "was" : "were"} left alone.
+          </p>
+        )}
         <button type="button" onClick={onClose} className="self-start underline">
           Close
         </button>
@@ -230,10 +381,49 @@ function VoidForm({
     const moved = state.withMovedStart ?? 0;
     return (
       <div className="mt-3 flex w-full flex-col gap-2 text-sm">
-        <p className="text-green-700">Date changed for {state.batchesChanged} batches.</p>
-        {leftOut > 0 && (
+        <p className="text-green-700">
+          {fix === "zone" ? "Zone" : "Date"} changed for {state.batchesChanged} batches.
+        </p>
+        {fix === "zone" && (state.splitOriginals ?? 0) > 0 && (
           <p>
-            {leftOut === 1 ? "1 batch" : `${leftOut} batches`} with the same event on the same day
+            {state.splitOriginals === 1
+              ? "1 of them was split, so where the batches split from it are now didn't change."
+              : `${state.splitOriginals} of them were split, so where the batches split from them are now didn't change.`}
+          </p>
+        )}
+        {fix === "zone" && (state.movedAgain ?? 0) > 0 && (
+          <p>
+            {state.movedAgain === 1
+              ? "1 of them has moved again since, so its current zone didn't change."
+              : `${state.movedAgain} of them have moved again since, so their current zone didn't change.`}
+          </p>
+        )}
+        {fix === "zone" && (state.stillInFlower ?? 0) > 0 && (
+          <p className="text-amber-700 dark:text-amber-500">
+            That&apos;s a drying room, and{" "}
+            {state.stillInFlower === 1
+              ? "1 of them is still in flower. If it was cut that day, log its harvest."
+              : `${state.stillInFlower} of them are still in flower. If they were cut that day, log their harvest.`}
+          </p>
+        )}
+        {fix === "zone" && (state.harvestsKept ?? 0) > 0 && (
+          <p className="text-amber-700 dark:text-amber-500">
+            {state.harvestsKept === 1
+              ? "1 of them has a harvest logged with this move, and it still counts. If it wasn't cut"
+              : `${state.harvestsKept} of them have a harvest logged with this move, and it still counts. If they weren't cut`}
+            , undo the harvest with &quot;Didn&apos;t happen&quot;, and untick the move so the new
+            zone stays.
+          </p>
+        )}
+        {fix === "zone" && leftOut > 0 && (
+          <p>
+            {leftOut === 1 ? "1 batch" : `${leftOut} batches`} moved there that day kept{" "}
+            {leftOut === 1 ? "its" : "their"} zone.
+          </p>
+        )}
+        {fix !== "zone" && leftOut > 0 && (
+          <p>
+            {leftOut === 1 ? "1 batch" : `${leftOut} batches`} with the same event on or near that day
             kept {leftOut === 1 ? "its" : "their"} date.
           </p>
         )}
@@ -277,13 +467,31 @@ function VoidForm({
 
   function explanation() {
     if (fix === "zone") {
-      return "The old move stays saved but no longer counts. The same move is logged with the right zone, and keeps its date and notes.";
+      const along = isSplit
+        ? " The batches split from this one show the new zone in their history; where they are now doesn't change."
+        : "";
+      return `The old move stays saved but no longer counts. The same move is logged with the right zone, and keeps its date and notes.${along}`;
+    }
+    if (fix === "text" && isNote) {
+      return `The old text stays saved under "Show fixes" on the batch's page. The note is logged again with the right text, and keeps its date and place.`;
+    }
+    if (fix === "text") {
+      const along = isSplit ? " The batches split from this one show the new notes too." : "";
+      return `The old notes stay saved under "Show fixes" on the batch's page. The event is logged again with the right notes, and keeps its date, place, zone and weight. Leave them empty to take them off.${along}`;
+    }
+    if (fix === "add" && isMulti) {
+      const splitOnes = alsoTicked.some((e) => e.splitInto) || isSplit;
+      return `Goes under each batch's own notes, which stay as they are. If it doesn't fit on one of them, none change.${splitOnes ? " Batches split from them show it too." : ""}`;
+    }
+    if (fix === "add") {
+      const along = isSplit ? " The batches split from this one show it too." : "";
+      return `Goes under ${isNote ? "the note's text" : "the notes"}, which stay as they are, and keeps the date, zone and weight. The timeline says it was added to, and the version before stays under "Show fixes".${along}`;
     }
     if (fix === "weight") {
       return "The old event stays saved but no longer counts. The same event is logged with the right weight, and keeps its date and notes. Leave the weight empty to take it off.";
     }
     if (fix === "void" && isNote) {
-      return `The note stays saved under "Show fixed mistakes" on the batch's page. This can't be undone, but you can log it again${isSplit ? " on the new batches" : ""}.`;
+      return `The note stays saved under "Show fixes" on the batch's page. This can't be undone, but you can log it again${isSplit ? " on the new batches" : ""}.`;
     }
     if (fix === "void" && isMulti) {
       const weights =
@@ -293,7 +501,14 @@ function VoidForm({
       return `The events stay saved but no longer count, and each batch goes back to how it was before.${weights} Moves stay as they are. This can't be undone, but you can log the event again. If it doesn't work for one batch, none change.`;
     }
     if (fix === "void" && picked?.weightGrams != null) {
-      return `The event and its weight (${formatGrams(picked.weightGrams)}) stay saved but no longer count. This can't be undone, but you can log the event again.`;
+      return `The event and its weight, ${formatGrams(picked.weightGrams)}, stay saved but no longer count. This can't be undone, but you can log the event again.`;
+    }
+    if (fix === "void" && takesMoveHarvest) {
+      const weight =
+        moveHarvest.weightGrams != null
+          ? `, and neither does the harvest's weight, ${formatGrams(moveHarvest.weightGrams)}`
+          : "";
+      return `The move and the harvest stay saved but no longer count${weight}. This can't be undone, but you can log them again.`;
     }
     if (fix === "void") {
       return isSplit
@@ -310,6 +525,9 @@ function VoidForm({
     if (picked && isStart(picked.type)) {
       return "The old event stays saved but no longer counts. The same event is logged on the right date, along with the batch's first move if that came right after it on the same day.";
     }
+    if (takesMoveHarvest) {
+      return "The old move and harvest stay saved but no longer count. Both are logged on the right date, and keep their notes and weight. If the new date is a guess, both are tagged as estimated.";
+    }
     const withMove = takesMove
       ? " The batch's move has no date of its own, so it goes along, unless that would put it on the other side of another move."
       : "";
@@ -321,11 +539,16 @@ function VoidForm({
     if (fix === "void" && picked && isMulti && !pending) {
       return `Undo ${EVENT_NAMES[picked.type]} on ${alsoTicked.length + 1} batches`;
     }
-    if (fix === "void") return pending ? "Voiding…" : "Void event";
+    if (fix === "void") {
+      return pending ? "Voiding…" : takesMoveHarvest ? "Void both events" : "Void event";
+    }
     if (pending) return "Saving…";
     if (state.warning) return "Change anyway";
-    if (fix === "zone") return "Change zone";
+    if (fix === "zone") return isMulti ? `Change zone for ${alsoTicked.length + 1} batches` : "Change zone";
     if (fix === "weight") return "Change weight";
+    if (fix === "text") return isNote || !picked ? "Change text" : "Change notes";
+    if (fix === "add" && isMulti) return `Add to notes on ${alsoTicked.length + 1} batches`;
+    if (fix === "add") return isNote ? "Add to note" : "Add to notes";
     if (isMulti) return `Change date for ${alsoTicked.length + 1} batches`;
     return isPopFix ? `Change date for ${wholePop.count} batches` : "Change date";
   }
@@ -343,6 +566,7 @@ function VoidForm({
         const notListed = toUndo
           ? toUndo.split + toUndo.movedOn + toUndo.archived
           : (sameDay?.staying.length ?? 0);
+        // Sent only for what's on screen, so ticks from another fix never go along.
         setLeftOut(isAlso ? alsoListed.length - alsoTicked.length + notListed : 0);
         setUndoneName(picked ? EVENT_NAMES[picked.type] : "");
         startTransition(() => save(formData));
@@ -393,9 +617,16 @@ function VoidForm({
         </p>
       )}
 
+      {isArchived && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          This batch is archived, so only its notes and weights can be fixed. Unarchive it to fix
+          anything else. For a weight, pick Wrong weight.
+        </p>
+      )}
+
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium">What was wrong?</legend>
-        {FIXES.map(([value, label]) => (
+        {FIXES.filter(([value]) => !isArchived || value !== "zone").map(([value, label]) => (
           <label key={value} className="flex items-center gap-2 text-sm">
             <input
               type="radio"
@@ -407,7 +638,13 @@ function VoidForm({
                 setPickedZoneId("");
               }}
             />
-            {value === "void" && isNote ? "Remove note" : label}
+            {value === "void" && isNote
+              ? "Remove note"
+              : value === "text" && picked && !isNote
+                ? "Wrong notes"
+                : value === "add" && isNote
+                  ? "Add to note"
+                  : label}
           </label>
         ))}
       </fieldset>
@@ -456,6 +693,51 @@ function VoidForm({
         />
       )}
 
+      {fix === "text" && picked && (
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">{isNote ? "Right text" : "Right notes"}</span>
+          <textarea
+            // Starts over with the text of the event that's picked, without how its date was guessed.
+            key={picked.id}
+            name="text"
+            rows={3}
+            // A note is only its text. Other events' notes can be taken off (T163).
+            required={isNote}
+            maxLength={MAX_NOTES_LENGTH}
+            defaultValue={splitNotes(picked).own ?? ""}
+            className={inputClass}
+          />
+        </label>
+      )}
+
+      {fix === "add" && picked && (
+        <>
+          <input type="hidden" name="mode" value="add" />
+          {splitNotes(picked).own && (
+            <div className="flex flex-col gap-1 text-sm">
+              <span className="font-medium">{isNote ? "The note now" : isMulti ? "This batch's notes now" : "The notes now"}</span>
+              <p className="whitespace-pre-line text-zinc-600 dark:text-zinc-400">
+                {splitNotes(picked).own}
+              </p>
+            </div>
+          )}
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium">Add</span>
+            <textarea
+              // Starts with today's date, since the event's date is what the timeline shows: a
+              // follow-up from days later shouldn't read as written that day. It can be changed.
+              key={picked.id}
+              name="text"
+              rows={3}
+              required
+              maxLength={MAX_NOTES_LENGTH}
+              defaultValue={`${shortDay(new Date())}: `}
+              className={inputClass}
+            />
+          </label>
+        </>
+      )}
+
       {wholePop && (
         <div className="flex flex-col gap-1 text-sm">
           <label className="flex items-start gap-2">
@@ -497,13 +779,16 @@ function VoidForm({
                 setAlsoFor(e.target.checked ? alsoKey : undefined);
                 // A weighed one probably did happen, so it's only undone if it's ticked by hand.
                 const weighed = toUndo?.listed.filter((o) => o.weightGrams !== null) ?? [];
-                setUntickedIds(new Set(weighed.map((o) => o.eventId)));
+                // A move saved at another time wasn't part of the same save, so it starts unticked.
+                const apart = alsoListed.filter((o) => o.isApart || o.isNearby);
+                setUntickedIds(new Set([...weighed, ...apart].map((o) => o.eventId)));
               }}
               className="mt-1"
             />
             <span>
-              Also {toUndo ? "undo it on" : "change"} other batches with {EVENT_NAMES[picked.type]} on{" "}
-              {formatDay(picked.occurredAt)} ({alsoListed.length})
+              {sameMoves
+                ? `Also change other batches moved to ${picked.zoneName ?? "this zone"} on ${formatDay(picked.occurredAt)} (${alsoListed.length})`
+                : `Also ${toUndo ? "undo it on" : toAdd ? "add it to" : "change"} other batches with ${EVENT_NAMES[picked.type]} on ${sameDay?.nearby.length ? "or near " : ""}${formatDay(picked.occurredAt)} (${sameDay?.nearby.length ? `${sameDay.goesAlong.length} that day, ${sameDay.nearby.length} nearby` : alsoListed.length})`}
             </span>
           </label>
           {isAlso && (
@@ -521,13 +806,24 @@ function VoidForm({
                       {toUndo && e.weightGrams !== null && (
                         <span className="text-zinc-500"> · {formatGrams(e.weightGrams)}</span>
                       )}
+                      {e.isApart && e.occurredAt && (
+                        <span className="text-zinc-500">
+                          {" "}
+                          · moved at{" "}
+                          {e.occurredAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+                        </span>
+                      )}
+                      {e.hasLaterMove && <span className="text-zinc-500"> · moved again since</span>}
+                      {e.isNearby && e.occurredAt && (
+                        <span className="text-zinc-500"> · {formatDay(e.occurredAt)}</span>
+                      )}
                       {e.isEstimated && <EstimatedTag />}
                     </>
                   ),
                 }))}
                 rooms={rooms}
                 name="alsoEventId"
-                // All ticked already, so what changes along is in sight.
+                // Open, so what changes along is in sight, and the unticked ones can be ticked.
                 startsOpen
                 // Every listed one starts ticked, so only the unticked ones are kept.
                 ticked={new Set(alsoTicked.map((e) => e.eventId))}
@@ -555,6 +851,25 @@ function VoidForm({
                     : `${toUndo.split} batches that were split aren't listed, since the batches split from them would change too. Undo them there one by one.`}
                 </p>
               )}
+              {sameMoves && alsoListed.some((e) => e.isApart) && (
+                <p className="text-zinc-600 dark:text-zinc-400">
+                  Batches moved there at another time that day may not have been part of the same
+                  save, so they start unticked. Tick them if they were.
+                </p>
+              )}
+              {sameDay && sameDay.nearby.length > 0 && (
+                <p className="text-zinc-600 dark:text-zinc-400">
+                  Batches with it on a day close to this one start unticked. Tick the ones that should
+                  be on the same day: every ticked batch gets the one new date.
+                </p>
+              )}
+              {sameDay && sameDay.nearbyStaying > 0 && (
+                <p className="text-zinc-600 dark:text-zinc-400">
+                  {sameDay.nearbyStaying === 1
+                    ? "1 batch on a nearby day has an exact date of its own and stays as it is, since this one's is only a guess."
+                    : `${sameDay.nearbyStaying} batches on nearby days have an exact date of their own and stay as they are, since this one's is only a guess.`}
+                </p>
+              )}
               {sameDay && sameDay.staying.length > 0 && (
                 <p className="text-zinc-600 dark:text-zinc-400">
                   {sameDay.staying.length === 1
@@ -564,13 +879,96 @@ function VoidForm({
               )}
               {archivedCount > 0 && (
                 <p className="text-zinc-600 dark:text-zinc-400">
-                  {archivedCount === 1
-                    ? "1 archived batch with this event isn't listed. Unarchive it first, under Archived batches on the Batches page, to change it too."
-                    : `${archivedCount} archived batches with this event aren't listed. Unarchive them first, under Archived batches on the Batches page, to change them too.`}
+                  {toAdd
+                    ? `${archivedCount === 1 ? "1 archived batch with this event isn't" : `${archivedCount} archived batches with this event aren't`} listed. Add to those on their own page.`
+                    : archivedCount === 1
+                      ? "1 archived batch with this event isn't listed. Unarchive it first, under Archived batches on the Batches page, to change it too."
+                      : `${archivedCount} archived batches with this event aren't listed. Unarchive them first, under Archived batches on the Batches page, to change them too.`}
                 </p>
               )}
             </>
           )}
+        </div>
+      )}
+
+      {offersHarvestMove && picked && (
+        <div className="flex flex-col gap-1 text-sm">
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              checked={isHarvestMoveTicked && canTakeMoves}
+              disabled={!canTakeMoves}
+              onChange={(e) => setIsHarvestMoveTicked(e.target.checked)}
+              className="mt-1"
+            />
+            <span>
+              {fix === "void" ? "Also undo" : "Also give the new date to"}{" "}
+              {harvestMove
+                ? `the move to ${harvestMove.zoneName ?? "its zone"}, saved with the harvest`
+                : "the move saved with the harvest"}
+              {othersWithMove.length > 0 &&
+                `${harvestMove ? ", and" : " on"} ${othersWithMove.length === 1 ? "1 other batch" : `${othersWithMove.length} other batches`} that have one`}
+            </span>
+          </label>
+          {onlyMoves > 0 && (
+            <p className="text-zinc-600 dark:text-zinc-400">
+              {onlyMoves === 1
+                ? "1 of these moves is its batch's only move, so it stays."
+                : `${onlyMoves} of these moves are their batch's only move, so they stay.`}
+            </p>
+          )}
+          {takesHarvestMoves && (
+            <>
+              <input type="hidden" name="withHarvestMoves" value="on" />
+              <input
+                type="hidden"
+                name="harvestMove"
+                value={`${picked.id}:${harvestMoveBlocker ? "-" : (harvestMove?.id ?? "")}`}
+              />
+              {alsoTicked.map((e) => (
+                <input
+                  key={e.eventId}
+                  type="hidden"
+                  name="harvestMove"
+                  value={`${e.eventId}:${keepsOnlyMove(e) ? "-" : (e.harvestMoveId ?? "")}`}
+                />
+              ))}
+            </>
+          )}
+        </div>
+      )}
+
+      {moveHarvest && (
+        <div className="flex flex-col gap-1 text-sm">
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              checked={takesMoveHarvest}
+              onChange={(e) => setMoveHarvestTick({ key: alsoKey, isTicked: e.target.checked })}
+              className="mt-1"
+            />
+            <span>
+              {fix === "void" ? "Also undo" : "Also change"} the harvest on{" "}
+              {formatDay(moveHarvest.occurredAt)}
+              {moveHarvest.weightGrams !== null && `, ${formatGrams(moveHarvest.weightGrams)}`},
+              logged with this move
+            </span>
+          </label>
+          {keepsExactDate && (
+            <p className="text-zinc-600 dark:text-zinc-400">
+              The harvest has an exact date and this move&apos;s is only a guess, so it starts
+              unticked.
+            </p>
+          )}
+          {keepsWeight && (
+            <p className="text-zinc-600 dark:text-zinc-400">
+              The harvest was weighed, so it probably did happen. It starts unticked.
+            </p>
+          )}
+          <p className="text-zinc-600 dark:text-zinc-400">
+            For several batches at once, pick the harvest instead.
+          </p>
+          {takesMoveHarvest && <input type="hidden" name="moveHarvest" value={moveHarvest.id} />}
         </div>
       )}
 
@@ -591,7 +989,7 @@ function VoidForm({
           ))}
           {state.blocked && (
             <p>
-              {fix === "void" ? "Sort those out first" : "Fix the dates on those first"}
+              {fix === "date" ? "Fix the dates on those first" : "Sort those out first"}
               {state.blocked.some((b) => b.id === batchId)
                 ? "."
                 : isMulti

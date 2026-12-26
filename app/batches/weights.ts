@@ -49,9 +49,30 @@ export function readWeighedAs(
   return { weighedAs: raw };
 }
 
-/** "452 g" or "1,240.5 g". */
+/** "452 g (15.9 oz)" or "1,240.5 g (43.8 oz)": grams, then ounces (T83). */
 export function formatGrams(grams: number): string {
-  return `${grams.toLocaleString("en-US", { maximumFractionDigits: 1 })} g`;
+  return `${grams.toLocaleString("en-US", { maximumFractionDigits: 1 })} g (${formatOunces(grams)})`;
+}
+
+/** Ounces in a gram (T83). Weights are saved in grams only, and shown in ounces too. */
+export const GRAMS_PER_OUNCE = 28.349523125;
+
+/**
+ * A weight in ounces, never stored (T83): 2 decimals under 10 oz, 1 from there, e.g. "0.12 oz",
+ * "16 oz" or "70.5 oz". "under 0.01 oz" for a few tenths of a gram, rather than "0 oz".
+ */
+export function formatOunces(grams: number): string {
+  const ounces = grams / GRAMS_PER_OUNCE;
+  if (ounces < 0.005) return "under 0.01 oz";
+  // Rounded once, so 70.548 is 70.5, not 70.55 and then 70.6. What rounds to 10 has 1 decimal.
+  const digits = ounces >= 9.995 ? 1 : 2;
+  return `${ounces.toLocaleString("en-US", { maximumFractionDigits: digits })} oz`;
+}
+
+/** "= 16 oz" for a weight being typed in grams, or empty while it isn't one yet (T83). */
+export function typedOunces(raw: string): string {
+  const weight = parseWeight(raw);
+  return weight.error === undefined && weight.grams !== null ? `= ${formatOunces(weight.grams)}` : "";
 }
 
 type WeighedEvent = {

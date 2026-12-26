@@ -1,4 +1,5 @@
 import type { EventType } from "@/db/event-types";
+import { STRAIN_NO_LONGER_AUTOFLOWER, STRAIN_NOW_AUTOFLOWER } from "./app-reasons";
 
 /** The event that starts flower: autoflowers start by themselves, the rest when they're flipped. */
 export function flowerStep(isAutoflower: boolean): "flowering" | "flipped" {
@@ -22,9 +23,7 @@ export function strainChangedError(isAutoflower: boolean): string {
 export function changeFlowerEvents<T extends { type: EventType }>(
   active: T[],
   isAutoflower: boolean,
-  reason = isAutoflower
-    ? "The strain was changed to an autoflower."
-    : "The strain is no longer marked as an autoflower.",
+  reason = isAutoflower ? STRAIN_NOW_AUTOFLOWER : STRAIN_NO_LONGER_AUTOFLOWER,
 ) {
   return active
     .filter((e) => e.type === flowerStep(!isAutoflower))
