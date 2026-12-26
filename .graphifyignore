@@ -1,0 +1,15 @@
+# What Graphify must never read, even if .gitignore is skipped.
+# The real grow: database dumps and the entry sheet.
+backups/
+*.dump
+*.counts.txt
+*.xlsx
+
+# Secrets
+.env
+.env.*
+
+# Not our code
+node_modules/
+.next/
+graphify-out/
