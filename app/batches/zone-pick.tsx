@@ -1,0 +1,279 @@
+"use client";
+
+import { useId, useMemo, useRef, useState } from "react";
+import { gridOf } from "../rooms/zone-labels";
+import type { RoomOption } from "./batch-form";
+import { HiddenSelect, useHiddenSelect } from "./hidden-select";
+import { findZones, zonePlaces } from "./zone-search";
+
+/** More matches than this aren't listed: typing one more word is quicker than scrolling. */
+const MAX_FOUND = 50;
+
+const inputClass =
+  "w-full rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
+const choiceClass =
+  "rounded border border-zinc-300 px-3 py-2 text-left wrap-anywhere dark:border-zinc-700";
+const pickedClass = "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900";
+
+type Props = {
+  label: string;
+  /** The field's name in the form. Left out if the form sends its own state. */
+  name?: string;
+  rooms: RoomOption[];
+  /** The picked zone, or "" for none. */
+  value: string;
+  /** The room it opens in while nothing is picked. */
+  startRoomId?: string;
+  /** Gets the zone's ID, or "" if looking for another one cleared it. */
+  onPick: (zoneId: string) => void;
+};
+
+/**
+ * Picks a zone room by room (T205): tap a room, then a table, then a zone, or type to find it
+ * (T100). It's open while nothing is picked, and folds to the zone's full name once one is. Opening
+ * another room or table, or typing, clears the pick, so Save can't use the old zone by mistake, and
+ * "Keep" brings it back.
+ */
+export function ZonePick({ label, name, rooms, value, startRoomId, onPick }: Props) {
+  const id = useId();
+  const boxRef = useRef<HTMLDivElement>(null);
+  const { selectRef, isMissing, pick, onInvalid } = useHiddenSelect(boxRef);
+  const places = useMemo(() => zonePlaces(rooms), [rooms]);
+  const choices = useMemo(() => places.map((z) => ({ value: z.id })), [places]);
+  const picked = places.find((z) => z.id === value);
+
+  const [isOpen, setIsOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  // Where the picker is now. With one room there's nothing to pick first.
+  const [roomId, setRoomId] = useState(
+    picked?.roomId ?? startRoomId ?? (rooms.length === 1 ? rooms[0].id : undefined),
+  );
+  const [tableId, setTableId] = useState(picked?.tableId);
+  /** The zone that looking for another one cleared, to go back to. */
+  const [clearedId, setClearedId] = useState<string>();
+  const cleared = places.find((z) => z.id === clearedId);
+
+  const room = rooms.find((r) => r.id === roomId);
+  // A room with one table opens straight on its zones.
+  const table =
+    room?.tables.length === 1 ? room.tables[0] : room?.tables.find((t) => t.id === tableId);
+
+  function choose(zoneId: string) {
+    const place = places.find((z) => z.id === zoneId);
+    pick(zoneId);
+    setRoomId(place?.roomId);
+    setTableId(place?.tableId);
+    setClearedId(undefined);
+    setTyped("");
+    setIsOpen(false);
+    // The button that was tapped is gone, so keyboards go on from the folded one.
+    requestAnimationFrame(() =>
+      boxRef.current?.querySelector("button")?.focus({ preventScroll: true }),
+    );
+  }
+  /** Lets go of the picked zone while the grower looks for another one. */
+  function clear() {
+    if (!picked) return;
+    setClearedId(picked.id);
+    setIsOpen(true);
+    pick("");
+  }
+  function goTo(nextRoomId?: string, nextTableId?: string) {
+    setRoomId(nextRoomId);
+    setTableId(nextTableId);
+    const isElsewhere =
+      picked &&
+      ((nextRoomId && nextRoomId !== picked.roomId) ||
+        (nextTableId && nextTableId !== picked.tableId));
+    if (isElsewhere) clear();
+    // The button that was tapped is gone, so keyboards go on from the new list.
+    requestAnimationFrame(() =>
+      boxRef.current
+        ?.querySelector<HTMLElement>("[data-choices] button")
+        ?.focus({ preventScroll: true }),
+    );
+  }
+
+  const select = (
+    <HiddenSelect
+      selectRef={selectRef}
+      onInvalid={onInvalid}
+      name={name}
+      value={value}
+      choices={choices}
+      onPick={onPick}
+    />
+  );
+  const heading = (
+    <span id={`${id}-label`} className="text-sm font-medium">
+      {label}
+    </span>
+  );
+  const boxProps = {
+    ref: boxRef,
+    role: "group",
+    "aria-labelledby": `${id}-label`,
+    className: "flex min-w-0 flex-col gap-2",
+  };
+
+  if (picked && !isOpen) {
+    return (
+      <div {...boxProps}>
+        {heading}
+        {select}
+        <button
+          type="button"
+          id={`${id}-button`}
+          aria-labelledby={`${id}-label ${id}-button`}
+          aria-expanded={false}
+          onClick={() => {
+            // It can have been picked from outside since.
+            setRoomId(picked.roomId);
+            setTableId(picked.tableId);
+            setIsOpen(true);
+          }}
+          className={`${inputClass} flex items-center justify-between gap-2 text-left`}
+        >
+          <span className="wrap-anywhere">{picked.name}</span>
+          <span aria-hidden className="text-xs">
+            ▾
+          </span>
+        </button>
+      </div>
+    );
+  }
+
+  const isTyping = typed.trim() !== "";
+  const found = isTyping ? findZones(places, typed) : [];
+  const grid = table && gridOf(table.zones.map((z) => z.label));
+
+  return (
+    <div {...boxProps}>
+      {heading}
+      {select}
+      {(picked ?? cleared) && (
+        <button
+          type="button"
+          onClick={() => choose((picked ?? cleared)!.id)}
+          className="self-start text-left text-sm underline wrap-anywhere"
+        >
+          Keep {(picked ?? cleared)!.name}
+        </button>
+      )}
+      <input
+        type="text"
+        aria-label={`Type to find: ${label}`}
+        placeholder="Type to find, e.g. bench 2 a1"
+        autoComplete="off"
+        autoCorrect="off"
+        value={typed}
+        onChange={(e) => {
+          // Not a change to the form by itself: only a pick, or letting go of one, is.
+          e.stopPropagation();
+          setTyped(e.target.value);
+          if (e.target.value.trim()) clear();
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          // Never saves the form. Picks the first match, if there is one.
+          e.preventDefault();
+          if (found.length > 0) choose(found[0].id);
+        }}
+        className={inputClass}
+      />
+
+      {isTyping ? (
+        <>
+          <div className="flex max-h-72 flex-col gap-1 overflow-y-auto">
+            {found.slice(0, MAX_FOUND).map((z) => (
+              <button key={z.id} type="button" onClick={() => choose(z.id)} className={choiceClass}>
+                {z.name}
+              </button>
+            ))}
+          </div>
+          {found.length === 0 && <p className="text-sm text-zinc-500">Nothing matches.</p>}
+          {found.length > MAX_FOUND && (
+            <p className="text-sm text-zinc-500">
+              {found.length - MAX_FOUND} more. Keep typing to find yours.
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          {room && (rooms.length > 1 || (table && room.tables.length > 1)) && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              {rooms.length > 1 && (
+                <button type="button" onClick={() => goTo()} className="px-1 underline">
+                  ‹ All rooms
+                </button>
+              )}
+              {table && room.tables.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => goTo(room.id)}
+                  className="px-1 text-left underline wrap-anywhere"
+                >
+                  ‹ {room.name}
+                </button>
+              )}
+            </div>
+          )}
+          <p className="text-sm text-zinc-600 wrap-anywhere dark:text-zinc-400">
+            {!room
+              ? "Pick a room"
+              : !table
+                ? `Pick a table in ${room.name}`
+                : `Pick a zone on ${room.name} · ${table.name}`}
+          </p>
+          {!room && (
+            <div data-choices className="grid max-h-80 grid-cols-2 gap-2 overflow-y-auto">
+              {rooms.map((r) => (
+                <button key={r.id} type="button" onClick={() => goTo(r.id)} className={choiceClass}>
+                  {r.name}
+                </button>
+              ))}
+            </div>
+          )}
+          {room && !table && (
+            <div data-choices className="grid max-h-80 grid-cols-2 gap-2 overflow-y-auto">
+              {room.tables.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => goTo(room.id, t.id)}
+                  className={choiceClass}
+                >
+                  {t.name}
+                </button>
+              ))}
+            </div>
+          )}
+          {table && (
+            // Laid out like the table itself: a row of zones per row, scrolling sideways if it's long.
+            <div data-choices className="max-h-80 overflow-auto">
+              <div
+                className={grid ? "grid w-max gap-2" : "flex flex-wrap gap-2"}
+                style={
+                  grid && { gridTemplateColumns: `repeat(${grid.columns}, minmax(3rem, auto))` }
+                }
+              >
+                {table.zones.map((z) => (
+                  <button
+                    key={z.id}
+                    type="button"
+                    aria-pressed={z.id === value}
+                    onClick={() => choose(z.id)}
+                    className={`rounded border border-zinc-300 px-2 py-2 text-center dark:border-zinc-700 ${z.id === value ? pickedClass : ""}`}
+                  >
+                    {z.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      {isMissing && !picked && <p className="text-sm text-red-600">Pick a zone.</p>}
+    </div>
+  );
+}

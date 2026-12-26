@@ -3,10 +3,16 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { findChoices, type Choice } from "./batch-view";
 
+/** A longer list than this can be typed in, instead of the phone's own dropdown. */
+export const MAX_PLAIN_CHOICES = 8;
+
 type Props = {
   label: string;
   /** The choice for nothing picked, e.g. "All strains". */
   all: string;
+  /** In a form, something has to be picked, so `all` only shows until then and isn't a choice. */
+  isRequired?: boolean;
+  disabled?: boolean;
   value?: string;
   choices: Choice[];
   onPick: (value: string | undefined) => void;
@@ -20,16 +26,18 @@ const boxClass =
  * with the choices that match under it. It opens in place, not on top, so a phone's keyboard
  * doesn't cover it. Arrow keys, Enter and Escape work too.
  */
-export function SearchPick({ label, all, value, choices, onPick }: Props) {
+export function SearchPick({ label, all, isRequired, disabled, value, choices, onPick }: Props) {
   const id = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const [isOpen, setIsOpen] = useState(false);
+  const [wantsOpen, setIsOpen] = useState(false);
+  // The choices aren't buttons, so a disabled form wouldn't lock them.
+  const isOpen = wantsOpen && !disabled;
   const [typed, setTyped] = useState("");
   const [active, setActive] = useState(0);
 
   // "All" is only there until something is typed, so Enter picks the first match.
   const found: { value?: string; label: string }[] = [
-    ...(typed.trim() ? [] : [{ label: all }]),
+    ...(isRequired || typed.trim() ? [] : [{ label: all }]),
     ...findChoices(choices, typed),
   ];
   const optionId = (i: number) => `${id}-option-${i}`;
@@ -73,8 +81,9 @@ export function SearchPick({ label, all, value, choices, onPick }: Props) {
         type="button"
         aria-labelledby={`${id}-label ${id}-button`}
         aria-expanded={isOpen}
+        disabled={disabled}
         onClick={isOpen ? close : open}
-        className={`${boxClass} flex items-center justify-between gap-2 text-left`}
+        className={`${boxClass} flex items-center justify-between gap-2 text-left disabled:opacity-50`}
       >
         <span className="truncate">{choices.find((c) => c.value === value)?.label ?? all}</span>
         <span aria-hidden className="text-xs">
@@ -97,6 +106,8 @@ export function SearchPick({ label, all, value, choices, onPick }: Props) {
             placeholder="Type to find"
             value={typed}
             onChange={(e) => {
+              // Not a change to a form it's in: only a pick is.
+              e.stopPropagation();
               setTyped(e.target.value);
               setActive(0);
             }}

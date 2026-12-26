@@ -11,7 +11,7 @@ import { MAX_NOTES_LENGTH } from "./limits";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { OuncesHint, WeighedAsSelect } from "./weight-input";
-import { ZoneOptions } from "./zone-options";
+import { ZonePick } from "./zone-pick";
 
 const initialState: SplitState = {};
 const inputClass =
@@ -176,21 +176,15 @@ function SplitForm({
             Mother
           </label>
 
-          <label className="flex flex-col gap-1">
-            <span className="text-sm font-medium">Zone</span>
-            <select
-              required
-              value={row.zoneId}
-              // Another zone is another question, so the answer starts over.
-              onChange={(e) =>
-                change(row.key, { zoneId: e.target.value, harvest: undefined, weight: "" })
-              }
-              className={inputClass}
-            >
-              <option value="">Pick a zone</option>
-              <ZoneOptions rooms={rooms} />
-            </select>
-          </label>
+          <ZonePick
+            label="Zone"
+            rooms={rooms}
+            value={row.zoneId}
+            // Another zone is another question, so the answer starts over.
+            onPick={(picked) =>
+              change(row.key, { zoneId: picked, harvest: undefined, weight: "" })
+            }
+          />
 
           {asksForHarvest(row) && (
             <fieldset className="flex flex-col gap-2 text-sm">

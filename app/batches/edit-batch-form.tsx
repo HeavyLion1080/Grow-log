@@ -4,6 +4,7 @@ import { startTransition, useActionState, useState } from "react";
 import { batchValues } from "./batch-edit";
 import type { StrainOption } from "./batch-form";
 import { updateBatch, type UpdateBatchState } from "./edit-actions";
+import { FormPick, phenoChoices, strainChoices } from "./form-pick";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
 import { TestDatabaseNote } from "./test-database";
 
@@ -49,6 +50,7 @@ function EditBatchForm({ batch, strains, onClose }: Props & { onClose: () => voi
   // As it was when the form opened. The page can load a newer batch while it's open.
   const [opened] = useState(batch);
   const [strainId, setStrainId] = useState(opened.strainId);
+  const [phenoId, setPhenoId] = useState(opened.phenoId);
   // Text while typing, so the box can be empty.
   const [plantCount, setPlantCount] = useState(String(opened.startingPlantCount));
   const [isMother, setIsMother] = useState(opened.isMother);
@@ -87,44 +89,35 @@ function EditBatchForm({ batch, strains, onClose }: Props & { onClose: () => voi
     >
       {/* Locked while saving, so the answer is always about what's in the form. */}
       <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4">
-        <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Strain</span>
-          <select
-            required
-            value={strainId}
-            onChange={(e) => setStrainId(e.target.value)}
-            className={inputClass}
-          >
-            {strains.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.breeder})
-              </option>
-            ))}
-          </select>
-        </label>
+        <FormPick
+          label="Strain"
+          placeholder="Pick a strain"
+          value={strainId}
+          choices={strainChoices(strains)}
+          disabled={pending}
+          onPick={(picked) => {
+            setStrainId(picked);
+            // Another strain clears the pheno, and going back brings it back.
+            setPhenoId(picked === opened.strainId ? opened.phenoId : "");
+          }}
+        />
 
-        <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Pheno</span>
-          {/* Keyed so changing the strain clears the pheno. */}
-          <select
+        <div className="flex flex-col gap-1">
+          <FormPick
+            // Starts over with the strain, so a half-typed number doesn't stay.
             key={strainId}
+            label="Pheno"
             name="phenoId"
-            required
-            defaultValue={strainId === opened.strainId ? opened.phenoId : ""}
-            className={inputClass}
-          >
-            <option value="">Pick a pheno</option>
-            {phenos.map((p) => (
-              <option key={p.id} value={p.id}>
-                #{p.number}
-                {p.isKeeper ? " (keeper)" : ""}
-              </option>
-            ))}
-          </select>
+            placeholder="Pick a pheno"
+            value={phenoId}
+            choices={phenoChoices(phenos)}
+            disabled={pending}
+            onPick={setPhenoId}
+          />
           <span className="text-sm text-zinc-600 dark:text-zinc-400">
             Not in the list? Add it on the Strains page first.
           </span>
-        </label>
+        </div>
 
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium">Label</span>

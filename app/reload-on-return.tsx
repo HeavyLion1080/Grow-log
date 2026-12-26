@@ -18,8 +18,8 @@ const MIN_AWAY_MS = 5_000;
  * screen row someone else weighed turns into "done". So it waits while a form holds typing that
  * wasn't saved, says so, and reloads once it's saved or cleared. Forms typed in are noted from their
  * `input` and `change` events, and stop counting once they're closed or their boxes are back as they
- * were drawn. Picks made with a button, and text boxes the page controls, aren't seen that way: a
- * reload only loses those if the form itself goes, e.g. the batch was archived on another phone,
+ * were drawn. A zone, strain or pheno picked in a form is seen too (`app/batches/hidden-select.tsx`).
+ * Other picks made with a button, and text boxes the page controls, aren't: a reload only loses those if the form itself goes, e.g. the batch was archived on another phone,
  * whose save would be refused.
  *
  * The reload right on return is announced, so the Batches list lets go of the cards it only kept

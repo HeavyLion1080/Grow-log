@@ -32,8 +32,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type CreateStrainState = {
   error?: string;
   ok?: boolean;
-  /** The strain just added, for "Make batches from this strain" (T180). */
-  added?: { id: string; origin: Origin };
+  /** The strain just added, for "Make batches from this strain" (T180), or a cut's pheno (T215). */
+  added?: { id: string; origin: Origin; cutPhenoId?: string };
 };
 
 /** Reads and checks the fields that adding and editing a strain have in common. */
@@ -71,10 +71,13 @@ export async function createStrain(
   if (checked.error !== undefined) return { error: checked.error };
 
   const id = crypto.randomUUID();
+  let cutPhenoId: string | undefined;
   try {
-    await db.transaction(async (tx) => {
-      await insertStrain(tx, { id, ...fields }, checked.phenoRows);
-    });
+    const saved = await db.transaction((tx) =>
+      insertStrain(tx, { id, ...fields }, checked.phenoRows),
+    );
+    // One for a cut (T204), none for a seed strain.
+    [cutPhenoId] = saved.values();
   } catch (err) {
     if (isUniqueViolation(err, "strains_name_breeder_unique")) {
       return {
@@ -87,7 +90,7 @@ export async function createStrain(
   }
 
   refresh();
-  return { ok: true, added: { id, origin: fields.origin } };
+  return { ok: true, added: { id, origin: fields.origin, cutPhenoId } };
 }
 
 export type UpdateStrainState = {

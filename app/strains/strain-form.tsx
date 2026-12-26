@@ -102,6 +102,14 @@ export function StrainForm() {
               with Pop seeds.
             </>
           )}
+          {state.added?.cutPhenoId && (
+            <>
+              {" "}
+              <Link href={`/batches?cut=${state.added.cutPhenoId}`} className={tapLinkClass}>
+                Log its clones
+              </Link>
+            </>
+          )}
         </p>
       )}
 

@@ -6,10 +6,11 @@ import { popSeeds, type PopSeedsState } from "./actions";
 import type { RoomOption } from "./batch-form";
 import { ExistingFields } from "./existing-fields";
 import { popNumbers, popPreview, type PhenoNumbering } from "./pop-numbers";
-import { startingPopStrain, withoutPop } from "./pop-start";
+import { FormPick, strainChoices } from "./form-pick";
+import { startingPopStrain, withoutParam } from "./form-start";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
-import { ZoneOptions } from "./zone-options";
+import { ZonePick } from "./zone-pick";
 
 export type PopStrainOption = {
   id: string;
@@ -55,7 +56,7 @@ export function PopSeeds({
     // The kept page can still have the list from before the strain was added. Its new one follows.
     if (strain === undefined) return;
     // Read once: off the link, so Back to Batches or a reload doesn't open it again.
-    window.history.replaceState(null, "", `${location.pathname}${withoutPop(location.search)}`);
+    window.history.replaceState(null, "", `${location.pathname}${withoutParam(location.search, "pop")}`);
     queueMicrotask(() => {
       setStart((prev) => ({ strainId: strain, n: prev.n + 1 }));
       setIsOpen(true);
@@ -110,8 +111,8 @@ function PopSeedsForm({
   startStrainId?: string;
   onClose: (added?: string) => void;
 }) {
-  // When T100 makes this a SearchPick, it must start on this strain too.
   const [strainId, setStrainId] = useState(startStrainId ?? "");
+  const [zoneId, setZoneId] = useState("");
   const [count, setCount] = useState("");
   const [isExisting, setIsExisting] = useState(false);
   const [pickedDate, setPickedDate] = useState<string>();
@@ -143,23 +144,14 @@ function PopSeedsForm({
     >
       <h2 className="font-medium">Pop seeds</h2>
 
-      <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">Strain</span>
-        <select
-          name="strainId"
-          required
-          value={strainId}
-          onChange={(e) => setStrainId(e.target.value)}
-          className={inputClass}
-        >
-          <option value="">Pick a strain</option>
-          {strains.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} ({s.breeder})
-            </option>
-          ))}
-        </select>
-      </label>
+      <FormPick
+        label="Strain"
+        name="strainId"
+        placeholder="Pick a strain"
+        value={strainId}
+        choices={strainChoices(strains)}
+        onPick={setStrainId}
+      />
 
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Number of seeds</span>
@@ -182,13 +174,7 @@ function PopSeedsForm({
         <input name="label" required placeholder="Dec seeds" className={inputClass} />
       </label>
 
-      <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">Zone</span>
-        <select name="zoneId" required className={inputClass}>
-          <option value="">Pick a zone</option>
-          <ZoneOptions rooms={rooms} />
-        </select>
-      </label>
+      <ZonePick label="Zone" name="zoneId" rooms={rooms} value={zoneId} onPick={setZoneId} />
 
       <label className="flex items-center gap-2 text-sm">
         <input
