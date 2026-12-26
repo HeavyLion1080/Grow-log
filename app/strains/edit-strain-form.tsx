@@ -41,6 +41,7 @@ function EditStrainForm({ strain, onClose }: { strain: Strain; onClose: () => vo
     },
     initialState,
   );
+  const [origin, setOrigin] = useState(opened.origin);
   const warning = isWarningOld ? undefined : state.warning;
 
   return (
@@ -61,7 +62,15 @@ function EditStrainForm({ strain, onClose }: { strain: Strain; onClose: () => vo
       }}
       className="mt-3 flex flex-col gap-4 border-t border-zinc-200 pt-3 dark:border-zinc-800"
     >
-      <StrainFields strain={opened} />
+      <StrainFields strain={opened} onOriginChange={setOrigin} />
+      {/* Seed and not set number the same way. */}
+      {(origin === "clone") !== (opened.origin === "clone") && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          {origin === "clone"
+            ? "Seed pops will go on after its last pheno that was sown here, or start at #1 if none were. The others count as cuts and keep their numbers."
+            : "Seed pops will go on after its highest pheno number, cuts included."}
+        </p>
+      )}
 
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
       {warning && !pending && (

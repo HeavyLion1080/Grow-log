@@ -3,8 +3,8 @@
 export const MAX_PHENOS_PER_ADD = 100;
 
 /**
- * The highest pheno number there can be (T92). Pops go on after the highest number, so a typo like
- * 1700 pushes every later pop up, until it's removed (T159).
+ * The highest pheno number there can be (T92). On a strain not added as a clone, pops go on after
+ * the highest number, so a typo like 1700 pushes every later pop up, until it's removed (T159).
  */
 export const MAX_PHENO_NUMBER = 9999;
 

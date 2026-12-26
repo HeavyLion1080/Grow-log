@@ -16,22 +16,22 @@ import {
   type Replacement,
   type Transaction,
 } from "../batches/saved-events";
+import { nextPhenoNumber, phenoNumbering } from "../batches/pop-numbers";
 import { byName } from "../batches/short-list";
+import { loadSownPhenos } from "../batches/sown-phenos";
 import { readKeeperChanges } from "./keepers";
 import { insertStrain } from "./new-strain";
 import { loadPhenoEdits } from "./pheno-edits";
 import { farWarning, numberList, phenoNumbers, takenError } from "./pheno-range";
 import { blockedError, phenoBlocker } from "./pheno-use";
-import { checkPhenoRows, checkStrainFields } from "./strain-checks";
+import { checkCutPheno, checkStrainFields } from "./strain-checks";
 import { strainValues } from "./strain-values";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** `warning`: not saved, a pheno number is far past the next one. Send it back as acceptedWarning to save. */
 export type CreateStrainState = {
   error?: string;
   ok?: boolean;
-  warning?: string;
   /** The strain just added, for "Make batches from this strain" (T180). */
   added?: { id: string; origin: Origin };
 };
@@ -58,22 +58,17 @@ export async function createStrain(
   if (fields.error !== undefined) return { error: fields.error };
   const { name, breeder } = fields;
 
-  // One number input per pheno row; checked keeper boxes send their row index.
+  // One number for a cut (T204); a checked keeper box sends its row index.
   const keeperRows = new Set(formData.getAll("pheno_keeper").map(String));
   // A seed strain gets its phenos from Pop seeds (T180), so the form sends none. Ignored if sent.
-  const numbers = fields.origin === "seed" ? [] : formData.getAll("pheno_number");
-  const rows = numbers.map((value, i) => ({
+  const isSeed = fields.origin === "seed";
+  const rows = formData.getAll("pheno_number").map((value, i) => ({
     raw: String(value).trim(),
     isKeeper: keeperRows.has(String(i)),
   }));
 
-  const checked = checkPhenoRows(rows);
+  const checked = isSeed ? { phenoRows: [] } : checkCutPheno(rows);
   if (checked.error !== undefined) return { error: checked.error };
-  const warning = farWarning(
-    checked.phenoRows.map((p) => p.number),
-    0,
-  );
-  if (warning && warning !== String(formData.get("acceptedWarning") ?? "")) return { warning };
 
   const id = crypto.randomUUID();
   try {
@@ -82,7 +77,9 @@ export async function createStrain(
     });
   } catch (err) {
     if (isUniqueViolation(err, "strains_name_breeder_unique")) {
-      return { error: `"${name}" from ${breeder} already exists.` };
+      return {
+        error: `"${name}" from ${breeder} already exists. To add another cut of it, use Add or remove phenos on its card.`,
+      };
     }
     // Returned instead of thrown so the form keeps what was typed.
     console.error("createStrain failed", err);
@@ -237,7 +234,7 @@ export async function addPhenos(
     result = await db.transaction(async (tx): Promise<AddPhenosState> => {
       // Like Pop seeds, so the two can't pick the same number at once.
       const [strain] = await tx
-        .select({ name: strains.name })
+        .select({ name: strains.name, origin: strains.origin })
         .from(strains)
         .where(eq(strains.id, strainId))
         .for("update");
@@ -249,7 +246,9 @@ export async function addPhenos(
       );
       const taken = numbers.filter((n) => have.has(n));
       if (taken.length > 0) return { error: takenError(strain.name, taken) };
-      const warning = farWarning(numbers, Math.max(0, ...have));
+      // Not on a strain from a cut: a cut's number doesn't move its pops (T206).
+      const warning =
+        strain.origin === "clone" ? undefined : farWarning(numbers, Math.max(0, ...have));
       if (warning && warning !== acceptedWarning) return { warning };
 
       await tx
@@ -291,7 +290,7 @@ export async function removePhenos(formData: FormData): Promise<RemovePhenosStat
     result = await db.transaction(async (tx): Promise<RemovePhenosState> => {
       // Everything that adds a batch, a pop or an edit locks the strain first too.
       const [strain] = await tx
-        .select({ id: strains.id })
+        .select({ origin: strains.origin })
         .from(strains)
         .where(eq(strains.id, strainId))
         .for("update");
@@ -324,12 +323,14 @@ export async function removePhenos(formData: FormData): Promise<RemovePhenosStat
 
       await tx.delete(phenos).where(inArray(phenos.id, ids));
       const left = await tx
-        .select({ number: phenos.number })
+        .select({ id: phenos.id, number: phenos.number })
         .from(phenos)
         .where(eq(phenos.strainId, strainId));
-      const next = Math.max(0, ...left.map((p) => p.number)) + 1;
+      const next = nextPhenoNumber(
+        phenoNumbering(strain.origin, left, await loadSownPhenos(tx, strainId)),
+      );
       return {
-        removed: `Removed ${numberList(found.map((p) => p.number))}. The next new number is #${next}.`,
+        removed: `Removed ${numberList(found.map((p) => p.number))}.${next === undefined ? "" : ` The next new number is #${next}.`}`,
       };
     });
   } catch (err) {

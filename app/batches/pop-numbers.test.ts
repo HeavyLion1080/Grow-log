@@ -1,24 +1,67 @@
 import { describe, expect, it } from "vitest";
-import { numberList, popAdded, popNumbers, popPreview } from "./pop-numbers";
+import {
+  exampleRange,
+  nextPhenoNumber,
+  numberList,
+  phenoNumbering,
+  popAdded,
+  popNumbers,
+  popPreview,
+} from "./pop-numbers";
+
+const phenos = (...numbers: number[]) => numbers.map((number) => ({ id: `p${number}`, number }));
+const sown = (...numbers: number[]) => new Set(numbers.map((n) => `p${n}`));
+const after = (lastSeed: number, ...taken: number[]) => ({ lastSeed, taken });
+
+describe("phenoNumbering (T206)", () => {
+  it("leaves out cuts on a strain added as a clone, with or without a batch", () => {
+    expect(phenoNumbering("clone", phenos(1700), sown())).toEqual(after(0, 1700));
+    expect(phenoNumbering("clone", phenos(1700, 2, 1), sown(1))).toEqual(after(1, 2, 1700));
+  });
+
+  it("goes after every number on a seed strain or one with no origin, since a clone there can be from an old hunt", () => {
+    expect(phenoNumbering("seed", phenos(3, 7), sown())).toEqual(after(7));
+    expect(phenoNumbering(null, phenos(3, 7), sown(3))).toEqual(after(7));
+    expect(phenoNumbering("seed", [], sown())).toEqual(after(0));
+  });
+});
 
 describe("popNumbers", () => {
-  it("goes on after the highest number, also when those phenos have no batch (T92)", () => {
-    expect(popNumbers(0, 10)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-    expect(popNumbers(12, 3)).toEqual([13, 14, 15]);
-    expect(popNumbers(20, 3)).toEqual([21, 22, 23]);
+  it("goes on after the last number from seed", () => {
+    expect(popNumbers(after(0), 10)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(popNumbers(after(12), 3)).toEqual([13, 14, 15]);
+    expect(popNumbers(after(0, 1700), 3)).toEqual([1, 2, 3]);
+  });
+
+  it("skips a number the strain has", () => {
+    expect(popNumbers(after(0, 2), 3)).toEqual([1, 3, 4]);
+    expect(popNumbers(after(4), 1)).toEqual([5]);
+    expect(popNumbers(after(0, 1, 2, 3), 1)).toEqual([4]);
   });
 
   it("refuses a wrong count", () => {
-    expect(popNumbers(12, 0)).toBeTypeOf("string");
-    expect(popNumbers(12, 1.5)).toBeTypeOf("string");
-    expect(popNumbers(12, 101)).toBeTypeOf("string");
+    expect(popNumbers(after(12), 0)).toBeTypeOf("string");
+    expect(popNumbers(after(12), 1.5)).toBeTypeOf("string");
+    expect(popNumbers(after(12), 101)).toBeTypeOf("string");
   });
 
-  it("stops at the highest pheno number there can be", () => {
-    expect(popNumbers(9998, 1)).toEqual([9999]);
-    expect(popNumbers(9998, 2)).toBe(
-      "Pops go on after this strain's highest pheno, #9998, and numbers go up to #9999, so there's room for 1 more.",
+  it("stops at the highest pheno number there can be, counting only free ones", () => {
+    expect(popNumbers(after(9998), 1)).toEqual([9999]);
+    expect(popNumbers(after(9998), 2)).toBe(
+      "Pops go on after this strain's last pheno from seed, #9998, and numbers go up to #9999, so there's room for 1 more.",
     );
+    expect(popNumbers(after(9996, 9998), 3)).toMatch(/room for 2 more/);
+    expect(nextPhenoNumber(after(9999))).toBeUndefined();
+    expect(nextPhenoNumber(after(0, 1))).toBe(2);
+  });
+});
+
+describe("exampleRange", () => {
+  it("suggests a range with no taken number in it", () => {
+    expect(exampleRange(after(12))).toBe("13 to 22");
+    expect(exampleRange(after(0, 2))).toBe("3 to 11");
+    expect(exampleRange(after(0, 1700))).toBe("1 to 10");
+    expect(exampleRange(after(9999))).toBe("13 to 22");
   });
 });
 
@@ -35,10 +78,16 @@ describe("numberList", () => {
 
 describe("what the form says", () => {
   it("before saving", () => {
-    expect(popPreview([13, 14])).toBe("Makes phenos #13 and #14, each with a batch of 1 plant.");
-    expect(popPreview([3])).toBe("Makes pheno #3, with a batch of 1 plant.");
-    expect(popPreview([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])).toBe(
+    expect(popPreview([13, 14], after(12))).toBe("Makes phenos #13 and #14, each with a batch of 1 plant.");
+    expect(popPreview([3], after(2, 1700))).toBe("Makes pheno #3, with a batch of 1 plant.");
+    expect(popPreview([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], after(0))).toBe(
       "Makes phenos #1 to #10, each with a batch of 1 plant.",
+    );
+  });
+
+  it("which numbers it skips", () => {
+    expect(popPreview([1, 3, 4], after(0, 2, 1700))).toBe(
+      "Makes phenos #1, #3 and #4, each with a batch of 1 plant. #2 is already taken.",
     );
   });
 

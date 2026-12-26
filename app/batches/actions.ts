@@ -2,7 +2,7 @@
 
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
-import { and, asc, eq, inArray, max, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { CHANGED_SINCE, missingEventMessage } from "./stale-event";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
@@ -78,7 +78,8 @@ import {
   type Transaction,
 } from "./saved-events";
 import { insertBatches } from "./new-batches";
-import { popAdded, popNumbers, popPreview } from "./pop-numbers";
+import { phenoNumbering, popAdded, popNumbers, popPreview } from "./pop-numbers";
+import { loadSownPhenos } from "./sown-phenos";
 import {
   asksForHarvest,
   beforeFlowerError,
@@ -590,7 +591,7 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
     result = await db.transaction(async (tx): Promise<PopSeedsState> => {
       // Lock the strain so two pops sent at once can't pick the same pheno numbers.
       const [strain] = await tx
-        .select({ isAutoflower: strains.isAutoflower })
+        .select({ isAutoflower: strains.isAutoflower, origin: strains.origin })
         .from(strains)
         .where(eq(strains.id, strainId))
         .for("update");
@@ -598,16 +599,22 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
       const firstSteps = readFirstEvents(formData, "seed", strain.isAutoflower);
       if (firstSteps.error !== undefined) return firstSteps;
 
-      // After the highest number, also one with no batch: a number never goes to another plant (T92).
-      const [{ highest }] = await tx
-        .select({ highest: max(phenos.number) })
+      // After the last number from seed, skipping cuts' numbers (T206): a number never goes to
+      // another plant (T92).
+      const strainPhenos = await tx
+        .select({ id: phenos.id, number: phenos.number })
         .from(phenos)
         .where(eq(phenos.strainId, strainId));
-      const numbers = popNumbers(highest ?? 0, count);
+      const numbering = phenoNumbering(
+        strain.origin,
+        strainPhenos,
+        await loadSownPhenos(tx, strainId),
+      );
+      const numbers = popNumbers(numbering, count);
       if (typeof numbers === "string") return { error: numbers };
       if (numbers.join(",") !== shown) {
         return {
-          error: `This strain's phenos changed since the form opened. Nothing was saved. ${popPreview(numbers)} Check and save again.`,
+          error: `This strain or its phenos changed since the form opened. Nothing was saved. ${popPreview(numbers, numbering)} Check and save again.`,
           phenosChanged: true,
         };
       }
