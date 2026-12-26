@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { MAX_SEARCH, type Choice } from "./batch-view";
-import { SearchPick } from "./search-pick";
+import { MAX_PLAIN_CHOICES, SearchPick } from "./search-pick";
 
 // The search box and dropdowns of a list that's searched and filtered in the browser, from its
 // link: the Batches page (T90) and the Strains page (T99).
@@ -71,9 +71,6 @@ export type PickProps = {
   choices: Choice[];
   onPick: (value: string | undefined) => void;
 };
-
-/** A longer list than this can be searched. */
-const MAX_PLAIN_CHOICES = 8;
 
 /** One dropdown. `all` is the choice for nothing picked. A long one can be typed in, like Strain. */
 export function Pick(props: PickProps) {

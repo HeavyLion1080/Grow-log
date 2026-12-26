@@ -13,6 +13,7 @@ test("folds the add forms for a filtered link only (T208)", () => {
 test("never for a link to pop seeds", () => {
   expect(startsFolded("?pop=s1")).toBe(false);
   expect(startsFolded("?pop=s1&room=r1")).toBe(false);
+  expect(startsFolded("?cut=p1&room=r1")).toBe(false);
 });
 
 test("agrees with the list on what counts as a filter", () => {

@@ -38,7 +38,7 @@ async function NewBatch({ searchParams }: { searchParams: Promise<PageParams> })
   await requirePageAccess();
   // A strain to pop seeds of, from "Make batches from this strain" on the Strains page (T180).
   const params = await searchParams;
-  const { pop } = params;
+  const { pop, cut } = params;
   const link = new URLSearchParams(
     Object.entries(params).flatMap(([name, value]) => (typeof value === "string" ? [[name, value]] : [])),
   );
@@ -79,6 +79,9 @@ async function NewBatch({ searchParams }: { searchParams: Promise<PageParams> })
         <TestDatabaseProvider isOn={isTestDatabase}>{popSeeds}</TestDatabaseProvider>
         {pop && roomOptions.length === 0 && (
           <p>To pop seeds of the strain you just added, add a room first.</p>
+        )}
+        {cut && roomOptions.length === 0 && (
+          <p>To log clones of the cut you just added, add a room first.</p>
         )}
         <p>Before you can add a batch:</p>
         {allPhenos.length === 0 && (

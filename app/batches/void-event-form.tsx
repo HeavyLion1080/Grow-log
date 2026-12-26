@@ -27,7 +27,6 @@ import { fixBlocker, type Fix } from "./fix-blockers";
 import { StepDateField } from "./existing-fields";
 import { harvestSavedWithMove, moveSavedOnStage, moveSavedWithHarvest, splitNotes } from "./existing-steps";
 import { MAX_NOTES_LENGTH } from "./limits";
-import { ZoneFields } from "./move-form";
 import { formatDay, formatTime, shortDay } from "./format-day";
 import { MovedStartNote } from "./moved-start-note";
 import {
@@ -44,6 +43,7 @@ import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone } from "./use-today";
 import { WeightInput } from "./weight-input";
 import { formatGrams, isWeightType } from "./weights";
+import { ZonePick } from "./zone-pick";
 
 /** What was wrong with the event. */
 const FIXES = [
@@ -677,14 +677,17 @@ function VoidForm({
 
       {fix === "zone" && picked && (
         <>
-          <ZoneFields
+          <ZonePick
             // Starts over in the room of the move that's picked.
             key={picked.id}
+            label="Right zone"
+            name="zoneId"
             rooms={rooms}
+            value={pickedZoneId}
             startRoomId={allZones.find((z) => z.id === picked.zoneId)?.roomId}
-            onZoneChange={setPickedZoneId}
+            onPick={setPickedZoneId}
           />
-          {pickedZoneId && (
+          {allZones.some((z) => z.id === pickedZoneId) && (
             <p className="text-sm">
               {picked.zoneName} to {allZones.find((z) => z.id === pickedZoneId)?.name}
             </p>
