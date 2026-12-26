@@ -66,7 +66,7 @@ export function MoveSeveral({ start, ...props }: Props & { start?: MoveStart }) 
       </button>
     );
     // Not when the page opens, only after the form was closed.
-    return wasOpen ? <KeepInView>{button}</KeepInView> : button;
+    return wasOpen ? <KeepInView isInline>{button}</KeepInView> : button;
   }
   return (
     <MoveSeveralForm
