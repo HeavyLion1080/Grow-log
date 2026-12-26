@@ -585,7 +585,7 @@ function VoidForm({
         {events.map((event) => {
           const blocker = blockerOf(event);
           return (
-            <label key={event.id} className="flex min-h-11 items-start gap-2 py-1 text-sm">
+            <label key={event.id} className="flex items-start gap-2 py-3 text-sm">
               <input
                 type="radio"
                 name="eventId"
@@ -597,7 +597,6 @@ function VoidForm({
                   setPickedZoneId("");
                 }}
                 disabled={blocker !== undefined}
-                className="mt-1"
               />
               <span className={blocker ? "text-zinc-500" : undefined}>
                 {EVENT_NAMES[event.type]}
@@ -750,13 +749,12 @@ function VoidForm({
 
       {wholePop && (
         <div className="flex flex-col gap-1 text-sm">
-          <label className="flex items-start gap-2">
+          <label className="flex items-start gap-2 py-3">
             <input
               type="checkbox"
               name="wholePop"
               checked={isPopTicked}
               onChange={(e) => setIsPopTicked(e.target.checked)}
-              className="mt-1"
             />
             <span>
               Change {wholePop.staying > 0 ? `${wholePop.count} of the` : "all"} {wholePop.total}{" "}
@@ -781,7 +779,7 @@ function VoidForm({
 
       {alsoListed.length > 0 && picked && (
         <div className="flex flex-col gap-3 text-sm">
-          <label className="flex items-start gap-2">
+          <label className="flex items-start gap-2 py-3">
             <input
               type="checkbox"
               checked={isAlso}
@@ -793,7 +791,6 @@ function VoidForm({
                 const apart = alsoListed.filter((o) => o.isApart || o.isNearby);
                 setUntickedIds(new Set([...weighed, ...apart].map((o) => o.eventId)));
               }}
-              className="mt-1"
             />
             <span>
               {sameMoves
@@ -903,13 +900,12 @@ function VoidForm({
 
       {offersHarvestMove && picked && (
         <div className="flex flex-col gap-1 text-sm">
-          <label className="flex items-start gap-2">
+          <label className="flex items-start gap-2 py-3">
             <input
               type="checkbox"
               checked={isHarvestMoveTicked && canTakeMoves}
               disabled={!canTakeMoves}
               onChange={(e) => setIsHarvestMoveTicked(e.target.checked)}
-              className="mt-1"
             />
             <span>
               {fix === "void" ? "Also undo" : "Also give the new date to"}{" "}
@@ -950,12 +946,11 @@ function VoidForm({
 
       {moveHarvest && (
         <div className="flex flex-col gap-1 text-sm">
-          <label className="flex items-start gap-2">
+          <label className="flex items-start gap-2 py-3">
             <input
               type="checkbox"
               checked={takesMoveHarvest}
               onChange={(e) => setMoveHarvestTick({ key: alsoKey, isTicked: e.target.checked })}
-              className="mt-1"
             />
             <span>
               {fix === "void" ? "Also undo" : "Also change"} the harvest on{" "}

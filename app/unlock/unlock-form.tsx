@@ -22,7 +22,7 @@ export function UnlockForm({ next }: { next: string }) {
         readOnly
         tabIndex={-1}
         aria-hidden
-        className="sr-only"
+        className="sr-only min-h-0"
       />
       <label className="flex flex-col gap-1">
         <span>Password</span>

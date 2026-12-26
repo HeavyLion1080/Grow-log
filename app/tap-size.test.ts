@@ -49,3 +49,19 @@ it("keeps buttons, dropdowns and fold-open rows at least 44 px, and Save at 48",
   expect(base).toMatch(/button\s*\{\s*min-width: 2\.75rem;/);
   expect(base).toMatch(/button:not\(\[type="button"\]\):not\(\[type="reset"\]\)\s*\{\s*min-height: 3rem;/);
 });
+
+it("gives checkboxes, radios and text boxes a 44 px area (T213)", () => {
+  const css = readFileSync(join(appDir, "globals.css"), "utf8");
+  const base = css.slice(css.indexOf("@layer base"));
+  expect(base).toMatch(/:not\(\[type="hidden"\]\),\s*textarea\s*\{\s*min-height: 2\.75rem;/);
+  expect(base).toMatch(
+    /label:has\(> input\[type="checkbox"\]\),\s*label:has\(> input\[type="radio"\]\)\s*\{\s*min-width: 2\.75rem;\s*min-height: 2\.75rem;/,
+  );
+  // The rule only reaches a box that's right inside its label.
+  const loose = tsxFiles(appDir).flatMap((path) =>
+    [...readFileSync(path, "utf8").matchAll(/<input[^<]*?type="(checkbox|radio)"/g)]
+      .filter((m) => !/<label[^<]*>\s*$/.test(m.input.slice(0, m.index)))
+      .map((m) => `${relative(root, path)}: ${m[0]}`),
+  );
+  expect(loose).toEqual([]);
+});
