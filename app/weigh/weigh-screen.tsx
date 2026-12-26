@@ -12,6 +12,7 @@ import { MAX_NOTES_LENGTH } from "../batches/limits";
 import { OuncesHint, WeighedAsSelect } from "../batches/weight-input";
 import { formatGrams, type WeightType } from "../batches/weights";
 import { weighRooms, type WeighBatch, type WeighRow, type ZonePlace } from "./weigh-rows";
+import { tapLinkClass } from "../tap-size";
 
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
@@ -154,7 +155,7 @@ export function WeighScreen({
           {step === "harvested"
             ? "No batches in flower right now."
             : "No batches drying right now."}{" "}
-          <Link href="/" className="underline">
+          <Link href="/" className={tapLinkClass}>
             Back home
           </Link>
         </p>
@@ -303,7 +304,7 @@ function RowItem({
   const heading = (
     <div className="flex flex-col">
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <Link href={`/batches/${batch.id}`} className="font-medium underline">
+        <Link href={`/batches/${batch.id}`} className={`${tapLinkClass} font-medium`}>
           {batch.name}
         </Link>
         <span className="text-sm text-zinc-500">{batch.label}</span>
@@ -330,28 +331,29 @@ function RowItem({
           </span>{" "}
           {row.event.weighedAs && (
             <span className={tagClass}>{WEIGHED_AS_NAMES[row.event.weighedAs]}</span>
-          )}{" "}
-          {!isUndoing ? (
-            <button type="button" onClick={() => setIsUndoing(true)} className="underline">
-              Undo {step === "harvested" ? "harvest" : "dry done"}
-            </button>
-          ) : (
-            <>
-              The weight goes too.{" "}
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => send(new FormData())}
-                className="underline"
-              >
-                {pending ? "Undoing…" : `Yes, undo the ${step === "harvested" ? "harvest" : "dry done"}`}
-              </button>{" "}
-              <button type="button" onClick={() => setIsUndoing(false)} className="underline">
-                No
-              </button>
-            </>
           )}
         </p>
+        {/* On their own line, wide apart, so a slip on the way to the next weight box misses them (T209). */}
+        {!isUndoing ? (
+          <button type="button" onClick={() => setIsUndoing(true)} className="self-start text-sm underline">
+            Undo {step === "harvested" ? "harvest" : "dry done"}
+          </button>
+        ) : (
+          <div className="flex flex-wrap items-center gap-x-8 text-sm">
+            <span>The weight goes too.</span>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => send(new FormData())}
+              className="underline"
+            >
+              {pending ? "Undoing…" : `Yes, undo the ${step === "harvested" ? "harvest" : "dry done"}`}
+            </button>
+            <button type="button" onClick={() => setIsUndoing(false)} className="px-3 underline">
+              No
+            </button>
+          </div>
+        )}
         {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
       </div>
     );

@@ -1,9 +1,10 @@
 import Link from "next/link";
+import { tapLinkClass } from "../tap-size";
 
 /** A batch's label, linked to its page. */
 export function BatchLink({ id, label }: { id: string; label: string }) {
   return (
-    <Link href={`/batches/${id}`} className="underline">
+    <Link href={`/batches/${id}`} className={tapLinkClass}>
       {label}
     </Link>
   );

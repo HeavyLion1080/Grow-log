@@ -21,6 +21,7 @@ import { MAX_NOTES_LENGTH } from "./limits";
 import { HiddenTicks, useListFilter } from "./list-filter";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
+import { tapLinkClass } from "../tap-size";
 
 type Props = {
   /** Every current batch. Only those in flower that match the page's search and filters are listed. */
@@ -64,7 +65,7 @@ export function HarvestSeveral(props: Props) {
     <button
       type="button"
       onClick={() => setIsOpen(true)}
-      className="self-start rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700"
+      className="min-h-12 self-start rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700"
     >
       Harvest several
     </button>
@@ -345,7 +346,7 @@ function Saved({
       </p>
       <HiddenTicks count={hiddenCount} verb="harvested" isSaved />
       <p>
-        <Link href="/weigh" className="underline">
+        <Link href="/weigh" className={tapLinkClass}>
           {isOne ? "Weigh it" : "Weigh them"}
         </Link>{" "}
         today if you want a wet weight, since {isOne ? "it loses" : "they lose"} water from now on.

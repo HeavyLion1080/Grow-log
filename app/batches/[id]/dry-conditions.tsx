@@ -12,6 +12,7 @@ import {
 } from "../../rooms/readings";
 import { EstimatedTag } from "../estimated-tag";
 import { deviceTimeZone, useToday } from "../use-today";
+import { tapLinkClass } from "../../tap-size";
 
 const daysText = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 
@@ -95,7 +96,7 @@ export function DryConditions({
                       {" · "}
                       <Link
                         href={`/rooms/${room.roomId}`}
-                        className="underline"
+                        className={tapLinkClass}
                       >
                         {room.roomName}
                       </Link>

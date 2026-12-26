@@ -12,6 +12,7 @@ import { LatestReading } from "./reading-list";
 import { loadRooms } from "./room-data";
 import { RoomForm } from "./room-form";
 import { gridOf } from "./zone-labels";
+import { tapLinkClass } from "../tap-size";
 
 async function RoomList() {
   await connection();
@@ -28,7 +29,7 @@ async function RoomList() {
       {rooms.map((room) => (
         <li key={room.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
           <div className="flex flex-wrap items-baseline gap-2">
-            <Link href={`/rooms/${room.id}`} className="font-medium underline">
+            <Link href={`/rooms/${room.id}`} className={`${tapLinkClass} font-medium`}>
               {room.name}
             </Link>
             <span className="text-sm text-zinc-500">{room.type}</span>

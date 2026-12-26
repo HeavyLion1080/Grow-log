@@ -4,9 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { useReturnToSpot } from "./home-spot";
 import { useHomeHref } from "./home-view-memory";
-
-// A tall tap area, so it's easy to hit with gloves on or one hand.
-export const navLinkClass = "inline-flex min-h-11 items-center text-sm underline";
+import { tapLinkClass } from "./tap-size";
 
 /**
  * The Home button at the top of every page but home and unlock (T76). The app added to an
@@ -18,7 +16,7 @@ export function HomeLink() {
   const href = useHomeHref();
   const returnToSpot = useReturnToSpot();
   return (
-    <Link href={href} onClick={returnToSpot} className={navLinkClass}>
+    <Link href={href} onClick={returnToSpot} className={`${tapLinkClass} text-sm`}>
       Home
     </Link>
   );
@@ -32,7 +30,7 @@ export function HomeAndBack(props: { href: string; children: ReactNode } | { bac
       {"back" in props ? (
         props.back
       ) : (
-        <Link href={props.href} className={navLinkClass}>
+        <Link href={props.href} className={`${tapLinkClass} text-sm`}>
           {props.children}
         </Link>
       )}

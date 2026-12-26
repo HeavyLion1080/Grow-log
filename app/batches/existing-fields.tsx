@@ -142,7 +142,7 @@ export function ExistingFields({
         <legend className="mb-1 text-sm font-medium">Stage now</legend>
         <div className="flex flex-wrap gap-4">
           {stages.map((s) => (
-            <label key={s} className="flex items-center gap-2 text-sm">
+            <label key={s} className="flex min-h-11 items-center gap-2 text-sm">
               <input
                 type="radio"
                 name="stage"
@@ -166,7 +166,7 @@ export function ExistingFields({
           <legend className="mb-1 text-sm font-medium">Started from</legend>
           <div className="flex gap-4">
             {ORIGINS.map((o) => (
-              <label key={o} className="flex items-center gap-2 text-sm">
+              <label key={o} className="flex min-h-11 items-center gap-2 text-sm">
                 <input
                   type="radio"
                   name="origin"

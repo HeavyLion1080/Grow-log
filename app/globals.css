@@ -24,3 +24,28 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/*
+ * Big enough to tap with gloves on (T209): every button, dropdown and fold-open row is at least
+ * 44 px (Apple's smallest comfortable tap size), and Save, which submits a form, is 48 px. In the
+ * base layer, so a component's own class can still opt out (`min-h-0`). Links are inline, so this
+ * can't reach them: they use `tapLinkClass` (app/home-link.tsx), which app/tap-size.test.ts checks.
+ */
+@layer base {
+  button,
+  select,
+  summary {
+    min-height: 2.75rem;
+  }
+  button {
+    min-width: 2.75rem;
+  }
+  /* A button with no type submits its form, like type="submit". */
+  button:not([type="button"]):not([type="reset"]) {
+    min-height: 3rem;
+  }
+  /* Centred without flex, which would drop the fold arrow. */
+  summary {
+    align-content: center;
+  }
+}

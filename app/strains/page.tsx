@@ -21,6 +21,7 @@ import { EditKeepers } from "./edit-keepers-form";
 import { EditStrain } from "./edit-strain-form";
 import { StrainForm } from "./strain-form";
 import { StrainViewList } from "./strain-view-list";
+import { tapLinkClass } from "../tap-size";
 
 async function StrainList() {
   await connection();
@@ -99,7 +100,7 @@ async function StrainList() {
               <>
                 {" · "}
                 {/* The same mothers as on the Batches page (T170). */}
-                <Link href={`/batches?strain=${strain.id}&mothers=only`} className="underline">
+                <Link href={`/batches?strain=${strain.id}&mothers=only`} className={tapLinkClass}>
                   has a mother
                 </Link>
               </>
@@ -107,7 +108,7 @@ async function StrainList() {
             {hasBatches && (
               <>
                 {" · "}
-                <Link href={`/batches?strain=${strain.id}`} className="underline">
+                <Link href={`/batches?strain=${strain.id}`} className={tapLinkClass}>
                   See batches
                 </Link>
               </>

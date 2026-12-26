@@ -29,7 +29,7 @@ export function MoveBatch({ batchId, rooms }: { batchId: string; rooms: RoomOpti
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="mt-2 rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700"
+        className="mt-2 min-h-12 rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700"
       >
         Move
       </button>

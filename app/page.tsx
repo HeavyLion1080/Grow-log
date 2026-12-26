@@ -23,6 +23,7 @@ import { loadLatestReadings } from "./rooms/reading-data";
 import { LatestReading } from "./rooms/reading-list";
 import { stageGroups, type GroupName } from "./batches/stage-groups";
 import { tagClass } from "./batches/tag-class";
+import { tapLinkClass } from "./tap-size";
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const sectionId = (name: GroupName) => name.toLowerCase().replaceAll(" ", "-");
@@ -57,14 +58,14 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
       {groups.length === 0 ? (
         <p className="text-zinc-500">
           Nothing growing right now.{" "}
-          <Link href="/batches" className="underline">
+          <Link href="/batches" className={tapLinkClass}>
             Add a batch
           </Link>
         </p>
       ) : view.by === "stage" ? (
-        <nav aria-label="Stages" className="flex flex-wrap gap-x-4 gap-y-2">
+        <nav aria-label="Stages" className="flex flex-wrap gap-x-4">
           {groups.map((g) => (
-            <a key={g.name} href={`#${sectionId(g.name)}`} className="underline">
+            <a key={g.name} href={`#${sectionId(g.name)}`} className={tapLinkClass}>
               {g.name} {g.batches.length}
             </a>
           ))}
@@ -105,7 +106,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
       {driedCount > 0 && (
         <p className="text-sm text-zinc-500">
           {counted(driedCount, "dried batch is", "dried batches are")} on the{" "}
-          <Link href="/batches" className="underline">
+          <Link href="/batches" className={tapLinkClass}>
             Batches page
           </Link>
           .
@@ -136,14 +137,14 @@ function roomTypeLabel(room: RoomOptions[number] | undefined): string | undefine
 /** A row of choices, the one showing not a link. */
 function Choices({ label, choices }: { label: string; choices: { label: string; href: string; isOn: boolean }[] }) {
   return (
-    <nav aria-label={label} className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+    <nav aria-label={label} className="flex flex-wrap gap-x-6 text-sm">
       {choices.map((c) =>
         c.isOn ? (
-          <span key={c.href} aria-current="page" className="font-medium">
+          <span key={c.href} aria-current="page" className="inline-flex min-h-11 items-center font-medium">
             {c.label}
           </span>
         ) : (
-          <Link key={c.href} href={c.href} className="underline">
+          <Link key={c.href} href={c.href} className={tapLinkClass}>
             {c.label}
           </Link>
         ),
@@ -353,14 +354,14 @@ function RoomView({
   const noZonePlants = noZone.reduce((sum, b) => sum + b.plantCount, 0);
   return (
     <>
-      <nav aria-label="Rooms" className="flex flex-wrap gap-x-4 gap-y-2">
+      <nav aria-label="Rooms" className="flex flex-wrap gap-x-4">
         {groups.map((r) => (
-          <a key={r.id} href={`#room-${r.id}`} className="underline">
+          <a key={r.id} href={`#room-${r.id}`} className={tapLinkClass}>
             {r.name} {r.batchCount}
           </a>
         ))}
         {noZone.length > 0 && (
-          <a href="#no-zone" className="underline">
+          <a href="#no-zone" className={tapLinkClass}>
             No zone yet {noZone.length}
           </a>
         )}
@@ -374,7 +375,7 @@ function RoomView({
                 {/* The Batches page filtered to this room, grouped by table. */}
                 <Link
                   href={`/batches${viewQuery({ room: r.id, group: "table", sort: "newest" })}`}
-                  className="underline"
+                  className={tapLinkClass}
                 >
                   {r.name}
                 </Link>
@@ -521,7 +522,7 @@ function BatchRow({
     <>
       <div className="flex flex-wrap items-baseline gap-x-2">
         {label && <ZoneTag label={label} />}
-        <Link href={`/batches/${b.id}`} className="font-medium underline">
+        <Link href={`/batches/${b.id}`} className={`${tapLinkClass} font-medium`}>
           {b.strainName} #{b.phenoNumber}
         </Link>
         <span className="text-sm text-zinc-500">{b.label}</span>
@@ -547,17 +548,17 @@ export default function Home({ searchParams }: { searchParams: Promise<HomeParam
       <ForgetListView />
       <ReloadOnReturn />
       <h1 className="text-2xl font-semibold">Grow Log</h1>
-      <nav aria-label="Pages" className="flex flex-wrap gap-x-4 gap-y-2">
-        <Link href="/batches" className="underline">
+      <nav aria-label="Pages" className="flex flex-wrap gap-x-4">
+        <Link href="/batches" className={tapLinkClass}>
           Batches
         </Link>
-        <Link href="/rooms" className="underline">
+        <Link href="/rooms" className={tapLinkClass}>
           Rooms
         </Link>
-        <Link href="/strains" className="underline">
+        <Link href="/strains" className={tapLinkClass}>
           Strains
         </Link>
-        <Link href="/weigh" className="underline">
+        <Link href="/weigh" className={tapLinkClass}>
           Weights
         </Link>
       </nav>
