@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useState } from "react";
 import { moveBatch, type MoveBatchState } from "./actions";
 import type { RoomOption } from "./batch-form";
+import { pageHarvestQuestion, type Harvestable } from "./harvest";
 import {
   addHarvestAnswer,
   HarvestAnswers,
@@ -20,8 +21,19 @@ const initialState: MoveBatchState = {};
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
-/** A Move button that opens the form. Closing the form clears it. */
-export function MoveBatch({ batchId, rooms }: { batchId: string; rooms: RoomOption[] }) {
+/**
+ * A Move button that opens the form. Closing the form clears it. `harvestable` is set while the
+ * batch is in flower with plants left, so the form can ask about the harvest before Save (T210).
+ */
+export function MoveBatch({
+  batchId,
+  rooms,
+  harvestable,
+}: {
+  batchId: string;
+  rooms: RoomOption[];
+  harvestable?: Harvestable;
+}) {
   const [isOpen, setIsOpen] = useState(false);
 
   if (!isOpen) {
@@ -35,16 +47,25 @@ export function MoveBatch({ batchId, rooms }: { batchId: string; rooms: RoomOpti
       </button>
     );
   }
-  return <MoveForm batchId={batchId} rooms={rooms} onClose={() => setIsOpen(false)} />;
+  return (
+    <MoveForm
+      batchId={batchId}
+      rooms={rooms}
+      harvestable={harvestable}
+      onClose={() => setIsOpen(false)}
+    />
+  );
 }
 
 function MoveForm({
   batchId,
   rooms,
+  harvestable,
   onClose,
 }: {
   batchId: string;
   rooms: RoomOption[];
+  harvestable?: Harvestable;
   onClose: () => void;
 }) {
   const [state, save, pending] = useActionState(
@@ -58,9 +79,24 @@ function MoveForm({
     initialState,
   );
 
-  // Anything changed in the form since the question was asked takes it away. Saving asks again.
+  // The server's question, after Save: anything changed in the form since takes it away.
   const [changedAfter, setChangedAfter] = useState<MoveBatchState>();
-  const question = changedAfter === state ? undefined : state.askHarvest;
+  const serverQuestion = changedAfter === state ? undefined : state.askHarvest;
+  // The page's own question, as soon as a drying zone is picked (T210). Only the zone and date
+  // change it, so typing notes doesn't take it away. If it goes, its weight box goes with it.
+  const today = useToday();
+  const [zoneId, setZoneId] = useState("");
+  const [pickedDay, setPickedDay] = useState<string>();
+  const roomType = rooms.find((r) => r.tables.some((t) => t.zones.some((z) => z.id === zoneId)))?.type;
+  const pageQuestion = pageHarvestQuestion(
+    batchId,
+    harvestable,
+    roomType,
+    pickedDay ?? today,
+    deviceTimeZone(),
+  );
+  // One question at a time: the server's, until the form changes, since it knows more.
+  const question = serverQuestion ?? pageQuestion;
 
   if (state.ok && (state.hasLaterMove || state.startMovedTo)) {
     return (
@@ -95,7 +131,7 @@ function MoveForm({
       onKeyDown={(e) => keepEnterFromAnswering(e, question)}
       className="mt-3 flex w-full flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
     >
-      <MoveFields rooms={rooms} />
+      <MoveFields rooms={rooms} onZoneChange={setZoneId} onDateChange={setPickedDay} />
 
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
 
@@ -123,13 +159,22 @@ function MoveForm({
 }
 
 /** Room, zone, date and notes. Also used by the form that moves several batches. */
-export function MoveFields({ rooms }: { rooms: RoomOption[] }) {
+export function MoveFields({
+  rooms,
+  onZoneChange,
+  onDateChange,
+}: {
+  rooms: RoomOption[];
+  /** Gets the zone's ID, or "" if changing the room cleared it. */
+  onZoneChange?: (zoneId: string) => void;
+  onDateChange?: (day: string) => void;
+}) {
   const [pickedDate, setPickedDate] = useState<string>();
   const today = useToday();
 
   return (
     <>
-      <ZoneFields rooms={rooms} />
+      <ZoneFields rooms={rooms} onZoneChange={onZoneChange} />
 
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Date moved</span>
@@ -139,7 +184,10 @@ export function MoveFields({ rooms }: { rooms: RoomOption[] }) {
           required
           max={today || undefined}
           value={pickedDate ?? today}
-          onChange={(e) => setPickedDate(e.target.value)}
+          onChange={(e) => {
+            setPickedDate(e.target.value);
+            onDateChange?.(e.target.value);
+          }}
           className={`${inputClass} self-start`}
         />
       </label>

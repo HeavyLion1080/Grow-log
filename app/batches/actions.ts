@@ -84,6 +84,7 @@ import {
   harvestCheck,
   harvestKey,
   splitAsksForHarvest,
+  unaskedHarvestError,
   zoneFixHarvest,
   type HarvestQuestion,
   type ZoneFixHarvest,
@@ -747,6 +748,7 @@ async function saveMoves(
   tx: Transaction,
   moves: PreparedMove[],
   { zoneId, day, harvestToo, harvestKey: answeredKey, harvestGrams, harvestWeighedAs }: MoveFields,
+  form: "move" | "moveSeveral",
 ): Promise<
   | { askHarvest: HarvestQuestion; error?: undefined }
   | { error: string; askHarvest?: undefined }
@@ -769,11 +771,16 @@ async function saveMoves(
         },
       };
     }
+  } else {
+    // Move can ask before Save (T210), so a "yes" can come with nothing left to harvest.
+    const unasked = unaskedHarvestError(harvestToo, form);
+    if (unasked !== undefined) return { error: unasked };
   }
 
   const harvests = harvestToo === "yes" ? inFlower : [];
   // A weight is one batch's, so it's only offered when the question is about one (T79). Checked
-  // before anything is saved.
+  // before anything is saved. The first check is only a backstop since T210: a "no" with a weight
+  // is refused in readMoveFields, and a "yes" with nothing to harvest by unaskedHarvestError.
   if (harvestGrams !== null && harvests.length === 0) {
     return {
       error:
@@ -829,7 +836,7 @@ export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
         };
       }
 
-      const saved = await saveMoves(tx, [move], fields);
+      const saved = await saveMoves(tx, [move], fields, "move");
       if (saved.askHarvest) return { askHarvest: saved.askHarvest };
       if (saved.error !== undefined) return { error: saved.error };
       return {
@@ -900,7 +907,7 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
         return { error: "Every ticked batch was already in that zone on that date." };
       }
 
-      const saved = await saveMoves(tx, moves, fields);
+      const saved = await saveMoves(tx, moves, fields, "moveSeveral");
       if (saved.askHarvest) return { askHarvest: saved.askHarvest };
       if (saved.error !== undefined) return { error: saved.error };
       return {
