@@ -9,7 +9,7 @@ import { drizzle } from "drizzle-orm/neon-serverless";
 import { migrate } from "drizzle-orm/neon-serverless/migrator";
 import { describeDatabase, devRefusal, refusal } from "./reset-target.mts";
 
-const TABLES = ["users", "rooms", "tables", "zones", "strains", "phenos", "batches", "events"];
+const TABLES = ["users", "rooms", "tables", "zones", "strains", "phenos", "batches", "events", "readings"];
 
 // Checked before .env.local is loaded: `vercel env pull` writes VERCEL=1 into it.
 const refused = refusal({
@@ -96,6 +96,7 @@ try {
 
   console.log("\nDone. The database now holds:");
   console.log((await counts()).join("\n"));
+  console.log("\nFor a sample grow to test on, run npm run db:seed.");
 } finally {
   await pool.end();
 }

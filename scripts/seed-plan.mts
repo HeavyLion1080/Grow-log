@@ -1,0 +1,742 @@
+// The sample grow for scripts/seed-dev.mts (T13c2), and the rows it becomes. Pure, so it can be tested
+// without a database. Every date is a number of days before today, so the day counts come out the
+// same whenever it's run: a stage that started 21 days ago is on day 22.
+//
+// Every batch says what the app should show for it (`expect`). The tests and the script both check
+// that with the app's own functions (seedProblems). When a ticket adds a stage, an event type or a
+// table, add a sample of it here.
+import type { EventType } from "../db/event-types.ts";
+import type { RoomType } from "../db/room-types.ts";
+import type { WeighedAs } from "../db/weighed-as.ts";
+import {
+  activeEvents,
+  batchStatus,
+  carriedOver,
+  type Stage,
+} from "../app/batches/batch-status.ts";
+import {
+  type Clock,
+  dayNumber,
+  hasDayCount,
+  isStageStartEstimated,
+  stageStartedAt,
+} from "../app/batches/day-counter.ts";
+import { dayIn, pickedTime } from "../app/batches/event-time.ts";
+import { type CurrentStage, knownDate, type StepDate, withGuess } from "../app/batches/existing-steps.ts";
+import { firstEvents } from "../app/batches/first-events.ts";
+import type { StrainFields } from "../app/strains/strain-checks.ts";
+import type { Grid } from "../app/rooms/zone-labels.ts";
+
+// ---- What a sample batch looks like ----
+
+/** A date for a step of a batch added while growing: days ago, a guess, or left out if unknown. */
+type Known = number | { guessWeeks: number };
+
+type Start =
+  /** "Add batch" or "Pop seeds": the start and the first move on one day. */
+  | { new: number }
+  /** "Add existing batch". `zone` is when it went into its zone. */
+  | { existing: CurrentStage; start?: Known; rooted?: Known; veg?: Known; flower?: Known; zone?: Known };
+
+type Later = {
+  type: Exclude<EventType, "sown" | "cloned" | "voided" | "edited" | "split">;
+  ago: number;
+  /** Moves only, e.g. "Veg room · Table 1 · A1". */
+  zone?: string;
+  loss?: number;
+  grams?: number;
+  weighedAs?: WeighedAs;
+  notes?: string;
+  /** It was first logged on this day, then "Wrong date" gave it `ago`. */
+  loggedAgo?: number;
+  /** The fixed date is only a guess. Needs `loggedAgo`, since only a date fix can make one. */
+  isGuess?: boolean;
+  /** Logged, then undone with "Didn't happen", for this reason. */
+  undone?: string;
+};
+
+type Undo = { undo: EventType; reason: string };
+type Split = { split: number; undone?: boolean };
+
+export type Expected = {
+  /** "split" is an original whose plants are in new batches, "undone" a part of an undone split. */
+  kind: "current" | "archived" | "split" | "undone";
+  stage: Stage;
+  /** The day number on screen. Left out if the start is unknown or the stage has no days. */
+  day?: number;
+  isEstimated?: boolean;
+  isRooted?: boolean;
+  plants: number;
+  zone: string;
+};
+
+export type SampleBatch = {
+  label: string;
+  strain: string;
+  pheno: number;
+  plants: number;
+  isMother?: boolean;
+  origin: "seed" | "clone";
+  /** Batches with the same name here were sown in one "Pop seeds". */
+  pop?: string;
+  zone: string;
+  start: Start;
+  then?: (Later | Undo | Split)[];
+  expect: Expected;
+};
+
+/** A new batch made by splitting the batch labeled `from`. */
+export type SamplePart = Pick<SampleBatch, "label" | "plants" | "zone" | "expect"> & {
+  from: string;
+  then?: Later[];
+};
+
+export type SampleRoom = { name: string; type: RoomType; tables: { name: string; grid: Grid }[] };
+export type SampleStrain = StrainFields & { phenos: { number: number; isKeeper: boolean }[] };
+
+// ---- The sample grow ----
+
+const HUNT = "Sunset Sherb";
+const CUT = "Garlic Cookies";
+const AUTO = "Blueberry Auto";
+const PAST = "Lemon Haze";
+
+export const ROOMS: SampleRoom[] = [
+  {
+    name: "Clone room",
+    type: "clone",
+    tables: [
+      { name: "Tray 1", grid: { rows: 2, columns: 4 } },
+      { name: "Tray 2", grid: { rows: 2, columns: 3 } },
+    ],
+  },
+  {
+    name: "Veg room",
+    type: "veg",
+    tables: [
+      { name: "Table 1", grid: { rows: 2, columns: 4 } },
+      { name: "Table 2", grid: { rows: 2, columns: 4 } },
+    ],
+  },
+  {
+    name: "Flower room 1",
+    type: "flower",
+    tables: [
+      { name: "Table 1", grid: { rows: 2, columns: 4 } },
+      { name: "Table 2", grid: { rows: 2, columns: 4 } },
+    ],
+  },
+  { name: "Flower room 2", type: "flower", tables: [{ name: "Table 1", grid: { rows: 2, columns: 4 } }] },
+  { name: "Drying room", type: "drying", tables: [{ name: "Rack 1", grid: { rows: 1, columns: 6 } }] },
+];
+
+const phenos = (from: number, to: number, keeper?: number) =>
+  Array.from({ length: to - from + 1 }, (_, i) => ({ number: from + i, isKeeper: from + i === keeper }));
+
+export const STRAINS: SampleStrain[] = [
+  // A pheno hunt: #1 to #4 were popped first, #5 to #10 are seedlings now.
+  { name: HUNT, breeder: "Sample Seeds", cross: "Sunset x Sherb", origin: "seed", isAutoflower: false, phenos: phenos(1, 10, 4) },
+  { name: CUT, breeder: "Sample Cuts", cross: null, origin: "clone", isAutoflower: false, phenos: phenos(1700, 1700, 1700) },
+  { name: AUTO, breeder: "Sample Autos", cross: null, origin: "seed", isAutoflower: true, phenos: phenos(1, 2) },
+  // Harvested before, nothing growing now.
+  { name: PAST, breeder: "Sample Seeds", cross: null, origin: "seed", isAutoflower: false, phenos: phenos(1, 1) },
+  // Never grown, like a new pack of seeds.
+  { name: "Purple Punch", breeder: "Sample Seeds", cross: null, origin: "seed", isAutoflower: false, phenos: [] },
+];
+
+const cloneTray = (label: string) => `Clone room · Tray 1 · ${label}`;
+const seedTray = (label: string) => `Clone room · Tray 2 · ${label}`;
+const veg1 = (label: string) => `Veg room · Table 1 · ${label}`;
+const veg2 = (label: string) => `Veg room · Table 2 · ${label}`;
+const flower1 = (label: string) => `Flower room 1 · Table 1 · ${label}`;
+const flower2 = (label: string) => `Flower room 1 · Table 2 · ${label}`;
+const rack = (label: string) => `Drying room · Rack 1 · ${label}`;
+
+export const SPLIT_LABEL = "Split in 3";
+export const UNDONE_SPLIT_LABEL = "Undone split";
+
+export const BATCHES: SampleBatch[] = [
+  // The first pop of the hunt: one harvested, one male, one herm, and the keeper kept as a mother.
+  {
+    label: "Hunt 1", strain: HUNT, pheno: 1, plants: 1, origin: "seed", pop: "first", zone: seedTray("A1"), start: { new: 210 },
+    then: [
+      { type: "to_veg", ago: 195 },
+      { type: "moved", ago: 195, zone: veg1("A1") },
+      { type: "flipped", ago: 150 },
+      { type: "moved", ago: 150, zone: flower1("A1") },
+      { type: "harvested", ago: 88, grams: 620, weighedAs: "whole_plant" },
+      { type: "moved", ago: 88, zone: rack("A1") },
+      { type: "dry_done", ago: 76, grams: 136.5 },
+      { type: "archived", ago: 60, notes: "Good yield, but not much smell." },
+    ],
+    expect: { kind: "archived", stage: "Archived", plants: 1, zone: rack("A1") },
+  },
+  {
+    label: "Hunt 2", strain: HUNT, pheno: 2, plants: 1, origin: "seed", pop: "first", zone: seedTray("A2"), start: { new: 210 },
+    then: [
+      { type: "to_veg", ago: 195 },
+      { type: "moved", ago: 195, zone: veg1("A2") },
+      { type: "loss", ago: 170, loss: 1, notes: "Male." },
+    ],
+    // No plants left, but never archived.
+    expect: { kind: "current", stage: "Veg", day: 196, plants: 0, zone: veg1("A2") },
+  },
+  {
+    label: "Hunt 3", strain: HUNT, pheno: 3, plants: 1, origin: "seed", pop: "first", zone: seedTray("A3"), start: { new: 210 },
+    then: [
+      { type: "to_veg", ago: 195 },
+      { type: "moved", ago: 195, zone: veg1("A3") },
+      { type: "flipped", ago: 150 },
+      { type: "moved", ago: 150, zone: flower1("A3") },
+      { type: "archived", ago: 125, notes: "Hermied in week 4." },
+    ],
+    expect: { kind: "archived", stage: "Archived", plants: 1, zone: flower1("A3") },
+  },
+  {
+    label: "Hunt 4", strain: HUNT, pheno: 4, plants: 1, isMother: true, origin: "seed", pop: "first", zone: seedTray("B1"), start: { new: 210 },
+    then: [
+      { type: "to_veg", ago: 195 },
+      { type: "moved", ago: 195, zone: veg1("A4") },
+      { type: "moved", ago: 120, zone: veg2("B4") },
+      { type: "note", ago: 4, notes: "Topped, and took 12 cuts." },
+    ],
+    expect: { kind: "current", stage: "Veg", day: 196, plants: 1, zone: veg2("B4") },
+  },
+
+  // The second pop, seedlings now.
+  ...["A1", "A2", "A3", "B1", "B2", "B3"].map((zone, i): SampleBatch => ({
+    label: `Hunt ${5 + i}`, strain: HUNT, pheno: 5 + i, plants: 1, origin: "seed", pop: "second", zone: seedTray(zone), start: { new: 8 },
+    expect: { kind: "current", stage: "Seedling", day: 9, plants: 1, zone: seedTray(zone) },
+  })),
+
+  // Clones.
+  {
+    label: "Fresh cuts", strain: HUNT, pheno: 4, plants: 12, origin: "clone", zone: cloneTray("A1"), start: { new: 4 },
+    expect: { kind: "current", stage: "Clone", day: 5, plants: 12, zone: cloneTray("A1") },
+  },
+  {
+    label: "Rooted cuts", strain: HUNT, pheno: 4, plants: 10, origin: "clone", zone: cloneTray("A2"), start: { new: 16 },
+    then: [{ type: "rooted", ago: 6 }],
+    expect: { kind: "current", stage: "Clone", day: 17, isRooted: true, plants: 10, zone: cloneTray("A2") },
+  },
+  {
+    // The cloned date is a guess.
+    label: "Guessed start", strain: CUT, pheno: 1700, plants: 6, origin: "clone", zone: cloneTray("A3"),
+    start: { existing: "Clone", start: { guessWeeks: 2 }, zone: 10 },
+    expect: { kind: "current", stage: "Clone", day: 15, isEstimated: true, plants: 6, zone: cloneTray("A3") },
+  },
+  {
+    // Added as veg by mistake with no cloned date, then the veg was undone: a clone with no day number.
+    label: "Unknown start", strain: CUT, pheno: 1700, plants: 3, origin: "clone", zone: cloneTray("A4"),
+    start: { existing: "Veg", veg: 5, zone: 5 },
+    then: [{ undo: "to_veg", reason: "Still in the clone tray." }],
+    expect: { kind: "current", stage: "Clone", isEstimated: true, plants: 3, zone: cloneTray("A4") },
+  },
+
+  // Veg.
+  {
+    label: "Veg run", strain: HUNT, pheno: 4, plants: 8, origin: "clone", zone: cloneTray("B1"), start: { new: 32 },
+    then: [
+      { type: "rooted", ago: 22 },
+      { type: "to_veg", ago: 20 },
+      { type: "moved", ago: 20, zone: veg1("B1") },
+      { type: "note", ago: 9, notes: "A few yellow leaves at the bottom." },
+      { type: "moved", ago: 6, zone: veg1("B2") },
+      { type: "moved", ago: 2, zone: veg1("B3") },
+    ],
+    expect: { kind: "current", stage: "Veg", day: 21, plants: 8, zone: veg1("B3") },
+  },
+  {
+    label: "Guessed veg", strain: CUT, pheno: 1700, plants: 5, origin: "clone", zone: veg1("B4"),
+    start: { existing: "Veg", veg: { guessWeeks: 3 } },
+    expect: { kind: "current", stage: "Veg", day: 22, isEstimated: true, plants: 5, zone: veg1("B4") },
+  },
+  {
+    label: "Cookies mother", strain: CUT, pheno: 1700, plants: 1, isMother: true, origin: "clone", zone: cloneTray("B2"), start: { new: 180 },
+    then: [
+      { type: "rooted", ago: 169 },
+      { type: "to_veg", ago: 165 },
+      { type: "moved", ago: 165, zone: veg2("B3") },
+    ],
+    expect: { kind: "current", stage: "Veg", day: 166, plants: 1, zone: veg2("B3") },
+  },
+  {
+    label: "With losses", strain: CUT, pheno: 1700, plants: 9, origin: "clone", zone: cloneTray("B3"), start: { new: 26 },
+    then: [
+      { type: "loss", ago: 18, loss: 2, notes: "Didn't root." },
+      { type: "rooted", ago: 15 },
+      { type: "to_veg", ago: 12 },
+      { type: "moved", ago: 12, zone: veg2("A1") },
+      { type: "loss", ago: 7, loss: 1, notes: "Stem snapped." },
+    ],
+    expect: { kind: "current", stage: "Veg", day: 13, plants: 6, zone: veg2("A1") },
+  },
+  {
+    label: SPLIT_LABEL, strain: HUNT, pheno: 4, plants: 12, origin: "clone", zone: cloneTray("B4"), start: { new: 75 },
+    then: [
+      { type: "rooted", ago: 65 },
+      { type: "to_veg", ago: 60 },
+      { type: "moved", ago: 60, zone: veg2("A2") },
+      { type: "loss", ago: 50, loss: 2, notes: "Runts." },
+      { split: 40 },
+    ],
+    expect: { kind: "split", stage: "Veg", day: 61, plants: 10, zone: veg2("A2") },
+  },
+  {
+    label: UNDONE_SPLIT_LABEL, strain: CUT, pheno: 1700, plants: 6, origin: "clone", zone: cloneTray("B4"), start: { new: 28 },
+    then: [
+      { type: "rooted", ago: 18 },
+      { type: "to_veg", ago: 14 },
+      { type: "moved", ago: 14, zone: veg2("B1") },
+      { split: 3, undone: true },
+    ],
+    expect: { kind: "current", stage: "Veg", day: 15, plants: 6, zone: veg2("B1") },
+  },
+
+  // Flower.
+  {
+    label: "Flipped today", strain: CUT, pheno: 1700, plants: 4, origin: "clone", zone: cloneTray("A1"), start: { new: 45 },
+    then: [
+      { type: "rooted", ago: 34 },
+      { type: "to_veg", ago: 30 },
+      { type: "moved", ago: 30, zone: veg1("A1") },
+      { type: "flipped", ago: 0 },
+      { type: "moved", ago: 0, zone: flower1("A1") },
+    ],
+    expect: { kind: "current", stage: "Flower", day: 1, plants: 4, zone: flower1("A1") },
+  },
+  {
+    // The flip was logged two days late, then fixed.
+    label: "Fixed flip", strain: HUNT, pheno: 4, plants: 4, origin: "clone", zone: cloneTray("A2"), start: { new: 66 },
+    then: [
+      { type: "rooted", ago: 55 },
+      { type: "to_veg", ago: 51 },
+      { type: "moved", ago: 51, zone: veg1("A2") },
+      { type: "moved", ago: 21, zone: flower1("A2") },
+      { type: "flipped", ago: 21, loggedAgo: 19, notes: "Went into the 12/12 room two days earlier." },
+    ],
+    expect: { kind: "current", stage: "Flower", day: 22, plants: 4, zone: flower1("A2") },
+  },
+  {
+    label: "Guessed flip", strain: CUT, pheno: 1700, plants: 4, origin: "clone", zone: flower1("A4"),
+    start: { existing: "Flower", flower: { guessWeeks: 4 } },
+    expect: { kind: "current", stage: "Flower", day: 29, isEstimated: true, plants: 4, zone: flower1("A4") },
+  },
+  {
+    label: "Late flower", strain: CUT, pheno: 1700, plants: 4, origin: "clone", zone: cloneTray("A3"), start: { new: 95 },
+    then: [
+      { type: "rooted", ago: 84 },
+      { type: "to_veg", ago: 80 },
+      { type: "moved", ago: 80, zone: veg1("A3") },
+      { type: "flipped", ago: 49 },
+      { type: "moved", ago: 49, zone: flower1("B1") },
+      { type: "note", ago: 28, notes: "Defoliated." },
+      { type: "moved", ago: 27, zone: flower1("B2"), undone: "Moved a different batch." },
+    ],
+    expect: { kind: "current", stage: "Flower", day: 50, plants: 4, zone: flower1("B1") },
+  },
+
+  // Autoflowers stay in the veg room, on long days.
+  {
+    label: "Auto 1", strain: AUTO, pheno: 1, plants: 1, origin: "seed", zone: veg2("A3"), start: { new: 54 },
+    then: [
+      { type: "to_veg", ago: 40 },
+      { type: "flowering", ago: 19 },
+    ],
+    expect: { kind: "current", stage: "Flower", day: 20, plants: 1, zone: veg2("A3") },
+  },
+  {
+    label: "Auto 2", strain: AUTO, pheno: 2, plants: 1, origin: "seed", zone: veg2("A4"), start: { new: 24 },
+    then: [{ type: "to_veg", ago: 10 }],
+    expect: { kind: "current", stage: "Veg", day: 11, plants: 1, zone: veg2("A4") },
+  },
+
+  // One table flipped on one day and chopped over two, with one batch still standing.
+  ...(
+    [
+      {
+        label: "Chop 1", zone: "A1",
+        then: [
+          { type: "harvested", ago: 3, grams: 2480.5, weighedAs: "whole_plant" },
+          { type: "moved", ago: 3, zone: rack("A2") },
+        ],
+        expect: { kind: "current", stage: "Drying", day: 4, plants: 4, zone: rack("A2") },
+      },
+      {
+        label: "Chop 2", zone: "A2",
+        then: [
+          { type: "harvested", ago: 2 },
+          { type: "moved", ago: 2, zone: rack("A3") },
+        ],
+        expect: { kind: "current", stage: "Drying", day: 3, plants: 4, zone: rack("A3") },
+      },
+      {
+        // The harvest date became a guess, and it was hung a day later.
+        label: "Chop 3", zone: "A3",
+        then: [
+          { type: "moved", ago: 1, zone: rack("A4") },
+          { type: "harvested", ago: 2, loggedAgo: 1, isGuess: true, notes: "Hung the next day, not sure when it was cut." },
+        ],
+        expect: { kind: "current", stage: "Drying", day: 3, isEstimated: true, plants: 4, zone: rack("A4") },
+      },
+      {
+        label: "Still standing", zone: "A4",
+        then: [],
+        expect: { kind: "current", stage: "Flower", day: 67, plants: 4, zone: flower2("A4") },
+      },
+    ] satisfies (Pick<SampleBatch, "label" | "zone" | "expect"> & { then: Later[] })[]
+  ).map(({ label, zone, then, expect }): SampleBatch => ({
+    label, strain: HUNT, pheno: 4, plants: 4, origin: "clone", zone: cloneTray("B1"), start: { new: 110 },
+    then: [
+      { type: "rooted", ago: 99 },
+      { type: "to_veg", ago: 95 },
+      { type: "moved", ago: 95, zone: veg2("B2") },
+      { type: "flipped", ago: 66 },
+      { type: "moved", ago: 66, zone: flower2(zone) },
+      ...then,
+    ],
+    expect,
+  })),
+
+  // Dried and archived.
+  {
+    label: "Dried run", strain: CUT, pheno: 1700, plants: 4, origin: "clone", zone: cloneTray("B2"), start: { new: 135 },
+    then: [
+      { type: "rooted", ago: 124 },
+      { type: "to_veg", ago: 120 },
+      { type: "moved", ago: 120, zone: veg2("A1") },
+      { type: "flipped", ago: 86 },
+      { type: "moved", ago: 86, zone: flower2("B1") },
+      { type: "harvested", ago: 22, grams: 2150.5, weighedAs: "whole_plant" },
+      { type: "moved", ago: 22, zone: rack("A5") },
+      { type: "dry_done", ago: 10, grams: 473 },
+    ],
+    expect: { kind: "current", stage: "Dried", plants: 4, zone: rack("A5") },
+  },
+  {
+    label: "Last summer", strain: PAST, pheno: 1, plants: 1, origin: "seed", zone: seedTray("B2"), start: { new: 290 },
+    then: [
+      { type: "to_veg", ago: 275 },
+      { type: "moved", ago: 275, zone: veg1("B1") },
+      { type: "flipped", ago: 245 },
+      { type: "moved", ago: 245, zone: flower2("B2") },
+      { type: "harvested", ago: 172, grams: 540, weighedAs: "fan_leaves_off" },
+      { type: "moved", ago: 172, zone: rack("A6") },
+      { type: "dry_done", ago: 160, grams: 128 },
+      { type: "archived", ago: 150 },
+      { type: "note", ago: 120, notes: "Cured well, smells like lemon peel." },
+    ],
+    expect: { kind: "archived", stage: "Archived", plants: 1, zone: rack("A6") },
+  },
+];
+
+export const PARTS: SamplePart[] = [
+  {
+    from: SPLIT_LABEL, label: "Split A", plants: 4, zone: veg2("A2"),
+    then: [
+      { type: "flipped", ago: 30 },
+      { type: "moved", ago: 30, zone: flower1("B3") },
+    ],
+    expect: { kind: "current", stage: "Flower", day: 31, plants: 4, zone: flower1("B3") },
+  },
+  {
+    from: SPLIT_LABEL, label: "Split B", plants: 4, zone: veg2("B2"),
+    expect: { kind: "current", stage: "Veg", day: 61, plants: 4, zone: veg2("B2") },
+  },
+  {
+    from: SPLIT_LABEL, label: "Split C", plants: 2, zone: veg1("A4"),
+    expect: { kind: "current", stage: "Veg", day: 61, plants: 2, zone: veg1("A4") },
+  },
+  // Made by the undone split, so they don't count. What's expected is only where they were put.
+  {
+    from: UNDONE_SPLIT_LABEL, label: "Undone A", plants: 3, zone: veg1("A1"),
+    expect: { kind: "undone", stage: "Veg", plants: 3, zone: veg1("A1") },
+  },
+  {
+    from: UNDONE_SPLIT_LABEL, label: "Undone B", plants: 3, zone: veg1("A2"),
+    expect: { kind: "undone", stage: "Veg", plants: 3, zone: veg1("A2") },
+  },
+];
+
+/** Past days only: a day's low and high are saved at noon UTC, which is still ahead on a US morning. */
+type SampleReading = { room: string; ago: number; tempF: number; humidity: number; highF?: number; highHumidity?: number };
+
+export const READINGS: SampleReading[] = [
+  // The dried run's dry, days 22 to 10 ago.
+  { room: "Drying room", ago: 21, tempF: 61.5, humidity: 62 },
+  { room: "Drying room", ago: 18, tempF: 59.4, humidity: 57, highF: 63.1, highHumidity: 63 },
+  { room: "Drying room", ago: 14, tempF: 60.2, humidity: 59 },
+  // What's drying now.
+  { room: "Drying room", ago: 2, tempF: 60.8, humidity: 61 },
+  { room: "Drying room", ago: 1, tempF: 60.1, humidity: 60 },
+  { room: "Flower room 1", ago: 1, tempF: 77.5, humidity: 48 },
+  { room: "Veg room", ago: 5, tempF: 76.2, humidity: 60 },
+];
+
+// ---- Turning it into rows ----
+
+export type SeedEvent = {
+  id: string;
+  type: EventType;
+  occurredAt: Date;
+  isEstimated: boolean;
+  /** The zone's name. The script looks up its ID. */
+  zone: string | null;
+  lossCount: number | null;
+  weightGrams: number | null;
+  weighedAs: WeighedAs | null;
+  notes: string | null;
+  voidsEventId: string | null;
+  replacesEventId: string | null;
+};
+
+export type SeedBatch = {
+  id: string;
+  label: string;
+  strain: string;
+  pheno: number;
+  plants: number;
+  isMother: boolean;
+  seedPopId: string | null;
+  splitEventId: string | null;
+  /** In the order they're logged, which is also the order to save them in. */
+  events: SeedEvent[];
+  expect: Expected;
+};
+
+/** `originals` go in before `parts`, which point at their split events. */
+export type SeedPlan = { originals: SeedBatch[]; parts: SeedBatch[] };
+
+/** The calendar day this many days before today. */
+export function dayAgo({ today }: Clock, ago: number): string {
+  return new Date(Date.parse(today) - ago * 86_400_000).toISOString().slice(0, 10);
+}
+
+function newEvent(type: EventType, occurredAt: Date, rest: Partial<SeedEvent> = {}): SeedEvent {
+  return {
+    id: crypto.randomUUID(), type, occurredAt, isEstimated: false, zone: null, lossCount: null,
+    weightGrams: null, weighedAs: null, notes: null, voidsEventId: null, replacesEventId: null, ...rest,
+  };
+}
+
+/** When an event on this day goes: like the app, no earlier than the batch's latest one that day. */
+function timeOn(day: string, before: SeedEvent[], { timeZone }: Clock): Date {
+  const picked = pickedTime(day, timeZone);
+  if (picked.error !== undefined) throw new Error(picked.error);
+  const sameDay = activeEvents(before)
+    .filter((e) => dayIn(timeZone, e.occurredAt) === day)
+    .map((e) => e.occurredAt.getTime());
+  return new Date(Math.max(picked.occurredAt.getTime(), ...sameDay));
+}
+
+function voidOf(event: SeedEvent, reason: string | null): SeedEvent {
+  return newEvent("voided", new Date(), { voidsEventId: event.id, notes: reason });
+}
+
+function addLater(events: SeedEvent[], step: Later, clock: Clock) {
+  const { type, ago, loggedAgo, isGuess, undone } = step;
+  const values = {
+    zone: step.zone ?? null,
+    lossCount: step.loss ?? null,
+    weightGrams: step.grams ?? null,
+    weighedAs: step.weighedAs ?? null,
+    notes: step.notes ?? null,
+  };
+  const first = newEvent(type, timeOn(dayAgo(clock, loggedAgo ?? ago), events, clock), values);
+  events.push(first);
+  if (undone) events.push(voidOf(first, undone));
+  if (loggedAgo === undefined) {
+    if (isGuess) throw new Error(`${type}: only a fixed date can be a guess.`);
+    return;
+  }
+  events.push(voidOf(first, "Wrong day."));
+  const fixed = newEvent(type, timeOn(dayAgo(clock, ago), events, clock), { ...values, replacesEventId: first.id });
+  const known = isGuess ? knownDate({ kind: "ago", days: ago }, clock.timeZone) : undefined;
+  if (known?.error !== undefined) throw new Error(known.error);
+  events.push(known ? withGuess(fixed, known.guess) : fixed);
+}
+
+function stepDate(clock: Clock, known: Known | undefined): StepDate {
+  if (known === undefined) return { kind: "unknown" };
+  if (typeof known === "number") return { kind: "date", day: dayAgo(clock, known) };
+  return { kind: "weeks", weeks: known.guessWeeks };
+}
+
+function startEvents(sample: SampleBatch, clock: Clock): SeedEvent[] {
+  const { start, origin, zone } = sample;
+  const strain = STRAINS.find((s) => s.name === sample.strain);
+  if (!strain) throw new Error(`${sample.label}: no strain called ${sample.strain}.`);
+  const first = firstEvents({
+    steps:
+      "new" in start
+        ? { kind: "new", day: dayAgo(clock, start.new) }
+        : {
+            kind: "existing",
+            stage: start.existing,
+            dates: {
+              start: stepDate(clock, start.start),
+              rooted: stepDate(clock, start.rooted),
+              to_veg: stepDate(clock, start.veg),
+              flower: stepDate(clock, start.flower),
+              zone: stepDate(clock, start.zone),
+            },
+          },
+    origin,
+    isAutoflower: strain.isAutoflower,
+    timeZone: clock.timeZone,
+  });
+  if (first.error !== undefined) throw new Error(`${sample.label}: ${first.error}`);
+  return first.events.map(({ type, occurredAt, ...rest }) =>
+    newEvent(type, occurredAt, { ...rest, zone: type === "moved" ? zone : null }),
+  );
+}
+
+/** Works out every batch and its events, with dates counted back from the clock's today. */
+export function buildSeed(clock: Clock): SeedPlan {
+  const popIds = new Map<string, string>();
+  const splits = new Map<string, SeedEvent>();
+
+  const originals = BATCHES.map((sample): SeedBatch => {
+    const events = startEvents(sample, clock);
+    for (const step of sample.then ?? []) {
+      if ("split" in step) {
+        const split = newEvent("split", timeOn(dayAgo(clock, step.split), events, clock));
+        splits.set(sample.label, split);
+        events.push(split);
+        if (step.undone) events.push(voidOf(split, null));
+      } else if ("undo" in step) {
+        const mistake = activeEvents(events).findLast((e) => e.type === step.undo);
+        if (!mistake) throw new Error(`${sample.label}: no ${step.undo} to undo.`);
+        events.push(voidOf(mistake, step.reason));
+      } else {
+        addLater(events, step, clock);
+      }
+    }
+    if (sample.pop && !popIds.has(sample.pop)) popIds.set(sample.pop, crypto.randomUUID());
+    return {
+      id: crypto.randomUUID(),
+      label: sample.label,
+      strain: sample.strain,
+      pheno: sample.pheno,
+      plants: sample.plants,
+      isMother: sample.isMother ?? false,
+      seedPopId: sample.pop ? popIds.get(sample.pop)! : null,
+      splitEventId: null,
+      events,
+      expect: sample.expect,
+    };
+  });
+
+  const parts = PARTS.map((part): SeedBatch => {
+    const split = splits.get(part.from);
+    const original = originals.find((b) => b.label === part.from);
+    if (!split || !original) throw new Error(`${part.label}: ${part.from} wasn't split.`);
+    const events = [newEvent("moved", split.occurredAt, { zone: part.zone })];
+    for (const step of part.then ?? []) addLater(events, step, clock);
+    return {
+      id: crypto.randomUUID(),
+      label: part.label,
+      strain: original.strain,
+      pheno: original.pheno,
+      plants: part.plants,
+      isMother: false,
+      seedPopId: null,
+      splitEventId: split.id,
+      events,
+      expect: part.expect,
+    };
+  });
+
+  return { originals, parts };
+}
+
+// ---- Checking it ----
+
+export type SavedBatch = { id: string; startingPlantCount: number; splitEventId: string | null };
+export type SavedEvent = Omit<SeedEvent, "zone"> & { batchId: string; zoneId: string | null };
+
+/**
+ * What's different from what each sample batch says the app should show, worked out like loadBatches
+ * does. `events` are sorted by occurredAt, then createdAt. `zoneNames` gives each zone ID's name.
+ */
+export function seedProblems(
+  plan: SeedPlan,
+  saved: { batches: SavedBatch[]; events: SavedEvent[]; zoneNames: Map<string, string> },
+  clock: Clock,
+): string[] {
+  const active = activeEvents(saved.events);
+  const voided = new Set(saved.events.map((e) => e.voidsEventId));
+  const problems: string[] = [];
+
+  for (const { id, label, expect } of [...plan.originals, ...plan.parts]) {
+    const batch = saved.batches.find((b) => b.id === id);
+    if (!batch) {
+      problems.push(`${label}: not saved.`);
+      continue;
+    }
+    const own = active.filter((e) => e.batchId === id);
+    const originalId = saved.events.find((e) => e.id === batch.splitEventId)?.batchId;
+    const original = active.filter((e) => e.batchId === originalId);
+    const history = [...carriedOver(original), ...own];
+    const status = batchStatus(batch.startingPlantCount, history);
+    const startedAt = stageStartedAt(history);
+    const isUndone = batch.splitEventId !== null && voided.has(batch.splitEventId);
+    const kind = isUndone
+      ? "undone"
+      : own.some((e) => e.type === "split")
+        ? "split"
+        : status.stage === "Archived"
+          ? "archived"
+          : "current";
+    const got: Record<string, unknown> = {
+      kind,
+      stage: status.stage,
+      plants: status.plantCount,
+      zone: status.zoneId && saved.zoneNames.get(status.zoneId),
+    };
+    const want: Record<string, unknown> = {
+      kind: expect.kind, stage: expect.stage, plants: expect.plants, zone: expect.zone,
+    };
+    // A batch from an undone split has no days of its own.
+    if (!isUndone) {
+      got.day = startedAt && status.stage && hasDayCount(status.stage) ? dayNumber(startedAt, clock) : undefined;
+      want.day = expect.day;
+      got.isEstimated = isStageStartEstimated(history);
+      want.isEstimated = expect.isEstimated ?? false;
+      got.isRooted = status.isRooted;
+      want.isRooted = expect.isRooted ?? false;
+    }
+    for (const key of Object.keys(want)) {
+      if (got[key] !== want[key]) problems.push(`${label}: ${key} is ${got[key]}, expected ${want[key]}.`);
+    }
+  }
+  return problems;
+}
+
+/** Why the database can't take the sample, from its row counts (COUNTS_SQL). Empty if it can. */
+export function notEmptyProblems(counts: Map<string, number>): string[] {
+  const problems: string[] = [];
+  if (!counts.has("public.events") || !counts.has("public.readings")) {
+    problems.push("Some tables are missing.");
+  }
+  for (const [name, count] of counts) {
+    if (!name.startsWith("public.")) continue;
+    const allowed = name === "public.users" ? 1 : 0;
+    if (count !== allowed) problems.push(`${name.slice(7)} has ${count} rows, but it should have ${allowed}.`);
+  }
+  return problems;
+}
+
+/** What to do with the options typed, or why not. */
+export function readOptions(
+  args: string[],
+  env: Record<string, string | undefined>,
+): { failBeforeCommit: boolean; error?: undefined } | { error: string } {
+  // Without the "--", npm keeps the option for itself and the seed would save for real.
+  if (env.npm_config_fail_before_commit !== undefined) {
+    return { error: "Put -- before the option: npm run db:seed -- --fail-before-commit" };
+  }
+  const unknown = args.filter((a) => a !== "--fail-before-commit");
+  if (unknown.length > 0) return { error: `Unknown option: ${unknown.join(", ")}` };
+  return { failBeforeCommit: args.length > 0 };
+}
