@@ -5,7 +5,7 @@ import { MAX_PHENOS_PER_ADD } from "../strains/pheno-range";
 import { popSeeds, type PopSeedsState } from "./actions";
 import type { RoomOption } from "./batch-form";
 import { ExistingFields } from "./existing-fields";
-import { popNumbers, popPreview } from "./pop-numbers";
+import { popNumbers, popPreview, type PhenoNumbering } from "./pop-numbers";
 import { startingPopStrain, withoutPop } from "./pop-start";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
@@ -16,8 +16,8 @@ export type PopStrainOption = {
   name: string;
   breeder: string;
   isAutoflower: boolean;
-  /** Its highest pheno number, or 0. A pop goes on after it (T92). */
-  highest: number;
+  /** Where its pops go on, and the numbers they skip (T206). */
+  numbering: PhenoNumbering;
 };
 
 const SEED_STAGES = ["Seedling", "Veg", "Flower"] as const;
@@ -127,7 +127,7 @@ function PopSeedsForm({
   );
 
   const strain = strains.find((s) => s.id === strainId);
-  const numbers = strain && count ? popNumbers(strain.highest, Number(count)) : undefined;
+  const numbers = strain && count ? popNumbers(strain.numbering, Number(count)) : undefined;
 
   return (
     <form
@@ -220,9 +220,9 @@ function PopSeedsForm({
         </label>
       )}
 
-      {numbers && (
+      {strain && numbers && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          {typeof numbers === "string" ? numbers : popPreview(numbers)}
+          {typeof numbers === "string" ? numbers : popPreview(numbers, strain.numbering)}
         </p>
       )}
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}

@@ -10,6 +10,8 @@ import { ORIGIN_LABELS } from "@/db/origins";
 import { phenos, strains } from "@/db/schema";
 import { loadBatches } from "../batches/batch-data";
 import { isCurrent } from "../batches/batch-status";
+import { phenoNumbering } from "../batches/pop-numbers";
+import { loadSownPhenos } from "../batches/sown-phenos";
 import { hasMotherOf, lastHarvestOf } from "./strain-facts";
 import { LastHarvest } from "./last-harvest";
 import { loadPhenoEdits } from "./pheno-edits";
@@ -27,12 +29,13 @@ async function StrainList() {
   await connection();
   await requirePageAccess();
 
-  const [allStrains, allPhenos, { batches: allBatches }, phenoEdits] = await Promise.all([
+  const [allStrains, allPhenos, { batches: allBatches }, phenoEdits, sownPhenos] = await Promise.all([
     db.select().from(strains).orderBy(asc(strains.name), asc(strains.breeder)),
     db.select().from(phenos).orderBy(asc(phenos.number)),
     // Like every page that shows batches, so the counts match (T99).
     loadBatches(),
     loadPhenoEdits(),
+    loadSownPhenos(),
   ]);
 
   if (allStrains.length === 0) {
@@ -41,7 +44,6 @@ async function StrainList() {
 
   const rows = allStrains.map((strain) => {
     const strainPhenos = allPhenos.filter((p) => p.strainId === strain.id);
-    const highest = Math.max(0, ...strainPhenos.map((p) => p.number));
     const strainBatches = allBatches.filter((b) => b.strainId === strain.id);
     // Growing or drying now, like on Home: dried batches are done (stageGroups).
     const growing = strainBatches.filter((b) => isCurrent(b) && b.stage !== "Dried").length;
@@ -124,7 +126,10 @@ async function StrainList() {
             strainId={strain.id}
             phenos={strainPhenos.map(({ id, number, isKeeper }) => ({ id, number, isKeeper }))}
           />
-          <AddPhenosForm strainId={strain.id} highest={highest}>
+          <AddPhenosForm
+            strainId={strain.id}
+            numbering={phenoNumbering(strain.origin, strainPhenos, sownPhenos)}
+          >
             <RemovePhenosForm
               strainId={strain.id}
               phenos={emptyPhenos

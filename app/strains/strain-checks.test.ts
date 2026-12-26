@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPhenoRows } from "./strain-checks";
+import { checkCutPheno, checkPhenoRows } from "./strain-checks";
 
 const row = (raw: string, isKeeper = false) => ({ raw, isKeeper });
 
@@ -23,5 +23,26 @@ describe("checkPhenoRows", () => {
     expect(checkPhenoRows([row("0")])).toEqual({ error: 'Pheno number "0" must be a whole number of 1 or more.' });
     expect(checkPhenoRows([row("10000")])).toEqual({ error: "Pheno numbers go up to #9999." });
     expect(checkPhenoRows([row("7"), row("7")])).toEqual({ error: "Pheno #7 is listed twice." });
+  });
+});
+
+describe("checkCutPheno", () => {
+  it("takes one number, with its keeper tick", () => {
+    expect(checkCutPheno([row("33", true)])).toEqual({ phenoRows: [{ number: 33, isKeeper: true }] });
+  });
+
+  it("leaves out blank rows, which a page from before T204 can send", () => {
+    expect(checkCutPheno([row(""), row("33", true)])).toEqual({
+      phenoRows: [{ number: 33, isKeeper: true }],
+    });
+  });
+
+  it("refuses none, several, or a range", () => {
+    expect(checkCutPheno([])).toEqual({ error: "Type the cut's pheno number. No number? Use 1." });
+    expect(checkCutPheno([row("")])).toEqual({ error: "Type the cut's pheno number. No number? Use 1." });
+    expect(checkCutPheno([row("1"), row("7")]).error).toMatch(/starts with one pheno number/);
+    expect(checkCutPheno([row("1 to 10")]).error).toBe(
+      'Pheno number "1 to 10" must be a whole number of 1 or more.',
+    );
   });
 });

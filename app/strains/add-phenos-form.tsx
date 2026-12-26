@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useState, type ReactNode } from "react";
 import { addPhenos, type AddPhenosState } from "./actions";
+import { exampleRange, nextPhenoNumber, type PhenoNumbering } from "../batches/pop-numbers";
 import { numberList, phenoNumbers } from "./pheno-range";
 
 const initialState: AddPhenosState = {};
@@ -10,16 +11,16 @@ const inputClass =
 
 /**
  * Adds phenos to a saved strain: a range from a second seed pack, or a list of cuts that come with
- * their own numbers (T92). `highest` is the strain's highest pheno number, or 0. `children` go in
+ * their own numbers (T92). `numbering` is where its next new number comes from (T206). `children` go in
  * the same fold: the form that removes phenos (T159).
  */
 export function AddPhenosForm({
   strainId,
-  highest,
+  numbering,
   children,
 }: {
   strainId: string;
-  highest: number;
+  numbering: PhenoNumbering;
   children?: ReactNode;
 }) {
   const [typed, setTyped] = useState("");
@@ -34,6 +35,8 @@ export function AddPhenosForm({
   // The question is about what was sent: typing something else drops it.
   const [askedFor, setAskedFor] = useState<string>();
   const warning = state.warning && askedFor === typed ? state.warning : undefined;
+  const next = nextPhenoNumber(numbering);
+  const example = exampleRange(numbering);
   const numbers = typed.trim() ? phenoNumbers(typed) : undefined;
 
   return (
@@ -55,9 +58,8 @@ export function AddPhenosForm({
         <label className="flex flex-col gap-1">
           <span>Pheno numbers</span>
           <span className="text-zinc-600 dark:text-zinc-400">
-            Next new number: #{highest + 1}
-            {highest > 0 && ` (after #${highest})`}. Type a range like {highest + 1} to {highest + 10},
-            or a list like 1, 7, 17 for cuts that come with their own numbers.
+            {next !== undefined && `Next new number: #${next}. `}Type a range like {example}, or a
+            list like 1, 7, 17 for cuts that come with their own numbers.
           </span>
           <input
             name="numbers"
@@ -68,7 +70,7 @@ export function AddPhenosForm({
             onKeyDown={(e) => {
               if (e.key === "Enter" && warning) e.preventDefault();
             }}
-            placeholder={`${highest + 1} to ${highest + 10}`}
+            placeholder={example}
             className={`${inputClass} w-56`}
           />
         </label>

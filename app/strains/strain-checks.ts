@@ -54,3 +54,24 @@ export function checkPhenoRows(
   }
   return { phenoRows };
 }
+
+/**
+ * The one pheno of a strain added from a cut (T204). None or several, e.g. from a page opened
+ * before the form had one box, is refused.
+ */
+export function checkCutPheno(
+  rows: { raw: string; isKeeper: boolean }[],
+): { phenoRows: PhenoRow[]; error?: undefined } | { error: string } {
+  const checked = checkPhenoRows(rows);
+  if (checked.error !== undefined) return checked;
+  if (checked.phenoRows.length === 0) {
+    return { error: "Type the cut's pheno number. No number? Use 1." };
+  }
+  if (checked.phenoRows.length > 1) {
+    return {
+      error:
+        "A strain from a cut starts with one pheno number. Add the others after, with Add or remove phenos on its card. Nothing was added.",
+    };
+  }
+  return checked;
+}
