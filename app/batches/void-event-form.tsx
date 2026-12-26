@@ -919,7 +919,7 @@ function VoidForm({
                 ? `the move to ${harvestMove.zoneName ?? "its zone"}, saved with the harvest`
                 : "the move saved with the harvest"}
               {othersWithMove.length > 0 &&
-                `${harvestMove ? ", and" : " on"} ${othersWithMove.length === 1 ? "1 other batch" : `${othersWithMove.length} other batches`} that have one`}
+                `${harvestMove ? ", and on" : " on"} ${othersWithMove.length === 1 ? "1 other batch that has one" : `${othersWithMove.length} other batches that have one`}`}
             </span>
           </label>
           {onlyMoves > 0 && (

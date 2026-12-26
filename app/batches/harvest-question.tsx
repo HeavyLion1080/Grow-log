@@ -4,8 +4,9 @@ import { useState, type KeyboardEvent } from "react";
 import { OuncesHint } from "./weight-input";
 import { DEFAULT_WEIGHED_AS, WEIGHED_AS, WEIGHED_AS_NAMES } from "@/db/weighed-as";
 import { batchAndPlantCount, plantCountLabel } from "./batch-count";
-import type { HarvestQuestion } from "./harvest";
+import { isWetWeightDay, type HarvestQuestion } from "./harvest";
 import { formatDay } from "./moved-start-note";
+import { useToday } from "./use-today";
 
 const primaryClass =
   "rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900";
@@ -13,6 +14,7 @@ const primaryClass =
 /** Asks about the harvest when batches still in flower move into a drying room (T79). */
 export function HarvestQuestionText({ question }: { question: HarvestQuestion }) {
   const { batches, plants, moving, day } = question;
+  const isWetDay = isWetWeightDay(day, useToday());
   // Noon on the grower's device, so it stays that day in every time zone.
   const on = formatDay(new Date(`${day}T12:00:00`));
   const are = batches === 1 ? "is" : "are";
@@ -28,11 +30,11 @@ export function HarvestQuestionText({ question }: { question: HarvestQuestion })
         {which}, and this is a drying room. Log the harvest on {on} too?
       </p>
       {batches === 1 ? (
-        <HarvestWeight />
+        <HarvestWeight isWetDay={isWetDay} />
       ) : (
         <p className="font-medium">
-          The harvest is saved with no weight. Add it later under Weights on Home, today if you
-          want a wet weight, since they lose water from now on.
+          The harvest is saved with no weight. Add it later under Weights on Home
+          {isWetDay && ", today if you want a wet weight, since they lose water from now on"}.
         </p>
       )}
     </div>
@@ -46,13 +48,13 @@ const inputClass =
  * The wet weight, optional, when the question is about one batch. Typing in it doesn't take the
  * question away (`isHarvestWeightChange`).
  */
-function HarvestWeight() {
+function HarvestWeight({ isWetDay }: { isWetDay: boolean }) {
   const [typed, setTyped] = useState("");
   return (
     <div data-harvest-weight className="flex flex-col gap-2">
       <p className="font-medium">
-        Type the wet weight now, or leave it blank and add it later under Weights on Home. Today is
-        best for a wet weight, since it loses water from now on.
+        Type the wet weight now, or leave it blank and add it later under Weights on Home.
+        {isWetDay && " Today is best for a wet weight, since it loses water from now on."}
       </p>
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1">

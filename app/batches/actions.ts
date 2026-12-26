@@ -263,7 +263,7 @@ export type FixZoneState = {
 
 // Moves, events and splits on an archived batch (T60). Unarchive, edits and fixes still work.
 const ARCHIVED_ERROR =
-  "This batch is archived, so nothing new can be logged on it. Unarchive it first, on its page or under Archived batches on the Batches page.";
+  "This batch is archived, so nothing new can be logged on it. Unarchive it first, with the Unarchive button on its page.";
 
 
 /**
@@ -1448,7 +1448,7 @@ async function fixPopStart(
       id,
       name: await batchName(tx, id),
       reason: isArchived
-        ? `${placed.error} Unarchive it first, under Archived batches on the Batches page:`
+        ? `${placed.error} Unarchive it first, with the Unarchive button on its page:`
         : placed.error,
     });
   }
@@ -1736,7 +1736,7 @@ async function lockSameStep(
       block(
         kind === "notes"
           ? "It was archived. Add to its notes on its own page instead."
-          : "It was archived. Unarchive it first, under Archived batches on the Batches page.",
+          : "It was archived. Unarchive it first, with the Unarchive button on its page.",
       );
       continue;
     }

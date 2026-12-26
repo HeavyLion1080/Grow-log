@@ -6,6 +6,7 @@ import {
   harvestCheck,
   harvestableNow,
   harvestKey,
+  isWetWeightDay,
   pageHarvestQuestion,
   splitAsksForHarvest,
   strainsOf,
@@ -213,5 +214,17 @@ describe("unaskedHarvestError", () => {
   });
   test.each(["no", null, undefined])("lets %s through", (answer) => {
     expect(unaskedHarvestError(answer, "move")).toBeUndefined();
+  });
+});
+
+describe("isWetWeightDay (T207)", () => {
+  test.each([
+    ["2026-12-26", "2026-12-26", true],
+    ["2026-12-25", "2026-12-26", false],
+    ["2026-12-31", "2027-01-01", false],
+    // The server doesn't know the device's day yet.
+    ["2026-12-25", "", true],
+  ])("%s when today is %j: %s", (day, today, expected) => {
+    expect(isWetWeightDay(day, today)).toBe(expected);
   });
 });

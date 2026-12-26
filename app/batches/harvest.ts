@@ -182,3 +182,12 @@ export function strainsOf<T extends StrainRef & { id: string }>(
     })
     .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true, sensitivity: "base" }));
 }
+
+/**
+ * Whether to say that today is best for a wet weight: not for a harvest dated before today, which has
+ * been losing water since. Days are YYYY-MM-DD on the grower's device, and `today` is empty until the
+ * browser knows it (`useToday`), which counts as today.
+ */
+export function isWetWeightDay(day: string, today: string): boolean {
+  return !(day < today);
+}
