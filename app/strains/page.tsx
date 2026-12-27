@@ -156,6 +156,7 @@ async function StrainList() {
             strainId={strain.id}
             numbering={phenoNumbering(strain.origin, strainPhenos, sownPhenos)}
             asksForCuts={strain.origin !== "clone"}
+            phenoIds={strainPhenos.map((p) => p.id)}
           >
             <RemovePhenosForm
               strainId={strain.id}

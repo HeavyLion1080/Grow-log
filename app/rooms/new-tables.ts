@@ -75,10 +75,11 @@ export function roomClash(newNames: string[], roomNames: string[]): string | und
 }
 
 /**
- * The order tables show in on a room: the order they were added, then by name, Bench 2 before
- * Bench 10. Tables saved together before T93 have the same time, so the name decides.
+ * The order rooms show in, and tables on a room: the order they were added, then by name, Bench 2
+ * before Bench 10. Tables saved together before T93, and rooms from an import before T75, have the
+ * same time, so the name decides (T219).
  */
-export function byTableOrder(
+export function byAddedOrder(
   a: { name: string; createdAt: Date },
   b: { name: string; createdAt: Date },
 ): number {

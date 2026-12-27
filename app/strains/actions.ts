@@ -216,7 +216,13 @@ export async function updateStrain(formData: FormData): Promise<UpdateStrainStat
 }
 
 /** `warning`: not saved, a number is far past the next one. Send it back as acceptedWarning to save. */
-export type AddPhenosState = { error?: string; added?: string; warning?: string };
+export type AddPhenosState = {
+  error?: string;
+  added?: string;
+  warning?: string;
+  /** The new pheno, if it's one cut: its clones are likely logged next (T218). */
+  cutPhenoId?: string;
+};
 
 /**
  * Adds phenos to an existing strain, as a range (a second seed pack) or a list (cuts that come
@@ -268,11 +274,12 @@ export async function addPhenos(
         if (warning && warning !== acceptedWarning) return { warning };
       }
 
+      const ids = numbers.map(() => crypto.randomUUID());
       await tx
         .insert(phenos)
         .values(
-          numbers.map((number) => ({
-            id: crypto.randomUUID(),
+          numbers.map((number, i) => ({
+            id: ids[i],
             strainId,
             number,
             // On a strain from a cut they all are, so there's nothing to mark.
@@ -281,7 +288,10 @@ export async function addPhenos(
           })),
         );
       const asCuts = isCut && !isFromCut ? (numbers.length === 1 ? " as a cut" : " as cuts") : "";
-      return { added: `Added ${numberList(numbers)}${asCuts}.` };
+      return {
+        added: `Added ${numberList(numbers)}${asCuts}.`,
+        cutPhenoId: numbers.length === 1 && (isFromCut || isCut) ? ids[0] : undefined,
+      };
     });
   } catch (err) {
     if (isUniqueViolation(err, "phenos_strain_id_number_unique")) {

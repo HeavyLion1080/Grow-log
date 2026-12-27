@@ -694,6 +694,8 @@ function VoidForm({
             // Starts over in the room of the move that's picked.
             key={picked.id}
             label="Right zone"
+            // It corrects the past, so what's there now would only mislead.
+            showsUse={false}
             name="zoneId"
             rooms={rooms}
             value={pickedZoneId}

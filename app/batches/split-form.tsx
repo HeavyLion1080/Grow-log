@@ -182,6 +182,7 @@ function SplitForm({
             label="Zone"
             rooms={rooms}
             value={row.zoneId}
+            hereBatchId={batchId}
             // Another zone is another question, so the answer starts over.
             onPick={(picked) =>
               change(row.key, { zoneId: picked, harvest: undefined, weight: "" })

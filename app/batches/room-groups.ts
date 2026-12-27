@@ -33,6 +33,11 @@ export type RoomGroup<T> = Named & {
 
 type RoomBatch = GroupBatch & { plantCount: number; zoneId?: string | null };
 
+/** True if a batch takes up the zone it's in: one with no plants left doesn't (T176). */
+export function usesZone(b: { zoneId?: string | null; plantCount: number }): boolean {
+  return Boolean(b.zoneId) && b.plantCount > 0;
+}
+
 /** Grow order, so within a zone a seedling comes before a flowering batch. */
 export function byStage(a: GroupBatch, b: GroupBatch): number {
   const order = (x: GroupBatch) => {
@@ -108,11 +113,11 @@ export function roomGroups<T extends RoomBatch>(
 ): { rooms: RoomGroup<T>[]; noZone: T[]; empty: (Named & { hasDried: boolean })[] } {
   const places = placesOf(rooms);
   const usedZones = new Set(
-    [...onHome, ...dried].flatMap((b) => (b.zoneId && b.plantCount > 0 ? [b.zoneId] : [])),
+    [...onHome, ...dried].flatMap((b) => (usesZone(b) ? [b.zoneId!] : [])),
   );
   // Like a used zone: a dried batch with no plants left isn't on the rack.
   const driedZones = new Set(
-    dried.flatMap((b) => (b.zoneId && b.plantCount > 0 && places.has(b.zoneId) ? [b.zoneId] : [])),
+    dried.flatMap((b) => (usesZone(b) && places.has(b.zoneId!) ? [b.zoneId!] : [])),
   );
   const isPlaced = (b: T) => Boolean(b.zoneId && places.has(b.zoneId));
   const byZone = new Map<string, T[]>();
