@@ -1425,7 +1425,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   const type = formData.get("type");
   const day = String(formData.get("date") ?? "");
   const timeZone = String(formData.get("timeZone") ?? "");
-  const notes = String(formData.get("notes") ?? "").trim();
+  const notes = String(formData.get("notes") ?? "").replaceAll("\r\n", "\n").trim();
   const acceptedWarning = String(formData.get("acceptedWarning") ?? "");
   const tagIds = type === "note" ? readTagIds(formData) : [];
   const lossCount = type === "loss" ? Number(formData.get("lossCount")) : null;
@@ -1604,7 +1604,7 @@ export async function noteBatches(formData: FormData): Promise<NoteBatchesState>
         const batch = await lockBatch(tx, batchId);
         if (batch.error !== undefined) {
           isStale = true;
-          return refuse(batchId, batch.error);
+          return refuse(batchId, "it was split or changed since. The list is up to date again, so check the ticks.");
         }
         const status = batchStatus(batch.startingPlantCount, batch.logged);
         if (status.stage === "Archived") {

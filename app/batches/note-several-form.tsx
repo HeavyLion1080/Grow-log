@@ -26,7 +26,11 @@ type Props = {
 };
 
 /** What was saved, and how many ticked batches the filter hid. */
-type FormState = NoteBatchesState & { hiddenCount?: number };
+type FormState = NoteBatchesState & {
+  hiddenCount?: number;
+  /** No answer came, e.g. no signal, so the notes may be saved already. */
+  isUnanswered?: boolean;
+};
 
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
@@ -72,20 +76,21 @@ function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { onClose:
   // The question is about these batches and this day, so changing either takes it away.
   const askedKey = [pickedDate ?? today, ...ticked.map((b) => b.id)].join(" ");
   const [askedFor, setAskedFor] = useState("");
-  // Each note's ID, kept while the note stays the same, so sending it again after a lost reply doesn't
-  // log it twice. A changed note is a new one.
-  const noteIds = useRef({ content: "", ids: new Map<string, string>() });
+  // What was sent last. After no answer only this can be sent again, with the same IDs, so the notes
+  // are never saved twice, and nothing can be changed until there's an answer.
+  const lastSent = useRef<FormData>(undefined);
 
   const [state, save, pending] = useActionState(
     async (_prev: FormState, formData: FormData): Promise<FormState> => ({
-      // With no signal the save can still have arrived. The notes' IDs keep a second try from doubling it.
       ...(await noteBatches(formData).catch(() => ({
-        error: "No answer from the app, so the note may or may not be saved. Try again: it's never saved twice.",
+        error: "No answer from the app, so the note may be saved already. Try again: that never saves it twice.",
+        isUnanswered: true,
       }))),
       hiddenCount,
     }),
     {},
   );
+  const isLocked = pending || state.isUnanswered === true;
   const warning = askedFor === askedKey && !pending ? state.warning : undefined;
 
   if (state.saved) {
@@ -109,20 +114,16 @@ function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { onClose:
         // Not action={save}: React clears the form after an action, even a failed one.
         onSubmit={(e) => {
           e.preventDefault();
+          if (state.isUnanswered && lastSent.current) {
+            const again = lastSent.current;
+            startTransition(() => save(again));
+            return;
+          }
           const formData = new FormData(e.currentTarget);
           formData.set("timeZone", deviceTimeZone());
           formData.set("acceptedWarning", warning?.key ?? "");
-          const content = JSON.stringify([
-            formData.get("date"),
-            formData.get("notes"),
-            formData.getAll("tagId"),
-          ]);
-          if (noteIds.current.content !== content) noteIds.current = { content, ids: new Map() };
-          const { ids } = noteIds.current;
-          for (const b of ticked) {
-            if (!ids.has(b.id)) ids.set(b.id, crypto.randomUUID());
-            formData.append("note", `${b.id}:${ids.get(b.id)}`);
-          }
+          for (const b of ticked) formData.append("note", `${b.id}:${crypto.randomUUID()}`);
+          lastSent.current = formData;
           setAskedFor(askedKey);
           startTransition(() => save(formData));
         }}
@@ -142,48 +143,48 @@ function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { onClose:
           </KeepInView>
         )}
 
-        <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium">What did you notice or do?</span>
-          <textarea name="notes" rows={4} required maxLength={MAX_NOTES_LENGTH} className={inputClass} />
-          <span className="text-xs text-zinc-500">Saved on every batch you tick.</span>
-        </label>
+        {/* Nothing changed while saving would count, or after no answer. */}
+        <fieldset disabled={isLocked} className="contents">
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium">What did you notice or do?</span>
+            <textarea name="notes" rows={4} required maxLength={MAX_NOTES_LENGTH} className={inputClass} />
+            <span className="text-xs text-zinc-500">Saved on every batch you tick.</span>
+          </label>
 
-        <TagPicker />
+          <TagPicker />
 
-        <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Date</span>
-          <input
-            name="date"
-            type="date"
-            required
-            max={today || undefined}
-            value={pickedDate ?? today}
-            onChange={(e) => setPickedDate(e.target.value)}
-            className={`${inputClass} self-start`}
-          />
-        </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium">Date</span>
+            <input
+              name="date"
+              type="date"
+              required
+              max={today || undefined}
+              value={pickedDate ?? today}
+              onChange={(e) => setPickedDate(e.target.value)}
+              className={`${inputClass} self-start`}
+            />
+          </label>
 
-        <p className="text-sm font-medium">Which batches?</p>
-        {isFiltered && (
-          <p className="text-sm text-zinc-600 wrap-anywhere dark:text-zinc-400">
-            {matching.length === 0
-              ? `No batches match ${filterName}. Change the search or filters below to list some.`
-              : `Only batches matching ${filterName} are listed: ${matching.length} of ${batches.length}.`}
-          </p>
-        )}
-        {isFiltered && tickable.length > 1 && (
-          <button
-            type="button"
-            onClick={() => tick(tickable.map((b) => b.id), !isAllTicked)}
-            className="min-h-11 self-start text-sm underline"
-          >
-            {isAllTicked ? "Untick" : "Tick"} all {tickable.length} listed
-            {driedCount > 0 && ` (not the ${driedCount} dried)`}
-          </button>
-        )}
+          <p className="text-sm font-medium">Which batches?</p>
+          {isFiltered && (
+            <p className="text-sm text-zinc-600 wrap-anywhere dark:text-zinc-400">
+              {matching.length === 0
+                ? `No batches match ${filterName}. Change the search or filters below to list some.`
+                : `Only batches matching ${filterName} are listed: ${matching.length} of ${batches.length}.`}
+            </p>
+          )}
+          {isFiltered && tickable.length > 1 && (
+            <button
+              type="button"
+              onClick={() => tick(tickable.map((b) => b.id), !isAllTicked)}
+              className="min-h-11 self-start text-sm underline"
+            >
+              {isAllTicked ? "Untick" : "Tick"} all {tickable.length} listed
+              {driedCount > 0 && ` (not the ${driedCount} dried)`}
+            </button>
+          )}
 
-        {/* A tick changed while saving wouldn't count. */}
-        <fieldset disabled={pending} className="contents">
           <BatchChecklist
             items={matching.map((b) => ({
               value: b.id,
@@ -207,12 +208,14 @@ function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { onClose:
             <>
               <button
                 type="submit"
-                disabled={pending || ticked.length === 0}
+                disabled={pending || (ticked.length === 0 && !state.isUnanswered)}
                 className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
               >
                 {pending
                   ? "Saving…"
-                  : ticked.length === 0
+                  : state.isUnanswered
+                    ? "Try again"
+                    : ticked.length === 0
                     ? "Tick some batches"
                     : warning
                       ? "Save anyway"
