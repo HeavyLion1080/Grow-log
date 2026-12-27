@@ -16,6 +16,7 @@ const strain = (name: string, breeder: string, more: Partial<StrainRow> = {}): S
   name,
   breeder,
   cross: null,
+  nicknames: [],
   isAutoflower: false,
   hasKeeper: false,
   growing: 0,
@@ -34,6 +35,12 @@ describe("searching strains (T99)", () => {
     expect(matchesStrainSearch(strain("Crème", "X"), "creme")).toBe(true);
     expect(matchesStrainSearch(strain("Runtz", "X", { cross: "Zkittlez x Gelato" }), "gelato")).toBe(true);
     expect(matchesStrainSearch(gg4, "gelato")).toBe(false);
+  });
+
+  test("a nickname, on every strain that has it (T165)", () => {
+    const [ethos, barneys] = ["Ethos", "Barney's"].map((b) => strain("Gorilla Glue", b, { nicknames: ["GG4"] }));
+    expect([ethos, barneys].map((s) => matchesStrainSearch(s, "gg4"))).toEqual([true, true]);
+    expect(matchesStrainSearch(ethos, "gg4 barneys")).toBe(false);
   });
 
   test('"#4" finds #4, not #40', () => {

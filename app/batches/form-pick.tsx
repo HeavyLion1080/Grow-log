@@ -2,6 +2,7 @@
 
 import { useRef } from "react";
 import type { Choice } from "./batch-view";
+import { phenoMarks } from "./form-pick-labels";
 import { HiddenSelect, useHiddenSelect } from "./hidden-select";
 import { MAX_PLAIN_CHOICES, SearchPick } from "./search-pick";
 
@@ -76,14 +77,20 @@ function LongPick({ label, name, placeholder, value, choices, disabled, onPick }
   );
 }
 
-/** The strains to pick from, named like "Gelato (Barney's Farm)". */
-export function strainChoices(strains: { id: string; name: string; breeder: string }[]): Choice[] {
-  return strains.map((s) => ({ value: s.id, label: `${s.name} (${s.breeder})` }));
+/** The strains to pick from, named like "Gelato (Barney's Farm)". Nicknames find them too (T165). */
+export function strainChoices(
+  strains: { id: string; name: string; breeder: string; nicknames: string[] }[],
+): Choice[] {
+  return strains.map((s) => ({
+    value: s.id,
+    label: `${s.name} (${s.breeder})`,
+    keywords: s.nicknames.join(", "),
+  }));
 }
 
 /** The phenos to pick from, lowest number first, so typing "4" lists #4 before #40. */
 export function phenoChoices(
-  phenos: { id: string; number: number; isKeeper: boolean }[],
+  phenos: { id: string; number: number; isKeeper: boolean; isOutsideCut: boolean }[],
 ): Choice[] {
-  return phenos.map((p) => ({ value: p.id, label: `#${p.number}${p.isKeeper ? " (keeper)" : ""}` }));
+  return phenos.map((p) => ({ value: p.id, label: `#${p.number}${phenoMarks(p)}` }));
 }

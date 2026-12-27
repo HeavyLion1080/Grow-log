@@ -49,6 +49,20 @@ export function StrainFields({
         />
       </label>
 
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Nicknames (optional)</span>
+        <span className="text-sm text-zinc-600 dark:text-zinc-400">
+          Other names you search by, with commas between them.
+        </span>
+        <input
+          name="nicknames"
+          placeholder="GG4, Glue"
+          autoComplete="off"
+          defaultValue={strain?.nicknames.join(", ")}
+          className={inputClass}
+        />
+      </label>
+
       <fieldset>
         <legend className="mb-1 text-sm font-medium">Came from</legend>
         <div className="flex gap-4">

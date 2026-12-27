@@ -9,6 +9,8 @@ export type StrainRow = {
   name: string;
   breeder: string;
   cross: string | null;
+  /** Other names it goes by, e.g. "GG4" (T165). */
+  nicknames: string[];
   isAutoflower: boolean;
   hasKeeper: boolean;
   /** Batches growing or drying now, like on Home: current, and not dried (T99). */
@@ -90,12 +92,15 @@ export function hasStrainFilter(view: StrainView): boolean {
 }
 
 /**
- * True if every word typed is somewhere in the strain's name, breeder or cross, in any order, so a
- * parent's name finds its crosses. "#4" isn't "#40": it finds "Gorilla Glue #4" only.
+ * True if every word typed is somewhere in the strain's name, breeder, cross or nicknames, in any
+ * order, so a parent's name finds its crosses, and "GG4" finds Gorilla Glue #4 (T165). "#4" isn't "#40": it finds "Gorilla Glue #4" only.
  */
-export function matchesStrainSearch(s: Pick<StrainRow, "name" | "breeder" | "cross">, search?: string) {
+export function matchesStrainSearch(
+  s: Pick<StrainRow, "name" | "breeder" | "cross" | "nicknames">,
+  search?: string,
+) {
   if (!search) return true;
-  const text = searchable(`${s.name} ${s.breeder} ${s.cross ?? ""}`);
+  const text = searchable(`${s.name} ${s.breeder} ${s.cross ?? ""} ${s.nicknames.join(" ")}`);
   return searchable(search)
     .split(/\s+/)
     // A "#" alone is the start of a number that's still being typed.

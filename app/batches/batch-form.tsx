@@ -18,8 +18,9 @@ export type StrainOption = {
   id: string;
   name: string;
   breeder: string;
+  nicknames: string[];
   isAutoflower: boolean;
-  phenos: { id: string; number: number; isKeeper: boolean }[];
+  phenos: { id: string; number: number; isKeeper: boolean; isOutsideCut: boolean }[];
 };
 export type RoomOption = {
   id: string;

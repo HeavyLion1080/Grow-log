@@ -604,7 +604,7 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
       // After the last number from seed, skipping cuts' numbers (T206): a number never goes to
       // another plant (T92).
       const strainPhenos = await tx
-        .select({ id: phenos.id, number: phenos.number })
+        .select({ id: phenos.id, number: phenos.number, isCut: phenos.isCut })
         .from(phenos)
         .where(eq(phenos.strainId, strainId));
       const numbering = phenoNumbering(

@@ -14,17 +14,26 @@ export type PhenoNumbering = {
 };
 
 /**
- * Where a strain's pops go on (T206). On a strain added as a clone, only a pheno with a sown batch
- * came from seed; the others are cuts, which keep their own numbers. On any other strain every
- * pheno counts as from seed, since a clone there can be a keeper of a hunt from before the app
- * (e.g. only #3 and #7 were entered), and a tossed plant's number must not be used again.
+ * True if a pheno counts as a cut from someone else because the grower marked it (T216). Not once a
+ * batch on it was sown, e.g. by an edit: then it came from seed, whatever it was marked as.
+ */
+export const isMarkedCut = (p: { isCut: boolean }, isSown: boolean) => p.isCut && !isSown;
+
+/**
+ * Where a strain's pops go on (T206). A pheno with a sown batch came from seed. On a strain added as
+ * a clone, the others are cuts, which keep their own numbers. On any other strain the others count
+ * as from seed too, unless the grower marked them as a cut (T216), since a clone there can be a
+ * keeper of a hunt from before the app (e.g. only #3 and #7 were entered), and a tossed plant's
+ * number must not be used again.
  */
 export function phenoNumbering(
   origin: Origin | null,
-  phenos: { id: string; number: number }[],
+  phenos: { id: string; number: number; isCut: boolean }[],
   sown: ReadonlySet<string>,
 ): PhenoNumbering {
-  const fromSeed = phenos.filter((p) => origin !== "clone" || sown.has(p.id));
+  const fromSeed = phenos.filter((p) =>
+    origin === "clone" ? sown.has(p.id) : !isMarkedCut(p, sown.has(p.id)),
+  );
   const lastSeed = Math.max(0, ...fromSeed.map((p) => p.number));
   return {
     lastSeed,

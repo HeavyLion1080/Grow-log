@@ -17,24 +17,31 @@ const inputClass =
 export function AddPhenosForm({
   strainId,
   numbering,
+  asksForCuts,
   children,
 }: {
   strainId: string;
   numbering: PhenoNumbering;
+  /** Not on a strain from a cut, where every number that wasn't sown is one (T216). */
+  asksForCuts: boolean;
   children?: ReactNode;
 }) {
   const [typed, setTyped] = useState("");
+  const [isCut, setIsCut] = useState(false);
   const [state, save, pending] = useActionState(
     async (_prev: AddPhenosState, formData: FormData) => {
       const result = await addPhenos(_prev, formData);
-      if (result.added) setTyped("");
+      if (result.added) {
+        setTyped("");
+        setIsCut(false);
+      }
       return result;
     },
     initialState,
   );
-  // The question is about what was sent: typing something else drops it.
+  // The question is about what was sent: typing or ticking something else drops it.
   const [askedFor, setAskedFor] = useState<string>();
-  const warning = state.warning && askedFor === typed ? state.warning : undefined;
+  const warning = state.warning && askedFor === typed && !isCut ? state.warning : undefined;
   const next = nextPhenoNumber(numbering);
   const example = exampleRange(numbering);
   const numbers = typed.trim() ? phenoNumbers(typed) : undefined;
@@ -74,8 +81,22 @@ export function AddPhenosForm({
             className={`${inputClass} w-56`}
           />
         </label>
+        {asksForCuts && (
+          <label className="flex min-h-11 items-center gap-2">
+            <input
+              type="checkbox"
+              name="isCut"
+              checked={isCut}
+              onChange={(e) => setIsCut(e.target.checked)}
+            />
+            Outside cuts: bought or given to you, not from your own seeds
+          </label>
+        )}
         {Array.isArray(numbers) && !warning && (
-          <p className="text-zinc-600 dark:text-zinc-400">Adds {numberList(numbers)}.</p>
+          <p className="text-zinc-600 dark:text-zinc-400">
+            Adds {numberList(numbers)}.
+            {isCut && ` Seed pops skip ${numbers.length === 1 ? "it" : "them"}.`}
+          </p>
         )}
         {warning ? (
           <div role="alert" className="flex flex-col gap-2 text-amber-700 dark:text-amber-500">

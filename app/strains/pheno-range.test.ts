@@ -57,14 +57,14 @@ describe("taken numbers", () => {
 
 describe("numbers far past the next one", () => {
   it("asks only about those more than 100 past it", () => {
-    expect(farAbove([13, 113, 114], 12)).toEqual([114]);
-    expect(farWarning([13, 14], 12)).toBeUndefined();
-    expect(farWarning([101], 0)).toBeUndefined();
-    expect(farWarning([1, 7, 1700], 10)).toBe(
-      "#1700 is far past the next new number, #11. Seed pops will go on after #1700 from then on, and a number that has had a batch can't be removed. Add it anyway?",
+    expect(farAbove([13, 113, 114], 13)).toEqual([114]);
+    expect(farWarning([13, 14], 13)).toBeUndefined();
+    expect(farWarning([101], 1)).toBeUndefined();
+    expect(farWarning([1, 7, 1700], 11)).toBe(
+      "#1700 is far past the next new number, #11. Seed pops will go on after #1700 from then on, and a number that has had a batch can't be removed. If it's a cut you got from someone, tick the box for outside cuts instead. Add it anyway?",
     );
-    expect(farWarning([500, 501], 0)).toBe(
-      "#500 and #501 are far past the next new number, #1. Seed pops will go on after #501 from then on, and a number that has had a batch can't be removed. Add them anyway?",
+    expect(farWarning([500, 501], 1)).toBe(
+      "#500 and #501 are far past the next new number, #1. Seed pops will go on after #501 from then on, and a number that has had a batch can't be removed. If they're cuts you got from someone, tick the box for outside cuts instead. Add them anyway?",
     );
   });
 });

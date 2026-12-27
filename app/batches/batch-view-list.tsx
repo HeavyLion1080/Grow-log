@@ -18,6 +18,7 @@ import {
   MOTHER_FILTERS,
   type MotherFilter,
   matchesPheno,
+  nicknameNote,
   readView,
   SORTS,
   viewQuery,
@@ -117,6 +118,7 @@ export function BatchViewList({ batches, split, archived, rooms }: Props) {
       {view.sort === "breeder" && (
         <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">Breeder: {b.breeder}</p>
       )}
+      <NicknameNote batch={b} search={view.search} />
       {view.sort === "age" && clock && b.age && !b.showsAge && !isFirstStage(b.stage) && (
         <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
           {ageText(b.age, clock)}
@@ -285,6 +287,12 @@ export function BatchViewList({ batches, split, archived, rooms }: Props) {
   );
 }
 
+/** Says which strain it is when only its nickname was typed (T165). */
+function NicknameNote({ batch, search }: { batch: PhenoRef; search?: string }) {
+  const note = nicknameNote(batch, search);
+  return note && <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">{note}</p>;
+}
+
 /** Seedlings and clones are in their first stage, so their day count is already their age. */
 function isFirstStage(stage?: Stage): boolean {
   return stage === "Seedling" || stage === "Clone";
@@ -313,6 +321,7 @@ function OtherBatches({
         {batches.map((b) => (
           <li key={b.id} id={cardId(b.id)} hidden={!matching.has(b.id)} className={cardClass}>
             {b.card}
+            <NicknameNote batch={b} search={view.search} />
           </li>
         ))}
       </ul>
