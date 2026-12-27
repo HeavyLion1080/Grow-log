@@ -205,6 +205,12 @@ describe("sameDayMoves (T41b)", () => {
   const picked = move("p", "b0");
   const ids = (list: MoveOption[]) => list.map((e) => e.eventId);
 
+  test("a whole table: moves into any of its zones that day (T173)", () => {
+    const all = [picked, move("m1", "b1", { zoneId: "wrong2", occurredAt: at(10, 18) }), move("m2", "b2", { zoneId: "else" }), move("m3", "b3", { zoneId: "wrong2", occurredAt: at(11) })];
+    expect(ids(sameDayMoves(all, picked, timeZone, new Set(["wrong", "wrong2"])).listed)).toEqual(["m1"]);
+    expect(ids(sameDayMoves(all, picked, timeZone).listed)).toEqual([]);
+  });
+
   test("same zone on the same day; the ones saved at the same time are together", () => {
     const all = [
       picked,

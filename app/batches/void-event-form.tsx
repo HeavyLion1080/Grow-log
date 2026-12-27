@@ -7,7 +7,7 @@ import { WEIGHED_AS_NAMES, type WeighedAs } from "@/db/weighed-as";
 import { TagPicker } from "../notes/tag-picker";
 import { tagNames } from "../notes/tag-checks";
 import { useTags } from "../notes/tags-provider";
-import { zoneName } from "../rooms/zone-names";
+import { tableName, zoneName } from "../rooms/zone-names";
 import {
   fixDetails,
   fixEventDate,
@@ -55,6 +55,7 @@ import { deviceTimeZone } from "./use-today";
 import { WeightInput } from "./weight-input";
 import { formatGrams, isWeightType } from "./weights";
 import { ZonePick } from "./zone-pick";
+import { pickable } from "./zone-search";
 
 /** What was wrong with the event. */
 const FIXES = [
@@ -157,6 +158,8 @@ type AlsoItem = Pick<
   isNearby?: boolean;
   occurredAt?: Date;
   hasLaterMove?: boolean;
+  /** Which spot it goes to, if the whole table was wrong (T173). */
+  step?: string;
 };
 
 type Props = {
@@ -219,6 +222,9 @@ function VoidForm({
   const tagNameById = new Map(useTags().map((t) => [t.id, t.name]));
   const [isPopTicked, setIsPopTicked] = useState(true);
   const [pickedZoneId, setPickedZoneId] = useState("");
+  // The whole table was wrong (T173), for one move, and the right one.
+  const [tableFor, setTableFor] = useState<string>();
+  const [rightTableId, setRightTableId] = useState("");
   const blockerOf = (e: VoidChoice) => fixBlocker(fix, e);
   // Nothing is picked if switching to another fix blocked the event.
   const picked = events.find((e) => e.id === pickedId && !blockerOf(e));
@@ -256,8 +262,33 @@ function VoidForm({
           deviceTimeZone(),
         )
       : undefined;
+  const wrongTable =
+    sameMoves && rooms.flatMap((r) => r.tables).find((t) => t.zones.some((z) => z.id === picked?.zoneId));
+  const isTable = wrongTable !== undefined && tableFor === picked?.id;
+  const tableMoves =
+    isTable && picked?.zoneId
+      ? sameDayMoves(
+          moveEvents,
+          { ...picked, eventId: picked.id, batchId, zoneId: picked.zoneId },
+          deviceTimeZone(),
+          new Set(wrongTable.zones.map((z) => z.id)),
+        )
+      : undefined;
+  const rightTables = pickable(rooms).flatMap((r) =>
+    r.tables.filter((t) => t.id !== wrongTable?.id).map((t) => ({ id: t.id, name: tableName(r.name, t.name), zones: t.zones })),
+  );
+  const rightTable = rightTables.find((t) => t.id === rightTableId);
+  const spotOf = (z: { label: string; spot?: string }) => z.spot ?? z.label;
+  /** "A1 to B2", or that there's no such spot. */
+  const tableStep = (zoneId: string) => {
+    const from = wrongTable?.zones.find((z) => z.id === zoneId);
+    if (!from || !rightTable) return from?.label;
+    const to = rightTable.zones.find((z) => spotOf(z) === spotOf(from));
+    return to ? `${from.label} to ${rightTable.name} · ${to.label}` : `${from.label}: no such spot there`;
+  };
   const togetherIds = new Set(sameMoves?.together.map((e) => e.eventId));
   const alsoListed: AlsoItem[] =
+    tableMoves?.listed.map((e) => ({ ...e, zoneId: e.currentZoneId, weightGrams: null, step: tableStep(e.zoneId) })) ??
     sameMoves?.listed.map((e) => ({
       ...e,
       zoneId: e.currentZoneId,
@@ -274,12 +305,12 @@ function VoidForm({
     [];
   // Which event and fix the "also" box was ticked for, and the batches unticked since. With the fix,
   // so batches ticked for another date are never undone by switching to Didn't happen.
-  const alsoKey = `${fix} ${picked?.id}`;
+  const alsoKey = `${fix} ${picked?.id}${isTable ? " table" : ""}`;
   const [alsoFor, setAlsoFor] = useState<string>();
   const [untickedIds, setUntickedIds] = useState<ReadonlySet<string>>(new Set());
   const isAlso = alsoListed.length > 0 && alsoFor === alsoKey;
   const alsoTicked = isAlso ? alsoListed.filter((e) => !untickedIds.has(e.eventId)) : [];
-  const archivedCount = (sameDay ?? toUndo ?? toAdd ?? sameMoves)?.archived ?? 0;
+  const archivedCount = (sameDay ?? toUndo ?? toAdd ?? tableMoves ?? sameMoves)?.archived ?? 0;
   const weighedTicked = toUndo
     ? alsoTicked.filter((e) => e.weightGrams !== null).length + (picked?.weightGrams != null ? 1 : 0)
     : 0;
@@ -327,7 +358,7 @@ function VoidForm({
   const [leftOut, setLeftOut] = useState(0);
   // What was undone on them, since a voided event is no longer in the list after the save.
   const [undoneName, setUndoneName] = useState("");
-  const pickedKey = [fix, picked?.id, fix === "zone" && pickedZoneId].join(" ");
+  const pickedKey = [fix, picked?.id, fix === "zone" && (isTable ? rightTableId : pickedZoneId)].join(" ");
   const [latest, save, pending] = useActionState(
     async (_prev: FixState, formData: FormData): Promise<FixState> => {
       const action = {
@@ -442,7 +473,7 @@ function VoidForm({
     return (
       <div className="mt-3 flex w-full flex-col gap-2 text-sm">
         <p className="text-green-700">
-          {fix === "zone" ? "Zone" : "Date"} changed for {state.batchesChanged} batches.
+          {fix === "zone" ? "Zone" : "Date"} changed for {batchCount(state.batchesChanged)}.
         </p>
         {fix === "zone" && (state.splitOriginals ?? 0) > 0 && (
           <p>
@@ -661,6 +692,7 @@ function VoidForm({
                 onChange={() => {
                   setPickedId(event.id);
                   setPickedZoneId("");
+                  setRightTableId("");
                 }}
                 disabled={blocker !== undefined}
               />
@@ -755,7 +787,46 @@ function VoidForm({
         />
       )}
 
-      {fix === "zone" && picked && (
+      {fix === "zone" && picked && wrongTable && rightTables.length > 0 && (
+        <label className="flex items-start gap-2 py-3 text-sm">
+          <input
+            type="checkbox"
+            checked={isTable}
+            onChange={(e) => {
+              setTableFor(e.target.checked ? picked.id : undefined);
+              // Every batch that went there that day, but not one whose zone was fixed: that's right now.
+              setAlsoFor(e.target.checked ? `${fix} ${picked.id} table` : undefined);
+              const wrong = new Set(wrongTable.zones.map((z) => z.id));
+              setUntickedIds(new Set(moveEvents.filter((m) => m.isZoneFixed && wrong.has(m.zoneId)).map((m) => m.eventId)));
+            }}
+          />
+          <span>
+            The whole table is wrong
+            <span className="block text-zinc-600 dark:text-zinc-400">
+              Moves every batch that went to {wrongTable.name} that day to the same spot on another table.
+            </span>
+          </span>
+        </label>
+      )}
+
+      {fix === "zone" && picked && isTable && (
+        <>
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium">Right table</span>
+            <select name="tableId" required value={rightTableId} onChange={(e) => setRightTableId(e.target.value)} className={inputClass}>
+              <option value="">Pick a table</option>
+              {rightTables.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {rightTable && picked.zoneId && <p className="text-sm">This batch: {tableStep(picked.zoneId)}</p>}
+        </>
+      )}
+
+      {fix === "zone" && picked && !isTable && (
         <>
           <ZonePick
             // Starts over in the room of the move that's picked.
@@ -889,7 +960,9 @@ function VoidForm({
               }}
             />
             <span>
-              {sameMoves
+              {isTable
+                ? `Also change other batches moved to ${wrongTable.name} on ${formatDay(picked.occurredAt)} (${alsoListed.length})`
+                : sameMoves
                 ? `Also change other batches moved to ${picked.zoneName ?? "this zone"} on ${formatDay(picked.occurredAt)} (${alsoListed.length})`
                 : `Also ${toUndo ? "undo it on" : toAdd ? "add it to" : "change"} other batches with ${EVENT_NAMES[picked.type]} on ${sameDay?.nearby.length ? "or near " : ""}${formatDay(picked.occurredAt)} (${sameDay?.nearby.length ? `${sameDay.goesAlong.length} that day, ${sameDay.nearby.length} nearby` : alsoListed.length})`}
             </span>
@@ -916,6 +989,7 @@ function VoidForm({
                           {formatTime(e.occurredAt)}
                         </span>
                       )}
+                      {e.step && <span className="text-zinc-500"> · {e.step}</span>}
                       {e.hasLaterMove && <span className="text-zinc-500"> · moved again since</span>}
                       {e.isNearby && e.occurredAt && (
                         <span className="text-zinc-500"> · {formatDay(e.occurredAt)}</span>
@@ -952,6 +1026,11 @@ function VoidForm({
                   {toUndo.split === 1
                     ? "1 batch that was split isn't listed, since the batches split from it would change too. Undo it there by itself."
                     : `${toUndo.split} batches that were split aren't listed, since the batches split from them would change too. Undo them there one by one.`}
+                </p>
+              )}
+              {isTable && tableMoves?.listed.some((e) => e.isZoneFixed) && (
+                <p className="text-zinc-600 dark:text-zinc-400">
+                  Batches whose zone was fixed already start unticked.
                 </p>
               )}
               {sameMoves && alsoListed.some((e) => e.isApart) && (

@@ -217,6 +217,8 @@ export type MoveOption = {
   currentZoneId?: string;
   /** It moved again after this, so its current zone won't change. */
   hasLaterMove: boolean;
+  /** Its zone was fixed already. */
+  isZoneFixed?: boolean;
   /** Split originals only: how many batches it was split into. Its plants are in those (T51). */
   splitInto?: number;
   isArchived: boolean;
@@ -230,14 +232,20 @@ type PickedMove = Pick<MoveOption, "eventId" | "batchId" | "occurredAt" | "zoneI
  * several usually have the same time, so those are `together` and start ticked; other moves into
  * that zone that day are listed too, unticked. Archived batches are only counted. Split originals
  * are listed since T51.
- * The picked batch is left out, also another move of its own that day.
+ * The picked batch is left out, also another move of its own that day. With `wrongZones`, moves into
+ * any of those are listed: a whole table that was wrong (T173).
  */
-export function sameDayMoves(all: MoveOption[], picked: PickedMove, timeZone: string) {
+export function sameDayMoves(
+  all: MoveOption[],
+  picked: PickedMove,
+  timeZone: string,
+  wrongZones: ReadonlySet<string> = new Set([picked.zoneId]),
+) {
   const day = dayIn(timeZone, picked.occurredAt);
   const matches = all.filter(
     (e) =>
       e.batchId !== picked.batchId &&
-      e.zoneId === picked.zoneId &&
+      wrongZones.has(e.zoneId) &&
       dayIn(timeZone, e.occurredAt) === day,
   );
   const kept = matches.filter((e) => !e.isArchived);
