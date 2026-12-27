@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, type KeyboardEvent } from "react";
-import { findChoices, type Choice } from "./batch-view";
+import { findChoices, foundBy, type Choice } from "./batch-view";
 
 /** A longer list than this can be typed in, instead of the phone's own dropdown. */
 export const MAX_PLAIN_CHOICES = 8;
@@ -36,7 +36,7 @@ export function SearchPick({ label, all, isRequired, disabled, value, choices, o
   const [active, setActive] = useState(0);
 
   // "All" is only there until something is typed, so Enter picks the first match.
-  const found: { value?: string; label: string }[] = [
+  const found: { value?: string; label: string; keywords?: string }[] = [
     ...(isRequired || typed.trim() ? [] : [{ label: all }]),
     ...findChoices(choices, typed),
   ];
@@ -129,7 +129,14 @@ export function SearchPick({ label, all, isRequired, disabled, value, choices, o
                 onClick={() => choose(c.value)}
                 className={`flex min-h-11 cursor-pointer items-center px-3 py-2 ${i === active ? "bg-zinc-100 dark:bg-zinc-800" : ""} ${c.value === value ? "font-medium" : ""}`}
               >
-                {c.label}
+                <span className="min-w-0 wrap-anywhere">
+                  {c.label}
+                  {c.value !== undefined && foundBy({ ...c, value: c.value }, typed) && (
+                    <span className="block text-sm font-normal text-zinc-600 dark:text-zinc-400">
+                      {c.keywords}
+                    </span>
+                  )}
+                </span>
               </li>
             ))}
           </ul>

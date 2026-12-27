@@ -68,7 +68,7 @@ function EditStrainForm({ strain, onClose }: { strain: Strain; onClose: () => vo
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           {origin === "clone"
             ? "Seed pops will go on after its last pheno that was sown here, or start at #1 if none were. The others count as cuts and keep their numbers."
-            : "Seed pops will go on after its highest pheno number, cuts included."}
+            : "Seed pops will go on after its highest pheno number. For a cut you got from someone, tick it under Keepers and cuts after, so pops skip it instead."}
         </p>
       )}
 

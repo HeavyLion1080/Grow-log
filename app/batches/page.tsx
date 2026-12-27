@@ -19,7 +19,6 @@ import { MoveBatch } from "./move-form";
 import { phenoNumbering } from "./pop-numbers";
 import { PopSeeds } from "./pop-seeds-form";
 import { SeveralForms } from "./several-forms";
-import { loadSownPhenos } from "./sown-phenos";
 import { SplitBatch } from "./split-form";
 import { ageOf } from "./stage-lengths";
 import { AutoflowerAge, RootedTag, StageDay } from "./stage-day";
@@ -43,11 +42,10 @@ async function NewBatch({ searchParams }: { searchParams: Promise<PageParams> })
     Object.entries(params).flatMap(([name, value]) => (typeof value === "string" ? [[name, value]] : [])),
   );
 
-  const [{ allStrains, allPhenos, options }, roomOptions, loaded, sownPhenos] = await Promise.all([
+  const [{ allStrains, allPhenos, sownPhenos, options }, roomOptions, loaded] = await Promise.all([
     loadStrains(),
     getRoomOptions(),
     loadBatches(),
-    loadSownPhenos(),
   ]);
   // Current clone batches, for Add batch's line about ones cut the same day (T181).
   const cuts = cutsOf(loaded.batches, (id) => loaded.zoneNames.get(id));
@@ -57,10 +55,11 @@ async function NewBatch({ searchParams }: { searchParams: Promise<PageParams> })
   // Popping seeds makes its own phenos, so any strain will do.
   const popSeeds = allStrains.length > 0 && roomOptions.length > 0 && (
     <PopSeeds
-      strains={allStrains.map(({ id, name, breeder, isAutoflower, origin }) => ({
+      strains={allStrains.map(({ id, name, breeder, nicknames, isAutoflower, origin }) => ({
         id,
         name,
         breeder,
+        nicknames,
         isAutoflower,
         numbering: phenoNumbering(
           origin,
@@ -119,6 +118,7 @@ const phenoRef = ({
   strainId,
   strainName,
   breeder,
+  nicknames,
   phenoId,
   phenoNumber,
   isKeeper,
@@ -128,6 +128,7 @@ const phenoRef = ({
   strainId,
   strainName,
   breeder,
+  nicknames,
   phenoId,
   phenoNumber,
 });

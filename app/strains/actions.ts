@@ -19,11 +19,11 @@ import {
 import { nextPhenoNumber, phenoNumbering } from "../batches/pop-numbers";
 import { byName } from "../batches/short-list";
 import { loadSownPhenos } from "../batches/sown-phenos";
-import { readKeeperChanges } from "./keepers";
+import { cutWarning, readMarkChanges, sownCutError } from "./pheno-marks";
 import { insertStrain } from "./new-strain";
 import { loadPhenoEdits } from "./pheno-edits";
 import { farWarning, numberList, phenoNumbers, takenError } from "./pheno-range";
-import { blockedError, phenoBlocker } from "./pheno-use";
+import { blockedError, editQuestion, phenoBlocker } from "./pheno-use";
 import { checkCutPheno, checkStrainFields } from "./strain-checks";
 import { strainValues } from "./strain-values";
 
@@ -44,6 +44,7 @@ function readStrainFields(formData: FormData) {
     cross: String(formData.get("cross") ?? ""),
     origin: formData.get("origin"),
     isAutoflower: formData.get("isAutoflower") === "on",
+    nicknames: String(formData.get("nicknames") ?? ""),
   });
 }
 
@@ -194,6 +195,7 @@ export async function updateStrain(formData: FormData): Promise<UpdateStrainStat
           cross: fields.cross,
           origin: fields.origin,
           isAutoflower,
+          nicknames: fields.nicknames,
         })
         .where(eq(strains.id, strainId));
       await replaceInBatches(tx, changes);
@@ -218,6 +220,7 @@ export type AddPhenosState = { error?: string; added?: string; warning?: string 
 /**
  * Adds phenos to an existing strain, as a range (a second seed pack) or a list (cuts that come
  * with their own numbers, T92). A number the strain already has is refused: it's another plant.
+ * Ones ticked as cuts are skipped by seed pops, instead of moving them up (T216).
  */
 export async function addPhenos(
   _prev: AddPhenosState,
@@ -230,6 +233,7 @@ export async function addPhenos(
   if (!UUID.test(strainId)) return { error: "Unknown strain." };
   const numbers = phenoNumbers(String(formData.get("numbers") ?? ""));
   if (typeof numbers === "string") return { error: numbers };
+  const isCut = formData.get("isCut") === "on";
   const acceptedWarning = String(formData.get("acceptedWarning") ?? "");
 
   let result: AddPhenosState;
@@ -242,22 +246,37 @@ export async function addPhenos(
         .where(eq(strains.id, strainId))
         .for("update");
       if (!strain) return { error: "That strain doesn't exist." };
-      const have = new Set(
-        (
-          await tx.select({ number: phenos.number }).from(phenos).where(eq(phenos.strainId, strainId))
-        ).map((p) => p.number),
-      );
+      const strainPhenos = await tx
+        .select({ id: phenos.id, number: phenos.number, isCut: phenos.isCut })
+        .from(phenos)
+        .where(eq(phenos.strainId, strainId));
+      const have = new Set(strainPhenos.map((p) => p.number));
       const taken = numbers.filter((n) => have.has(n));
       if (taken.length > 0) return { error: takenError(strain.name, taken) };
-      // Not on a strain from a cut: a cut's number doesn't move its pops (T206).
-      const warning =
-        strain.origin === "clone" ? undefined : farWarning(numbers, Math.max(0, ...have));
-      if (warning && warning !== acceptedWarning) return { warning };
+      // A cut's number doesn't move the strain's pops (T206), so it can be any number.
+      const isFromCut = strain.origin === "clone";
+      if (!isFromCut && !isCut) {
+        const next = nextPhenoNumber(
+          phenoNumbering(strain.origin, strainPhenos, await loadSownPhenos(tx, strainId)),
+        );
+        // No next one means #9999 is taken, so nothing is past it.
+        const warning = next === undefined ? undefined : farWarning(numbers, next);
+        if (warning && warning !== acceptedWarning) return { warning };
+      }
 
       await tx
         .insert(phenos)
-        .values(numbers.map((number) => ({ id: crypto.randomUUID(), strainId, number })));
-      return { added: `Added ${numberList(numbers)}.` };
+        .values(
+          numbers.map((number) => ({
+            id: crypto.randomUUID(),
+            strainId,
+            number,
+            // On a strain from a cut they all are, so there's nothing to mark.
+            isCut: isCut && !isFromCut,
+          })),
+        );
+      const asCuts = isCut && !isFromCut ? (numbers.length === 1 ? " as a cut" : " as cuts") : "";
+      return { added: `Added ${numberList(numbers)}${asCuts}.` };
     });
   } catch (err) {
     if (isUniqueViolation(err, "phenos_strain_id_number_unique")) {
@@ -272,11 +291,13 @@ export async function addPhenos(
   return result;
 }
 
-export type RemovePhenosState = { error?: string; removed?: string };
+/** `question`: not removed, a batch was edited away from one. Send it back as acceptedWarning. */
+export type RemovePhenosState = { error?: string; removed?: string; question?: string };
 
 /**
- * Removes phenos that never had a batch (T159), e.g. a typo like #1700 that every later pop would
- * go on after. All or nothing. Removing a number no plant ever had isn't reusing it (T92).
+ * Removes phenos that never had a plant (T159), e.g. a typo like #1700 that every later pop would
+ * go on after. All or nothing. Removing a number no plant ever had isn't reusing it (T92). If a
+ * batch was saved on one and edited to another pheno since, it asks first (T203).
  */
 export async function removePhenos(formData: FormData): Promise<RemovePhenosState> {
   const locked = await accessError();
@@ -287,13 +308,14 @@ export async function removePhenos(formData: FormData): Promise<RemovePhenosStat
   const ids = [...new Set(formData.getAll("phenoId").map((id) => String(id).toLowerCase()))];
   if (ids.length === 0) return { error: "Tick a pheno to remove." };
   if (!ids.every((id) => UUID.test(id))) return { error: "Unknown pheno." };
+  const acceptedWarning = String(formData.get("acceptedWarning") ?? "");
 
   let result: RemovePhenosState;
   try {
     result = await db.transaction(async (tx): Promise<RemovePhenosState> => {
       // Everything that adds a batch, a pop or an edit locks the strain first too.
       const [strain] = await tx
-        .select({ origin: strains.origin })
+        .select({ name: strains.name, origin: strains.origin })
         .from(strains)
         .where(eq(strains.id, strainId))
         .for("update");
@@ -317,16 +339,21 @@ export async function removePhenos(formData: FormData): Promise<RemovePhenosStat
             .where(inArray(batches.phenoId, ids))
         ).map((b) => b.phenoId),
       );
-      const edits = await loadPhenoEdits(tx);
       const blocked = found.flatMap((p) => {
-        const blocker = phenoBlocker({ ...p, hasBatch: withBatch.has(p.id) }, edits);
+        const blocker = phenoBlocker({ ...p, hasBatch: withBatch.has(p.id) });
         return blocker ? [{ number: p.number, blocker }] : [];
       });
       if (blocked.length > 0) return { error: blockedError(blocked) };
+      const question = editQuestion(
+        strain.name,
+        found.map((p) => p.number),
+        await loadPhenoEdits(tx),
+      );
+      if (question && question !== acceptedWarning) return { question };
 
       await tx.delete(phenos).where(inArray(phenos.id, ids));
       const left = await tx
-        .select({ id: phenos.id, number: phenos.number })
+        .select({ id: phenos.id, number: phenos.number, isCut: phenos.isCut })
         .from(phenos)
         .where(eq(phenos.strainId, strainId));
       const next = nextPhenoNumber(
@@ -347,50 +374,89 @@ export async function removePhenos(formData: FormData): Promise<RemovePhenosStat
   return result;
 }
 
-export type UpdateKeepersState = { error?: string; ok?: boolean };
+/** `warning`: not saved, pops would go back to lower numbers. Send it back as acceptedWarning. */
+export type UpdatePhenoMarksState = { error?: string; ok?: boolean; warning?: string };
 
 /**
- * Marks and unmarks a strain's phenos as keepers, all or nothing. Not an event: events belong to a
- * batch, and a keeper is about the pheno. Only the boxes the grower changed are sent.
+ * Marks and unmarks a strain's phenos as keepers, and as cuts that pops skip (T216), all or nothing.
+ * Not an event: events belong to a batch, and these are about the pheno. Only the boxes the grower
+ * changed are sent.
  */
-export async function updateKeepers(formData: FormData): Promise<UpdateKeepersState> {
+export async function updatePhenoMarks(formData: FormData): Promise<UpdatePhenoMarksState> {
   const locked = await accessError();
   if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const strainId = String(formData.get("strainId") ?? "");
   if (!UUID.test(strainId)) return { error: "Unknown strain." };
-  const changes = readKeeperChanges(
-    formData.getAll("mark").map(String),
-    formData.getAll("unmark").map(String),
-  );
-  if (typeof changes === "string") return { error: changes };
-  const { mark, unmark } = changes;
+  const sent = (name: string) => formData.getAll(name).map(String);
+  const keepers = readMarkChanges(sent("mark"), sent("unmark"));
+  if (typeof keepers === "string") return { error: keepers };
+  const cuts = readMarkChanges(sent("markCut"), sent("unmarkCut"));
+  if (typeof cuts === "string") return { error: cuts };
+  const ids = [...new Set([keepers, cuts].flatMap((c) => [...c.mark, ...c.unmark]))];
+  if (ids.length === 0) return { error: "Nothing was changed." };
+  const acceptedWarning = String(formData.get("acceptedWarning") ?? "");
 
-  let result: UpdateKeepersState;
+  let result: UpdatePhenoMarksState;
   try {
-    result = await db.transaction(async (tx): Promise<UpdateKeepersState> => {
+    result = await db.transaction(async (tx): Promise<UpdatePhenoMarksState> => {
+      // Like Pop seeds, since a cut's mark changes the next pop's numbers.
+      const [strain] = await tx
+        .select({ origin: strains.origin })
+        .from(strains)
+        .where(eq(strains.id, strainId))
+        .for("update");
+      if (!strain) return { error: "That strain doesn't exist." };
       // In ID order, so two saves changing the same phenos can't wait on each other.
       const locked = await tx
-        .select({ id: phenos.id })
+        .select({ id: phenos.id, number: phenos.number })
         .from(phenos)
-        .where(and(eq(phenos.strainId, strainId), inArray(phenos.id, [...mark, ...unmark])))
+        .where(and(eq(phenos.strainId, strainId), inArray(phenos.id, ids)))
         .orderBy(asc(phenos.id))
         .for("no key update");
-      if (locked.length !== mark.length + unmark.length) {
+      if (locked.length !== ids.length) {
         return { error: "Some of those phenos don't belong to this strain. Nothing was saved." };
       }
-      if (mark.length > 0) {
-        await tx.update(phenos).set({ isKeeper: true }).where(inArray(phenos.id, mark));
+      if (cuts.mark.length > 0) {
+        if (strain.origin === "clone") {
+          return {
+            error:
+              "This strain came from a cut now, so its cuts are skipped without marking them. Nothing was saved.",
+          };
+        }
+        const sown = await loadSownPhenos(tx, strainId);
+        const fromSeed = locked.filter((p) => cuts.mark.includes(p.id) && sown.has(p.id));
+        if (fromSeed.length > 0) return { error: sownCutError(fromSeed.map((p) => p.number)) };
+
+        const all = await tx
+          .select({ id: phenos.id, number: phenos.number, isCut: phenos.isCut })
+          .from(phenos)
+          .where(eq(phenos.strainId, strainId));
+        const changed = all.map((p) => ({
+          ...p,
+          isCut: cuts.mark.includes(p.id) || (p.isCut && !cuts.unmark.includes(p.id)),
+        }));
+        const warning = cutWarning(
+          locked.filter((p) => cuts.mark.includes(p.id)).map((p) => p.number),
+          nextPhenoNumber(phenoNumbering(strain.origin, all, sown)),
+          nextPhenoNumber(phenoNumbering(strain.origin, changed, sown)),
+        );
+        if (warning && warning !== acceptedWarning) return { warning };
       }
-      if (unmark.length > 0) {
-        await tx.update(phenos).set({ isKeeper: false }).where(inArray(phenos.id, unmark));
-      }
+
+      const set = async (changed: string[], values: { isKeeper: boolean } | { isCut: boolean }) => {
+        if (changed.length > 0) await tx.update(phenos).set(values).where(inArray(phenos.id, changed));
+      };
+      await set(keepers.mark, { isKeeper: true });
+      await set(keepers.unmark, { isKeeper: false });
+      await set(cuts.mark, { isCut: true });
+      await set(cuts.unmark, { isCut: false });
       return { ok: true };
     });
   } catch (err) {
     // Returned instead of thrown so the form keeps its ticks.
-    console.error("updateKeepers failed", err);
-    return { error: "Couldn't save the keepers. Nothing was changed. Please try again." };
+    console.error("updatePhenoMarks failed", err);
+    return { error: "Couldn't save the keepers and cuts. Nothing was changed. Please try again." };
   }
 
   if (result.ok) refresh();

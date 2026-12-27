@@ -72,6 +72,8 @@ export type PhenoRef = {
   strainId: string;
   strainName: string;
   breeder: string;
+  /** Other names the strain goes by, e.g. "GG4" (T165). */
+  nicknames: string[];
   phenoId: string;
   phenoNumber: number;
   /** The pheno is marked as a keeper. */
@@ -203,13 +205,13 @@ export function searchable(text: string): string {
 }
 
 /**
- * True if every word typed is somewhere in the batch's strain, breeder or label, in any order, or
- * is its pheno number. "#1" isn't 10, but does find a strain or label with "#1" in it, like
+ * True if every word typed is somewhere in the batch's strain, its nicknames, breeder or label, in
+ * any order, or is its pheno number. "#1" isn't 10, but does find a strain or label with "#1" in it, like
  * "Gorilla Glue #4" for "#4".
  */
 export function matchesSearch(b: PhenoRef, search: string | undefined): boolean {
   if (!search) return true;
-  const text = searchable(`${b.strainName} ${b.breeder} ${b.label}`);
+  const text = searchable(`${b.strainName} ${b.nicknames.join(" ")} ${b.breeder} ${b.label}`);
   return searchable(search)
     .split(/\s+/)
     // A "#" alone is the start of a number that's still being typed.
@@ -221,6 +223,21 @@ export function matchesSearch(b: PhenoRef, search: string | undefined): boolean 
         ? new RegExp(`${word}(?!\\d)`).test(text)
         : text.includes(word);
     });
+}
+
+/**
+ * What the card says if only a nickname made the batch match (T165), or undefined. With the breeder,
+ * since two strains can share a nickname.
+ */
+export function nicknameNote(b: PhenoRef, search: string | undefined): string | undefined {
+  if (matchesSearch({ ...b, nicknames: [] }, search) || !matchesSearch(b, search)) return undefined;
+  return `Also called ${b.nicknames.join(", ")} · Breeder: ${b.breeder}`;
+}
+
+/** Why a choice was found, if what was typed isn't all in its label: its breeder and nicknames. */
+export function foundBy(choice: Choice, typed: string): string | undefined {
+  const isInLabel = findChoices([{ value: choice.value, label: choice.label }], typed).length > 0;
+  return isInLabel ? undefined : choice.keywords;
 }
 
 /** The choices that have every word typed, for a dropdown that can be searched. */
@@ -276,7 +293,7 @@ export function matchingBatches<T extends FilterBatch>(
   return batches.filter((b) => matchesView(b, view, places));
 }
 
-/** `keywords` can be typed to find it too, e.g. a strain's breeder. */
+/** `keywords` can be typed to find it too: a strain's breeder and nicknames. */
 export type Choice = { value: string; label: string; keywords?: string };
 export type FilterChoices = Record<"strains" | "phenos" | "stages" | "rooms" | "tables" | "zones", Choice[]>;
 
@@ -304,7 +321,7 @@ export function filterChoices(
     strains: strains.map((s) => ({
       value: s.strainId,
       label: strainLabel(s, strains),
-      keywords: s.breeder,
+      keywords: [s.breeder, ...s.nicknames].join(", "),
     })),
     phenos: phenos.map((p) => ({ value: p.phenoId, label: `#${p.phenoNumber}` })),
     stages: LISTED_STAGES.filter(

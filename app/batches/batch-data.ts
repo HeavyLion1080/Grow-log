@@ -19,7 +19,9 @@ import {
 import { ageStart, currentStageStart, isStageStartEstimated, stageStartedAt } from "./day-counter";
 import { moveSavedWithHarvest } from "./existing-steps";
 import { isSharedStep, type MoveOption, type StageEventOption } from "./same-day";
+import { isMarkedCut } from "./pop-numbers";
 import type { PopStart } from "./seed-pop";
+import { loadSownPhenos } from "./sown-phenos";
 import { wasZoneFixed } from "./timeline";
 
 // Server-side only. Every page that shows batches loads them here, so their numbers always match.
@@ -41,23 +43,30 @@ export async function getRoomOptions(): Promise<RoomOption[]> {
 
 /** Every strain and pheno, and `options` for the forms to pick from: strains with a pheno. */
 export async function loadStrains() {
-  const [allStrains, allPhenos] = await Promise.all([
+  const [allStrains, allPhenos, sownPhenos] = await Promise.all([
     db.select().from(strains).orderBy(asc(strains.name), asc(strains.breeder)),
     db.select().from(phenos).orderBy(asc(phenos.number)),
+    loadSownPhenos(),
   ]);
   // Only pass what the forms show.
   const options: StrainOption[] = allStrains
-    .map(({ id, name, breeder, isAutoflower }) => ({
+    .map(({ id, name, breeder, nicknames, isAutoflower }) => ({
       id,
       name,
       breeder,
+      nicknames,
       isAutoflower,
       phenos: allPhenos
         .filter((p) => p.strainId === id)
-        .map((p) => ({ id: p.id, number: p.number, isKeeper: p.isKeeper })),
+        .map((p) => ({
+          id: p.id,
+          number: p.number,
+          isKeeper: p.isKeeper,
+          isOutsideCut: isMarkedCut(p, sownPhenos.has(p.id)),
+        })),
     }))
     .filter((s) => s.phenos.length > 0);
-  return { allStrains, allPhenos, options };
+  return { allStrains, allPhenos, sownPhenos, options };
 }
 
 /**
@@ -80,6 +89,7 @@ export async function loadBatches() {
         strainId: phenos.strainId,
         strainName: strains.name,
         breeder: strains.breeder,
+        nicknames: strains.nicknames,
         isAutoflower: strains.isAutoflower,
       })
       .from(batches)

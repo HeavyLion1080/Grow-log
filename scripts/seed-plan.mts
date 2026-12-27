@@ -24,7 +24,7 @@ import {
 import { dayIn, pickedTime } from "../app/batches/event-time.ts";
 import { type CurrentStage, knownDate, type StepDate, withGuess } from "../app/batches/existing-steps.ts";
 import { firstEvents } from "../app/batches/first-events.ts";
-import type { StrainFields } from "../app/strains/strain-checks.ts";
+import type { PhenoRow, StrainFields } from "../app/strains/strain-checks.ts";
 import type { Grid } from "../app/rooms/zone-labels.ts";
 
 // ---- What a sample batch looks like ----
@@ -92,7 +92,7 @@ export type SamplePart = Pick<SampleBatch, "label" | "plants" | "zone" | "expect
 };
 
 export type SampleRoom = { name: string; type: RoomType; tables: { name: string; grid: Grid }[] };
-export type SampleStrain = StrainFields & { phenos: { number: number; isKeeper: boolean }[] };
+export type SampleStrain = StrainFields & { phenos: PhenoRow[] };
 
 // ---- The sample grow ----
 
@@ -134,8 +134,9 @@ const phenos = (from: number, to: number, keeper?: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => ({ number: from + i, isKeeper: from + i === keeper }));
 
 export const STRAINS: SampleStrain[] = [
-  // A pheno hunt: #1 to #4 were popped first, #5 to #10 are seedlings now.
-  { name: HUNT, breeder: "Sample Seeds", cross: "Sunset x Sherb", origin: "seed", isAutoflower: false, phenos: phenos(1, 10, 4) },
+  // A pheno hunt: #1 to #4 were popped first, #5 to #10 are seedlings now. #1700 is an outside cut, so
+  // the next pop starts at #11 (T216).
+  { name: HUNT, breeder: "Sample Seeds", cross: "Sunset x Sherb", origin: "seed", isAutoflower: false, nicknames: ["SunSherb"], phenos: [...phenos(1, 10, 4), { number: 1700, isKeeper: false, isCut: true }] },
   { name: CUT, breeder: "Sample Cuts", cross: null, origin: "clone", isAutoflower: false, phenos: phenos(1700, 1700, 1700) },
   { name: AUTO, breeder: "Sample Autos", cross: null, origin: "seed", isAutoflower: true, phenos: phenos(1, 2) },
   // Harvested before, nothing growing now.

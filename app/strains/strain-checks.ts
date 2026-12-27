@@ -10,7 +10,30 @@ export type StrainFields = {
   cross: string | null;
   origin: Origin;
   isAutoflower: boolean;
+  /** Other names a search finds it by (T165). The one-time import has none. */
+  nicknames?: string[];
 };
+
+export const MAX_NICKNAMES = 10;
+export const MAX_NICKNAME_LENGTH = 50;
+
+/**
+ * The nicknames typed, split by commas or lines, without blanks, ones typed twice or the strain's
+ * own name, or an error message. Another strain can have the same one: typing it then finds both.
+ */
+export function readNicknames(typed: string, strain: string): string[] | string {
+  const names = new Map<string, string>();
+  for (const part of typed.split(/[,;\n]/)) {
+    const name = part.trim().replace(/\s+/g, " ");
+    if (!name || name.toLowerCase() === strain.toLowerCase()) continue;
+    if (name.length > MAX_NICKNAME_LENGTH) {
+      return `A nickname can't be longer than ${MAX_NICKNAME_LENGTH} characters. Put a comma between two.`;
+    }
+    if (!names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+  }
+  if (names.size > MAX_NICKNAMES) return `A strain can have up to ${MAX_NICKNAMES} nicknames.`;
+  return [...names.values()];
+}
 
 /** Trims and checks what was typed for a strain, or says what's wrong. */
 export function checkStrainFields(typed: {
@@ -19,7 +42,8 @@ export function checkStrainFields(typed: {
   cross: string;
   origin: unknown;
   isAutoflower: boolean;
-}): (StrainFields & { error?: undefined }) | { error: string } {
+  nicknames?: string;
+}): (StrainFields & { nicknames: string[]; error?: undefined }) | { error: string } {
   const name = typed.name.trim();
   const breeder = typed.breeder.trim();
   const cross = typed.cross.trim() || null;
@@ -28,10 +52,13 @@ export function checkStrainFields(typed: {
   if (!name) return { error: "Strain name is required." };
   if (!breeder) return { error: "Breeder is required." };
   if (!isOrigin(origin)) return { error: "Pick seed or clone." };
-  return { name, breeder, cross, origin, isAutoflower };
+  const nicknames = readNicknames(typed.nicknames ?? "", name);
+  if (typeof nicknames === "string") return { error: nicknames };
+  return { name, breeder, cross, origin, isAutoflower, nicknames };
 }
 
-export type PhenoRow = { number: number; isKeeper: boolean };
+/** `isCut`: an outside cut on a strain that also has seeds (T216). */
+export type PhenoRow = { number: number; isKeeper: boolean; isCut?: boolean };
 
 /** Checks the pheno numbers typed for a new strain. Blank ones are left out. */
 export function checkPhenoRows(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkCutPheno, checkPhenoRows } from "./strain-checks";
+import { checkCutPheno, checkPhenoRows, readNicknames } from "./strain-checks";
 
 const row = (raw: string, isKeeper = false) => ({ raw, isKeeper });
 
@@ -44,5 +44,17 @@ describe("checkCutPheno", () => {
     expect(checkCutPheno([row("1 to 10")]).error).toBe(
       'Pheno number "1 to 10" must be a whole number of 1 or more.',
     );
+  });
+});
+
+describe("readNicknames (T165)", () => {
+  it("splits by commas, without blanks, doubles or the strain's own name", () => {
+    expect(readNicknames(" GG4,  Original   Glue , gg4,, gorilla glue #4", "Gorilla Glue #4")).toEqual(["GG4", "Original Glue"]);
+    expect(readNicknames("", "X")).toEqual([]);
+  });
+
+  it("refuses one that's too long, or too many", () => {
+    expect(readNicknames("x".repeat(51), "X")).toMatch(/longer than 50/);
+    expect(readNicknames("a,b,c,d,e,f,g,h,i,j,k", "X")).toBe("A strain can have up to 10 nicknames.");
   });
 });

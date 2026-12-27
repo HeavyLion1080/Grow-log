@@ -62,7 +62,7 @@ export function StrainViewList({ strains }: { strains: ListedStrain[] }) {
     <div className="flex flex-col gap-4">
       <SearchBox
         label="Search strains"
-        placeholder="Strain, breeder or cross"
+        placeholder="Strain, nickname, breeder or cross"
         value={view.search ?? ""}
         onSearch={(search) => pick({ search: search || undefined })}
       />

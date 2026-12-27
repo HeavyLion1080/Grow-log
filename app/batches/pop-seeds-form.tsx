@@ -16,6 +16,7 @@ export type PopStrainOption = {
   id: string;
   name: string;
   breeder: string;
+  nicknames: string[];
   isAutoflower: boolean;
   /** Where its pops go on, and the numbers they skip (T206). */
   numbering: PhenoNumbering;

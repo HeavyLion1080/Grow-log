@@ -12,6 +12,8 @@ import {
   hasFilter,
   keptShown,
   matchesSearch,
+  nicknameNote,
+  foundBy,
   matchingBatches,
   readView,
   viewQuery,
@@ -45,6 +47,7 @@ const batch = (id: string, more: Partial<ViewBatch> = {}): ViewBatch => ({
   strainId: "blue",
   strainName: "Blue Dream",
   breeder: "HSO",
+  nicknames: [],
   phenoId: "blue-1",
   phenoNumber: 1,
   stage: "Flower",
@@ -55,7 +58,7 @@ const batch = (id: string, more: Partial<ViewBatch> = {}): ViewBatch => ({
   age: { type: "cloned", startedAt: nov(1), isEstimated: false },
   ...more,
 });
-const gelato = { strainId: "gelato", strainName: "Gelato", breeder: "X", phenoId: "gelato-1" };
+const gelato = { strainId: "gelato", strainName: "Gelato", breeder: "X", nicknames: [], phenoId: "gelato-1" };
 
 const view = (more: Partial<BatchView> = {}): BatchView => ({ sort: "newest", ...more });
 const none: Shown = new Map();
@@ -479,5 +482,30 @@ describe("mothers and keepers (T98)", () => {
     expect(hasFilter(view({ keepers: true }))).toBe(true);
     expect(leavesOutOthers(view({ mothers: "only" }))).toBe(true);
     expect(leavesOutOthers(view({ keepers: true }))).toBe(false);
+  });
+});
+
+describe("nicknames (T165)", () => {
+  const glue = batch("Jan", { strainName: "Gorilla Glue #4", breeder: "Ethos", nicknames: ["GG4", "Glue #40"], phenoNumber: 3 });
+
+  it("find a batch, together with its pheno number", () => {
+    expect(["gg4", "GG4 #3", "gg4 ethos"].map((s) => matchesSearch(glue, s))).toEqual([true, true, true]);
+    expect(matchesSearch(glue, "gg4 #2")).toBe(false);
+    expect(matchesSearch(batch("x", { nicknames: ["Glue #40"] }), "#4")).toBe(false);
+  });
+
+  it("say which strain it is only when nothing else matched", () => {
+    expect(nicknameNote(glue, "gg4")).toBe("Also called GG4, Glue #40 · Breeder: Ethos");
+    expect(nicknameNote(glue, "gorilla")).toBeUndefined();
+    expect(nicknameNote(glue, "runtz")).toBeUndefined();
+    expect(nicknameNote(glue, undefined)).toBeUndefined();
+  });
+
+  it("find every strain that shares one in a picker, with its breeder", () => {
+    const choices = filterChoices([glue, batch("b", { ...gelato, breeder: "Barney's", nicknames: ["GG4"] })], [], view(), []).strains;
+    const found = findChoices(choices, "gg4");
+    expect(found.map((c) => foundBy(c, "gg4"))).toEqual(["Barney's, GG4", "Ethos, GG4, Glue #40"]);
+    expect(foundBy(found[0], "gelato")).toBeUndefined();
+    expect(foundBy(found[0], "")).toBeUndefined();
   });
 });

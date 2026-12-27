@@ -10,16 +10,16 @@ import { ORIGIN_LABELS } from "@/db/origins";
 import { phenos, strains } from "@/db/schema";
 import { loadBatches } from "../batches/batch-data";
 import { isCurrent } from "../batches/batch-status";
-import { phenoNumbering } from "../batches/pop-numbers";
+import { phenoMarks } from "../batches/form-pick-labels";
+import { isMarkedCut, phenoNumbering } from "../batches/pop-numbers";
 import { loadSownPhenos } from "../batches/sown-phenos";
 import { hasMotherOf, lastHarvestOf } from "./strain-facts";
 import { LastHarvest } from "./last-harvest";
-import { loadPhenoEdits } from "./pheno-edits";
 import { phenoBlocker } from "./pheno-use";
 import { RemovePhenosForm } from "./remove-phenos-form";
 import { TestDatabaseProvider } from "../batches/test-database";
 import { AddPhenosForm } from "./add-phenos-form";
-import { EditKeepers } from "./edit-keepers-form";
+import { EditPhenoMarks } from "./edit-pheno-marks-form";
 import { EditStrain } from "./edit-strain-form";
 import { StrainForm } from "./strain-form";
 import { StrainViewList } from "./strain-view-list";
@@ -29,12 +29,11 @@ async function StrainList() {
   await connection();
   await requirePageAccess();
 
-  const [allStrains, allPhenos, { batches: allBatches }, phenoEdits, sownPhenos] = await Promise.all([
+  const [allStrains, allPhenos, { batches: allBatches }, sownPhenos] = await Promise.all([
     db.select().from(strains).orderBy(asc(strains.name), asc(strains.breeder)),
     db.select().from(phenos).orderBy(asc(phenos.number)),
     // Like every page that shows batches, so the counts match (T99).
     loadBatches(),
-    loadPhenoEdits(),
     loadSownPhenos(),
   ]);
 
@@ -53,10 +52,7 @@ async function StrainList() {
     // Phenos that can be removed (T159). Any batch counts here, also from an undone split.
     const emptyPhenos = strainPhenos.map((p) => ({
       pheno: p,
-      blocker: phenoBlocker(
-        { ...p, hasBatch: strainBatches.some((b) => b.phenoId === p.id) },
-        phenoEdits,
-      ),
+      blocker: phenoBlocker({ ...p, hasBatch: strainBatches.some((b) => b.phenoId === p.id) }),
     }));
     const hasMother = hasMotherOf(strainBatches);
     const lastHarvest = lastHarvestOf(strainBatches);
@@ -65,6 +61,7 @@ async function StrainList() {
       name: strain.name,
       breeder: strain.breeder,
       cross: strain.cross,
+      nicknames: strain.nicknames,
       isAutoflower: strain.isAutoflower,
       hasKeeper: strainPhenos.some((p) => p.isKeeper),
       growing,
@@ -87,9 +84,14 @@ async function StrainList() {
           {strain.cross && (
             <p className="text-sm text-zinc-600 dark:text-zinc-400">{strain.cross}</p>
           )}
+          {strain.nicknames.length > 0 && (
+            <p className="text-sm text-zinc-600 wrap-anywhere dark:text-zinc-400">
+              Also called {strain.nicknames.join(", ")}
+            </p>
+          )}
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
             {strainPhenos.length > 0
-              ? strainPhenos.map((p) => `#${p.number}${p.isKeeper ? " (keeper)" : ""}`).join(", ")
+              ? strainPhenos.map((p) => `#${p.number}${phenoMarks({ ...p, isOutsideCut: isMarkedCut(p, sownPhenos.has(p.id)) })}`).join(", ")
               : "No phenos"}
           </p>
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
@@ -122,13 +124,21 @@ async function StrainList() {
           <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
             <EditStrain strain={strain} />
           </TestDatabaseProvider>
-          <EditKeepers
+          <EditPhenoMarks
             strainId={strain.id}
-            phenos={strainPhenos.map(({ id, number, isKeeper }) => ({ id, number, isKeeper }))}
+            origin={strain.origin}
+            phenos={strainPhenos.map(({ id, number, isKeeper, isCut }) => ({
+              id,
+              number,
+              isKeeper,
+              isCut,
+              isSown: sownPhenos.has(id),
+            }))}
           />
           <AddPhenosForm
             strainId={strain.id}
             numbering={phenoNumbering(strain.origin, strainPhenos, sownPhenos)}
+            asksForCuts={strain.origin !== "clone"}
           >
             <RemovePhenosForm
               strainId={strain.id}
@@ -136,7 +146,6 @@ async function StrainList() {
                 .filter((e) => !e.blocker)
                 .map(({ pheno }) => ({ id: pheno.id, number: pheno.number }))}
               keepers={emptyPhenos.filter((e) => e.blocker === "keeper").map((e) => e.pheno.number)}
-              edited={emptyPhenos.filter((e) => e.blocker === "edit").map((e) => e.pheno.number)}
             />
           </AddPhenosForm>
         </>

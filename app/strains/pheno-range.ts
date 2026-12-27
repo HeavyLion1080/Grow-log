@@ -83,9 +83,9 @@ export function phenoNumbers(text: string): number[] | string {
   return numbers.toSorted((a, b) => a - b);
 }
 
-/** The numbers more than FAR_ABOVE past the next new one, to ask about before saving. */
-export function farAbove(numbers: number[], highest: number): number[] {
-  return numbers.filter((n) => n > highest + 1 + FAR_ABOVE);
+/** The numbers more than FAR_ABOVE past the `next` new one, to ask about before saving. */
+export function farAbove(numbers: number[], next: number): number[] {
+  return numbers.filter((n) => n > next + FAR_ABOVE);
 }
 
 /** e.g. "#1 to #10", "#3, #7 and #13" or "#1 to #3 and #7". */
@@ -118,9 +118,9 @@ export function takenError(strainName: string, taken: number[]): string {
 }
 
 /** The question before saving numbers far past the next new one, or undefined if there are none. */
-export function farWarning(numbers: number[], highest: number): string | undefined {
-  const far = farAbove(numbers, highest);
+export function farWarning(numbers: number[], next: number): string | undefined {
+  const far = farAbove(numbers, next);
   if (far.length === 0) return undefined;
   const top = Math.max(...numbers);
-  return `${numberList(far)} ${far.length === 1 ? "is" : "are"} far past the next new number, #${highest + 1}. Seed pops will go on after #${top} from then on, and a number that has had a batch can't be removed. Add ${far.length === 1 ? "it" : "them"} anyway?`;
+  return `${numberList(far)} ${far.length === 1 ? "is" : "are"} far past the next new number, #${next}. Seed pops will go on after #${top} from then on, and a number that has had a batch can't be removed. If ${far.length === 1 ? "it's a cut" : "they're cuts"} you got from someone, tick the box for outside cuts instead. Add ${far.length === 1 ? "it" : "them"} anyway?`;
 }

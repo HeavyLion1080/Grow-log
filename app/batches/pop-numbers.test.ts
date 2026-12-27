@@ -9,7 +9,8 @@ import {
   popPreview,
 } from "./pop-numbers";
 
-const phenos = (...numbers: number[]) => numbers.map((number) => ({ id: `p${number}`, number }));
+const phenos = (...numbers: number[]) => numbers.map((number) => ({ id: `p${number}`, number, isCut: false }));
+const cuts = (...numbers: number[]) => phenos(...numbers).map((p) => ({ ...p, isCut: true }));
 const sown = (...numbers: number[]) => new Set(numbers.map((n) => `p${n}`));
 const after = (lastSeed: number, ...taken: number[]) => ({ lastSeed, taken });
 
@@ -23,6 +24,19 @@ describe("phenoNumbering (T206)", () => {
     expect(phenoNumbering("seed", phenos(3, 7), sown())).toEqual(after(7));
     expect(phenoNumbering(null, phenos(3, 7), sown(3))).toEqual(after(7));
     expect(phenoNumbering("seed", [], sown())).toEqual(after(0));
+  });
+});
+
+describe("cuts marked on a seed strain (T216)", () => {
+  it("don't move its pops, and their numbers are skipped", () => {
+    const numbering = phenoNumbering("seed", [...phenos(1, 10), ...cuts(1700, 12)], sown(1, 10));
+    expect(numbering).toEqual(after(10, 12, 1700));
+    expect(popNumbers(numbering, 3)).toEqual([11, 13, 14]);
+  });
+
+  it("count as from seed once a sown batch is on them", () => {
+    expect(phenoNumbering("seed", [...phenos(1), ...cuts(1700)], sown(1700))).toEqual(after(1700));
+    expect(phenoNumbering("clone", cuts(1700), sown(1700))).toEqual(after(1700));
   });
 });
 

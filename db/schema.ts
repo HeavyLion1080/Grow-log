@@ -98,6 +98,8 @@ export const strains = pgTable(
     cross: text("cross"),
     // Where the seeds came from: a breeder, a friend, etc.
     breeder: text("breeder").notNull(),
+    // Other names growers use, e.g. "GG4", so a search finds it (T165). Strains can share one.
+    nicknames: text("nicknames").array().notNull().default(sql`'{}'::text[]`),
     // How the strain was first acquired. Null for strains saved before this was asked.
     // How each batch started is its first event: "sown" or "cloned".
     origin: strainOrigin("origin"),
@@ -108,6 +110,8 @@ export const strains = pgTable(
   // Name + breeder is unique, ignoring capitals.
   (t) => [
     uniqueIndex("strains_name_breeder_unique").on(sql`lower(${t.name})`, sql`lower(${t.breeder})`),
+    // The same limit as MAX_NICKNAMES in app/strains/strain-checks.ts.
+    check("strains_nicknames_max", sql`cardinality(${t.nicknames}) <= 10`),
   ],
 );
 
@@ -120,11 +124,17 @@ export const phenos = pgTable(
       .references(() => strains.id),
     number: integer("number").notNull(),
     isKeeper: boolean("is_keeper").notNull().default(false),
+    // A bought or gifted cut on a strain that also has seeds, so pops skip its number instead of
+    // going on after it (T216). Only the grower's mark: a sown batch on it always wins
+    // (phenoNumbering in app/batches/pop-numbers.ts).
+    isCut: boolean("is_cut").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     unique("phenos_strain_id_number_unique").on(t.strainId, t.number),
     check("phenos_number_positive", sql`${t.number} >= 1`),
+    // The same limit as MAX_PHENO_NUMBER in app/strains/pheno-range.ts (T160).
+    check("phenos_number_max", sql`${t.number} <= 9999`),
   ],
 );
 
