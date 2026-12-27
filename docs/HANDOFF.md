@@ -23,7 +23,8 @@ PRs #141 to #146 are merged and live. New ones, each branch on top of the one be
 | Looking back (T244, T241), #150 | `t244-look-back` | none |
 | Smoke review (T29), #151 | `t29-smoke-review` | `0035` |
 | Hide and rename zones (T65, T68, T64), #152 | `t65-hide-and-rename-zones` | `0036` |
-| Move a table (T66) | `t66-move-a-table` | none |
+| Move a table (T66), #153 | `t66-move-a-table` | none |
+| Move a seed pop (T62) | `t62-move-a-pop` | none |
 
 - Migrations up to the last one here are also on the shared `dev` database.
 - Before the first merge, Abdul makes one backup branch and one dump of live, and each pull request with a migration names both.
@@ -36,7 +37,7 @@ PRs #141 to #146 are merged and live. New ones, each branch on top of the one be
 
 ## On the other computer
 
-- `git fetch`, then `git checkout t66-move-a-table` and `npm install`. Node must be 24 (`node -v`).
+- `git fetch`, then `git checkout t62-move-a-pop` and `npm install`. Node must be 24 (`node -v`).
 - `.env.local` isn't in git. It must point at `dev`.
 - The hooks in `.claude/settings.json` come with the branch. Claude Code may ask to trust the folder first.
 - Claude's memory and the browser checks are only on the laptop, in `.claude/projects/<this project>/` in the user folder: `memory/` and `handoff/`. Copy `handoff/` over by hand, without `node_modules`, or write new checks. They run the built app on port 3107 against a throwaway database, never on `dev`'s own tables. Port 3000 is Abdul's own dev server.

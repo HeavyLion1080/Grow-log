@@ -25,7 +25,7 @@ export function editsAwayFrom(number: number, edits: string[]): { from: string; 
     const from = line.slice(PHENO_EDIT_START.length, at + middle.length - " to ".length);
     const rest = line.slice(at + middle.length);
     // Up to the number the sentence ends on, since a name can have a "." or a number in it too.
-    const to = /^.*? #\d+(?=\.|, along with ")/.exec(rest)?.[0] ?? rest;
+    const to = /^.*? #\d+(?=\.|, along with "|, with its whole seed pop\.)/.exec(rest)?.[0] ?? rest;
     found.set(`${from} to ${to}`, { from, to });
   }
   return [...found.values()];

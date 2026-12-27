@@ -26,6 +26,7 @@ import { isSharedStep, type MoveOption, type StageEventOption } from "./same-day
 import { isMarkedCut } from "./pop-numbers";
 import type { Herm } from "./sex-tags";
 import type { PopStart } from "./seed-pop";
+import { isPopsPheno } from "./pop-own";
 import { loadSownPhenos } from "./sown-phenos";
 import { wasZoneFixed } from "./timeline";
 import { pickable } from "./zone-search";
@@ -108,6 +109,8 @@ export async function loadBatches() {
         phenoId: batches.phenoId,
         splitEventId: batches.splitEventId,
         seedPopId: batches.seedPopId,
+        /** Its pheno was made by the pop, not one the batch was changed to since. */
+        isPopsPheno,
         runId: batches.runId,
         joinedRunAt: batches.joinedRunAt,
         runName: runs.name,
