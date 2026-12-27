@@ -136,6 +136,7 @@ function ItemName({ item }: { item: TimelineItem }) {
       {item.weightGrams !== null && `, ${formatGrams(item.weightGrams)}`}
       {item.heightCm != null && `, ${formatHeight(item.heightCm)}`}
       {item.weighedAs && <span className={`ml-2 ${tagClass}`}>{WEIGHED_AS_NAMES[item.weighedAs]}</span>}
+      {item.judged && <span className={`ml-2 ${tagClass}`}>{item.judged}</span>}
     </>
   );
 }

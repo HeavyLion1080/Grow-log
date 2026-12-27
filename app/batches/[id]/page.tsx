@@ -14,7 +14,7 @@ import { archivedFixChoices, isArchivedBatch, isCurrent } from "../batch-status"
 import { stillMatters } from "../follow-ups";
 import { EditBatch } from "../edit-batch-form";
 import { countedFrom } from "../guess-preview";
-import { AddNote, LogEvent } from "../log-event-form";
+import { AddNote, LogEvent, LogWeight } from "../log-event-form";
 import { MoveBatch } from "../move-form";
 import { SplitBatch } from "../split-form";
 import { AutoflowerAge, RootedTag, StageDay } from "../stage-day";
@@ -187,6 +187,8 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                     <Unarchive batchId={batch.id} />
                     {/* E.g. how the cure went, without unarchiving (T155). */}
                     <AddNote batchId={batch.id} />
+                    {/* The trim and the cure often end after it's archived (T81). */}
+                    {batch.isHarvested && <LogWeight batchId={batch.id} />}
                     {/* Its notes and weights only, e.g. a cure note or a forgotten tare, without unarchiving (T158, T162). */}
                     {archivedFixChoices(batch.voidChoices).length > 0 && (
                       <VoidEvent

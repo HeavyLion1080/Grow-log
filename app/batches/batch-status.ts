@@ -1,4 +1,5 @@
 import type { EventType } from "@/db/event-types";
+import { isDryWeight } from "./dry";
 
 export type Stage = "Seedling" | "Clone" | "Veg" | "Flower" | "Drying" | "Dried" | "Archived";
 
@@ -45,6 +46,9 @@ const OBSERVATIONS: Partial<Record<EventType, string>> = {
   problem: "problem",
   training: "training",
   follow_up: "follow-up",
+  sample_weight: "sample weight",
+  trimmed: "trimmed weight",
+  cured: "cured weight",
 };
 
 /**
@@ -151,7 +155,7 @@ export function archivedFixBlocker(
   if (type === "harvested" || type === "dry_done") {
     return fix === "weight"
       ? undefined
-      : "This batch is archived, so only its weight can be fixed. Unarchive it first, with the Unarchive button on its page, to change anything else.";
+      : "This batch is archived, so only its weight, notes and how dry was judged can be fixed. Unarchive it first, with the Unarchive button on its page, to change anything else.";
   }
   return "This batch is archived, so only its notes, weights and what was noticed or measured can be fixed. Unarchive it first, with the Unarchive button on its page.";
 }
@@ -174,7 +178,7 @@ export function dateFixBlocker(
  * so they never carry over into new batches. `active` includes the history from before a split.
  */
 export function canBeSplit(active: { type: EventType }[]): boolean {
-  return !active.some((e) => e.type === "harvested" || e.type === "dry_done");
+  return !active.some((e) => e.type === "harvested" || e.type === "dry_done" || isDryWeight(e.type));
 }
 
 /**

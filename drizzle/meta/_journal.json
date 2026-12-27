@@ -232,6 +232,13 @@
       "when": 1798351328291,
       "tag": "0032_see_and_do",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798352344510,
+      "tag": "0033_dry_and_trim",
+      "breakpoints": true
     }
   ]
 }

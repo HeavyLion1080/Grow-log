@@ -168,7 +168,7 @@ describe("the app's own rules", () => {
     }
   });
 
-  it("harvests only from flower, and weighs only harvests and dry dones", () => {
+  it("harvests only from flower, and weighs only from the harvest on", () => {
     let pairs = 0;
     for (const b of all(midday().plan)) {
       const events = activeOf(b);
@@ -177,7 +177,7 @@ describe("the app's own rules", () => {
           expect(batchStatus(b.plants, events.slice(0, i).map((x) => ({ ...x, zoneId: x.zone }))).stage, b.label).toBe("Flower");
           if (moveSavedWithHarvest(events, e)) pairs++;
         }
-        if (e.weightGrams !== null) expect(["harvested", "dry_done"], b.label).toContain(e.type);
+        if (e.weightGrams !== null) expect(["harvested", "dry_done", "sample_weight", "trimmed", "cured"], b.label).toContain(e.type);
         expect(e.weighedAs !== null, b.label).toBe(e.type === "harvested" && e.weightGrams !== null);
         expect(e.type === "loss", b.label).toBe(e.lossCount !== null);
       });

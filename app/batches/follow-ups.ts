@@ -10,6 +10,7 @@ import {
   type RatingAspect,
 } from "../../db/see-and-do";
 import type { Stage } from "./batch-status";
+import { dryTitle } from "./dry";
 import { dayIn } from "./event-time";
 
 // Ratings, problems, trainings and what followed them (T116, T26, T27). What's still waiting is
@@ -22,6 +23,10 @@ export type SeenEvent = {
   detail?: string | null;
   score?: number | null;
   followsEventId?: string | null;
+  /** Weights after the harvest only (T88, T81). */
+  weightGrams?: number | null;
+  trimGrams?: number | null;
+  larfGrams?: number | null;
 };
 
 /** A training, also a ticked task that is one, or a problem. Undefined for anything else. */
@@ -71,7 +76,7 @@ export function eventTitle(
         ? `${targetName(target, "Training")} responded ${e.score} of 10`
         : `${targetName(target, "Training")}: no response needed`;
     default:
-      return undefined;
+      return dryTitle(e);
   }
 }
 

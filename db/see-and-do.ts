@@ -7,9 +7,20 @@ export const RATING_ASPECTS = ["vigor", "leafiness", "frost", "terps", "amber"] 
 export const PROBLEM_ASPECTS = ["pest", "disease", "deficiency", "toxicity"] as const;
 export type RatingAspect = (typeof RATING_ASPECTS)[number];
 export type ProblemAspect = (typeof PROBLEM_ASPECTS)[number];
-export type Aspect = RatingAspect | ProblemAspect;
+/** How a dry done was judged (T89), and "more" on a trimmed weight with more to come (T81). */
+export type JudgedBy = "stem_snap" | "feel" | "water_activity" | "moisture_meter";
+export type Aspect = RatingAspect | ProblemAspect | JudgedBy | "more";
+
+export const JUDGED_BY: Record<JudgedBy, string> = {
+  stem_snap: "Stem snap",
+  feel: "By feel",
+  water_activity: "Water activity",
+  moisture_meter: "Moisture meter",
+};
 
 export const ASPECT_NAMES: Record<Aspect, string> = {
+  ...JUDGED_BY,
+  more: "More to trim later",
   vigor: "Vigor",
   leafiness: "Leafiness",
   frost: "Frost",

@@ -109,6 +109,10 @@ export type VoidChoice = {
   aspect?: Aspect | null;
   detail?: string | null;
   score?: number | null;
+  /** Trimmed weights and dry dones only (T81, T89). */
+  trimGrams?: number | null;
+  larfGrams?: number | null;
+  meterReading?: number | null;
   follows?: "training" | "problem";
   /** Tasks only (T18): what it was. */
   taskName?: string;
@@ -661,7 +665,8 @@ function VoidForm({
                 {event.zoneName && ` to ${event.zoneName}`}
                 {event.lossCount !== null &&
                   ` of ${event.lossCount} ${event.lossCount === 1 ? "plant" : "plants"}`}
-                {event.weightGrams !== null && `, ${formatGrams(event.weightGrams)}`}
+                {/* A title says its weight itself (T88, T81). */}
+                {!event.title && event.weightGrams !== null && `, ${formatGrams(event.weightGrams)}`}
                 {event.heightCm !== null && `, ${formatHeight(event.heightCm)}`}
                 {event.weighedAs && ` (${WEIGHED_AS_NAMES[event.weighedAs].toLowerCase()})`}
                 {" · "}
@@ -690,7 +695,8 @@ function VoidForm({
       {isArchived && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           This batch is archived, so only its notes, weights and what was noticed or measured can be
-          fixed. Unarchive it to fix anything else. For a weight, pick Wrong weight.
+          fixed. Unarchive it to fix anything else. For a wet or dry weight, pick
+          Wrong weight. For any other weight, or how dry was judged, pick Wrong choice or number.
         </p>
       )}
 

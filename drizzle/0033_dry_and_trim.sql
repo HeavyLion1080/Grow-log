@@ -1,0 +1,16 @@
+ALTER TYPE "public"."event_type" ADD VALUE 'sample_weight';--> statement-breakpoint
+ALTER TYPE "public"."event_type" ADD VALUE 'trimmed';--> statement-breakpoint
+ALTER TYPE "public"."event_type" ADD VALUE 'cured';--> statement-breakpoint
+ALTER TABLE "events" DROP CONSTRAINT "events_weight_only_on_harvest_and_dry";--> statement-breakpoint
+ALTER TABLE "events" DROP CONSTRAINT "events_aspect_fits_type";--> statement-breakpoint
+ALTER TABLE "events" DROP CONSTRAINT "events_detail_fits_type";--> statement-breakpoint
+ALTER TABLE "events" ADD COLUMN "trim_grams" numeric(8, 1);--> statement-breakpoint
+ALTER TABLE "events" ADD COLUMN "larf_grams" numeric(8, 1);--> statement-breakpoint
+ALTER TABLE "events" ADD COLUMN "meter_reading" numeric(6, 3);--> statement-breakpoint
+ALTER TABLE "events" ADD CONSTRAINT "events_trim_only_on_trimmed" CHECK ("events"."type"::text = 'trimmed' OR ("events"."trim_grams" IS NULL AND "events"."larf_grams" IS NULL));--> statement-breakpoint
+ALTER TABLE "events" ADD CONSTRAINT "events_trim_in_range" CHECK ("events"."trim_grams" > 0 AND "events"."trim_grams" <= 100000);--> statement-breakpoint
+ALTER TABLE "events" ADD CONSTRAINT "events_larf_in_range" CHECK ("events"."larf_grams" > 0 AND "events"."larf_grams" <= 100000);--> statement-breakpoint
+ALTER TABLE "events" ADD CONSTRAINT "events_meter_reading_fits" CHECK (CASE WHEN "events"."meter_reading" IS NULL THEN TRUE WHEN "events"."type"::text <> 'dry_done' THEN FALSE WHEN "events"."aspect" IS NOT DISTINCT FROM 'water_activity' THEN "events"."meter_reading" > 0 AND "events"."meter_reading" <= 1 WHEN "events"."aspect" IS NOT DISTINCT FROM 'moisture_meter' THEN "events"."meter_reading" > 0 AND "events"."meter_reading" <= 100 ELSE FALSE END);--> statement-breakpoint
+ALTER TABLE "events" ADD CONSTRAINT "events_weight_only_on_harvest_and_dry" CHECK (CASE WHEN "events"."type"::text IN ('sample_weight', 'trimmed', 'cured') THEN "events"."weight_grams" IS NOT NULL ELSE "events"."weight_grams" IS NULL OR "events"."type"::text IN ('harvested', 'dry_done') END);--> statement-breakpoint
+ALTER TABLE "events" ADD CONSTRAINT "events_aspect_fits_type" CHECK (CASE "events"."type"::text WHEN 'rating' THEN "events"."aspect" IS NOT NULL AND "events"."aspect" IN ('vigor', 'leafiness', 'frost', 'terps', 'amber') WHEN 'problem' THEN "events"."aspect" IS NOT NULL AND "events"."aspect" IN ('pest', 'disease', 'deficiency', 'toxicity') WHEN 'dry_done' THEN "events"."aspect" IS NULL OR "events"."aspect" IN ('stem_snap', 'feel', 'water_activity', 'moisture_meter') WHEN 'trimmed' THEN "events"."aspect" IS NULL OR "events"."aspect" = 'more' ELSE "events"."aspect" IS NULL END);--> statement-breakpoint
+ALTER TABLE "events" ADD CONSTRAINT "events_detail_fits_type" CHECK (CASE WHEN "events"."type"::text IN ('problem', 'training') THEN "events"."detail" IS NOT NULL WHEN "events"."type"::text = 'rating' THEN "events"."detail" IS NULL OR "events"."aspect" IS NOT DISTINCT FROM 'terps' WHEN "events"."type"::text = 'task' THEN "events"."detail" IS NULL OR "events"."task_skipped" IS FALSE WHEN "events"."type"::text = 'sample_weight' THEN TRUE ELSE "events"."detail" IS NULL END);

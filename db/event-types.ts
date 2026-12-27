@@ -44,5 +44,13 @@ export const EVENT_TYPES = [
   // Answers a training or problem (follows_event_id). On a training: how it responded in score, or no
   // score if it needs no response. On a problem: dealt with.
   "follow_up",
+  // The three below are weights after the harvest, like a note too (app/batches/dry.ts), always with
+  // weight_grams. They never change the wet or dry weight.
+  // One branch or jar, followed through the dry (T88). Which one is in detail, if it's named.
+  "sample_weight",
+  // The trimmed flower (T81), with trim_grams and larf_grams. Added up when trimmed over days.
+  "trimmed",
+  // The flower after the cure (T81). The latest one counts.
+  "cured",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

@@ -17,7 +17,8 @@ PRs #141 to #146 are merged and live. New ones, each branch on top of the one be
 
 | Pull request | Branch | Migrations |
 | --- | --- | --- |
-| What you see and do (T116, T26, T27) | `t26-see-and-do` | `0032` |
+| What you see and do (T116, T26, T27), #147 | `t26-see-and-do` | `0032` |
+| Dry and trim (T88, T89, T81) | `t81-dry-and-trim` | `0033` |
 
 - Migrations up to the last one here are also on the shared `dev` database.
 - Before the first merge, Abdul makes one backup branch and one dump of live, and each pull request with a migration names both.
@@ -25,12 +26,12 @@ PRs #141 to #146 are merged and live. New ones, each branch on top of the one be
 
 ## Next
 
-1. Dry and trim, then Pheno profile and keepers, then the smoke review (T29), then Phase 2.
+1. Pheno profile and keepers, then the smoke review (T29), then Phase 2.
 2. Before Abdul's first bulk date fix on live, remind them to back up live.
 
 ## On the other computer
 
-- `git fetch`, then `git checkout t26-see-and-do` and `npm install`. Node must be 24 (`node -v`).
+- `git fetch`, then `git checkout t81-dry-and-trim` and `npm install`. Node must be 24 (`node -v`).
 - `.env.local` isn't in git. It must point at `dev`.
 - The hooks in `.claude/settings.json` come with the branch. Claude Code may ask to trust the folder first.
 - Claude's memory and the browser checks are only on the laptop, in `.claude/projects/<this project>/` in the user folder: `memory/` and `handoff/`. Copy `handoff/` over by hand, without `node_modules`, or write new checks. They run the built app on port 3107 against a throwaway database, never on `dev`'s own tables. Port 3000 is Abdul's own dev server.

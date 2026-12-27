@@ -7,10 +7,11 @@ import {
   PROBLEM_ASPECTS,
   PROBLEM_CHOICES,
   TRAINING_CHOICES,
-  type Aspect,
   type ProblemAspect,
   type RatingAspect,
 } from "@/db/see-and-do";
+import { isDryWeight, type DryFields } from "./dry";
+import { DryWeightInput, JudgedInput } from "./dry-inputs";
 import { SOMETHING_ELSE } from "./follow-ups";
 
 // The boxes for ratings, problems, trainings and responses (T116, T26, T27), in the log form and in
@@ -191,11 +192,13 @@ export function ResponseInput({ defaultValue }: { defaultValue?: string }) {
 
 /** What "Wrong choice or number" shows for the event that's picked. */
 export function DetailsInput({ event }: {
-  event: { type: string; aspect?: Aspect | null; detail?: string | null; score?: number | null };
+  event: { type: string; score?: number | null; weightGrams?: number | null } & Omit<DryFields, "weightGrams">;
 }) {
   const { type, aspect, detail, score } = event;
   if (type === "rating") return <RatingInput aspect={aspect as RatingAspect} isFix score={score} smell={detail} />;
   if (type === "problem") return problemPick(aspect as ProblemAspect, detail);
+  if (type === "dry_done") return <JudgedInput event={event} />;
+  if (isDryWeight(type)) return <DryWeightInput type={type} event={event} />;
   if (type === "follow_up") return <ResponseInput defaultValue={score ? String(score) : "none"} />;
   return <TrainingPick defaultValue={detail} />;
 }

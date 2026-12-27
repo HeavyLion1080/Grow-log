@@ -4,6 +4,8 @@ import { startTransition, useActionState, useState, type MouseEvent } from "reac
 import { TagPicker } from "../notes/tag-picker";
 import { logEvent, type LogEventState } from "./actions";
 import type { Stage } from "./batch-status";
+import { isDryWeight } from "./dry";
+import { DryWeightInput, JudgedInput } from "./dry-inputs";
 import { formatHeight } from "./growth";
 import { HeightInput } from "./height-input";
 import { ProblemInput, RatingInput, TrainingPick } from "./see-inputs";
@@ -24,7 +26,7 @@ const actionButtonClass =
 const submitClass =
   "rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900";
 
-type Choice = Step | "rating" | "problem" | "training" | "sprouted" | "first_pistils" | "height" | "loss" | "herm" | "note";
+type Choice = Step | "sample_weight" | "trimmed" | "cured" | "rating" | "problem" | "training" | "sprouted" | "first_pistils" | "height" | "loss" | "herm" | "note";
 const LABELS: Record<Choice, string> = {
   rooted: "Rooted",
   to_veg: "To veg",
@@ -42,6 +44,9 @@ const LABELS: Record<Choice, string> = {
   problem: "Pest or problem",
   training: "Training",
   note: "Note",
+  sample_weight: "Weigh a sample",
+  trimmed: "Trimmed weight",
+  cured: "Weight after the cure",
 };
 
 type BatchProps = {
@@ -103,6 +108,10 @@ export function LogEvent({
   }
 
   const choices: Choice[] = [
+    // What's weighed after the harvest (T88, T81).
+    ...(stage === "Drying" ? (["sample_weight"] as const) : []),
+    ...(stage === "Drying" || stage === "Dried" ? (["trimmed"] as const) : []),
+    ...(stage === "Dried" ? (["cured"] as const) : []),
     // Past seedling it's only to fill in a missed date, so it goes last.
     ...(canSprout && stage === "Seedling" ? (["sprouted"] as const) : []),
     ...stepsFor(isAutoflower).filter((step) => step !== "rooted" || isClone),
@@ -128,6 +137,17 @@ export function LogEvent({
       </button>
     </div>
   );
+}
+
+/** The weights that still come in once a batch is archived (T81), for its own page. */
+export function LogWeight({ batchId }: { batchId: string }) {
+  const [choice, setChoice] = useState<Choice>();
+  if (choice) return <LogEventForm batchId={batchId} type={choice} onClose={() => setChoice(undefined)} />;
+  return (["trimmed", "cured"] as const).map((c) => (
+    <button key={c} type="button" onClick={() => setChoice(c)} className={`mt-2 ${actionButtonClass}`}>
+      {LABELS[c]}
+    </button>
+  ));
 }
 
 /** An Add note button that opens the note form right away, for a batch's own page. */
@@ -320,6 +340,8 @@ function LogEventForm({
       )}
 
       {isWeightType(type) && <WeightInput type={type} />}
+      {type === "dry_done" && <JudgedInput />}
+      {isDryWeight(type) && <DryWeightInput type={type} />}
 
       {type === "note" && (
         <label className="flex flex-col gap-1">
@@ -366,7 +388,7 @@ function LogEventForm({
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
       {state.warning && !pending && (
         <p className="text-sm text-amber-700 dark:text-amber-500">
-          {state.warning} Check the date, or log it anyway.
+          {state.warning} Check the {isDryWeight(type) ? "weight and date" : "date"}, or log it anyway.
         </p>
       )}
 

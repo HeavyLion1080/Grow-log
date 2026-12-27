@@ -3,6 +3,7 @@ import type { WeighedAs } from "@/db/weighed-as";
 import { isAppReason } from "./app-reasons";
 import { sameTags, tagNames } from "../notes/tag-checks";
 import { notesAdded, splitNotes } from "./existing-steps";
+import { dryTitle, isDryWeight, judgedText } from "./dry";
 import { eventTitle } from "./follow-ups";
 import type { Aspect } from "@/db/see-and-do";
 
@@ -13,6 +14,10 @@ type LoggedEvent = {
   lossCount: number | null;
   weightGrams: number | null;
   weighedAs: WeighedAs | null;
+  /** Trimmed weights (T81) and dry dones (T89) only. */
+  trimGrams?: number | null;
+  larfGrams?: number | null;
+  meterReading?: number | null;
   /** Heights only (T25). */
   heightCm?: number | null;
   /** Tasks only (T18). */
@@ -58,6 +63,7 @@ export type Replacement = {
   weighedAs: WeighedAs | null;
   heightCm?: number | null;
   title?: string;
+  judged?: string;
   /** Notes only: the names of its tags. */
   tags?: string[];
 };
@@ -77,6 +83,8 @@ export type TimelineItem = {
   heightCm?: number | null;
   /** What a rating, problem, training or follow-up says, e.g. "Vigor 7 of 10". */
   title?: string;
+  /** Dry dones only (T89): how it was judged. */
+  judged?: string;
   /** Ticked tasks that are a training only (T27): what was done. */
   training?: string;
   notes: string | null;
@@ -120,7 +128,10 @@ function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixK
   if ((event.heightCm ?? null) !== (replacement.heightCm ?? null)) return "height";
   if (
     (event.detail ?? null) !== (replacement.detail ?? null) ||
-    (event.score ?? null) !== (replacement.score ?? null)
+    (event.score ?? null) !== (replacement.score ?? null) ||
+    // How dry was judged (T89), or a weight after the harvest (T88, T81).
+    judgedText(event) !== judgedText(replacement) ||
+    (isDryWeight(event.type) && dryTitle(event) !== dryTitle(replacement))
   ) {
     return "details";
   }
@@ -237,6 +248,7 @@ export function timelineOf(
         weighedAs: event.weighedAs,
         heightCm: event.heightCm,
         title: titleOf(event),
+        judged: judgedText(event),
         training: event.type === "task" ? (event.detail ?? undefined) : undefined,
         notes: event.notes,
         task: event.taskName ? { name: event.taskName, isSkipped: event.taskSkipped === true } : undefined,
@@ -270,6 +282,7 @@ export function timelineOf(
             weighedAs: replacement.weighedAs,
             heightCm: replacement.heightCm,
             title: titleOf(replacement) ?? replacement.detail ?? undefined,
+            judged: judgedText(replacement),
             tags: tagNames(replacement.tagIds ?? [], tagNameById),
           },
         },

@@ -49,6 +49,10 @@ type Later = {
   zone?: string;
   loss?: number;
   grams?: number;
+  /** Trimmed weights (T81) and dry dones judged with a meter (T89) only. */
+  trimGrams?: number;
+  larfGrams?: number;
+  meterReading?: number;
   weighedAs?: WeighedAs;
   /** Heights only (T25). */
   inches?: number;
@@ -182,7 +186,11 @@ export const BATCHES: SampleBatch[] = [
       { type: "moved", ago: 150, zone: flower1("A1") },
       { type: "harvested", ago: 88, grams: 620, weighedAs: "whole_plant" },
       { type: "moved", ago: 88, zone: rack("A1") },
-      { type: "dry_done", ago: 76, grams: 136.5 },
+      { type: "dry_done", ago: 76, grams: 136.5, aspect: "stem_snap" },
+      // Trimmed over two days, then weighed again after the cure (T81).
+      { type: "trimmed", ago: 75, grams: 70, trimGrams: 14, larfGrams: 6, aspect: "more" },
+      { type: "trimmed", ago: 74, grams: 28.5, trimGrams: 7.5 },
+      { type: "cured", ago: 62, grams: 96 },
       { type: "archived", ago: 60, notes: "Good yield, but not much smell." },
     ],
     expect: { kind: "archived", stage: "Archived", plants: 1, zone: rack("A1") },
@@ -449,7 +457,14 @@ export const BATCHES: SampleBatch[] = [
       { type: "moved", ago: 86, zone: flower2("B1") },
       { type: "harvested", ago: 22, grams: 2150.5, weighedAs: "whole_plant" },
       { type: "moved", ago: 22, zone: rack("A5") },
-      { type: "dry_done", ago: 10, grams: 473 },
+      // Two branches followed through the dry (T88), then a meter (T89).
+      { type: "sample_weight", ago: 21, grams: 118, detail: "Top" },
+      { type: "sample_weight", ago: 21, grams: 64.5, detail: "Lower" },
+      { type: "sample_weight", ago: 16, grams: 52, detail: "Top" },
+      { type: "sample_weight", ago: 16, grams: 25, detail: "Lower" },
+      { type: "sample_weight", ago: 11, grams: 29.5, detail: "Top" },
+      { type: "dry_done", ago: 10, grams: 473, aspect: "water_activity", meterReading: 0.58 },
+      { type: "trimmed", ago: 8, grams: 340, trimGrams: 74, larfGrams: 31 },
     ],
     expect: { kind: "current", stage: "Dried", plants: 4, zone: rack("A5") },
   },
@@ -567,6 +582,9 @@ export type SeedEvent = {
   zone: string | null;
   lossCount: number | null;
   weightGrams: number | null;
+  trimGrams: number | null;
+  larfGrams: number | null;
+  meterReading: number | null;
   weighedAs: WeighedAs | null;
   heightCm: number | null;
   aspect: Aspect | null;
@@ -605,7 +623,7 @@ export function dayAgo({ today }: Clock, ago: number): string {
 function newEvent(type: EventType, occurredAt: Date, rest: Partial<SeedEvent> = {}): SeedEvent {
   return {
     id: crypto.randomUUID(), type, occurredAt, isEstimated: false, zone: null, lossCount: null,
-    weightGrams: null, weighedAs: null, heightCm: null, aspect: null, detail: null, score: null, followsEventId: null, notes: null, tagIds: [], voidsEventId: null, replacesEventId: null, ...rest,
+    weightGrams: null, trimGrams: null, larfGrams: null, meterReading: null, weighedAs: null, heightCm: null, aspect: null, detail: null, score: null, followsEventId: null, notes: null, tagIds: [], voidsEventId: null, replacesEventId: null, ...rest,
   };
 }
 
@@ -629,6 +647,9 @@ function addLater(events: SeedEvent[], step: Later, clock: Clock) {
     zone: step.zone ?? null,
     lossCount: step.loss ?? null,
     weightGrams: step.grams ?? null,
+    trimGrams: step.trimGrams ?? null,
+    larfGrams: step.larfGrams ?? null,
+    meterReading: step.meterReading ?? null,
     weighedAs: step.weighedAs ?? null,
     heightCm: step.inches === undefined ? null : Math.round(step.inches * 254) / 100,
     aspect: step.aspect ?? null,
