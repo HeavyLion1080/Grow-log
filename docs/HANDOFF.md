@@ -38,7 +38,8 @@ PRs #141 to #146 are merged and live. New ones, each branch on top of the one be
 | Recipes and reservoir fills (T23), #165 | `t23-fills` | `0041` |
 | Watering by hand (T117), #166 | `t117-water-by-hand` | `0042` |
 | Feeding and IPM programs (T24), #167 | `t24-programs` | `0043` |
-| Graph a reservoir's EC and pH (T280) | `t280-reservoir-graph` | none |
+| Graph a reservoir's EC and pH (T280), #168 | `t280-reservoir-graph` | none |
+| Filter by sex, and say a pheno is male (T228, T227) | `t228-sex-filter` | none |
 
 - Migrations up to the last one here are also on the shared `dev` database.
 - Before the first merge, Abdul makes one backup branch and one dump of live, and each pull request with a migration names both.
@@ -51,7 +52,7 @@ PRs #141 to #146 are merged and live. New ones, each branch on top of the one be
 
 ## On the other computer
 
-- `git fetch`, then `git checkout t280-reservoir-graph` and `npm install`. Node must be 24 (`node -v`).
+- `git fetch`, then `git checkout t228-sex-filter` and `npm install`. Node must be 24 (`node -v`).
 - `.env.local` isn't in git. It must point at `dev`.
 - The hooks in `.claude/settings.json` come with the branch. Claude Code may ask to trust the folder first.
 - Claude's memory and the browser checks are only on the laptop, in `.claude/projects/<this project>/` in the user folder: `memory/` and `handoff/`. Copy `handoff/` over by hand, without `node_modules`, or write new checks. They run the built app on port 3107 against a throwaway database, never on `dev`'s own tables. Port 3000 is Abdul's own dev server.
