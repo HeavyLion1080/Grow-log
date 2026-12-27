@@ -7,6 +7,7 @@
 // table, add a sample of it here.
 import type { EventType } from "../db/event-types.ts";
 import type { RoomType } from "../db/room-types.ts";
+import { READY_TAGS } from "../db/note-tags.ts";
 import type { WeighedAs } from "../db/weighed-as.ts";
 import {
   activeEvents,
@@ -48,6 +49,8 @@ type Later = {
   grams?: number;
   weighedAs?: WeighedAs;
   notes?: string;
+  /** Notes only (T61): names from READY_TAGS. */
+  tags?: (typeof READY_TAGS)[number]["name"][];
   /** It was first logged on this day, then "Wrong date" gave it `ago`. */
   loggedAgo?: number;
   /** The fixed date is only a guess. Needs `loggedAgo`, since only a date fix can make one. */
@@ -246,7 +249,7 @@ export const BATCHES: SampleBatch[] = [
       { type: "rooted", ago: 22 },
       { type: "to_veg", ago: 20 },
       { type: "moved", ago: 20, zone: veg1("B1") },
-      { type: "note", ago: 9, notes: "A few yellow leaves at the bottom." },
+      { type: "note", ago: 9, notes: "A few yellow leaves at the bottom.", tags: ["Deficiency", "Feeding"] },
       { type: "moved", ago: 6, zone: veg1("B2") },
       { type: "moved", ago: 2, zone: veg1("B3") },
     ],
@@ -320,12 +323,17 @@ export const BATCHES: SampleBatch[] = [
       { type: "moved", ago: 51, zone: veg1("A2") },
       { type: "moved", ago: 21, zone: flower1("A2") },
       { type: "flipped", ago: 21, loggedAgo: 19, notes: "Went into the 12/12 room two days earlier." },
+      { type: "note", ago: 3, notes: "Thrips on the lower leaves, on most plants.", tags: ["Pest"] },
     ],
     expect: { kind: "current", stage: "Flower", day: 22, plants: 4, zone: flower1("A2") },
   },
   {
     label: "Guessed flip", strain: CUT, pheno: 1700, plants: 4, origin: "clone", zone: flower1("A4"),
     start: { existing: "Flower", flower: { guessWeeks: 4 } },
+    // The same note on three batches in one save (T59), like "Note several" logs it.
+    then: [
+      { type: "note", ago: 3, notes: "Thrips on the lower leaves, on most plants.", tags: ["Pest"] },
+    ],
     expect: { kind: "current", stage: "Flower", day: 29, isEstimated: true, plants: 4, zone: flower1("A4") },
   },
   {
@@ -336,8 +344,9 @@ export const BATCHES: SampleBatch[] = [
       { type: "moved", ago: 80, zone: veg1("A3") },
       { type: "flipped", ago: 49 },
       { type: "moved", ago: 49, zone: flower1("B1") },
-      { type: "note", ago: 28, notes: "Defoliated." },
+      { type: "note", ago: 28, notes: "Defoliated.", tags: ["Training"] },
       { type: "moved", ago: 27, zone: flower1("B2"), undone: "Moved a different batch." },
+      { type: "note", ago: 3, notes: "Thrips on the lower leaves, on most plants.", tags: ["Pest"] },
     ],
     expect: { kind: "current", stage: "Flower", day: 50, plants: 4, zone: flower1("B1") },
   },
@@ -535,6 +544,8 @@ export type SeedEvent = {
   weightGrams: number | null;
   weighedAs: WeighedAs | null;
   notes: string | null;
+  /** Notes only (T61). */
+  tagIds: string[];
   voidsEventId: string | null;
   replacesEventId: string | null;
 };
@@ -564,7 +575,7 @@ export function dayAgo({ today }: Clock, ago: number): string {
 function newEvent(type: EventType, occurredAt: Date, rest: Partial<SeedEvent> = {}): SeedEvent {
   return {
     id: crypto.randomUUID(), type, occurredAt, isEstimated: false, zone: null, lossCount: null,
-    weightGrams: null, weighedAs: null, notes: null, voidsEventId: null, replacesEventId: null, ...rest,
+    weightGrams: null, weighedAs: null, notes: null, tagIds: [], voidsEventId: null, replacesEventId: null, ...rest,
   };
 }
 
@@ -590,6 +601,7 @@ function addLater(events: SeedEvent[], step: Later, clock: Clock) {
     weightGrams: step.grams ?? null,
     weighedAs: step.weighedAs ?? null,
     notes: step.notes ?? null,
+    tagIds: READY_TAGS.filter((t) => step.tags?.includes(t.name)).map((t) => t.id),
   };
   const first = newEvent(type, timeOn(dayAgo(clock, loggedAgo ?? ago), events, clock), values);
   events.push(first);
@@ -702,7 +714,7 @@ export function buildSeed(clock: Clock): SeedPlan {
 // ---- Checking it ----
 
 export type SavedBatch = { id: string; startingPlantCount: number; splitEventId: string | null };
-export type SavedEvent = Omit<SeedEvent, "zone"> & { batchId: string; zoneId: string | null };
+export type SavedEvent = Omit<SeedEvent, "zone" | "tagIds"> & { batchId: string; zoneId: string | null };
 
 /**
  * What's different from what each sample batch says the app should show, worked out like loadBatches
@@ -770,7 +782,8 @@ export function notEmptyProblems(counts: Map<string, number>): string[] {
   }
   for (const [name, count] of counts) {
     if (!name.startsWith("public.")) continue;
-    const allowed = name === "public.users" ? 1 : 0;
+    // The migrations add the default user and the ready-made tags.
+    const allowed = name === "public.users" ? 1 : name === "public.note_tags" ? READY_TAGS.length : 0;
     if (count !== allowed) problems.push(`${name.slice(7)} has ${count} rows, but it should have ${allowed}.`);
   }
   return problems;

@@ -25,6 +25,9 @@ export function fixLabel({ type, occurredAt, isEstimated, voided }: TimelineItem
     return { text: type === "note" ? "Text added to" : "Notes added to" };
   }
   if (fix === "text") return { text: type === "note" ? "Text changed" : "Notes changed" };
+  if (fix === "tags") {
+    return { text: to.tags?.length ? `Tags changed to ${to.tags.join(", ")}` : "Tags taken off" };
+  }
   if (fix === "weight") {
     if (to.weightGrams === null) return { text: "Weight removed" };
     // A comma, since the weight already has its ounces in brackets (T83).

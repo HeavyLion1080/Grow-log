@@ -5,6 +5,7 @@ import { dayIn } from "../app/batches/event-time.ts";
 import { isStartUnknown, moveSavedWithHarvest } from "../app/batches/existing-steps.ts";
 import { zoneLabels } from "../app/rooms/zone-labels.ts";
 import { zoneName } from "../app/rooms/zone-names.ts";
+import { READY_TAGS } from "../db/note-tags.ts";
 import {
   buildSeed,
   notEmptyProblems,
@@ -249,6 +250,11 @@ describe("notEmptyProblems", () => {
   it("refuses one with anything in it, or without its tables", () => {
     expect(notEmptyProblems(new Map([...empty, ["public.rooms", 2]]))).toHaveLength(1);
     expect(notEmptyProblems(new Map([["public.users", 1]]))).toHaveLength(1);
+  });
+  it("takes the ready-made tags, but not one the grower added", () => {
+    const withTags = (n: number) => notEmptyProblems(new Map([...empty, ["public.note_tags", n]]));
+    expect(withTags(READY_TAGS.length)).toEqual([]);
+    expect(withTags(READY_TAGS.length + 1)).toHaveLength(1);
   });
 });
 

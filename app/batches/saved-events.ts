@@ -1,6 +1,7 @@
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { batches, DEFAULT_USER_ID, events, phenos, strains } from "@/db/schema";
+import { batches, DEFAULT_USER_ID, events, eventTags, phenos, strains } from "@/db/schema";
+import { insertEventTags } from "../notes/save-tags";
 import { activeEvents } from "./batch-status";
 
 // Server-side only. Reads and fixes events inside a transaction, for the server actions.
@@ -9,7 +10,7 @@ export type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Reads the events of one or more batches that still count (not voided), oldest first. */
 export async function readActiveEvents(tx: Transaction, ...batchIds: string[]) {
-  const all = await tx
+  const rows = await tx
     .select({
       id: events.id,
       batchId: events.batchId,
@@ -29,7 +30,19 @@ export async function readActiveEvents(tx: Transaction, ...batchIds: string[]) {
     .from(events)
     .where(inArray(events.batchId, batchIds))
     .orderBy(asc(events.occurredAt), asc(events.createdAt));
-  return activeEvents(all);
+  const active = activeEvents(rows);
+  // Only notes have tags (T61). In here, so an event that's logged again never loses them.
+  const noteIds = active.filter((e) => e.type === "note").map((e) => e.id);
+  const tagsOf = new Map<string, string[]>();
+  if (noteIds.length > 0) {
+    const tags = await tx
+      .select()
+      .from(eventTags)
+      .where(inArray(eventTags.eventId, noteIds))
+      .orderBy(asc(eventTags.tagId));
+    for (const { eventId, tagId } of tags) tagsOf.set(eventId, [...(tagsOf.get(eventId) ?? []), tagId]);
+  }
+  return active.map((e) => ({ ...e, tagIds: tagsOf.get(e.id) ?? [] }));
 }
 
 export type ActiveEvent = Awaited<ReturnType<typeof readActiveEvents>>[number];
@@ -83,8 +96,8 @@ export async function insertVoids(
 }
 
 /**
- * Voids events and logs them again with their new time, notes, estimated tag and weight, in the order
- * given. Each new event links to the one it replaces. Does nothing if there are none.
+ * Voids events and logs them again with their new time, notes, tags, estimated tag and weight, in the
+ * order given. Each new event links to the one it replaces. Does nothing if there are none.
  */
 export async function replaceEvents(
   tx: Transaction,
@@ -106,11 +119,12 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
   // createdAt, so a batch's events sort in this order.
   const most = Math.max(...replacements.map((r) => r.length));
   for (let i = 0; i < most; i++) {
+    const next = replacements
+      .flatMap((r) => r.slice(i, i + 1))
+      .map((e) => ({ ...e, newId: crypto.randomUUID() }));
     await tx.insert(events).values(
-      replacements
-        .flatMap((r) => r.slice(i, i + 1))
-        .map(({ id, type, occurredAt, isEstimated, batchId, zoneId, lossCount, weightGrams, weighedAs, scheduleTaskId, taskName, taskSkipped, notes, ...e }) => ({
-          id: crypto.randomUUID(),
+      next.map(({ id, newId, type, occurredAt, isEstimated, batchId, zoneId, lossCount, weightGrams, weighedAs, scheduleTaskId, taskName, taskSkipped, notes, ...e }) => ({
+          id: newId,
           replacesEventId: id,
           type,
           occurredAt,
@@ -135,5 +149,6 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
             : sql`clock_timestamp()`,
         })),
     );
+    await insertEventTags(tx, next.map(({ newId, tagIds }) => ({ id: newId, tagIds })));
   }
 }

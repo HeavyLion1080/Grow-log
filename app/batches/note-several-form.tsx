@@ -1,0 +1,309 @@
+"use client";
+
+import Link from "next/link";
+import { startTransition, useActionState, useRef, useState, useTransition } from "react";
+import { TagPicker } from "../notes/tag-picker";
+import { tapLinkClass } from "../tap-size";
+import { noteBatches, undoNotes, type NoteBatchesState } from "./actions";
+import { BatchChecklist, BatchRow, tickedWith, type RowBatch } from "./batch-checklist";
+import { batchAndPlantCount, batchCount, plantTotal } from "./batch-count";
+import type { RoomOption } from "./batch-form";
+import { BatchNames } from "./batch-names";
+import type { FilterBatch, PhenoRef } from "./batch-view";
+import { FormBar, KeepInView } from "./form-bar";
+import { formatCalendarDay } from "./format-day";
+import { MAX_NOTES_LENGTH } from "./limits";
+import { HiddenTicks, useListFilter } from "./list-filter";
+import { TestDatabaseNote } from "./test-database";
+import { deviceTimeZone, useToday } from "./use-today";
+
+type Props = {
+  /** Every current batch. Only those that match the page's search and filters are listed. */
+  batches: (FilterBatch & RowBatch)[];
+  /** The archived and split batches, for useListFilter. */
+  others: PhenoRef[];
+  rooms: RoomOption[];
+};
+
+/** What was saved, and how many ticked batches the filter hid. */
+type FormState = NoteBatchesState & {
+  hiddenCount?: number;
+  /** No answer came, e.g. no signal, so the notes may be saved already. */
+  isUnanswered?: boolean;
+};
+
+const inputClass =
+  "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
+
+/** A Note several button that logs one note on every ticked batch (T59), e.g. gnats in a whole room. */
+export function NoteSeveral(props: Props) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [wasOpen, setWasOpen] = useState(false);
+
+  if (isOpen) {
+    return (
+      <NoteSeveralForm
+        {...props}
+        onClose={() => {
+          setIsOpen(false);
+          setWasOpen(true);
+        }}
+      />
+    );
+  }
+  const button = (
+    <button
+      type="button"
+      onClick={() => setIsOpen(true)}
+      className="min-h-12 self-start rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700"
+    >
+      Note several
+    </button>
+  );
+  // Not when the page opens, only after the form was closed.
+  return wasOpen ? <KeepInView isInline>{button}</KeepInView> : button;
+}
+
+function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { onClose: () => void }) {
+  // Also the ones the filter hides now, so a grower can tick one room, then another.
+  const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(new Set());
+  const [pickedDate, setPickedDate] = useState<string>();
+  const today = useToday();
+  const { matching, isFiltered, filterName, stage } = useListFilter(batches, others, rooms);
+
+  const ticked = matching.filter((b) => tickedIds.has(b.id));
+  const hiddenCount = batches.filter((b) => tickedIds.has(b.id)).length - ticked.length;
+  // The question is about these batches and this day, so changing either takes it away.
+  const askedKey = [pickedDate ?? today, ...ticked.map((b) => b.id)].join(" ");
+  const [askedFor, setAskedFor] = useState("");
+  // What was sent last. After no answer only this can be sent again, with the same IDs, so the notes
+  // are never saved twice, and nothing can be changed until there's an answer.
+  const lastSent = useRef<FormData>(undefined);
+
+  const [state, save, pending] = useActionState(
+    async (_prev: FormState, formData: FormData): Promise<FormState> => ({
+      ...(await noteBatches(formData).catch(() => ({
+        error: "No answer from the app, so the note may be saved already. Try again: that never saves it twice.",
+        isUnanswered: true,
+      }))),
+      hiddenCount,
+    }),
+    {},
+  );
+  const isLocked = pending || state.isUnanswered === true;
+  const warning = askedFor === askedKey && !pending ? state.warning : undefined;
+
+  if (state.saved) {
+    return (
+      <KeepInView key="saved">
+        <Saved saved={state.saved} hiddenCount={state.hiddenCount ?? 0} onClose={onClose} />
+      </KeepInView>
+    );
+  }
+
+  const tick = (ids: string[], isTicked: boolean) =>
+    setTickedIds((prev) => tickedWith(prev, ids, isTicked));
+  // Dried ones are folded away on the list, so Tick all leaves them out, like in Move several.
+  const tickable = matching.filter((b) => stage === "Dried" || b.stage !== "Dried");
+  const isAllTicked = tickable.every((b) => tickedIds.has(b.id));
+  const driedCount = matching.length - tickable.length;
+
+  return (
+    <KeepInView key="form">
+      <form
+        // Not action={save}: React clears the form after an action, even a failed one.
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (state.isUnanswered && lastSent.current) {
+            const again = lastSent.current;
+            startTransition(() => save(again));
+            return;
+          }
+          const formData = new FormData(e.currentTarget);
+          formData.set("timeZone", deviceTimeZone());
+          formData.set("acceptedWarning", warning?.key ?? "");
+          for (const b of ticked) formData.append("note", `${b.id}:${crypto.randomUUID()}`);
+          lastSent.current = formData;
+          setAskedFor(askedKey);
+          startTransition(() => save(formData));
+        }}
+        className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
+      >
+        <p className="font-medium">One note on several batches</p>
+
+        {/* Too long for the bar, so the page goes to it instead. */}
+        {warning && (
+          <KeepInView on={warning}>
+            <p className="text-sm text-amber-700 dark:text-amber-500">
+              {formatCalendarDay(warning.day)} is before the start date of{" "}
+              <BatchNames batches={warning.batches} />, which is only a guess. The start would move
+              back to fit the note, and day counts from it would change. Check the date, or save it
+              anyway.
+            </p>
+          </KeepInView>
+        )}
+
+        {/* Nothing changed while saving would count, or after no answer. */}
+        <fieldset disabled={isLocked} className="contents">
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium">What did you notice or do?</span>
+            <textarea name="notes" rows={4} required maxLength={MAX_NOTES_LENGTH} className={inputClass} />
+            <span className="text-xs text-zinc-500">Saved on every batch you tick.</span>
+          </label>
+
+          <TagPicker />
+
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium">Date</span>
+            <input
+              name="date"
+              type="date"
+              required
+              max={today || undefined}
+              value={pickedDate ?? today}
+              onChange={(e) => setPickedDate(e.target.value)}
+              className={`${inputClass} self-start`}
+            />
+          </label>
+
+          <p className="text-sm font-medium">Which batches?</p>
+          {isFiltered && (
+            <p className="text-sm text-zinc-600 wrap-anywhere dark:text-zinc-400">
+              {matching.length === 0
+                ? `No batches match ${filterName}. Change the search or filters below to list some.`
+                : `Only batches matching ${filterName} are listed: ${matching.length} of ${batches.length}.`}
+            </p>
+          )}
+          {isFiltered && tickable.length > 1 && (
+            <button
+              type="button"
+              onClick={() => tick(tickable.map((b) => b.id), !isAllTicked)}
+              className="min-h-11 self-start text-sm underline"
+            >
+              {isAllTicked ? "Untick" : "Tick"} all {tickable.length} listed
+              {driedCount > 0 && ` (not the ${driedCount} dried)`}
+            </button>
+          )}
+
+          <BatchChecklist
+            items={matching.map((b) => ({
+              value: b.id,
+              zoneId: b.zoneId,
+              isMother: b.isMother,
+              plantCount: b.plantCount,
+              isLeftOut: stage !== "Dried" && b.stage === "Dried",
+              content: <BatchRow batch={b} />,
+            }))}
+            rooms={rooms}
+            name="batchId"
+            ticked={tickedIds}
+            onTick={tick}
+            // A note is often about a whole room.
+            ticksRooms
+          />
+        </fieldset>
+
+        <FormBar
+          buttons={
+            <>
+              <button
+                type="submit"
+                disabled={pending || (ticked.length === 0 && !state.isUnanswered)}
+                className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+              >
+                {pending
+                  ? "Saving…"
+                  : state.isUnanswered
+                    ? "Try again"
+                    : ticked.length === 0
+                    ? "Tick some batches"
+                    : warning
+                      ? "Save anyway"
+                      : `Add to ${batchAndPlantCount(ticked.length, plantTotal(ticked))}`}
+              </button>
+              <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
+                Cancel
+              </button>
+            </>
+          }
+        >
+          {state.error && !pending && (
+            <p role="alert" className="text-sm text-red-600">
+              {state.error}
+            </p>
+          )}
+          {warning && (
+            <p role="status" className="text-sm text-amber-700 dark:text-amber-500">
+              A guessed start date would move back on {batchCount(warning.batches.length)}. See the
+              top of the form.
+            </p>
+          )}
+          <TestDatabaseNote />
+          <HiddenTicks count={hiddenCount} verb="noted" />
+        </FormBar>
+      </form>
+    </KeepInView>
+  );
+}
+
+function Saved({
+  saved: { eventIds, plants, movedStarts },
+  hiddenCount,
+  onClose,
+}: {
+  saved: NonNullable<NoteBatchesState["saved"]>;
+  hiddenCount: number;
+  onClose: () => void;
+}) {
+  const [undone, setUndone] = useState<{ ok?: boolean; error?: string }>({});
+  const [pending, startUndo] = useTransition();
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
+      <p role="status" className="text-green-700">
+        {undone.ok
+          ? `Undone. The note no longer counts on ${batchCount(eventIds.length)}.`
+          : `Added to ${batchAndPlantCount(eventIds.length, plants)}.`}
+      </p>
+      {!undone.ok && <HiddenTicks count={hiddenCount} verb="noted" isSaved />}
+      {movedStarts > 0 && (
+        <p className="text-amber-700 dark:text-amber-500">
+          {undone.ok
+            ? `The guessed start date of ${batchCount(movedStarts)} stays where it moved to.`
+            : `The start date was only a guess for ${batchCount(movedStarts)}, so it moved back to fit. It's still tagged as estimated.`}
+        </p>
+      )}
+      {undone.error && !pending && (
+        <p role="alert" className="text-red-600">
+          {undone.error}
+        </p>
+      )}
+      {!undone.ok && (
+        <>
+          <p>
+            <Link href="/notes" className={tapLinkClass}>
+              See all notes
+            </Link>
+          </p>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() =>
+              startUndo(async () => {
+                const result = await undoNotes(eventIds).catch(() => ({
+                  error: "No answer from the app. Try again.",
+                }));
+                startUndo(() => setUndone(result));
+              })
+            }
+            className="self-start underline"
+          >
+            {pending ? "Undoing…" : "Undo"}
+          </button>
+        </>
+      )}
+      <button type="button" onClick={onClose} disabled={pending} className="self-start underline">
+        Close
+      </button>
+    </div>
+  );
+}

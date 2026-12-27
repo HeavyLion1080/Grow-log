@@ -23,6 +23,8 @@ import {
   zones,
 } from "@/db/schema";
 import { countStart, tickOf } from "../today/due-tasks";
+import { checkTags, insertEventTags } from "../notes/save-tags";
+import { isId, readTagIds, sameTags } from "../notes/tag-checks";
 import { beforeStageError, flipCheck } from "../runs/run-checks";
 import { zoneName } from "../rooms/zone-names";
 import {
@@ -1423,8 +1425,9 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   const type = formData.get("type");
   const day = String(formData.get("date") ?? "");
   const timeZone = String(formData.get("timeZone") ?? "");
-  const notes = String(formData.get("notes") ?? "").trim();
+  const notes = String(formData.get("notes") ?? "").replaceAll("\r\n", "\n").trim();
   const acceptedWarning = String(formData.get("acceptedWarning") ?? "");
+  const tagIds = type === "note" ? readTagIds(formData) : [];
   const lossCount = type === "loss" ? Number(formData.get("lossCount")) : null;
   const weight = isWeightType(type) ? parseWeight(String(formData.get("weight") ?? "")) : undefined;
   // From the weighing screen (/weigh): the weight is needed, and only the batch's first harvest or
@@ -1478,6 +1481,8 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         }
       }
 
+      const tagError = await checkTags(tx, tagIds);
+      if (tagError) return { error: tagError };
       if (isObservation(type)) {
         const warning = noteWarning(day, movedStart, what);
         if (warning && warning !== acceptedWarning) return { warning };
@@ -1506,8 +1511,9 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
       }
 
       await replaceEvents(tx, batchId, movedStart);
+      const id = crypto.randomUUID();
       await tx.insert(events).values({
-        id: crypto.randomUUID(),
+        id,
         type,
         occurredAt,
         batchId,
@@ -1519,6 +1525,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         // The real clock, not now(), which is from before any wait for the lock above.
         createdAt: sql`clock_timestamp()`,
       });
+      await insertEventTags(tx, [{ id, tagIds }]);
 
       return {
         ok: true,
@@ -1534,6 +1541,172 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
 
   // Also when the batch was weighed elsewhere, so its row shows as done.
   if (result.ok || result.isStale) refresh();
+  return result;
+}
+
+export type NoteBatchesState = {
+  error?: string;
+  /** Asks first: these batches' guessed start would move back to fit the note. */
+  warning?: { key: string; day: string; batches: { id: string; name: string }[] };
+  saved?: {
+    /** The notes, to take them back with undoNotes. */
+    eventIds: string[];
+    plants: number;
+    /** How many batches' guessed start moved back. */
+    movedStarts: number;
+  };
+};
+
+/**
+ * Logs the same note on several batches (T59), all or nothing, each like a note of its own. The form
+ * sends an ID for each note (`note` is "batchId:noteId"), so a save whose reply got lost can be sent
+ * again without a second note.
+ */
+export async function noteBatches(formData: FormData): Promise<NoteBatchesState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const noteIds = new Map(
+    formData.getAll("note").map((pair) => {
+      const [batchId = "", noteId = ""] = String(pair).toLowerCase().split(":");
+      return [batchId, noteId] as const;
+    }),
+  );
+  // Always locked in ID order, like moveBatches, so two bulk saves can't wait on each other.
+  const batchIds = [...noteIds.keys()].sort();
+  const day = String(formData.get("date") ?? "");
+  const timeZone = String(formData.get("timeZone") ?? "");
+  const notes = String(formData.get("notes") ?? "").replaceAll("\r\n", "\n").trim();
+  const tagIds = readTagIds(formData);
+  const accepted = String(formData.get("acceptedWarning") ?? "");
+  const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
+
+  if (batchIds.length === 0) return { error: "Tick at least one batch." };
+  if (![...noteIds].flat().every(isId)) return { error: "Couldn't read the ticked batches. Reload the page and try again." };
+  if (dateError !== undefined) return { error: dateError };
+  if (!notes) return { error: "Write something in the note." };
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `Notes can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  // Set if a batch isn't how the page showed it, so the list is loaded again.
+  let isStale = false;
+  let result: NoteBatchesState;
+  try {
+    result = await db.transaction(async (tx): Promise<NoteBatchesState> => {
+      const names = await batchNames(tx, batchIds);
+      const refuse = (batchId: string, reason: string) => ({
+        error: `Nothing was saved. ${names.get(batchId) ?? "One of the batches"}: ${reason}`,
+      });
+      const placed: { batchId: string; occurredAt: Date; movedStart: Replacement[] }[] = [];
+      let plants = 0;
+      for (const batchId of batchIds) {
+        const batch = await lockBatch(tx, batchId);
+        if (batch.error !== undefined) {
+          isStale = true;
+          return refuse(batchId, "it was split or changed since. The list is up to date again, so check the ticks.");
+        }
+        const status = batchStatus(batch.startingPlantCount, batch.logged);
+        if (status.stage === "Archived") {
+          isStale = true;
+          return refuse(batchId, "it was archived since. Add the note on its own page, or untick it.");
+        }
+        plants += status.plantCount;
+        // Saved already, by a save whose reply got lost.
+        if (batch.own.some((e) => e.id === noteIds.get(batchId))) continue;
+        const place = placeAmong(batch.logged, batch.splitAt, { day, timeZone, pickedAt, what: "note" });
+        if (place.error !== undefined) return refuse(batchId, place.error);
+        placed.push({ batchId, occurredAt: place.occurredAt, movedStart: place.movedStart });
+      }
+
+      const tagError = await checkTags(tx, tagIds);
+      if (tagError) return { error: tagError };
+      const moved = placed.filter((p) => p.movedStart.length > 0);
+      const key = [day, ...moved.map((p) => p.batchId)].join(" ");
+      if (moved.length > 0 && key !== accepted) {
+        return {
+          warning: {
+            key,
+            day,
+            batches: moved
+              .map(({ batchId }) => ({ id: batchId, name: names.get(batchId) ?? "One of the batches" }))
+              .sort(byName),
+          },
+        };
+      }
+
+      await replaceInBatches(tx, moved.map((p) => p.movedStart));
+      if (placed.length > 0) {
+        const rows = placed.map((p) => ({ ...p, id: noteIds.get(p.batchId)! }));
+        await tx.insert(events).values(
+          rows.map(({ id, batchId, occurredAt }) => ({
+            id,
+            type: "note" as const,
+            occurredAt,
+            batchId,
+            userId: DEFAULT_USER_ID,
+            notes,
+            // The real clock, not now(), which is from before any wait for the locks above.
+            createdAt: sql`clock_timestamp()`,
+          })),
+        );
+        await insertEventTags(tx, rows.map(({ id }) => ({ id, tagIds })));
+      }
+      return { saved: { eventIds: [...noteIds.values()], plants, movedStarts: moved.length } };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("noteBatches failed", err);
+    return { error: "Couldn't save the note. Nothing was saved. Please try again." };
+  }
+  if (result.saved || isStale) refresh();
+  return result;
+}
+
+/**
+ * Takes back notes just saved on several batches (T59) by voiding them, all or nothing. Refused if one
+ * was fixed since, e.g. on another phone, and names it. One removed already is left alone.
+ */
+export async function undoNotes(eventIds: string[]): Promise<VoidState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const ids = [...new Set((Array.isArray(eventIds) ? eventIds : []).map((id) => String(id).toLowerCase()))];
+  if (ids.length === 0 || !ids.every(isId)) return { error: "Pick a note." };
+  let result: VoidState;
+  try {
+    result = await db.transaction(async (tx): Promise<VoidState> => {
+      const rows = await tx
+        .select({ id: events.id, batchId: events.batchId })
+        .from(events)
+        .where(and(inArray(events.id, ids), eq(events.type, "note")));
+      if (rows.length !== ids.length) return { error: "Those notes don't exist." };
+      const batchIds = [...new Set(rows.map((r) => r.batchId))].sort();
+      await tx
+        .select({ id: batches.id })
+        .from(batches)
+        .where(inArray(batches.id, batchIds))
+        .orderBy(asc(batches.id))
+        .for("update");
+      const fixed = await tx
+        .select({ batchId: events.batchId })
+        .from(events)
+        .where(inArray(events.replacesEventId, ids));
+      if (fixed.length > 0) {
+        const names = await batchNames(tx, fixed.map((f) => f.batchId));
+        return {
+          error: `Nothing was undone. The note was changed since on ${[...names.values()].sort().join(", ")}. Remove it with "Fix a mistake" on each batch instead.`,
+        };
+      }
+      const own = (await readActiveEvents(tx, ...batchIds)).filter((e) => ids.includes(e.id));
+      if (own.length > 0) await insertVoids(tx, own.map((e) => ({ ...e, reason: null })));
+      return { ok: true };
+    });
+  } catch (err) {
+    console.error("undoNotes failed", err);
+    return { error: "Couldn't undo it. Nothing was changed. Please try again." };
+  }
+  refresh();
   return result;
 }
 
@@ -2515,6 +2688,53 @@ export async function fixWeight(formData: FormData): Promise<VoidState> {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("fixWeight failed", err);
     return { error: "Couldn't change the weight. Nothing was saved. Please try again." };
+  }
+
+  if (result.ok) refresh();
+  return result;
+}
+
+/**
+ * Gives a note other tags (T61), or none: voids it and logs it again with them. Its text, date,
+ * "estimated" tag and place stay. Also on an archived batch or a split original, like its text.
+ */
+export async function fixNoteTags(formData: FormData): Promise<VoidState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const batchId = String(formData.get("batchId") ?? "");
+  const eventId = String(formData.get("eventId") ?? "");
+  const tagIds = readTagIds(formData);
+  const notes = String(formData.get("notes") ?? "").trim();
+
+  if (!batchId) return { error: "Pick a batch." };
+  if (!eventId) return { error: "Pick an event." };
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  let result: VoidState;
+  try {
+    result = await db.transaction(async (tx): Promise<VoidState> => {
+      const batch = await lockBatch(tx, batchId, { allowSplit: true });
+      if (batch.error !== undefined) return { error: batch.error };
+      const event = batch.own.find((e) => e.id === eventId);
+      if (!event) return { error: (await missingEvent(tx, batchId, eventId)).message };
+      if (event.type !== "note") return { error: "Only a note has tags." };
+      if (sameTags(event.tagIds, tagIds)) {
+        return { error: tagIds.length > 0 ? "The note already has those tags." : "The note has no tags yet. Tick one." };
+      }
+      const tagError = await checkTags(tx, tagIds, event.tagIds);
+      if (tagError) return { error: tagError };
+      await replaceEvents(tx, batchId, [
+        { ...event, tagIds, reason: notes || null, keepsCreatedAt: true },
+      ]);
+      return { ok: true };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was picked.
+    console.error("fixNoteTags failed", err);
+    return { error: "Couldn't change the tags. Nothing was saved. Please try again." };
   }
 
   if (result.ok) refresh();

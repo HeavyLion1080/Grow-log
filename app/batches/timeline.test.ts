@@ -531,3 +531,39 @@ describe("wasZoneFixed (T198)", () => {
     expect(wasZoneFixed(redated, byId([wrong, redated]))).toBe(false);
   });
 });
+
+describe("tags on a note (T61)", () => {
+  const names = new Map([["p", "Pest"], ["f", "Feeding"], ["h", "Hidden one"]]);
+  const fixed = (before: object, after: object) => {
+    const batch: TimelineBatch = {
+      id: "tagged",
+      label: "Tagged",
+      logged: [
+        event("old", "note", 3, { notes: "Thrips", ...before }),
+        event("void", "voided", 9, { voidsEventId: "old" }),
+        event("new", "note", 3, { notes: "Thrips", replacesEventId: "old", ...after }),
+      ],
+    };
+    const { items } = timelineOf(batch, () => undefined, () => undefined, names);
+    return { now: items.find((i) => i.id === "new"), old: items.find((i) => i.id === "old")?.voided };
+  };
+
+  test("show by name", () => {
+    expect(fixed({ tagIds: ["p"] }, { tagIds: ["p", "f"] }).now?.tags?.map((t) => t.name)).toEqual(["Feeding", "Pest"]);
+  });
+  test("a tag fix says what they are now, and isn't a text fix", () => {
+    const { now, old } = fixed({ tagIds: ["p"] }, { tagIds: ["p", "f"] });
+    expect(old?.fix).toBe("tags");
+    expect(old?.replacement?.tags).toEqual(["Feeding", "Pest"]);
+    expect(now?.isEdited).toBeUndefined();
+  });
+  test("the same tags in another order aren't a tag fix", () => {
+    expect(fixed({ tagIds: ["p", "f"] }, { tagIds: ["f", "p"] }).old?.fix).toBe("date");
+  });
+  test("a text or date fix stays one, also if older code dropped the tags", () => {
+    expect(fixed({ tagIds: ["p"] }, { notes: "Gnats", tagIds: ["p"] }).old?.fix).toBe("text");
+    const moved = { occurredAt: new Date(Date.UTC(2026, 10, 4, 12)) };
+    expect(fixed({ tagIds: ["p"] }, { ...moved, tagIds: ["p"] }).old?.fix).toBe("date");
+    expect(fixed({ tagIds: ["p"] }, moved).old?.fix).toBe("date");
+  });
+});

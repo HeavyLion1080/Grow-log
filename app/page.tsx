@@ -614,6 +614,9 @@ export default function Home({ searchParams }: { searchParams: Promise<HomeParam
         <Link href="/weigh" className={tapLinkClass}>
           Weights
         </Link>
+        <Link href="/notes" className={tapLinkClass}>
+          Notes
+        </Link>
         <Link href="/settings" className={tapLinkClass}>
           Settings
         </Link>

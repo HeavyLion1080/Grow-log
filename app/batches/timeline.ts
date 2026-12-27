@@ -1,6 +1,7 @@
 import type { EventType } from "@/db/event-types";
 import type { WeighedAs } from "@/db/weighed-as";
 import { isAppReason } from "./app-reasons";
+import { sameTags, tagNames } from "../notes/tag-checks";
 import { notesAdded, splitNotes } from "./existing-steps";
 
 type LoggedEvent = {
@@ -13,6 +14,8 @@ type LoggedEvent = {
   /** Tasks only (T18). */
   taskName?: string | null;
   taskSkipped?: boolean | null;
+  /** Notes only (T61). */
+  tagIds?: string[];
   voidsEventId: string | null;
   replacesEventId: string | null;
   occurredAt: Date;
@@ -31,10 +34,10 @@ export type TimelineBatch = BatchLink & {
 };
 
 /**
- * What was fixed about a voided event: its date, its zone, its weight, what kind of event it is (a
+ * What was fixed about a voided event: its date, its zone, its weight, its text, its tags, what kind of event it is (a
  * flip became "Started flowering" or the other way round), or that it never happened.
  */
-export type FixKind = "date" | "zone" | "weight" | "text" | "type" | "mistake";
+export type FixKind = "date" | "zone" | "weight" | "text" | "tags" | "type" | "mistake";
 
 /** The event logged in place of a fixed one: what the fix changed it to. */
 export type Replacement = {
@@ -44,6 +47,8 @@ export type Replacement = {
   zoneName?: string;
   weightGrams: number | null;
   weighedAs: WeighedAs | null;
+  /** Notes only: the names of its tags. */
+  tags?: string[];
 };
 
 export type TimelineItem = {
@@ -60,6 +65,8 @@ export type TimelineItem = {
   notes: string | null;
   /** Tasks only (T18): its name when it was ticked, and whether it was skipped. */
   task?: { name: string; isSkipped: boolean };
+  /** Notes only, if it has any (T61). By name. */
+  tags?: { id: string; name: string }[];
   /** Set if it was logged on another batch, before this one was split off. */
   loggedOn?: BatchLink;
   /** Set if it was voided, also when it was logged again with another date, zone or type. */
@@ -100,6 +107,14 @@ function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixK
     splitNotes(event).own !== splitNotes(replacement).own
   ) {
     return "text";
+  }
+  // A tag fix keeps the date and text, and any other fix keeps the tags. Only when the time stayed
+  // too, since code from before T61 drops them on a date fix.
+  if (
+    event.occurredAt.getTime() === replacement.occurredAt.getTime() &&
+    !sameTags(event.tagIds, replacement.tagIds)
+  ) {
+    return "tags";
   }
   // A weight fix keeps the date, and a date fix keeps the weight (fixWeight, replaceInBatches).
   const isReweighed =
@@ -146,6 +161,8 @@ export function timelineOf(
   batch: TimelineBatch,
   batchById: (id: string) => TimelineBatch | undefined,
   zoneName: (zoneId: string) => string | undefined,
+  /** Every tag's name, hidden ones too. */
+  tagNameById: ReadonlyMap<string, string> = new Map(),
 ): { items: TimelineItem[]; lossesOn: BatchLink[] } {
   // The first batch, the one split off from it, and so on up to this one.
   const line: TimelineBatch[] = [batch];
@@ -186,6 +203,14 @@ export function timelineOf(
         weighedAs: event.weighedAs,
         notes: event.notes,
         task: event.taskName ? { name: event.taskName, isSkipped: event.taskSkipped === true } : undefined,
+        tags: event.tagIds?.length
+          ? event.tagIds
+              .flatMap((id) => {
+                const name = tagNameById.get(id);
+                return name === undefined ? [] : [{ id, name }];
+              })
+              .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }))
+          : undefined,
         loggedOn: isOwn ? undefined : { id, label },
         voided: voidedBy && {
           fix: fixKind(event, replacement),
@@ -206,6 +231,7 @@ export function timelineOf(
                 : undefined,
             weightGrams: replacement.weightGrams,
             weighedAs: replacement.weighedAs,
+            tags: tagNames(replacement.tagIds ?? [], tagNameById),
           },
         },
         splitInto: event.type === "split" && isOwn && !voidedBy ? splitInto : undefined,

@@ -15,6 +15,11 @@ describe("fixBlocker", () => {
     expect(fixBlocker("weight", { type: "moved" })).toMatch(/Only a harvest or dry done/);
   });
 
+  test("Wrong tags only fits a note, also on an archived batch (T61)", () => {
+    expect(fixBlocker("tags", { type: "note" })).toBeUndefined();
+    expect(fixBlocker("tags", { type: "herm" })).toBe("Only a note has tags.");
+  });
+
   test("Wrong notes follows its own blocker, on any event (T163)", () => {
     expect(fixBlocker("text", { type: "note" })).toBeUndefined();
     expect(fixBlocker("text", { type: "flipped", voidBlocker: "split" })).toBeUndefined();
