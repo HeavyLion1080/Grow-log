@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useState } from "react";
 import { removeTable, type RoomState, updateTable } from "./actions";
+import { MoveTable, type OtherRoom } from "./move-table";
 import { RemoveButton } from "./remove-button";
 import { tableValues } from "./room-values";
 import { inputClass, TableFields } from "./table-fields";
@@ -13,7 +14,7 @@ const initialState: RoomState = {};
 type Table = { id: string; name: string; zones: SavedZone[] };
 
 /** An Edit button that opens a form to fix a table's name, rows and columns, or remove it. */
-export function EditTable({ table }: { table: Table }) {
+export function EditTable({ table, rooms }: { table: Table; rooms: OtherRoom[] }) {
   const [isOpen, setIsOpen] = useState(false);
 
   if (!isOpen) {
@@ -23,10 +24,10 @@ export function EditTable({ table }: { table: Table }) {
       </button>
     );
   }
-  return <EditTableForm table={table} onClose={() => setIsOpen(false)} />;
+  return <EditTableForm table={table} rooms={rooms} onClose={() => setIsOpen(false)} />;
 }
 
-function EditTableForm({ table, onClose }: { table: Table; onClose: () => void }) {
+function EditTableForm({ table, rooms, onClose }: { table: Table; rooms: OtherRoom[]; onClose: () => void }) {
   // As it was when the form opened. The page can load a newer table while it's open.
   const [opened] = useState(table);
   const [typed, setTyped] = useState<TypedLabels>({});
@@ -87,6 +88,8 @@ function EditTableForm({ table, onClose }: { table: Table; onClose: () => void }
           </button>
         </div>
       </form>
+
+      <MoveTable table={opened} rooms={rooms} />
 
       <HideButton kind="table" id={opened.id} name={opened.name} />
 
