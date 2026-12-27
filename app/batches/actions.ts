@@ -771,6 +771,7 @@ async function saveMoves(
           batches: inFlower.length,
           plants: plantTotal(inFlower),
           moving: moves.length,
+          movingPlants: plantTotal(moves),
         },
       };
     }
