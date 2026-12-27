@@ -22,7 +22,7 @@ import { HomeSpot } from "./home-spot";
 import { RememberHomeView } from "./home-view-memory";
 import { db } from "@/db";
 import { readTaken } from "./import/save-import";
-import { loadLatestReadings } from "./rooms/reading-data";
+import { loadLatestReadings, loadTargets } from "./rooms/reading-data";
 import { LatestReading } from "./rooms/reading-list";
 import { stageGroups, type GroupName } from "./batches/stage-groups";
 import { SexTags } from "./batches/sex-tags";
@@ -42,10 +42,11 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
   await requirePageAccess();
 
   const view = readHomeView(await searchParams);
-  const [{ batches, zoneNames, roomOptions }, latest] = await Promise.all([
+  const [{ batches, zoneNames, roomOptions }, latest, targets] = await Promise.all([
     loadBatches(),
     // Only the room view shows readings (T169).
     view.by === "room" ? loadLatestReadings() : undefined,
+    view.by === "room" ? loadTargets() : [],
   ]);
   const dueRuns = await loadDueRuns(batches);
   const { groups, driedCount } = stageGroups(batches);
@@ -114,6 +115,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
           dried={batches.filter((b) => !b.isSplitUndone && !b.splitInto && b.stage === "Dried")}
           rooms={roomOptions}
           readings={latest ?? new Map()}
+          targets={targets}
           zoneNames={zoneNames}
           zoneLabels={zoneLabels}
           then={view.then}
@@ -372,6 +374,7 @@ function RoomView({
   dried,
   rooms,
   readings,
+  targets,
   zoneNames,
   zoneLabels,
   then,
@@ -380,6 +383,7 @@ function RoomView({
   dried: HomeBatch[];
   rooms: RoomOptions;
   readings: Awaited<ReturnType<typeof loadLatestReadings>>;
+  targets: Awaited<ReturnType<typeof loadTargets>>;
   zoneNames: ZoneNames;
   zoneLabels: ZoneNames;
   then: "location" | "strain";
@@ -421,7 +425,11 @@ function RoomView({
               {typeOf(r.id) && <span className={tagClass}>{typeOf(r.id)}</span>}
               <span className="text-sm text-zinc-500">{totals(r.batchCount, r.plantCount)}</span>
             </div>
-            <LatestReading readings={readings.get(r.id) ?? []} />
+            <LatestReading
+              readings={readings.get(r.id) ?? []}
+              targets={targets.filter((t) => t.roomId === r.id)}
+              isDrying={rooms.find((x) => x.id === r.id)?.type === "drying"}
+            />
             {then === "strain" ? (
               <Nodes
                 nodes={byStrain(r.id, used.flatMap((t) => t.batches))}

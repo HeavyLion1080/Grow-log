@@ -11,13 +11,10 @@ import {
   or,
 } from "drizzle-orm";
 import { db } from "@/db";
-import { readings } from "@/db/schema";
-import {
-  dryWindow,
-  type HistoryEvent,
-  type RoomReading,
-  type ZoneRoom,
-} from "./readings";
+import { readings, roomTargets } from "@/db/schema";
+import { conditionsWindow, type HistoryEvent, type ZoneRoom } from "./conditions";
+import type { RoomReading } from "./readings";
+import type { Target } from "./targets";
 
 // Server-side only. Removed readings are left out everywhere.
 
@@ -30,26 +27,48 @@ const columns = {
   humidity: readings.humidity,
 };
 
-/** A room's readings, newest first. */
-export async function loadRoomReadings(roomId: string): Promise<RoomReading[]> {
+/** A room's readings, newest first, from a moment on or all of them. */
+export async function loadRoomReadings(roomId: string, from?: Date): Promise<RoomReading[]> {
   return db
     .select(columns)
     .from(readings)
-    .where(and(eq(readings.roomId, roomId), isNull(readings.removedAt)))
+    .where(and(eq(readings.roomId, roomId), isNull(readings.removedAt), from && gte(readings.takenAt, from)))
     .orderBy(desc(readings.takenAt), desc(readings.createdAt));
+}
+
+/** Every room's targets that weren't removed (T86), the newest day first. */
+export async function loadTargets(roomIds?: string[]): Promise<Target[]> {
+  if (roomIds?.length === 0) return [];
+  return db
+    .select({
+      id: roomTargets.id,
+      roomId: roomTargets.roomId,
+      fromDay: roomTargets.fromDay,
+      tempLowC: roomTargets.tempLowC,
+      tempHighC: roomTargets.tempHighC,
+      humidityLow: roomTargets.humidityLow,
+      humidityHigh: roomTargets.humidityHigh,
+      vpdLow: roomTargets.vpdLow,
+      vpdHigh: roomTargets.vpdHigh,
+      dewPointLowC: roomTargets.dewPointLowC,
+      dewPointHighC: roomTargets.dewPointHighC,
+    })
+    .from(roomTargets)
+    .where(and(isNull(roomTargets.removedAt), roomIds && inArray(roomTargets.roomId, roomIds)))
+    .orderBy(desc(roomTargets.fromDay));
 }
 
 /**
  * Each room's newest reading, by room ID: one spot reading, or a day's low and high together
- * (`LatestReading`).
+ * (`LatestReading`). Of one room, if given.
  */
-export async function loadLatestReadings(): Promise<
+export async function loadLatestReadings(roomId?: string): Promise<
   Map<string, RoomReading[]>
 > {
   const newest = await db
     .selectDistinctOn([readings.roomId], columns)
     .from(readings)
-    .where(isNull(readings.removedAt))
+    .where(and(isNull(readings.removedAt), roomId ? eq(readings.roomId, roomId) : undefined))
     .orderBy(
       asc(readings.roomId),
       desc(readings.takenAt),
@@ -90,7 +109,7 @@ export async function loadLatestReadings(): Promise<
   );
 }
 
-/** The readings of some rooms over a span of time, for a batch's dry (`dryWindow`). */
+/** The readings of some rooms over a span of time, for a batch's conditions (`conditionsWindow`). */
 export async function loadReadingsBetween(
   roomIds: string[],
   from: Date,
@@ -118,14 +137,14 @@ type RoomsWithZones = {
 }[];
 
 /**
- * What a batch's page needs for its dry conditions: the room of each zone it moved to, and the
- * readings from those rooms around its dry. Undefined if it was never harvested.
+ * What a batch's page needs for its room conditions: the room of each zone it moved to, the
+ * readings from those rooms while it was growing or drying, and their targets.
  */
-export async function dryReadings(
+export async function batchConditions(
   history: HistoryEvent[],
   roomList: RoomsWithZones,
-): Promise<{ zoneRooms: ZoneRoom[]; readings: RoomReading[] } | undefined> {
-  const window = dryWindow(history, new Date());
+): Promise<{ zoneRooms: ZoneRoom[]; readings: RoomReading[]; targets: Target[] } | undefined> {
+  const window = conditionsWindow(history, new Date());
   if (!window) return undefined;
   const wanted = new Set(window.zoneIds);
   const zoneRooms = roomList.flatMap((room) =>
@@ -136,8 +155,9 @@ export async function dryReadings(
     ),
   );
   const roomIds = [...new Set(zoneRooms.map((z) => z.roomId))];
-  return {
-    zoneRooms,
-    readings: await loadReadingsBetween(roomIds, window.from, window.to),
-  };
+  const [found, targets] = await Promise.all([
+    loadReadingsBetween(roomIds, window.from, window.to),
+    loadTargets(roomIds),
+  ]);
+  return { zoneRooms, readings: found, targets };
 }

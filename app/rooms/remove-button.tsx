@@ -34,8 +34,11 @@ export function RemoveButton({ what, confirmText, remove }: Props) {
           disabled={pending}
           onClick={() =>
             startTransition(async () => {
-              const result = await remove();
-              setError(result.error);
+              try {
+                setError((await remove()).error);
+              } catch {
+                setError("Couldn't reach the app. Check the connection and try again.");
+              }
             })
           }
           className="rounded bg-red-600 px-4 py-2 text-white disabled:opacity-50"

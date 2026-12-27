@@ -15,3 +15,5 @@ export type ReadingKind = (typeof READING_KINDS)[number];
 export const MIN_TEMP_C = -20;
 export const MAX_TEMP_C = 60;
 export const MAX_HUMIDITY = 100;
+/** For a target (T86). VPD itself is worked out. */
+export const MAX_VPD = 10;
