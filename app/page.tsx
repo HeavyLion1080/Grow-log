@@ -25,10 +25,13 @@ import { readTaken } from "./import/save-import";
 import { loadLatestReadings, loadTargets } from "./rooms/reading-data";
 import { LatestReading } from "./rooms/reading-list";
 import { stageGroups, type GroupName } from "./batches/stage-groups";
+import { ProblemTags } from "./batches/problem-tags";
 import { SexTags } from "./batches/sex-tags";
 import { tagClass } from "./batches/tag-class";
 import { freeText } from "./batches/zone-use";
 import { DueLine } from "./today/due-line";
+import { waitingOf } from "./today/waiting";
+import { WaitingLine } from "./today/waiting-line";
 import { loadDueRuns } from "./today/load-due";
 import { tapLinkClass } from "./tap-size";
 
@@ -71,6 +74,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
           })),
         }))}
       />
+      <WaitingLine items={waitingOf(batches)} />
       {groups.length > 0 && <ViewSwitch view={view} />}
       {batches.length === 0 ? (
         // First launch (T13d): nothing about it is stored, it's only that there's no batch yet.
@@ -579,6 +583,7 @@ function BatchRow({
         {b.isMother && <span className={tagClass}>Mother</span>}
         {b.isKeeper && <span className={tagClass}>Keeper</span>}
         <SexTags sex={b.sex} herm={b.herm} />
+        <ProblemTags items={b.openItems} stage={b.stage} />
       </div>
       {b.sown && <AutoflowerAge sownAt={b.sown.occurredAt} isEstimated={b.sown.isEstimated} />}
       <p className="text-sm text-zinc-600 dark:text-zinc-400">

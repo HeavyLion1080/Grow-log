@@ -7,6 +7,8 @@ import { dayIn } from "../batches/event-time";
 /** One note on one batch. */
 export type NoteRow = PhenoRef & {
   id: string;
+  /** A problem or training is listed too, under the ready-made tag for it (T116, T27). */
+  kind: "note" | "problem" | "training";
   batchId: string;
   occurredAt: Date;
   isEstimated: boolean;
@@ -98,8 +100,8 @@ export function groupNotes(notes: NoteRow[], timeZone: string): NoteGroup[] {
   const groups = new Map<string, NoteGroup>();
   for (const note of notes.toSorted((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())) {
     const day = dayIn(timeZone, note.occurredAt);
-    const { text, tagIds } = note;
-    const key = JSON.stringify([day, text, tagIds]);
+    const { kind, text, tagIds } = note;
+    const key = JSON.stringify([day, kind, text, tagIds]);
     const group = groups.get(key);
     if (group) group.notes.push(note);
     else groups.set(key, { key, day, text, tagIds, notes: [note] });

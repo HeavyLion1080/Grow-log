@@ -18,6 +18,7 @@ import { LogEvent } from "./log-event-form";
 import { MoveBatch } from "./move-form";
 import { phenoNumbering } from "./pop-numbers";
 import { PopSeeds } from "./pop-seeds-form";
+import { ProblemTags } from "./problem-tags";
 import { SexTags } from "./sex-tags";
 import { WeighedAsProvider } from "./weighed-as-default";
 import { ZoneUseProvider } from "./zone-use-provider";
@@ -190,6 +191,7 @@ async function BatchList() {
         {b.isRooted && <RootedTag rooted={b.rooted} isMother={b.isMother} />}
         {b.isMother && <span className={tagClass}>Mother</span>}
         <SexTags sex={b.sex} herm={b.herm} />
+        <ProblemTags items={b.openItems} stage={b.stage} />
       </div>
       {b.sown && (
         <AutoflowerAge sownAt={b.sown.occurredAt} isEstimated={b.sown.isEstimated} />
@@ -208,6 +210,7 @@ async function BatchList() {
           plantCount={b.plantCount}
           canSprout={b.canSprout}
           canShowPistils={b.canShowPistils}
+          hasFlowered={b.hasFlowered}
           popUnsprouted={b.popUnsprouted}
           stage={b.stage}
         />

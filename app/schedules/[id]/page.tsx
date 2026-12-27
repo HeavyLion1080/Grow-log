@@ -46,11 +46,11 @@ async function ScheduleDetail({ params }: { params: Promise<{ id: string }> }) {
           <section key={from}>
             <h2 className="text-lg font-medium">{HEADINGS[from]}</h2>
             <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
-              {tasks.map(({ id, name, countsFrom, day, untilDay, everyDays, checkIn }) => (
+              {tasks.map(({ id, name, countsFrom, day, untilDay, everyDays, checkIn, training }) => (
                 <TaskRow
                   key={id}
                   scheduleId={schedule.id}
-                  task={{ id, name, countsFrom, day, untilDay, everyDays, checkIn }}
+                  task={{ id, name, countsFrom, day, untilDay, everyDays, checkIn, training }}
                   runNames={runNames}
                 />
               ))}

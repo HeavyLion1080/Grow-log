@@ -48,8 +48,8 @@ export async function createSchedule(formData: FormData): Promise<ScheduleState>
           .where(and(eq(scheduleTasks.scheduleId, copyId), isNull(scheduleTasks.removedAt)));
         if (tasks.length > 0) {
           await tx.insert(scheduleTasks).values(
-            tasks.map(({ name, countsFrom, day, untilDay, everyDays, checkIn }) => ({
-              id: crypto.randomUUID(), scheduleId: id, name, countsFrom, day, untilDay, everyDays, checkIn,
+            tasks.map(({ name, countsFrom, day, untilDay, everyDays, checkIn, training }) => ({
+              id: crypto.randomUUID(), scheduleId: id, name, countsFrom, day, untilDay, everyDays, checkIn, training,
             })),
           );
         }
@@ -150,9 +150,9 @@ export async function saveTask(formData: FormData): Promise<ScheduleState> {
       }
       if (taskValues(old) === taskValues(task)) return { ok: true };
       // What it said until now stays, for looking back at a run that used it (T244).
-      const { name, countsFrom, day, untilDay, everyDays, checkIn } = old;
+      const { name, countsFrom, day, untilDay, everyDays, checkIn, training } = old;
       await tx.insert(scheduleTaskVersions).values({
-        id: crypto.randomUUID(), scheduleTaskId: taskId, name, countsFrom, day, untilDay, everyDays, checkIn, usedUntil: new Date(),
+        id: crypto.randomUUID(), scheduleTaskId: taskId, name, countsFrom, day, untilDay, everyDays, checkIn, training, usedUntil: new Date(),
       });
       await tx
         .update(scheduleTasks)

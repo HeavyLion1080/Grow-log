@@ -22,4 +22,9 @@ export const EVENT_NAMES: Record<EventType, string> = {
   height: "Height",
   first_pistils: "First pistils",
   sprouted: "Sprouted",
+  // These four say more: see eventTitle in follow-ups.ts.
+  rating: "Rating",
+  problem: "Problem",
+  training: "Training",
+  follow_up: "Follow-up",
 };

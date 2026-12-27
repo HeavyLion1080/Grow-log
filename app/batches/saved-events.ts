@@ -1,4 +1,5 @@
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, notExists, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { batches, DEFAULT_USER_ID, events, eventTags, phenos, strains } from "@/db/schema";
 import { insertEventTags } from "../notes/save-tags";
@@ -23,6 +24,10 @@ export async function readActiveEvents(tx: Transaction, ...batchIds: string[]) {
       scheduleTaskId: events.scheduleTaskId,
       taskName: events.taskName,
       taskSkipped: events.taskSkipped,
+      aspect: events.aspect,
+      detail: events.detail,
+      score: events.score,
+      followsEventId: events.followsEventId,
       voidsEventId: events.voidsEventId,
       occurredAt: events.occurredAt,
       isEstimated: events.isEstimated,
@@ -44,6 +49,61 @@ export async function readActiveEvents(tx: Transaction, ...batchIds: string[]) {
     for (const { eventId, tagId } of tags) tagsOf.set(eventId, [...(tagsOf.get(eventId) ?? []), tagId]);
   }
   return active.map((e) => ({ ...e, tagIds: tagsOf.get(e.id) ?? [] }));
+}
+
+/**
+ * What each event on these batches replaced, for rootId. Voided ones too, which readActiveEvents drops.
+ */
+export async function readReplaces(tx: Transaction, batchIds: string[]): Promise<Map<string, string | null>> {
+  const rows = await tx
+    .select({ id: events.id, replaces: events.replacesEventId })
+    .from(events)
+    .where(and(inArray(events.batchId, batchIds), isNotNull(events.replacesEventId)));
+  return new Map(rows.map((r) => [r.id, r.replaces]));
+}
+
+/**
+ * The follow-ups that count on a training or problem, on its batch or one split from it. Lock its
+ * batch first: saving a follow-up locks it too (lockLines), so none can slip in.
+ */
+export async function followUpsOn(tx: Transaction, event: { id: string; batchId: string }) {
+  const replaces = await readReplaces(tx, [event.batchId]);
+  const versions = [event.id];
+  for (let older = replaces.get(event.id); older; older = replaces.get(older)) versions.push(older);
+  const voids = alias(events, "voids");
+  return tx
+    .select({ batchId: events.batchId, occurredAt: events.occurredAt, score: events.score })
+    .from(events)
+    .where(
+      and(
+        inArray(events.followsEventId, versions),
+        notExists(tx.select({ id: voids.id }).from(voids).where(eq(voids.voidsEventId, events.id))),
+      ),
+    )
+    .orderBy(asc(events.occurredAt));
+}
+
+/**
+ * Locks these batches and every one they were split from, in ID order, so what a follow-up answers
+ * can't be undone while it's saved.
+ */
+export async function lockLines(tx: Transaction, batchIds: string[]) {
+  const ids = new Set(batchIds);
+  for (let next = batchIds; next.length > 0; ) {
+    const originals = await tx
+      .select({ id: events.batchId })
+      .from(batches)
+      .innerJoin(events, eq(events.id, batches.splitEventId))
+      .where(inArray(batches.id, next));
+    next = originals.map((o) => o.id).filter((id) => !ids.has(id));
+    for (const id of next) ids.add(id);
+  }
+  await tx
+    .select({ id: batches.id })
+    .from(batches)
+    .where(inArray(batches.id, [...ids]))
+    .orderBy(asc(batches.id))
+    .for("update");
 }
 
 export type ActiveEvent = Awaited<ReturnType<typeof readActiveEvents>>[number];
@@ -124,7 +184,7 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
       .flatMap((r) => r.slice(i, i + 1))
       .map((e) => ({ ...e, newId: crypto.randomUUID() }));
     await tx.insert(events).values(
-      next.map(({ id, newId, type, occurredAt, isEstimated, batchId, zoneId, lossCount, weightGrams, weighedAs, heightCm, scheduleTaskId, taskName, taskSkipped, notes, ...e }) => ({
+      next.map(({ id, newId, type, occurredAt, isEstimated, batchId, zoneId, lossCount, weightGrams, weighedAs, heightCm, scheduleTaskId, taskName, taskSkipped, aspect, detail, score, followsEventId, notes, ...e }) => ({
           id: newId,
           replacesEventId: id,
           type,
@@ -144,6 +204,11 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
           scheduleTaskId,
           taskName,
           taskSkipped,
+          // Ratings, problems, trainings and follow-ups (T116, T26, T27).
+          aspect,
+          detail,
+          score,
+          followsEventId,
           notes,
           // The real clock, not now(), which is from before any wait for the batch lock.
           // The old one is copied inside the database, because a JavaScript date would round it.

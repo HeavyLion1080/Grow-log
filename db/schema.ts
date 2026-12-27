@@ -11,6 +11,7 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   unique,
@@ -23,6 +24,7 @@ import { PHENO_SEXES } from "./pheno-sex";
 import { READING_KINDS, READING_SOURCES } from "./readings";
 import { ROOM_TYPES } from "./room-types";
 import { CHECK_INS, COUNTS_FROM } from "./schedule-types";
+import type { Aspect } from "./see-and-do";
 import { WEIGHED_AS } from "./weighed-as";
 
 // Seeded by migration drizzle/0001_default_user.sql. Use until logins exist.
@@ -197,6 +199,8 @@ export const scheduleTasks = pgTable(
     // Repeating tasks only: every how many days.
     everyDays: integer("every_days"),
     checkIn: checkIn("check_in").notNull(),
+    // One-time tasks only, if ticking it is a training (T27): what's done, e.g. "Defoliation".
+    training: text("training"),
     // When it was added, or its days last changed. What was due before that is never overdue.
     countsSince: timestamp("counts_since", { withTimezone: true }).notNull().defaultNow(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -212,6 +216,8 @@ export const scheduleTasks = pgTable(
       "schedule_tasks_repeats_until",
       sql`${t.everyDays} IS NULL OR (${t.everyDays} BETWEEN 1 AND 60 AND ${t.untilDay} IS NOT NULL)`,
     ),
+    check("schedule_tasks_training_only_once", sql`${t.training} IS NULL OR ${t.everyDays} IS NULL`),
+    check("schedule_tasks_training_length", sql`char_length(btrim(${t.training})) BETWEEN 1 AND 60`),
   ],
 );
 
@@ -232,6 +238,7 @@ export const scheduleTaskVersions = pgTable(
     untilDay: integer("until_day"),
     everyDays: integer("every_days"),
     checkIn: checkIn("check_in").notNull(),
+    training: text("training"),
     usedUntil: timestamp("used_until", { withTimezone: true }).notNull(),
   },
   (t) => [index("schedule_task_versions_task_id_index").on(t.scheduleTaskId)],
@@ -396,6 +403,16 @@ export const events = pgTable(
     scheduleTaskId: uuid("schedule_task_id").references(() => scheduleTasks.id),
     taskName: text("task_name"),
     taskSkipped: boolean("task_skipped"),
+    // Ratings and problems only (T26, T116): what it's about, from db/see-and-do.ts.
+    aspect: text("aspect").$type<Aspect>(),
+    // Which pest or nutrient, what training was done (also on a ticked task that's training), or what
+    // terps smell like.
+    detail: text("detail"),
+    // Ratings, and a training's response: 1 to 10, or a percent for amber.
+    score: smallint("score"),
+    // Follow-ups only: the training or problem it answers. That one can be fixed since, so compare them
+    // with rootId in app/batches/follow-ups.ts. A trigger (drizzle/0032_see_and_do.sql) checks it.
+    followsEventId: uuid("follows_event_id").references((): AnyPgColumn => events.id),
     // Voids only: the event this one marks as a mistake.
     voidsEventId: uuid("voids_event_id"),
     // The voided event this one was logged again for, with another date or zone, or as the other
@@ -437,6 +454,27 @@ export const events = pgTable(
       "events_task_fields_only_on_task",
       sql`(${t.type}::text = 'task') = (${t.scheduleTaskId} IS NOT NULL) AND (${t.type}::text = 'task') = (${t.taskName} IS NOT NULL) AND (${t.type}::text = 'task') = (${t.taskSkipped} IS NOT NULL)`,
     ),
+    // The four checks below compare as text, since these are new enum values, and never come out as
+    // NULL, which would let a row through.
+    check(
+      "events_aspect_fits_type",
+      sql`CASE ${t.type}::text WHEN 'rating' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('vigor', 'leafiness', 'frost', 'terps', 'amber') WHEN 'problem' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('pest', 'disease', 'deficiency', 'toxicity') ELSE ${t.aspect} IS NULL END`,
+    ),
+    check(
+      "events_detail_fits_type",
+      sql`CASE WHEN ${t.type}::text IN ('problem', 'training') THEN ${t.detail} IS NOT NULL WHEN ${t.type}::text = 'rating' THEN ${t.detail} IS NULL OR ${t.aspect} IS NOT DISTINCT FROM 'terps' WHEN ${t.type}::text = 'task' THEN ${t.detail} IS NULL OR ${t.taskSkipped} IS FALSE ELSE ${t.detail} IS NULL END`,
+    ),
+    // The same limit as MAX_DETAIL in db/see-and-do.ts.
+    check("events_detail_length", sql`char_length(btrim(${t.detail})) BETWEEN 1 AND 60`),
+    check(
+      "events_score_fits_type",
+      sql`CASE WHEN ${t.type}::text = 'rating' AND ${t.aspect} IS NOT DISTINCT FROM 'amber' THEN ${t.score} IS NOT NULL AND ${t.score} BETWEEN 0 AND 100 WHEN ${t.type}::text = 'rating' THEN ${t.score} IS NOT NULL AND ${t.score} BETWEEN 1 AND 10 WHEN ${t.type}::text = 'follow_up' THEN ${t.score} IS NULL OR ${t.score} BETWEEN 1 AND 10 ELSE ${t.score} IS NULL END`,
+    ),
+    check(
+      "events_follows_only_on_follow_up",
+      sql`(${t.type}::text = 'follow_up') = (${t.followsEventId} IS NOT NULL)`,
+    ),
+    index("events_follows_event_id_index").on(t.followsEventId),
     // A note is only its text. No backslash class like \S, since Drizzle drops single backslashes.
     check(
       "events_note_has_text",

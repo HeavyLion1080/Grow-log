@@ -225,6 +225,13 @@
       "when": 1798348420490,
       "tag": "0031_growth",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798351328291,
+      "tag": "0032_see_and_do",
+      "breakpoints": true
     }
   ]
 }

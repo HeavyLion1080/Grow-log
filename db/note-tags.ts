@@ -12,5 +12,14 @@ export const READY_TAGS = [
   { id: "7a600000-0000-4000-8000-000000000008", name: "Equipment" },
 ] as const;
 
+/**
+ * The ready-made tag a problem or training is listed under on the Notes page (T116, T27). Found by its
+ * ID, since its name can be changed. It's never saved on the event.
+ */
+export function readyTagOf({ type, aspect }: { type: string; aspect?: string | null }): string[] {
+  const index = { pest: 0, disease: 1, deficiency: 2, toxicity: 4 }[aspect ?? ""] ?? (type === "note" ? -1 : 5);
+  return index < 0 ? [] : [READY_TAGS[index].id];
+}
+
 /** The same limit as the table's check. */
 export const MAX_TAG_NAME = 30;

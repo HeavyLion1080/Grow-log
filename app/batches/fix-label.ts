@@ -35,6 +35,7 @@ export function fixLabel({ type, occurredAt, isEstimated, voided }: TimelineItem
     const how = to.weighedAs ? `, ${WEIGHED_AS_NAMES[to.weighedAs].toLowerCase()}` : "";
     return { text: `Weight changed to ${formatGrams(to.weightGrams)}${how}` };
   }
+  if (fix === "details") return { text: `Changed to ${to.title ?? EVENT_NAMES[to.type]}` };
   if (fix === "height" && to.heightCm != null) {
     return { text: `Height changed to ${formatHeight(to.heightCm)}` };
   }
