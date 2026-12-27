@@ -14,6 +14,7 @@ import { FillList, LastFill, LogFill } from "../fill-forms";
 import { loadFeeding, loadFills, loadReservoirs, loadWater } from "../reservoir-data";
 import { LatestWater, ReservoirForm, TablesFed, WaterList } from "../reservoir-forms";
 import { feedingNow, gallonsText } from "../reservoirs";
+import { WaterGraph } from "../water-graph";
 
 /** How many readings and fills the page lists. */
 const LISTED = 60;
@@ -89,6 +90,7 @@ async function ReservoirDetail({ params }: PageProps<"/reservoirs/[id]">) {
       {readings.length > 0 && (
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium">Readings</h2>
+          <WaterGraph readings={readings.slice(0, LISTED)} fills={fills} />
           <WaterList readings={readings.slice(0, LISTED)} ofFills={fills.flatMap((f) => f.water?.readingId ?? [])} />
           {readings.length > LISTED && <p className="text-sm text-zinc-500">Only the newest {LISTED} are shown.</p>}
         </section>
