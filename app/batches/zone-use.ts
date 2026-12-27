@@ -1,11 +1,20 @@
+import type { PhenoSex } from "@/db/pheno-sex";
 import { isCurrent } from "./batch-status";
+import { pollenMarks, type PollenMarks } from "./pollen";
 import { byStage, usesZone } from "./room-groups";
+import type { Herm } from "./sex-tags";
 import { byDaysInStage, type GroupBatch } from "./stage-groups";
 
 // What's in each zone right now, for the zone picker (T217). Plain functions, so they're tested without a browser.
 
-/** A batch standing in a zone, with just what the picker shows. */
-export type ZoneBatch = { id: string; strainName: string; phenoNumber: number; isDried?: true };
+/** A batch standing in a zone, with just what the picker shows and what pollenAhead goes by (T294). */
+export type ZoneBatch = {
+  id: string;
+  strainName: string;
+  phenoNumber: number;
+  label: string;
+  isDried?: true;
+} & PollenMarks;
 /** The batches in each zone, by the zone's ID. A free zone isn't in it. */
 export type ZoneUse = Record<string, ZoneBatch[]>;
 
@@ -13,8 +22,11 @@ type LoadedBatch = GroupBatch & {
   id: string;
   strainName: string;
   phenoNumber: number;
+  label: string;
   plantCount: number;
   zoneId?: string | null;
+  sex?: PhenoSex | null;
+  herm?: Herm;
 };
 
 /**
@@ -31,7 +43,9 @@ export function zoneUse(batches: LoadedBatch[]): ZoneUse {
       id: b.id,
       strainName: b.strainName,
       phenoNumber: b.phenoNumber,
+      label: b.label,
       ...(b.stage === "Dried" && { isDried: true as const }),
+      ...pollenMarks(b),
     });
   }
   return use;

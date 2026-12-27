@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { PhenoSex } from "@/db/pheno-sex";
 import { tapLinkClass } from "../tap-size";
+import { pollenWord } from "./pollen";
 import type { Herm } from "./sex-tags";
 
 type Risk = { id: string; strainName: string; phenoNumber: number; label: string; sex: PhenoSex | null; herm?: Herm };
@@ -39,7 +40,7 @@ export function PollenNote({ risks }: { risks: Risk[] }) {
             <Link href={`/batches/${b.id}`} className={tapLinkClass}>
               {b.strainName} #{b.phenoNumber} {b.label}
             </Link>{" "}
-            ({b.sex === "male" ? "male" : b.herm === "own" ? "hermed" : "hermed before the split"})
+            ({pollenWord(b.sex === "male" ? "male" : b.herm!)})
           </li>
         ))}
       </ul>

@@ -14,11 +14,17 @@ import {
   SeveralButton,
 } from "./harvest-question";
 import { MAX_NOTES_LENGTH } from "./limits";
+import { pollenAhead } from "./pollen";
+import { PollenAheadNote } from "./pollen-ahead";
 import { MovedStartNote } from "./moved-start-note";
 import { useSeveralStart } from "./several-start";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { ZonePick } from "./zone-pick";
+import type { ZoneBatch } from "./zone-use";
+import { useZoneUse } from "./zone-use-provider";
+
+type Mover = Omit<ZoneBatch, "id">;
 
 const initialState: MoveBatchState = {};
 const inputClass =
@@ -30,11 +36,14 @@ const inputClass =
  */
 export function MoveBatch({
   batchId,
+  batch,
   rooms,
   harvestable,
   offersSeveral = false,
 }: {
   batchId: string;
+  /** Its name and `pollenMarks`, to say what a male would be put next to (T294). */
+  batch: Mover;
   rooms: RoomOption[];
   harvestable?: Harvestable;
   /** There's another current batch, so Move several would list one. */
@@ -56,6 +65,7 @@ export function MoveBatch({
   return (
     <MoveForm
       batchId={batchId}
+      batch={batch}
       rooms={rooms}
       harvestable={harvestable}
       offersSeveral={offersSeveral}
@@ -66,12 +76,14 @@ export function MoveBatch({
 
 function MoveForm({
   batchId,
+  batch,
   rooms,
   harvestable,
   offersSeveral,
   onClose,
 }: {
   batchId: string;
+  batch: Mover;
   rooms: RoomOption[];
   harvestable?: Harvestable;
   offersSeveral: boolean;
@@ -88,6 +100,7 @@ function MoveForm({
     initialState,
   );
 
+  const use = useZoneUse() ?? {};
   const startSeveral = useSeveralStart();
   // The server's question, after Save: anything changed in the form since takes it away.
   const [changedAfter, setChangedAfter] = useState<MoveBatchState>();
@@ -156,6 +169,10 @@ function MoveForm({
       )}
 
       <MoveFields rooms={rooms} hereBatchId={batchId} onZoneChange={setZoneId} onDateChange={setPickedDay} />
+      {/* Always there, so a screen reader says it once it's filled in. */}
+      <div role="status" className="empty:-mt-3">
+        <PollenAheadNote found={pollenAhead(use, rooms, zoneId, [{ ...batch, id: batchId }])} />
+      </div>
 
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RoomOption } from "./batch-form";
-import { pollenRisks } from "./pollen";
+import { pollenAhead, pollenRisks } from "./pollen";
+import type { ZoneBatch } from "./zone-use";
 
 const room = (id: string): RoomOption => ({ id, name: id, tables: [{ id: `${id}-t`, name: "Table 1", zones: [{ id: `${id}-z`, label: "A1" }] }] });
 const rooms = [room("flower"), room("veg")];
@@ -36,5 +37,42 @@ describe("pollenRisks (T292)", () => {
   it("stops once the male has no plants left, or no zone", () => {
     expect(found({ ...male, plantCount: 0 }, batch("girl"))).toEqual([]);
     expect(found({ ...male, zoneId: undefined }, batch("girl"))).toEqual([]);
+  });
+});
+
+describe("pollenAhead (T294)", () => {
+  const b = (id: string, more: Partial<ZoneBatch> = {}): ZoneBatch => ({ id, strainName: "Gelato", phenoNumber: 1, label: id, ...more });
+  const he = b("he", { pollen: "male" });
+  const girl = b("girl", { canBeSeeded: true });
+  const other = { ...room("dry"), type: "drying" as const };
+  const ahead = (use: Record<string, ZoneBatch[]>, zoneId: string, ...moving: ZoneBatch[]) => {
+    const found = pollenAhead(use, [...rooms, other], zoneId, moving);
+    return found && [found.roomName, found.coming.map((m) => m.id), found.hasFlower, found.there.map((m) => m.id)];
+  };
+
+  it("says it when a male comes in, or when flowering plants come to him", () => {
+    expect(ahead({ "veg-z": [he], "flower-z": [girl] }, "flower-z", he)).toEqual(["flower", ["he"], true, []]);
+    expect(ahead({ "veg-z": [he], "flower-z": [girl] }, "veg-z", girl)).toEqual(["veg", [], false, ["he"]]);
+  });
+
+  it("also for a batch with no zone yet, which isn't in any zone's list", () => {
+    expect(ahead({ "flower-z": [girl] }, "flower-z", he)).toEqual(["flower", ["he"], true, []]);
+  });
+
+  it("says both when each side has one", () => {
+    const him = b("him", { pollen: "male" });
+    expect(ahead({ "flower-z": [girl, him] }, "flower-z", he, b("new", { canBeSeeded: true }))).toEqual(["flower", ["he"], true, ["him"]]);
+  });
+
+  it("counts two that are moved together", () => {
+    expect(ahead({ "flower-z": [he, girl] }, "veg-z", he, girl)).toEqual(["veg", ["he"], false, []]);
+  });
+
+  it("says nothing inside the same room, without anything in flower, or in a drying room", () => {
+    expect(ahead({ "flower-z": [he, girl] }, "flower-z", he)).toBeUndefined();
+    expect(ahead({ "veg-z": [he], "flower-z": [b("veg")] }, "flower-z", he)).toBeUndefined();
+    expect(ahead({ "veg-z": [he], "flower-z": [b("him", { pollen: "male" })] }, "flower-z", he)).toBeUndefined();
+    expect(ahead({ "veg-z": [he], "flower-z": [girl] }, "dry-z", he, girl)).toBeUndefined();
+    expect(ahead({ "veg-z": [he], "flower-z": [girl] }, "", he)).toBeUndefined();
   });
 });

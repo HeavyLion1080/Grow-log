@@ -11,6 +11,7 @@ const batch = (id: string, zoneId: string | null, more: object = {}) => ({
   zoneId,
   strainName: "Gelato",
   phenoNumber: 4,
+  label: id,
   stage: "Veg" as Stage,
   stageStartedAt: new Date(Date.UTC(2026, 11, 1, 12)),
   isMother: false,
@@ -39,6 +40,17 @@ describe("zoneUse (T217)", () => {
     expect(Object.keys(use)).toEqual(["A1", "A2"]);
     expect(use.A1.map((b) => b.id)).toEqual(["clone", "old", "young"]);
     expect(use.A2[0].isDried).toBe(true);
+  });
+
+  it("marks what pollenAhead needs, only while growing (T294)", () => {
+    const { A1 } = zoneUse([
+      batch("male", "A1", { sex: "male", herm: "own" }),
+      batch("herm", "A1", { herm: "before split", stage: "Flower" }),
+      batch("cut", "A1", { sex: "male", stage: "Drying" }),
+    ]);
+    expect(Object.fromEntries(A1.map(({ id, pollen, canBeSeeded }) => [id, [pollen, canBeSeeded]]))).toEqual({
+      male: ["male", undefined], herm: ["before split", true], cut: [undefined, undefined],
+    });
   });
 
   it("finds as many free zones as Home by room", () => {
