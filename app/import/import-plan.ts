@@ -1,30 +1,32 @@
-// Turns the T14 entry sheet into what the one-time import saves (scripts/import-grow.mts), or a
-// list of every problem. Pure, so it's tested without a database. Every rule the app already has
+// Turns an entry sheet into what the Import page saves (T75, save-import.ts), or a list of every
+// problem. Pure, so it's tested without a database. Every rule the app already has
 // comes from the app's own code: the strain and pheno checks, the grid, the stages and the dates of
 // a batch that's already growing (firstEvents, the same as the Add batch form).
-import { dayIn } from "../app/batches/event-time.ts";
-import { daysBetween, isUnknownStart } from "../app/batches/day-counter.ts";
+import { dayIn } from "../batches/event-time";
+import { formatCalendarDay } from "../batches/format-day";
+import { daysBetween, isUnknownStart } from "../batches/day-counter";
 import {
   CURRENT_STAGES,
   type CurrentStage,
+  MAX_DAYS_AGO,
   type ExistingEvent,
   type StepDate,
   type StepDates,
   type StepField,
-} from "../app/batches/existing-steps.ts";
-import { firstEvents } from "../app/batches/first-events.ts";
-import { MAX_PLANT_COUNT } from "../app/batches/limits.ts";
-import { type Grid, readGrid, zoneLabels } from "../app/rooms/zone-labels.ts";
-import { phenoRange } from "../app/strains/pheno-range.ts";
+} from "../batches/existing-steps";
+import { firstEvents } from "../batches/first-events";
+import { MAX_PLANT_COUNT } from "../batches/limits";
+import { type Grid, readGrid, zoneLabels } from "../rooms/zone-labels";
+import { FAR_ABOVE, numberList, phenoNumberError, phenoRange } from "../strains/pheno-range";
 import {
   checkPhenoRows,
   checkStrainFields,
   type PhenoRow,
   type StrainFields,
-} from "../app/strains/strain-checks.ts";
-import { isOrigin, type Origin } from "../db/origins.ts";
-import { isRoomType, ROOM_TYPE_CHOICES, type RoomType } from "../db/room-types.ts";
-import { cellDay, type CellValue, type Workbook } from "./xlsx.mts";
+} from "../strains/strain-checks";
+import { isOrigin, type Origin } from "../../db/origins";
+import { isRoomType, ROOM_TYPE_CHOICES, type RoomType } from "../../db/room-types";
+import { cellDay, type CellValue, type Workbook } from "./xlsx";
 
 export type PlannedTable = { name: string; grid: Grid };
 export type PlannedRoom = { name: string; type: RoomType; tables: PlannedTable[] };
@@ -35,8 +37,11 @@ export type PlannedBatch = {
   label: string;
   strain: string;
   phenoNumber: number;
-  /** Pop seeds makes the pheno; Add batch uses one from the Strains tab or a Pop seeds row. */
-  enterWith: "add" | "pop";
+  /**
+   * Pop seeds makes the pheno, and Add batch uses one from the Strains tab or a Pop seeds row. Auto,
+   * from a sheet that doesn't say, makes the pheno if there isn't one yet.
+   */
+  enterWith: "add" | "pop" | "auto";
   plantCount: number;
   isMother: boolean;
   room: string;
@@ -65,9 +70,12 @@ export type ImportPlan = {
   batches: PlannedBatch[];
   seedPops: SeedPop[];
   counts: Counts & { events: number; estimated: number };
-  /** What the sheet's Totals tab says. */
+  /** What the sheet's Totals tab says, if it has one. */
   totals: Partial<Counts>;
 };
+/** The most one import takes, so it's saved in one go. */
+export const MAX_IMPORT = { tables: 200, zones: 5000, strains: 300, batches: 1000 };
+
 export type Clock = { today: string; timeZone: string };
 
 /** A name to match by: trimmed, spaces collapsed, capitals ignored. */
@@ -84,25 +92,45 @@ function text(value: CellValue): string {
   return value === null ? "" : String(value).trim();
 }
 
+/** What a spreadsheet shows for a formula that failed. */
+const SHEET_ERROR = /^#(?:N\/A|VALUE!|REF!|DIV\/0!|NAME\?|NUM!|NULL!|SPILL!|CALC!|ERROR!)$/i;
+
+/** "a, b and c". */
+export function andList(items: string[]): string {
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
 type SheetRow = { row: number; get: (column: string) => CellValue };
 
 /**
- * A tab's rows, found by their headers on row 1, without blank rows and EXAMPLE rows. Undefined,
- * with problems, if the tab or a header is missing.
+ * A tab's rows, found by their headers on row 1, without blank rows and EXAMPLE rows, which go in
+ * `skipped`. Undefined, with problems, if the tab or a header is missing. An `optional` column that
+ * isn't there reads as empty.
  */
-function readTab(wb: Workbook, tab: string, columns: string[], problems: string[]): SheetRow[] | undefined {
+function readTab(
+  wb: Workbook,
+  tab: string,
+  { columns, optional = [] }: { columns: string[]; optional?: string[] },
+  problems: string[],
+  skipped: string[],
+  warnings: string[],
+): SheetRow[] | undefined {
   const name = [...wb.sheets.keys()].find((n) => nameKey(n) === nameKey(tab));
   const rows = name === undefined ? undefined : wb.sheets.get(name);
   if (!rows) {
     problems.push(`There's no ${tab} tab.`);
     return undefined;
   }
-  const headers = (rows[0] ?? []).map(headerKey);
+  // Never cut off without saying so.
+  const tooFar = wb.tooFar?.get(name!);
+  if (tooFar) problems.push(`The ${tab} tab has something in ${tooFar}, which is too far out to read. Clear it.`);
+  // A gap in the row is undefined, which map would skip.
+  const headers = Array.from(rows[0] ?? [], (h) => headerKey(h ?? null));
   const index = new Map<string, number>();
   let missing = false;
-  for (const column of columns) {
+  for (const column of [...columns, ...optional]) {
     const at = headers.indexOf(column);
-    if (at < 0) {
+    if (at < 0 && !optional.includes(column)) {
       problems.push(`The ${tab} tab has no "${column}" column on row 1.`);
       missing = true;
     }
@@ -110,12 +138,33 @@ function readTab(wb: Workbook, tab: string, columns: string[], problems: string[
   }
   if (missing) return undefined;
 
+  const read = new Set(index.values());
+  const unread = new Set<number>();
   const out: SheetRow[] = [];
   rows.slice(1).forEach((cells, i) => {
     if (cells.every((c) => text(c) === "")) return;
-    if (/^example\b/i.test(text(cells[0] ?? null))) return;
+    if (/^example\b/i.test(text(cells[0] ?? null))) {
+      skipped.push(`${tab} row ${i + 2} (${text(cells[0])})`);
+      return;
+    }
+    cells.forEach((c, at) => {
+      if (text(c) === "") return;
+      if (!read.has(at)) unread.add(at);
+      else if (SHEET_ERROR.test(text(c))) {
+        // Never read as blank: a date would be saved as unknown.
+        problems.push(`${tab} row ${i + 2}: "${text(rows[0][at])}" shows ${text(c)}, a mistake in a formula. Type the value.`);
+      }
+    });
     out.push({ row: i + 2, get: (column) => cells[index.get(column)!] ?? null });
   });
+  for (const at of unread) {
+    const header = text(rows[0]?.[at] ?? null);
+    warnings.push(
+      header
+        ? `The ${tab} tab's "${header}" column isn't one the import reads, so nothing in it goes in.`
+        : `The ${tab} tab has a column with no name on row 1, so nothing in it goes in.`,
+    );
+  }
   return out;
 }
 
@@ -128,11 +177,11 @@ function yesNo(value: CellValue): boolean | undefined {
   return undefined;
 }
 
-/** Numbers and ranges like "1-30, 35", as typed numbers, or an error. */
+/** Numbers and ranges like "1-30, 35" or "1 to 30", as typed numbers, or an error. */
 export function readNumberList(value: CellValue): string[] | string {
   const out: string[] = [];
-  for (const part of text(value).split(/[,;\s]+/).filter(Boolean)) {
-    const range = /^(\d+)\s*[-–]\s*(\d+)$/.exec(part);
+  for (const part of text(value).replace(/\s*(?:-|–|—|\bto\b)\s*/gi, "-").split(/[,;\s]+/).filter(Boolean)) {
+    const range = /^#?(\d+)-#?(\d+)$/.exec(part);
     if (!range) {
       out.push(part);
       continue;
@@ -146,15 +195,15 @@ export function readNumberList(value: CellValue): string[] | string {
 }
 
 const ROOM_COLUMNS = ["room", "room type", "table", "rows", "columns"];
-const STRAIN_COLUMNS = [
-  "strain",
-  "breeder",
+const STRAIN_COLUMNS = ["strain", "breeder", "came from"];
+const OPTIONAL_STRAIN_COLUMNS = [
   "cross",
-  "came from",
   "autoflower",
+  "pheno numbers",
+  "keepers",
+  // Only on the first grow's sheet (T14), which said how each pheno was to be typed in by hand.
   "pheno numbers you add by hand",
   "how many phenos by hand",
-  "keepers",
   "phenos go in with",
 ];
 const DATE_COLUMNS: Record<StepField, [string, string, string]> = {
@@ -168,17 +217,15 @@ const BATCH_COLUMNS = [
   "label",
   "strain",
   "pheno #",
-  "enter with",
   "plants",
-  "mother",
   "room",
   "table",
   "zone",
   "stage now",
   "seed or clone",
-  "sown together",
   ...Object.values(DATE_COLUMNS).flatMap(([date, is]) => [date, is]),
 ];
+const OPTIONAL_BATCH_COLUMNS = ["mother", "sown together", "enter with"];
 const TOTAL_COLUMNS = ["what", "from this sheet"];
 const TOTALS: [string, keyof Counts][] = [
   ["rooms", "rooms"],
@@ -221,7 +268,12 @@ function readRooms(rows: SheetRow[], problems: string[]): Map<string, PlannedRoo
   return rooms;
 }
 
-type StrainRow = PlannedStrain & { row: number; goesInWith?: "add" | "pop" | "both" };
+type StrainRow = PlannedStrain & {
+  row: number;
+  goesInWith?: "add" | "pop" | "both";
+  /** Checked once every batch is read, since a batch can make its pheno. */
+  keepers: Set<number>;
+};
 
 function readStrains(rows: SheetRow[], problems: string[]): Map<string, StrainRow> {
   const strains = new Map<string, StrainRow>();
@@ -241,27 +293,26 @@ function readStrains(rows: SheetRow[], problems: string[]): Map<string, StrainRo
       continue;
     }
 
-    const numbers = readNumberList(r.get("pheno numbers you add by hand"));
+    const numbers = readNumberList(r.get("pheno numbers") ?? r.get("pheno numbers you add by hand"));
     const keepers = readNumberList(r.get("keepers"));
     if (typeof numbers === "string") problems.push(`${at}: pheno numbers ${numbers}`);
     if (typeof keepers === "string") problems.push(`${at}: keepers ${keepers}`);
     if (typeof numbers === "string" || typeof keepers === "string") continue;
-    const keeperSet = new Set(keepers.map(Number));
-    const checked = checkPhenoRows(numbers.map((raw) => ({ raw, isKeeper: keeperSet.has(Number(raw)) })));
+    const badKeeper = keepers.find((k) => !/^#?\d+$/.test(k));
+    if (badKeeper) {
+      problems.push(`${at}: keepers: "${badKeeper}" isn't a pheno number.`);
+      continue;
+    }
+    const keeperSet = new Set(keepers.map((k) => Number(k.replace("#", ""))));
+    const checked = checkPhenoRows(numbers.map((raw) => ({ raw, isKeeper: keeperSet.has(Number(raw.replace("#", ""))) })));
     if (checked.error !== undefined) {
       problems.push(`${at}: ${checked.error}`);
       continue;
     }
-    for (const k of keeperSet) {
-      if (!checked.phenoRows.some((p) => p.number === k)) {
-        problems.push(`${at}: keeper #${k} isn't in its pheno numbers.`);
-      }
-    }
     const howManyText = text(r.get("how many phenos by hand"));
-    const howMany = howManyText === "" ? 0 : Number(howManyText);
-    if (howMany !== checked.phenoRows.length) {
+    if (howManyText !== "" && Number(howManyText) !== checked.phenoRows.length) {
       problems.push(
-        `${at}: "How many phenos by hand" says ${howManyText || "nothing"}, but its pheno numbers list ${checked.phenoRows.length}.`,
+        `${at}: "How many phenos by hand" says ${howManyText}, but its pheno numbers list ${checked.phenoRows.length}.`,
       );
     }
     const goes = nameKey(text(r.get("phenos go in with")));
@@ -280,7 +331,7 @@ function readStrains(rows: SheetRow[], problems: string[]): Map<string, StrainRo
       problems.push(`${at}: ${fields.name} is on the Strains tab twice. Batches name a strain, so names must differ.`);
       continue;
     }
-    strains.set(nameKey(fields.name), { ...fields, phenoRows: checked.phenoRows, row: r.row, goesInWith });
+    strains.set(nameKey(fields.name), { ...fields, phenoRows: checked.phenoRows, row: r.row, goesInWith, keepers: keeperSet });
   }
   return strains;
 }
@@ -300,30 +351,69 @@ function stepDate(
   if (known === "unknown" || (!known && !typed)) {
     return typed ? `the ${what} has a date but says Unknown.` : { kind: "unknown" };
   }
-  if (known !== "exact" && known !== "guess") {
+  // A date with nothing beside it is exact, like a date picked in a form.
+  if (known && known !== "exact" && known !== "guess") {
     return `say whether the ${what} is Exact, Guess or Unknown.`;
   }
-  if (!day) return `the ${what} is ${known === "exact" ? "Exact" : "a Guess"} but has no date.`;
-  if (day > today) return `the ${what} ${day} is in the future.`;
+  if (!day) return `the ${what} is ${known === "guess" ? "a Guess, so it needs a rough date" : "Exact but has no date"}.`;
+  // Also a plain number, e.g. 21 for "21 days ago", which a spreadsheet reads as a day in 1900.
+  if (daysBetween(day, today) > MAX_DAYS_AGO) {
+    return `the ${what} "${typed}" reads as ${formatCalendarDay(day)}, more than 10 years ago. Type a date, e.g. ${today}.`;
+  }
+  if (day > today) return `the ${what} ${formatCalendarDay(day)} is in the future.`;
   // A guess is saved the way the form saves "about N days ago", with the same note.
-  return known === "exact" ? { kind: "date", day } : { kind: "ago", days: daysBetween(day, today) };
+  return known !== "guess" ? { kind: "date", day } : { kind: "ago", days: daysBetween(day, today) };
+}
+
+/** Which dates a batch in this stage can have. The forms only show these. */
+function fitsStage(field: StepField, stage: CurrentStage, origin: Origin): boolean {
+  if (field === "rooted") return origin === "clone";
+  if (field === "to_veg") return stage === "Veg" || stage === "Flower";
+  if (field === "flower") return stage === "Flower";
+  return true;
 }
 
 /**
- * The import, worked out from the sheet. `problems` lists everything that stops it; `warnings`
+ * The import, worked out from the sheet. `skipped` names the EXAMPLE rows that were left out. `problems` lists everything that stops it; `warnings`
  * are worth a look but don't.
  */
 export function planImport(
   wb: Workbook,
   { today, timeZone }: Clock,
-): { plan?: ImportPlan; problems: string[]; warnings: string[] } {
+): { plan?: ImportPlan; problems: string[]; warnings: string[]; skipped: string[] } {
   const problems: string[] = [];
   const warnings: string[] = [];
-  const roomRows = readTab(wb, "Rooms", ROOM_COLUMNS, problems);
-  const strainRows = readTab(wb, "Strains", STRAIN_COLUMNS, problems);
-  const batchRows = readTab(wb, "Batches", BATCH_COLUMNS, problems);
-  const totalRows = readTab(wb, "Totals", TOTAL_COLUMNS, problems);
-  if (!roomRows || !strainRows || !batchRows || !totalRows) return { problems, warnings };
+  const skipped: string[] = [];
+  const roomRows = readTab(wb, "Rooms", { columns: ROOM_COLUMNS }, problems, skipped, warnings);
+  const strainRows = readTab(
+    wb,
+    "Strains",
+    { columns: STRAIN_COLUMNS, optional: OPTIONAL_STRAIN_COLUMNS },
+    problems,
+    skipped,
+    warnings,
+  );
+  const batchRows = readTab(
+    wb,
+    "Batches",
+    { columns: BATCH_COLUMNS, optional: OPTIONAL_BATCH_COLUMNS },
+    problems,
+    skipped,
+    warnings,
+  );
+  // The blank sheet has no Totals tab, but one that's there has to add up.
+  const hasTotals = [...wb.sheets.keys()].some((n) => nameKey(n) === "totals");
+  const totalRows = hasTotals ? readTab(wb, "Totals", { columns: TOTAL_COLUMNS }, problems, skipped, []) : [];
+  if (!roomRows || !strainRows || !batchRows || !totalRows) return { problems, warnings, skipped };
+  for (const [tab, rows, most] of [
+    ["Rooms", roomRows, MAX_IMPORT.tables],
+    ["Strains", strainRows, MAX_IMPORT.strains],
+    ["Batches", batchRows, MAX_IMPORT.batches],
+  ] as const) {
+    if (rows.length > most) problems.push(`The ${tab} tab has ${rows.length} rows. One import takes up to ${most}.`);
+  }
+  if (problems.length > 0) return { problems, warnings, skipped };
+  if (batchRows.length === 0) problems.push("The Batches tab has no batches.");
 
   const rooms = readRooms(roomRows, problems);
   const strains = readStrains(strainRows, problems);
@@ -341,22 +431,28 @@ export function planImport(
     const problem = (message: string) => problems.push(`${at}: ${message}`);
 
     if (!label) problem("the label is missing.");
-    else if (labels.has(nameKey(label))) problem(`the same label is on row ${labels.get(nameKey(label))}.`);
-    else labels.set(nameKey(label), r.row);
-
     const strainName = text(r.get("strain"));
     const strain = strains.get(nameKey(strainName));
     if (!strain) problem(strainName ? `the strain "${strainName}" isn't on the Strains tab.` : "the strain is missing.");
 
     const enterWith = nameKey(text(r.get("enter with")));
     const isPop = enterWith === "pop seeds";
-    if (!isPop && enterWith !== "add batch") problem("Enter with must be Add batch or Pop seeds.");
+    const isAuto = enterWith === "";
+    if (!isPop && !isAuto && enterWith !== "add batch") problem("Enter with must be Add batch or Pop seeds.");
 
     const phenoText = text(r.get("pheno #"));
-    const phenoNumber = Number(phenoText);
-    if (!phenoText) problem("the pheno # is missing.");
-    else if (!Number.isInteger(phenoNumber) || phenoNumber < 1) {
-      problem(`pheno # "${phenoText}" must be a whole number of 1 or more.`);
+    const phenoNumber = /^#?\s*\d+$/.test(phenoText) ? Number(phenoText.replace("#", "")) : NaN;
+    const phenoError = phenoText
+      ? phenoNumberError(phenoNumber, phenoText)
+      : "the pheno # is missing. No numbers? Use 1.";
+    if (phenoError) problem(phenoError);
+
+    // The same label is fine on another pheno, like in the app.
+    if (label && strainName && !phenoError) {
+      const key = `${nameKey(strainName)}|${phenoNumber}|${nameKey(label)}`;
+      const other = labels.get(key);
+      if (other) problem(`${strainName} #${phenoNumber} has the same label on row ${other}.`);
+      else labels.set(key, r.row);
     }
 
     const plantCount = Number(text(r.get("plants")));
@@ -404,7 +500,14 @@ export function planImport(
     ][]) {
       const d = stepDate(r.get(dateColumn), r.get(isColumn), what, wb.date1904, today);
       if (typeof d === "string") problem(d);
-      else dates[field] = d;
+      else if (d.kind !== "unknown" && stage && origin && !fitsStage(field, stage, origin)) {
+        // The forms never ask for it, so it would be dropped without a word.
+        problem(
+          field === "rooted"
+            ? "it has a rooted date, but it's from seed. Clear the date."
+            : `it has a ${what}, but Stage now is ${stage}. Clear the date or fix the stage.`,
+        );
+      } else dates[field] = d;
     }
 
     // A seed pop is one strain sown on one day, like one Pop seeds form. Checked before the
@@ -426,12 +529,12 @@ export function planImport(
       const known = popSown.get(seedPop);
       if (sown && !known) popSown.set(seedPop, { day: sown, row: r.row });
       else if (sown && known && known.day !== sown) {
-        problem(`"${popName}" was sown on ${known.day} on row ${known.row}, but this row says ${sown}. One seed pop is sown on one day.`);
+        problem(`"${popName}" was sown on ${formatCalendarDay(known.day)} on row ${known.row}, but this row says ${formatCalendarDay(sown)}. One seed pop is sown on one day.`);
       }
     }
 
     // Where the pheno comes from: the Strains tab, or this row if it's a Pop seeds row.
-    if (strain && Number.isInteger(phenoNumber) && phenoNumber >= 1) {
+    if (strain && !phenoError) {
       const name = `${strain.name} #${phenoNumber}`;
       const isListed = strain.phenoRows.some((p) => p.number === phenoNumber);
       if (isPop) {
@@ -441,6 +544,10 @@ export function planImport(
         if (isListed) problem(`${name} is on the Strains tab, but a Pop seeds row makes a new pheno.`);
         else if (made.has(phenoNumber)) problem(`row ${made.get(phenoNumber)} already pops ${name}.`);
         else made.set(phenoNumber, r.row);
+      } else if (isAuto && !isListed) {
+        const made = popMade.get(nameKey(strain.name)) ?? new Map<number, number>();
+        popMade.set(nameKey(strain.name), made);
+        if (!made.has(phenoNumber)) made.set(phenoNumber, r.row);
       }
     }
 
@@ -468,7 +575,7 @@ export function planImport(
       label,
       strain: strain.name,
       phenoNumber,
-      enterWith: isPop ? "pop" : "add",
+      enterWith: isPop ? "pop" : isAuto ? "auto" : "add",
       plantCount,
       isMother: isMother ?? false,
       room: room.name,
@@ -486,11 +593,20 @@ export function planImport(
   for (const b of batches) {
     const strain = strains.get(nameKey(b.strain))!;
     const popped = popMade.get(nameKey(b.strain));
-    if (b.enterWith === "pop") continue;
+    if (b.enterWith !== "add") continue;
     if (!strain.phenoRows.some((p) => p.number === b.phenoNumber) && !popped?.has(b.phenoNumber)) {
       problems.push(
         `Batches row ${b.row} (${b.label}): ${b.strain} #${b.phenoNumber} isn't on the Strains tab or made by a Pop seeds row.`,
       );
+    }
+  }
+
+  for (const s of strains.values()) {
+    const popped = popMade.get(nameKey(s.name));
+    for (const k of s.keepers) {
+      if (!s.phenoRows.some((p) => p.number === k) && !popped?.has(k)) {
+        problems.push(`Strains row ${s.row}: keeper #${k} isn't one of its phenos or on the Batches tab.`);
+      }
     }
   }
 
@@ -502,7 +618,10 @@ export function planImport(
     isAutoflower: s.isAutoflower,
     phenoRows: [
       ...s.phenoRows,
-      ...[...(popMade.get(nameKey(s.name))?.keys() ?? [])].map((number) => ({ number, isKeeper: false })),
+      ...[...(popMade.get(nameKey(s.name))?.keys() ?? [])].map((number) => ({
+        number,
+        isKeeper: s.keepers.has(number),
+      })),
     ].sort((a, b) => a.number - b.number),
   }));
 
@@ -522,7 +641,11 @@ export function planImport(
     estimated: batches.reduce((n, b) => n + b.events.filter((e) => e.isEstimated).length, 0),
   };
 
-  // The expected counts come from the sheet's own Totals tab.
+  if (counts.zones > MAX_IMPORT.zones) {
+    problems.push(`The Rooms tab makes ${counts.zones} zones. One import takes up to ${MAX_IMPORT.zones}.`);
+  }
+
+  // The expected counts come from the sheet's own Totals tab, if it has one.
   const totals: Partial<Counts> = {};
   for (const r of totalRows) {
     const what = nameKey(text(r.get("what")));
@@ -535,7 +658,7 @@ export function planImport(
     const value = Number(text(r.get("from this sheet")));
     if (Number.isFinite(value)) totals[hit[1]] = value;
   }
-  if (problems.length === 0) {
+  if (hasTotals && problems.length === 0) {
     for (const [, key] of TOTALS) {
       if (totals[key] === undefined) problems.push(`The Totals tab has no number for ${key}.`);
       else if (totals[key] !== counts[key]) {
@@ -544,103 +667,80 @@ export function planImport(
     }
   }
 
-  warnings.push(...pairWarnings(plannedStrains, batches, timeZone));
-  if (problems.length > 0) return { problems, warnings };
+  warnings.push(...duplicateWarnings(batches), ...phenoWarnings(plannedStrains, batches, timeZone));
+  if (problems.length > 0) return { problems, warnings, skipped };
   return {
     plan: { rooms: [...rooms.values()], strains: plannedStrains, batches, seedPops: [...pops.values()], counts, totals },
     problems,
     warnings,
+    skipped,
   };
 }
 
 /**
- * Worth a look in a pheno hunt: a pheno with no batch, a seed plant with no clone or the other way
- * round, and a clone cut after its seed plant flipped.
+ * Rows of the same pheno, stage and zone, which are probably one batch typed twice (T197). The same
+ * rule as Add existing batch (duplicateExisting in same-day-cuts.ts). Never a problem: a pheno can
+ * really have two batches in one zone.
  */
-function pairWarnings(strains: PlannedStrain[], batches: PlannedBatch[], timeZone: string): string[] {
+function duplicateWarnings(batches: PlannedBatch[]): string[] {
+  const same = new Map<string, PlannedBatch[]>();
+  for (const b of batches) {
+    const key = [nameKey(b.strain), b.phenoNumber, b.stage, nameKey(b.room), nameKey(b.table), b.zone].join("|");
+    same.set(key, [...(same.get(key) ?? []), b]);
+  }
+  return [...same.values()]
+    .filter((rows) => rows.length > 1)
+    .map((rows) => {
+      const [b] = rows;
+      const list = andList(rows.map((r) => `row ${r.row} (${r.label})`));
+      return `Batches ${list} are ${rows.length === 2 ? "both" : "all"} ${b.strain} #${b.phenoNumber}, in ${b.stage.toLowerCase()}, in ${b.room} · ${b.table} · ${b.zone}. Is it one batch typed twice?`;
+    });
+}
+
+/**
+ * Worth a look: phenos with no batch, a number far past the others, which seed pops would go on
+ * after, and a clone cut after its seed plant flipped.
+ */
+function phenoWarnings(strains: PlannedStrain[], batches: PlannedBatch[], timeZone: string): string[] {
   const warnings: string[] = [];
   const day = (b: PlannedBatch, types: string[]) => {
     const e = b.events.find((x) => types.includes(x.type));
     return e && !isUnknownStart(e) ? dayIn(timeZone, e.occurredAt) : undefined;
   };
   for (const s of strains) {
-    for (const { number } of s.phenoRows) {
-      const mine = batches.filter((b) => nameKey(b.strain) === nameKey(s.name) && b.phenoNumber === number);
-      const name = `${s.name} #${number}`;
-      if (mine.length === 0) {
-        warnings.push(`${name} has no batch.`);
-        continue;
-      }
-      if (s.origin !== "seed") continue;
-      const seeds = mine.filter((b) => b.origin === "seed");
-      const clones = mine.filter((b) => b.origin === "clone");
-      if (seeds.length > 0 && clones.length === 0) warnings.push(`${name} has a seed plant but no clone.`);
-      if (clones.length > 0 && seeds.length === 0) warnings.push(`${name} has a clone but no seed plant.`);
-      for (const seed of seeds) {
-        const flipped = day(seed, ["flipped", "flowering"]);
-        for (const clone of clones) {
-          const cut = day(clone, ["cloned"]);
-          if (flipped && cut && cut > flipped) {
-            warnings.push(`${clone.label} was cut on ${cut}, after ${seed.label} flowered on ${flipped}.`);
-          }
-        }
-      }
+    const mine = batches.filter((b) => nameKey(b.strain) === nameKey(s.name));
+    const numbers = s.phenoRows.map((p) => p.number);
+    const unused = numbers.filter((n) => !mine.some((b) => b.phenoNumber === n));
+    if (numbers.length === 0) warnings.push(`${s.name} has no phenos and no batch.`);
+    else if (unused.length > 0) {
+      warnings.push(`${s.name} ${numberList(unused)} ${unused.length === 1 ? "has" : "have"} no batch.`);
+    }
+    const far = numbers.find((n, i) => n > (numbers[i - 1] ?? 0) + FAR_ABOVE);
+    if (s.origin === "seed" && far !== undefined) {
+      warnings.push(
+        `${s.name} #${far} is far past its other numbers, and seed pops go on after the highest one. If it's a cut you got from someone, mark it as an outside cut on the Strains page after importing.`,
+      );
+    }
+    // One line per pheno: with no hunt, every batch of a strain is #1.
+    for (const n of numbers) {
+      const own = mine.filter((b) => b.phenoNumber === n);
+      const flips = own
+        .filter((b) => b.origin === "seed")
+        .flatMap((b) => {
+          const on = day(b, ["flipped", "flowering"]);
+          return on ? [{ label: b.label, on }] : [];
+        })
+        .sort((a, b) => a.on.localeCompare(b.on));
+      const late = own
+        .filter((b) => b.origin === "clone")
+        .map((b) => ({ label: b.label, on: day(b, ["cloned"]) }))
+        .filter((c) => flips[0] && c.on && c.on > flips[0].on);
+      if (late.length === 0) continue;
+      const others = late.length > 1 ? ` and ${late.length - 1} more` : "";
+      warnings.push(
+        `${s.name} #${n}: ${late[0].label} (cut ${formatCalendarDay(late[0].on!)})${others} ${late.length > 1 ? "were" : "was"} cut after ${flips[0].label} flowered on ${formatCalendarDay(flips[0].on)}.`,
+      );
     }
   }
   return warnings;
-}
-
-/**
- * Why this file can't go into this database, or undefined. A test copy of the sheet (TEST in its file
- * name, with made-up tables and zones) only ever goes into the dev branch.
- */
-export function testFileRefusal(fileName: string, isDev: boolean): string | undefined {
-  const name = fileName.split(/[\\/]/).pop() ?? fileName;
-  if (!isDev && /(^|[^a-z])test([^a-z]|$)/i.test(name)) {
-    return `${name} is a test copy (TEST in its name), and this isn't the dev branch. Test copies only go into dev.`;
-  }
-  return undefined;
-}
-
-/** The database before an import: every table empty except the proof room, its table and zones, and the one user. */
-export function emptyProblems(counts: Map<string, number>): string[] {
-  const allowed: Record<string, number | "any"> = {
-    "public.rooms": 1,
-    "public.tables": 1,
-    "public.zones": "any",
-    "public.users": 1,
-  };
-  const problems: string[] = [];
-  for (const [table, count] of counts) {
-    if (!table.startsWith("public.")) continue;
-    const allow = allowed[table] ?? 0;
-    if (allow !== "any" && count !== allow) {
-      problems.push(`${table.slice(7)} has ${count} row${count === 1 ? "" : "s"}, but it should have ${allow}.`);
-    }
-  }
-  for (const table of Object.keys(allowed)) {
-    if (!counts.has(table)) problems.push(`There's no ${table.slice(7)} table.`);
-  }
-  return problems;
-}
-
-/** Why the proof room in the database doesn't match the sheet, or undefined if it does. */
-export function proofRoomProblem(
-  plan: ImportPlan,
-  inDatabase: { room: { name: string; type: string }; table: { name: string; grid?: Grid } },
-): string | undefined {
-  const { room, table } = inDatabase;
-  const planned = plan.rooms.find((r) => nameKey(r.name) === nameKey(room.name));
-  if (!planned) return `The proof room "${room.name}" isn't on the Rooms tab.`;
-  if (planned.type !== room.type) {
-    return `The proof room is a ${room.type} room, but the Rooms tab says ${planned.type}.`;
-  }
-  const plannedTable = planned.tables.find((t) => nameKey(t.name) === nameKey(table.name));
-  if (!plannedTable) return `The proof room's table "${table.name}" isn't on the Rooms tab.`;
-  if (!table.grid) return `The proof room's table "${table.name}" has zones that aren't a full grid.`;
-  const { rows, columns } = plannedTable.grid;
-  if (table.grid.rows !== rows || table.grid.columns !== columns) {
-    return `The proof room's table "${table.name}" is ${table.grid.rows} rows of ${table.grid.columns}, but the Rooms tab says ${rows} of ${columns}.`;
-  }
-  return undefined;
 }

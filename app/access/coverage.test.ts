@@ -59,6 +59,17 @@ it("starts every server action with the access check", () => {
   expect(count).toBeGreaterThanOrEqual(23);
 });
 
+it("checks the lock in every route handler", () => {
+  const routes = files.filter((f) => f.name.endsWith("/route.ts"));
+  expect(routes.map((r) => r.name)).toContain("app/import/template/route.ts");
+  for (const r of routes) {
+    const handlers = r.text.match(/^export .*\b(?:GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE)\b/gm) ?? [];
+    const checked = r.text.match(/^export async function [A-Z]+\([^\n]*\{\n  if \(await accessError\(\)\) /gm) ?? [];
+    expect(handlers.length, r.name).toBeGreaterThan(0);
+    expect(checked.length, r.name).toBe(handlers.length);
+  }
+});
+
 it("checks the lock on every page that loads data", () => {
   const pages = files.filter((f) => f.name.endsWith("/page.tsx") && f.name !== "app/unlock/page.tsx");
   expect(pages.length).toBeGreaterThanOrEqual(5);

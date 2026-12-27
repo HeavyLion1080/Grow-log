@@ -1,5 +1,5 @@
-// Reads the cells of an .xlsx file, for the one-time import (scripts/import-grow.mts). Built on
-// node:zlib so it needs no dependency. Only what a spreadsheet export needs: no styles, merged cells
+// Reads the cells of an .xlsx file, for the Import page (T75). Server-side only: it's built on
+// node:zlib, so it needs no dependency. Only what a spreadsheet export needs: no styles, merged cells
 // or formulas, just each cell's value (a formula's last result). Pure, so it's tested without files.
 import { inflateRawSync } from "node:zlib";
 
@@ -10,7 +10,14 @@ export type Workbook = {
   sheets: Map<string, CellValue[][]>;
   /** Dates count from 1904 instead of 1900 (an old Mac setting). */
   date1904: boolean;
+  /** Sheets with something typed past MAX_ROWS or MAX_COLUMNS, and the first such cell. */
+  tooFar?: Map<string, string>;
 };
+
+/** The most a file may hold once it's unzipped, so a small file can't fill the server's memory. */
+export const MAX_UNZIPPED = 20 * 1024 * 1024;
+export const MAX_ROWS = 2000;
+export const MAX_COLUMNS = 60;
 
 /** The files in a zip, by name. Throws if it isn't a zip this can read. */
 export function unzip(zip: Buffer): Map<string, Buffer> {
@@ -28,6 +35,7 @@ export function unzip(zip: Buffer): Map<string, Buffer> {
   if (count === 0xffff || at === 0xffffffff) throw new Error("This .xlsx file is too large to read.");
 
   const files = new Map<string, Buffer>();
+  let left = MAX_UNZIPPED;
   for (let n = 0; n < count; n++) {
     if (zip.readUInt32LE(at) !== 0x02014b50) throw new Error("This .xlsx file is damaged.");
     const method = zip.readUInt16LE(at + 10);
@@ -43,9 +51,17 @@ export function unzip(zip: Buffer): Map<string, Buffer> {
     if (zip.readUInt32LE(local) !== 0x04034b50) throw new Error("This .xlsx file is damaged.");
     const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
     const data = zip.subarray(start, start + compressed);
-    if (method === 0) files.set(name, Buffer.from(data));
-    else if (method === 8) files.set(name, inflateRawSync(data));
-    else throw new Error(`This .xlsx file uses a compression this can't read (${method}).`);
+    if (method !== 0 && method !== 8) throw new Error(`This .xlsx file uses a compression this can't read (${method}).`);
+    let unzipped: Buffer;
+    try {
+      unzipped = method === 0 ? Buffer.from(data) : inflateRawSync(data, { maxOutputLength: Math.max(1, left) });
+    } catch (err) {
+      const isTooBig = (err as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE";
+      throw new Error(isTooBig ? "This .xlsx file is too large to read." : "This .xlsx file is damaged.");
+    }
+    left -= unzipped.length;
+    if (left < 0) throw new Error("This .xlsx file is too large to read.");
+    files.set(name, unzipped);
   }
   return files;
 }
@@ -85,8 +101,9 @@ export function columnIndex(letters: string): number {
   return n - 1;
 }
 
-function readSheet(xml: string, shared: string[]): CellValue[][] {
+function readSheet(xml: string, shared: string[]): { rows: CellValue[][]; tooFar?: string } {
   const rows: CellValue[][] = [];
+  let tooFar: string | undefined;
   for (const m of xml.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
     const attrs = m[1];
     const inner = m[2] ?? "";
@@ -103,17 +120,23 @@ function readSheet(xml: string, shared: string[]): CellValue[][] {
     else if (type === "s") value = shared[Number(v)] ?? null;
     else if (type === "str") value = xmlText(v);
     else if (type === "b") value = v.trim() === "1";
-    else if (type === "e") value = null; // an error like #N/A
+    else if (type === "e") value = xmlText(v); // an error like #N/A, so the import can say so
     else value = Number(v);
     if (value === "") value = null;
 
     const row = Number(at[2]) - 1;
     const column = columnIndex(at[1]);
+    // An empty cell that only has a color or a border says nothing.
+    if (value === null) continue;
+    if (row >= MAX_ROWS || column >= MAX_COLUMNS) {
+      tooFar ??= ref!;
+      continue;
+    }
     while (rows.length <= row) rows.push([]);
     while (rows[row].length < column) rows[row].push(null);
     rows[row][column] = value;
   }
-  return rows;
+  return { rows, tooFar };
 }
 
 /** Reads every sheet of an .xlsx file. */
@@ -142,28 +165,38 @@ export function readXlsx(file: Buffer): Workbook {
   }
 
   const sheets = new Map<string, CellValue[][]>();
+  const tooFar = new Map<string, string>();
   for (const m of workbook.matchAll(/<sheet\b[^>]*>/g)) {
     const name = attribute(m[0], "name");
     const id = attribute(m[0], "r:id");
     const path = id && targets.get(id);
     const xml = path && read(path);
-    if (name && xml) sheets.set(name, readSheet(xml, shared));
+    if (!name || !xml) continue;
+    const sheet = readSheet(xml, shared);
+    sheets.set(name, sheet.rows);
+    if (sheet.tooFar) tooFar.set(name, sheet.tooFar);
   }
-  return { sheets, date1904 };
+  return { sheets, date1904, tooFar };
+}
+
+/** The day, unless the calendar doesn't have it, e.g. February 31. */
+function realDay(day: string): string | undefined {
+  const time = Date.parse(`${day}T00:00:00Z`);
+  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(day) ? day : undefined;
 }
 
 /** A date cell as YYYY-MM-DD: a spreadsheet serial number, or text like 2026-10-20. */
 export function cellDay(value: CellValue, date1904: boolean): string | undefined {
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+  if (typeof value === "number" && value > 0 && value < 3_000_000) {
     // Day 0 is Dec 30, 1899 (Excel's 1900 leap year bug included), or Jan 1, 1904.
     const epoch = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
     return new Date(epoch + Math.floor(value) * 86_400_000).toISOString().slice(0, 10);
   }
   if (typeof value === "string") {
     const text = value.trim();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return realDay(text);
     const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
-    if (us) return `${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}`;
+    if (us) return realDay(`${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}`);
   }
   return undefined;
 }

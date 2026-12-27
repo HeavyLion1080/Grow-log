@@ -1,7 +1,9 @@
 import { requirePageAccess } from "@/app/access/require-access";
 import { HomeLink } from "@/app/home-link";
+import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { tapLinkClass } from "../tap-size";
 import { loadSettings } from "./load-settings";
 import { SettingsForm } from "./settings-form";
 
@@ -19,6 +21,18 @@ export default function SettingsPage() {
       <Suspense fallback={<p className="text-zinc-500">Loading settings…</p>}>
         <LoadedSettings />
       </Suspense>
+      <section className="flex flex-col gap-1">
+        <h2 className="font-medium">Import a sheet</h2>
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          Fill in your rooms, strains and batches in Excel or Google Sheets and add them all at once.
+          Only while the app has no strains or batches.
+        </p>
+        <p>
+          <Link href="/import" className={tapLinkClass}>
+            Import a sheet
+          </Link>
+        </p>
+      </section>
     </main>
   );
 }

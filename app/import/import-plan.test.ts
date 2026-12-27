@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { existingEvents } from "../app/batches/existing-steps.ts";
-import { emptyProblems, planImport, proofRoomProblem, readNumberList, testFileRefusal } from "./import-plan.mts";
-import type { CellValue, Workbook } from "./xlsx.mts";
+import { existingEvents } from "../batches/existing-steps";
+import { MAX_IMPORT, planImport, readNumberList } from "./import-plan";
+import type { CellValue, Workbook } from "./xlsx";
 
 const clock = { today: "2026-12-17", timeZone: "America/New_York" };
 
@@ -181,7 +181,7 @@ describe("planImport", () => {
     expect(problems).toEqual([
       "Batches row 3 (GMO-1): zone C9 isn't on Flower room · Table 1 (A1 to B2).",
       "Batches row 4 (GMO-2): The flip date is needed. A rough number of days or weeks ago is fine.",
-      "Batches row 5 (GMO-1): the same label is on row 3.",
+      "Batches row 5 (GMO-1): GMO #1 has the same label on row 3.",
       'Batches row 6 (Mystery): the strain "Bubba" isn\'t on the Strains tab.',
       'Batches row 8 (GMO-3c): Veg room has no table "Shelf 9" on the Rooms tab.',
       "Batches row 7 (GMO-2c): GMO #3 isn't on the Strains tab or made by a Pop seeds row.",
@@ -192,7 +192,7 @@ describe("planImport", () => {
     const { problems } = planImport(
       sheet({
         batches: [
-          flowerPlant("GMO-1", 1, { "Flip is": null }),
+          flowerPlant("GMO-1", 1, { "Flip is": "Maybe" }),
           flowerPlant("GMO-2", 2, { "To-veg is": "Exact", "To-veg date": null }),
           clone("GMO-1c", 1, { "Start date (sown/cloned)": "soon", "To-veg date": 46400, "To-veg is": "Exact" }),
           clone("GMO-2c", 2, { "To-veg date": OCT_1 - 1, "To-veg is": "Exact" }),
@@ -204,7 +204,7 @@ describe("planImport", () => {
       "Batches row 3 (GMO-1): say whether the flip date is Exact, Guess or Unknown.",
       "Batches row 4 (GMO-2): the to-veg date is Exact but has no date.",
       'Batches row 5 (GMO-1c): the start date "soon" isn\'t a date.',
-      "Batches row 5 (GMO-1c): the to-veg date 2027-01-13 is in the future.",
+      "Batches row 5 (GMO-1c): the to-veg date Jan 13, 2027 is in the future.",
       "Batches row 6 (GMO-2c): The veg date can't be before the cloned date.",
     ]);
   });
@@ -243,7 +243,7 @@ describe("planImport", () => {
       clock,
     );
     expect(problems).toEqual([
-      'Batches row 4 (GMO-2): "GMO pop" was sown on 2026-09-01 on row 3, but this row says 2026-09-02. One seed pop is sown on one day.',
+      'Batches row 4 (GMO-2): "GMO pop" was sown on Sep 1, 2026 on row 3, but this row says Sep 2, 2026. One seed pop is sown on one day.',
     ]);
   });
 
@@ -295,6 +295,177 @@ describe("planImport", () => {
     expect(problems).toEqual(["The Totals tab says 53 plants, but the other tabs make 4."]);
   });
 
+  it("needs no Totals tab, and none of the columns only the first grow's sheet had", () => {
+    const wb = sheet();
+    wb.sheets.delete("Totals");
+    const drop = (tab: string, names: string[]) => {
+      const rows = wb.sheets.get(tab)!;
+      const at = names.map((n) => (rows[0] as string[]).indexOf(n));
+      wb.sheets.set(tab, rows.map((cells) => cells.filter((_, i) => !at.includes(i))));
+    };
+    drop("Batches", ["Enter with", "Mother", "Sown together"]);
+    drop("Strains", ["Pheno numbers you add by hand", "How many phenos by hand", "Phenos go in with", "Keepers", "Autoflower", "Cross (optional)"]);
+    const { plan, problems } = planImport(wb, clock);
+    expect(problems).toEqual([]);
+    // The phenos come from the Batches tab.
+    expect(plan!.strains[0].phenoRows).toEqual([1, 2].map((number) => ({ number, isKeeper: false })));
+    expect(plan!.batches).toHaveLength(4);
+  });
+
+  it("keeps a keeper that only the Batches tab has, and refuses one that's nowhere", () => {
+    const strain = (keepers: string) => [["GMO", "Garden of Green", null, "Seed", "No", null, null, keepers, null]];
+    const auto = [1, 2].map((n) => flowerPlant(`GMO-${n}`, n, { "Enter with": null }));
+    const totals = { "Batches (one per popped seed)": 2, Plants: 2 };
+    const ok = planImport(sheet({ strains: strain("#2"), batches: auto, totals }), clock);
+    expect(ok.problems).toEqual([]);
+    expect(ok.plan!.strains[0].phenoRows).toEqual([
+      { number: 1, isKeeper: false },
+      { number: 2, isKeeper: true },
+    ]);
+    expect(planImport(sheet({ strains: strain("5"), batches: auto, totals }), clock).problems).toEqual([
+      "Strains row 3: keeper #5 isn't one of its phenos or on the Batches tab.",
+    ]);
+  });
+
+  it("refuses a date the stage can't have, instead of dropping it", () => {
+    const { problems } = planImport(
+      sheet({
+        batches: [
+          flowerPlant("GMO-1", 1, { "Rooted date": OCT_1, "Rooted is": "Exact" }),
+          clone("GMO-1c", 1, { "Flip date (autos: first pistils)": NOV_20, "Flip is": "Exact" }),
+          clone("GMO-2c", 2, { "Stage now": "Clone" }),
+        ],
+      }),
+      clock,
+    );
+    expect(problems).toEqual([
+      "Batches row 3 (GMO-1): it has a rooted date, but it's from seed. Clear the date.",
+      "Batches row 4 (GMO-1c): it has a flip date, but Stage now is Veg. Clear the date or fix the stage.",
+      "Batches row 5 (GMO-2c): it has a to-veg date, but Stage now is Clone. Clear the date or fix the stage.",
+    ]);
+  });
+
+  it("refuses a number of days typed as a date, and a wrong century", () => {
+    const { problems } = planImport(
+      sheet({
+        batches: [
+          flowerPlant("GMO-1", 1, { "Flip date (autos: first pistils)": 21 }),
+          flowerPlant("GMO-2", 2, { "Flip date (autos: first pistils)": "1926-10-30" }),
+        ],
+      }),
+      clock,
+    );
+    expect(problems).toEqual([
+      'Batches row 3 (GMO-1): the flip date "21" reads as Jan 20, 1900, more than 10 years ago. Type a date, e.g. 2026-12-17.',
+      'Batches row 4 (GMO-2): the flip date "1926-10-30" reads as Oct 30, 1926, more than 10 years ago. Type a date, e.g. 2026-12-17.',
+    ]);
+  });
+
+  it("reads #12 as a pheno number, and refuses one the database would", () => {
+    const { problems } = planImport(
+      sheet({
+        batches: [flowerPlant("a", 1, { "Pheno #": "#1" }), flowerPlant("b", 10000), flowerPlant("c", 1, { "Pheno #": "1e2" })],
+      }),
+      clock,
+    );
+    expect(problems).toEqual([
+      "Batches row 4 (b): Pheno numbers go up to #9999.",
+      'Batches row 5 (c): Pheno number "1e2" must be a whole number of 1 or more.',
+    ]);
+  });
+
+  it("lets two phenos have the same label", () => {
+    const { problems } = planImport(
+      sheet({ batches: [flowerPlant("A", 1), flowerPlant("A", 2, { Zone: "A2" }), clone("a", 1), clone("B", 2)] }),
+      clock,
+    );
+    expect(problems).toEqual(["Batches row 5 (a): GMO #1 has the same label on row 3."]);
+  });
+
+  it("names the example rows it left out", () => {
+    expect(planImport(sheet(), clock).skipped).toEqual([
+      "Rooms row 2 (EXAMPLE Flower room 1)",
+      "Strains row 2 (EXAMPLE Gelato 41)",
+      "Batches row 2 (EXAMPLE G41-3 Oct clones)",
+    ]);
+  });
+
+  it("warns once about every row of the same pheno, stage and zone (T197)", () => {
+    const { problems, warnings } = planImport(
+      sheet({
+        batches: [
+          flowerPlant("x", 1),
+          flowerPlant("y", 1),
+          flowerPlant("z", 1),
+          clone("c", 2),
+          clone("d", 2),
+          clone("e", 2, { Zone: "B1" }),
+        ],
+        totals: { "Batches (one per popped seed)": 6, Plants: 6 },
+      }),
+      clock,
+    );
+    expect(problems).toEqual([]);
+    expect(warnings).toEqual([
+      "Batches row 3 (x), row 4 (y) and row 5 (z) are all GMO #1, in flower, in Flower room · Table 1 · A1. Is it one batch typed twice?",
+      "Batches row 6 (c) and row 7 (d) are both GMO #2, in veg, in Veg room · Shelf · B2. Is it one batch typed twice?",
+    ]);
+  });
+
+  it("warns about a number far past the others, which pops would go on after", () => {
+    const { warnings } = planImport(
+      sheet({
+        strains: [["GMO", "Garden of Green", null, "Seed", "No", null, null, null, null]],
+        batches: [flowerPlant("a", 1, { "Enter with": null }), flowerPlant("b", 1700, { "Enter with": null })],
+        totals: { "Batches (one per popped seed)": 2, Plants: 2 },
+      }),
+      clock,
+    );
+    expect(warnings).toEqual([expect.stringMatching(/^GMO #1700 is far past/)]);
+  });
+
+  it("says which columns it doesn't read, instead of dropping them", () => {
+    const wb = sheet();
+    const rows = wb.sheets.get("Strains")!;
+    wb.sheets.set("Strains", rows.map((cells) => cells.map((c) => (c === "Autoflower" ? "Auto" : c))));
+    expect(planImport(wb, clock).warnings).toEqual([
+      'The Strains tab\'s "Auto" column isn\'t one the import reads, so nothing in it goes in.',
+    ]);
+  });
+
+  it("refuses a formula that failed, instead of reading it as blank", () => {
+    const { problems } = planImport(
+      sheet({ batches: [clone("GMO-1c", 1, { "Start date (sown/cloned)": "#N/A", "Start is": null }), clone("GMO-2c", 2)] }),
+      clock,
+    );
+    expect(problems[0]).toBe(
+      'Batches row 3: "Start date (sown/cloned)" shows #N/A, a mistake in a formula. Type the value.',
+    );
+  });
+
+  it("warns once per pheno about clones cut after the seed plant flowered", () => {
+    const late = { "Stage now": "Clone", "Start date (sown/cloned)": NOV_20, "To-veg date": null, "To-veg is": null };
+    const { warnings } = planImport(
+      sheet({
+        batches: [flowerPlant("GMO-1", 1), clone("c1", 1, late), clone("c2", 1, { ...late, Zone: "A1" }), clone("GMO-2c", 2)],
+      }),
+      clock,
+    );
+    expect(warnings).toEqual([
+      "GMO #1: c1 (cut Nov 20, 2026) and 1 more were cut after GMO-1 flowered on Oct 30, 2026.",
+    ]);
+  });
+
+  it("says so when there's too much, or something too far out to read", () => {
+    const many = Array.from({ length: MAX_IMPORT.batches + 1 }, (_, i) => flowerPlant(`p${i}`, 1));
+    expect(planImport(sheet({ batches: many }), clock).problems).toEqual([
+      "The Batches tab has 1001 rows. One import takes up to 1000.",
+    ]);
+    expect(planImport({ ...sheet(), tooFar: new Map([["Batches", "B5000"]]) }, clock).problems).toEqual([
+      "The Batches tab has something in B5000, which is too far out to read. Clear it.",
+    ]);
+  });
+
   it("refuses a Totals tab with the same line twice", () => {
     const wb = sheet();
     wb.sheets.get("Totals")!.push(["Plants (again)", 4]);
@@ -325,66 +496,23 @@ describe("planImport", () => {
     ]);
   });
 
-  it("warns about a seed plant without a clone", () => {
+  it("warns about phenos with no batch", () => {
     const { warnings } = planImport(
       sheet({
-        batches: [flowerPlant("GMO-1", 1), flowerPlant("GMO-2", 2), clone("GMO-1c", 1)],
-        totals: { "Batches (one per popped seed)": 3, Plants: 3 },
+        batches: [flowerPlant("GMO-1", 1), clone("GMO-1c", 1)],
+        totals: { "Batches (one per popped seed)": 2, Plants: 2 },
       }),
       clock,
     );
-    expect(warnings).toEqual(["GMO #2 has a seed plant but no clone."]);
+    expect(warnings).toEqual(["GMO #2 has no batch."]);
   });
 });
 
 describe("readNumberList", () => {
   it("reads numbers and ranges", () => {
     expect(readNumberList("1-3, 7")).toEqual(["1", "2", "3", "7"]);
+    expect(readNumberList("1 to 3, #5 – #6")).toEqual(["1", "2", "3", "5", "6"]);
     expect(readNumberList(12)).toEqual(["12"]);
     expect(readNumberList(null)).toEqual([]);
-  });
-});
-
-describe("emptyProblems", () => {
-  const counts = (extra: Record<string, number> = {}) =>
-    new Map(Object.entries({ "public.rooms": 1, "public.tables": 1, "public.zones": 8, "public.users": 1, "public.strains": 0, "public.batches": 0, "public.events": 0, "drizzle.__drizzle_migrations": 21, ...extra }));
-
-  it("accepts only the proof room, its table and zones, and the user", () => {
-    expect(emptyProblems(counts())).toEqual([]);
-  });
-
-  it("refuses anything else, so a second run adds nothing", () => {
-    expect(emptyProblems(counts({ "public.strains": 10, "public.tables": 4 }))).toEqual([
-      "tables has 4 rows, but it should have 1.",
-      "strains has 10 rows, but it should have 0.",
-    ]);
-  });
-});
-
-describe("testFileRefusal", () => {
-  it("keeps a test copy of the sheet off every database but dev", () => {
-    expect(testFileRefusal("backups/entry-sheet-TEST.xlsx", true)).toBeUndefined();
-    expect(testFileRefusal("backups\\entry-sheet-TEST.xlsx", false)).toMatch(/only go into dev/);
-    expect(testFileRefusal("test entry.xlsx", false)).toMatch(/only go into dev/);
-    expect(testFileRefusal("backups/test/entry.xlsx", false)).toBeUndefined();
-  });
-
-  it("lets the real sheet go anywhere, also with a name like latest", () => {
-    expect(testFileRefusal("backups/entry-sheet.xlsx", false)).toBeUndefined();
-    expect(testFileRefusal("backups/latest-entry.xlsx", false)).toBeUndefined();
-  });
-});
-
-describe("proofRoomProblem", () => {
-  it("matches the proof room against the Rooms tab", () => {
-    const { plan } = planImport(sheet(), clock);
-    const table = { name: "table 1", grid: { rows: 2, columns: 2 } };
-    expect(proofRoomProblem(plan!, { room: { name: "FLOWER ROOM", type: "flower" }, table })).toBeUndefined();
-    expect(proofRoomProblem(plan!, { room: { name: "Flower room", type: "veg" }, table })).toBe(
-      "The proof room is a veg room, but the Rooms tab says flower.",
-    );
-    expect(
-      proofRoomProblem(plan!, { room: { name: "Flower room", type: "flower" }, table: { ...table, grid: { rows: 1, columns: 4 } } }),
-    ).toBe('The proof room\'s table "table 1" is 1 rows of 4, but the Rooms tab says 2 of 2.');
   });
 });
