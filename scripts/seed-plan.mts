@@ -574,7 +574,7 @@ export const RUN = {
 
 /**
  * The sample run's schedule (T17). Fixed flip is on flower day 22, so Defoliate is a day late on it and
- * done on Split A (day 31), and Check pH is due today and was missed yesterday.
+ * done on Split A (day 31), and its pH check is due today and was missed yesterday.
  */
 export const SCHEDULE = {
   name: "9 week flower",
@@ -589,6 +589,20 @@ export const SCHEDULE = {
   ticked: { task: "Defoliate", batch: "Split A", ago: 9 },
   /** How long the run has had it, and its batches have been in the run. */
   sinceAgo: 40,
+  /** Its pH check, ticked every day from and up to so many days ago, but for these (T241). */
+  checked: { from: 30, to: 2, missed: [5, 6], skipped: [12] },
+} as const;
+
+/** A run that's over, on the same schedule, to look back at (T244). */
+export const PAST_RUN = {
+  name: "Autumn 1",
+  batches: ["Dried run"],
+  /** Defoliate was done on flower day 23. Second defoliation was forgotten. */
+  ticked: { task: "Defoliate", batch: "Dried run", ago: 64 },
+  sinceAgo: 120,
+  checked: { from: 86, to: 24, missed: [70, 41, 40], skipped: [55] },
+  /** What the pH check was called until then. */
+  renamed: { task: "Check pH and EC", was: "Check pH", ago: 60 },
 } as const;
 
 // ---- Turning it into rows ----

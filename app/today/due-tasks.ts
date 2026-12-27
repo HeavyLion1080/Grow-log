@@ -70,7 +70,7 @@ export type DueItem<B> = {
 /** How many days ahead Today looks. */
 export const DAYS_AHEAD = 7;
 
-function addDays(day: string, days: number): string {
+export function addDays(day: string, days: number): string {
   return new Date(Date.parse(day) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
@@ -102,6 +102,17 @@ export function countStart(
     isEstimated: periods.at(-1)?.isEstimated ?? false,
     ticksFrom: periods.slice(0, -1).findLast((p) => p.stage === stage)?.endedAt,
   };
+}
+
+/**
+ * Is it a repeating task's turn on this day? `dayOnes` are the day 1 of each batch it counts for then.
+ * The one that's furthest along sets the days, so the run has one rhythm.
+ */
+export function isTurnOn({ day, untilDay, everyDays }: TaskDays, dayOnes: string[], date: string): boolean {
+  if (everyDays === null || dayOnes.length === 0) return false;
+  const dayOn = (dayOne: string) => daysBetween(dayOne, date) + 1;
+  const n = Math.max(...dayOnes.map(dayOn)) - day;
+  return n >= 0 && n % everyDays === 0 && dayOnes.some((d) => dayOn(d) >= day && dayOn(d) <= (untilDay ?? day));
 }
 
 /** The batch's tick for a one-time task, if it has one in the stage it's in now. */
@@ -184,17 +195,13 @@ function repeating<B extends DueBatch>(
     return start ? [{ batch, dayOne: dayIn(timeZone, start.startedAt), isEstimated: start.isEstimated }] : [];
   });
   if (counted.length === 0) return [];
-  // The one that's furthest along sets the days, so the run has one rhythm.
-  const first = counted.map((c) => c.dayOne).reduce((a, b) => (a < b ? a : b));
   const last = task.untilDay ?? task.day;
   const dayOn = (dayOne: string, date: string) => daysBetween(dayOne, date) + 1;
   /** The batches it's for on that day: those whose own day number is in the range. */
   const wanted = (date: string) =>
     counted.filter((c) => dayOn(c.dayOne, date) >= task.day && dayOn(c.dayOne, date) <= last);
-  const isTurn = (date: string) => {
-    const n = dayOn(first, date) - task.day;
-    return n >= 0 && n % every === 0 && wanted(date).length > 0;
-  };
+  const dayOnes = counted.map((c) => c.dayOne);
+  const isTurn = (date: string) => isTurnOn(task, dayOnes, date);
   const checkOf = (turn: string) => run.checks.find((c) => c.taskId === task.id && c.day >= turn && c.day < addDays(turn, every));
 
   const item = (turn: string, status: DueItem<B>["status"], check?: DueCheck): DueItem<B> => {

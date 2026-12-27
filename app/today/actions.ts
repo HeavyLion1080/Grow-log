@@ -2,10 +2,10 @@
 
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull } from "drizzle-orm";
 import { pickedTime } from "@/app/batches/event-time";
 import { db } from "@/db";
-import { DEFAULT_USER_ID, runs, schedules, scheduleTasks, taskChecks } from "@/db/schema";
+import { DEFAULT_USER_ID, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks } from "@/db/schema";
 
 // Repeating tasks (T18): one check per run and turn. One-time tasks are events on each batch, so
 // they're saved with tickTask in app/batches/actions.ts.
@@ -28,7 +28,7 @@ export async function checkTurn(formData: FormData): Promise<CheckState> {
   const runId = String(formData.get("runId") ?? "");
   const taskId = String(formData.get("taskId") ?? "");
   const day = String(formData.get("day") ?? "");
-  const { error: dayError } = pickedTime(day, String(formData.get("timeZone") ?? ""));
+  const { occurredAt, error: dayError } = pickedTime(day, String(formData.get("timeZone") ?? ""));
   if (![id, runId, taskId].every((v) => UUID.test(v))) return { error: "Reload the page and try again." };
   if (dayError !== undefined) return { error: dayError };
 
@@ -46,13 +46,20 @@ export async function checkTurn(formData: FormData): Promise<CheckState> {
       if (!schedule || !run || run.scheduleId !== schedule.id || !task || task.removedAt || task.everyDays === null) {
         return { error: "The schedule was changed, so nothing was saved. The page is up to date again." };
       }
+      // A day that's ticked later keeps the name the task had then (T241).
+      const [old] = await tx
+        .select({ name: scheduleTaskVersions.name })
+        .from(scheduleTaskVersions)
+        .where(and(eq(scheduleTaskVersions.scheduleTaskId, taskId), gte(scheduleTaskVersions.usedUntil, occurredAt)))
+        .orderBy(asc(scheduleTaskVersions.usedUntil))
+        .limit(1);
       const saved = await tx
         .insert(taskChecks)
         .values({
           id,
           runId,
           scheduleTaskId: taskId,
-          taskName: task.name,
+          taskName: old?.name ?? task.name,
           day,
           isSkipped: formData.get("skipped") === "on",
           userId: DEFAULT_USER_ID,
