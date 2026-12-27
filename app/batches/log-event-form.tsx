@@ -18,7 +18,7 @@ const actionButtonClass =
 const submitClass =
   "rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900";
 
-type Choice = Step | "loss" | "note";
+type Choice = Step | "loss" | "herm" | "note";
 const LABELS: Record<Choice, string> = {
   rooted: "Rooted",
   to_veg: "To veg",
@@ -28,6 +28,7 @@ const LABELS: Record<Choice, string> = {
   dry_done: "Dry done",
   archived: "Archive",
   loss: "Loss",
+  herm: "Herm",
   note: "Note",
 };
 
@@ -65,6 +66,7 @@ export function LogEvent({ batchId, isClone, isAutoflower, plantCount }: BatchPr
   const choices: Choice[] = [
     ...stepsFor(isAutoflower).filter((step) => step !== "rooted" || isClone),
     "loss",
+    "herm",
     "note",
   ];
   return (
@@ -161,6 +163,13 @@ function LogEventForm({
       {type === "archived" && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           This takes the batch off the list. You can bring it back from Archived batches or its page.
+        </p>
+      )}
+
+      {type === "herm" && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          Male flowers or bananas on a female. The batch stays on the list. If it&apos;s only one
+          plant, say which in the notes. If you cull it, log a loss too.
         </p>
       )}
 

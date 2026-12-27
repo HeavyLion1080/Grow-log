@@ -170,6 +170,13 @@ function PopSeedsForm({
         />
       </label>
 
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="isFeminized" />
+        <span>
+          Feminized seeds: mark them all female. You can change one later if it turns out male.
+        </span>
+      </label>
+
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Label for every batch</span>
         <input name="label" required placeholder="Dec seeds" className={inputClass} />

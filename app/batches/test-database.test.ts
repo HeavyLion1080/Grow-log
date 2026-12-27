@@ -15,6 +15,8 @@ it("puts the note in every form that saves an event", () => {
   expect(forms.length).toBeGreaterThanOrEqual(9);
   // Its autoflower checkbox logs flips again.
   forms.push({ name: "edit-strain-form", text: read("../strains/edit-strain-form.tsx") });
+  // Marking plants male archives their batches.
+  forms.push({ name: "edit-pheno-sex-form", text: read("../strains/edit-pheno-sex-form.tsx") });
   for (const f of forms) expect(f.text.includes("<TestDatabaseNote />"), f.name).toBe(true);
 });
 
@@ -22,4 +24,8 @@ it("turns the note on from the page, since it's off by default", () => {
   for (const page of ["page.tsx", "[id]/page.tsx", "../strains/page.tsx"]) {
     expect(/<TestDatabaseProvider\b/.test(read(page)), page).toBe(true);
   }
+  // Both forms on a strain that save events are inside it.
+  const inside = /<TestDatabaseProvider\b[\s\S]*<\/TestDatabaseProvider>/.exec(read("../strains/page.tsx"))?.[0];
+  expect(inside).toContain("<EditStrain");
+  expect(inside).toContain("<EditPhenoSex");
 });

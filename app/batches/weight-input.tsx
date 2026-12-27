@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { DEFAULT_WEIGHED_AS, WEIGHED_AS, WEIGHED_AS_NAMES, type WeighedAs } from "@/db/weighed-as";
+import { WEIGHED_AS, WEIGHED_AS_NAMES, type WeighedAs } from "@/db/weighed-as";
+import { useDefaultWeighedAs } from "./weighed-as-default";
 import { typedOunces, WEIGHT_LABELS, type WeightType } from "./weights";
 
 const inputClass =
@@ -10,7 +11,7 @@ const inputClass =
 /**
  * The weight box for a harvest or dry done, in grams. Text, not a number input, so a comma works
  * as the decimal point too: parseWeight in weights.ts checks it. A harvest also asks how the plant
- * was weighed, starting on whole plant.
+ * was weighed, starting on how the grower usually does it (T80).
  */
 export function WeightInput({
   type,
@@ -50,24 +51,39 @@ export function WeightInput({
   );
 }
 
-/** How the plant went on the scale. Only saved if a weight is typed. */
+/**
+ * How the plant went on the scale. Only saved if a weight is typed. Starts on `defaultValue`, or on
+ * the grower's own default. Next can show a page again as it was left, so if the default was changed
+ * in Settings meanwhile, it follows, unless the grower picked something here.
+ */
 export function WeighedAsSelect({
-  defaultValue = DEFAULT_WEIGHED_AS,
+  name = "weighedAs",
+  defaultValue,
   value,
   onChange,
 }: {
+  name?: string;
   defaultValue?: WeighedAs;
   /** Set both to control it, e.g. to keep the choice from row to row. */
   value?: WeighedAs;
   onChange?: (value: WeighedAs) => void;
 }) {
+  const usual = useDefaultWeighedAs();
+  const [start, setStart] = useState(defaultValue ?? usual);
+  const [isPicked, setIsPicked] = useState(false);
+  if (!isPicked && start !== (defaultValue ?? usual)) setStart(defaultValue ?? usual);
   return (
     <label className="flex flex-col gap-1">
       <span className="text-sm font-medium">Weighed as</span>
       <select
-        name="weighedAs"
-        {...(value === undefined ? { defaultValue } : { value })}
-        onChange={(e) => onChange?.(e.target.value as WeighedAs)}
+        name={name}
+        // Drawn anew for another default, so it's marked as the default and doesn't count as typed.
+        key={value === undefined ? start : "controlled"}
+        {...(value === undefined ? { defaultValue: start } : { value })}
+        onChange={(e) => {
+          setIsPicked(true);
+          onChange?.(e.target.value as WeighedAs);
+        }}
         className={inputClass}
       >
         {WEIGHED_AS.map((w) => (

@@ -25,6 +25,10 @@ import { DayCounts } from "./day-counts";
 import { DryConditions } from "./dry-conditions";
 import { dryReadings } from "../../rooms/reading-data";
 import { TimelineList } from "./timeline-list";
+import { WeighedAsProvider } from "../weighed-as-default";
+import { loadSettings } from "../../settings/load-settings";
+import { EditPhenoSex } from "../../strains/edit-pheno-sex-form";
+import { SexTags } from "../sex-tags";
 import { WeightList } from "./weight-list";
 import { harvestableNow } from "../harvest";
 
@@ -33,9 +37,10 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   await connection();
   await requirePageAccess();
 
-  const [{ batches, roomOptions, zoneNames, stageEvents, moveEvents }, strains] = await Promise.all([
+  const [{ batches, roomOptions, zoneNames, stageEvents, moveEvents }, strains, settings] = await Promise.all([
     loadBatches(),
     loadStrains(),
+    loadSettings(),
   ]);
   const batchesById = new Map(batches.map((b) => [b.id, b]));
   const batch = batchesById.get(id.toLowerCase());
@@ -83,164 +88,180 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
 
   return (
     <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
-      <section className="flex flex-col gap-1">
-        {title}
-        {batch.splitInto ? (
-          <p>
-            Split into <SplitParts parts={batch.splitInto} />
-          </p>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <StageDay
-                stage={batch.stage}
-                startedAt={batch.stageStartedAt}
-                isEstimated={batch.isStageStartEstimated}
-              />
-              {batch.isRooted && <RootedTag rooted={batch.rooted} isMother={batch.isMother} />}
-              {batch.isMother && <span className={tagClass}>Mother</span>}
-            </div>
-            {flowerFrom && (
-              <p className="text-sm text-zinc-600 first-letter:uppercase dark:text-zinc-400">
-                {flowerFrom}
-              </p>
-            )}
-            {batch.sown && (
-              <AutoflowerAge sownAt={batch.sown.occurredAt} isEstimated={batch.sown.isEstimated} />
-            )}
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              {batch.plantCount} {batch.plantCount === 1 ? "plant" : "plants"} ·{" "}
-              {(batch.zoneId && zoneNames.get(batch.zoneId)) ?? "No zone yet"}
+      <WeighedAsProvider value={settings.weighedAs}>
+        <section className="flex flex-col gap-1">
+          {title}
+          {batch.splitInto ? (
+            <p>
+              Split into <SplitParts parts={batch.splitInto} />
             </p>
-          </>
-        )}
-        {batch.splitFrom && (
-          <p className="text-sm text-zinc-500">
-            Split from <BatchLink {...batch.splitFrom} />
-          </p>
-        )}
-        <div className="flex flex-wrap items-start gap-x-2">
-          {isCurrent(batch) && (
+          ) : (
             <>
-              <MoveBatch
-                batchId={batch.id}
-                rooms={roomOptions}
-                harvestable={harvestableNow(batch)}
-              />
-              <LogEvent
-                batchId={batch.id}
-                isClone={batch.isClone}
-                isAutoflower={batch.isAutoflower}
-                plantCount={batch.plantCount}
-              />
-              {/* A shortcut to Log event's note, since notes are logged most. */}
-              <AddNote batchId={batch.id} />
-              {batch.plantCount >= 2 && !batch.isHarvested && (
-                <SplitBatch
-                  batchId={batch.id}
-                  label={batch.label}
-                  plantCount={batch.plantCount}
+              <div className="flex flex-wrap items-center gap-2">
+                <StageDay
                   stage={batch.stage}
-                  zoneId={batch.zoneId}
-                  takenLabels={batch.takenLabels}
-                  rooms={roomOptions}
+                  startedAt={batch.stageStartedAt}
+                  isEstimated={batch.isStageStartEstimated}
                 />
+                {batch.isRooted && <RootedTag rooted={batch.rooted} isMother={batch.isMother} />}
+                {batch.isMother && <span className={tagClass}>Mother</span>}
+                <SexTags sex={batch.sex} herm={batch.herm} />
+              </div>
+              {flowerFrom && (
+                <p className="text-sm text-zinc-600 first-letter:uppercase dark:text-zinc-400">
+                  {flowerFrom}
+                </p>
               )}
+              {batch.sown && (
+                <AutoflowerAge sownAt={batch.sown.occurredAt} isEstimated={batch.sown.isEstimated} />
+              )}
+              <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                {batch.plantCount} {batch.plantCount === 1 ? "plant" : "plants"} ·{" "}
+                {(batch.zoneId && zoneNames.get(batch.zoneId)) ?? "No zone yet"}
+              </p>
             </>
           )}
-          {isArchivedBatch(batch) && (
-            <>
-              <Unarchive batchId={batch.id} />
-              {/* E.g. how the cure went, without unarchiving (T155). */}
-              <AddNote batchId={batch.id} />
-              {/* Its notes and weights only, e.g. a cure note or a forgotten tare, without unarchiving (T158, T162). */}
-              {archivedFixChoices(batch.voidChoices).length > 0 && (
-                <VoidEvent
+          {batch.splitFrom && (
+            <p className="text-sm text-zinc-500">
+              Split from <BatchLink {...batch.splitFrom} />
+            </p>
+          )}
+          <div className="flex flex-wrap items-start gap-x-2">
+            {isCurrent(batch) && (
+              <>
+                <MoveBatch
                   batchId={batch.id}
-                  events={archivedFixChoices(batch.voidChoices)}
                   rooms={roomOptions}
-                  splitFrom={batch.splitFrom}
-                  isArchived
+                  harvestable={harvestableNow(batch)}
                 />
-              )}
-            </>
-          )}
-          {batch.splitInto && (
-            <UndoSplit batchId={batch.id} splitInto={batch.splitInto.map((n) => n.label)} />
-          )}
-          {/* Not isCurrent: split originals keep "Fix a mistake" too. */}
-          {batch.stage !== "Archived" && (
-            <VoidEvent
-              batchId={batch.id}
-              events={batch.voidChoices}
-              stageStart={batch.splitInto ? undefined : batch.stageStart}
-              pop={batch.pop}
-              stageEvents={stageEvents}
-              moveEvents={moveEvents}
-              rooms={roomOptions}
-              isSplit={batch.splitInto !== undefined}
-              splitFrom={batch.splitFrom}
+                <LogEvent
+                  batchId={batch.id}
+                  isClone={batch.isClone}
+                  isAutoflower={batch.isAutoflower}
+                  plantCount={batch.plantCount}
+                />
+                {/* A shortcut to Log event's note, since notes are logged most. */}
+                <AddNote batchId={batch.id} />
+                {batch.plantCount >= 2 && !batch.isHarvested && (
+                  <SplitBatch
+                    batchId={batch.id}
+                    label={batch.label}
+                    plantCount={batch.plantCount}
+                    stage={batch.stage}
+                    zoneId={batch.zoneId}
+                    takenLabels={batch.takenLabels}
+                    rooms={roomOptions}
+                  />
+                )}
+              </>
+            )}
+            {isArchivedBatch(batch) && (
+              <>
+                <Unarchive batchId={batch.id} />
+                {/* E.g. how the cure went, without unarchiving (T155). */}
+                <AddNote batchId={batch.id} />
+                {/* Its notes and weights only, e.g. a cure note or a forgotten tare, without unarchiving (T158, T162). */}
+                {archivedFixChoices(batch.voidChoices).length > 0 && (
+                  <VoidEvent
+                    batchId={batch.id}
+                    events={archivedFixChoices(batch.voidChoices)}
+                    rooms={roomOptions}
+                    splitFrom={batch.splitFrom}
+                    isArchived
+                  />
+                )}
+              </>
+            )}
+            {batch.splitInto && (
+              <UndoSplit batchId={batch.id} splitInto={batch.splitInto.map((n) => n.label)} />
+            )}
+            {/* Not isCurrent: split originals keep "Fix a mistake" too. */}
+            {batch.stage !== "Archived" && (
+              <VoidEvent
+                batchId={batch.id}
+                events={batch.voidChoices}
+                stageStart={batch.splitInto ? undefined : batch.stageStart}
+                pop={batch.pop}
+                stageEvents={stageEvents}
+                moveEvents={moveEvents}
+                rooms={roomOptions}
+                isSplit={batch.splitInto !== undefined}
+                splitFrom={batch.splitFrom}
+              />
+            )}
+            {/* Archived batches too: archiving one again would change its archive date. */}
+            <EditBatch
+              batch={{
+                id: batch.id,
+                strainId: batch.strainId,
+                phenoId: batch.phenoId,
+                label: batch.label,
+                startingPlantCount: batch.startingPlantCount,
+                isMother: batch.isMother,
+                isSplit: batch.splitInto !== undefined,
+                lost: batch.history.reduce((sum, e) => sum + (e.lossCount ?? 0), 0),
+              }}
+              strains={strains.options}
             />
-          )}
-          {/* Archived batches too: archiving one again would change its archive date. */}
-          <EditBatch
-            batch={{
-              id: batch.id,
-              strainId: batch.strainId,
-              phenoId: batch.phenoId,
-              label: batch.label,
-              startingPlantCount: batch.startingPlantCount,
-              isMother: batch.isMother,
-              isSplit: batch.splitInto !== undefined,
-              lost: batch.history.reduce((sum, e) => sum + (e.lossCount ?? 0), 0),
-            }}
-            strains={strains.options}
-          />
-        </div>
-      </section>
+            {/* Also on an archived one, to bring back a plant marked male by mistake. */}
+            <EditPhenoSex
+              strainId={batch.strainId}
+              phenos={[
+                {
+                  id: batch.phenoId,
+                  number: batch.phenoNumber,
+                  sex: batch.sex,
+                  hasCurrentBatch: batches.some((b) => b.phenoId === batch.phenoId && isCurrent(b)),
+                },
+              ]}
+              archivesMales={settings.archivesMales}
+            />
+          </div>
+        </section>
 
-      <section className="flex flex-col gap-3">
-        <h2 className="text-lg font-medium">Day counts</h2>
-        <DayCounts
-          events={batch.history.map(({ type, occurredAt, isEstimated, notes }) => ({
-            type,
-            occurredAt,
-            isEstimated,
-            notes,
-          }))}
-          isAutoflower={batch.isAutoflower}
-        />
-      </section>
-
-      <WeightList events={batch.history} startingPlantCount={batch.startingPlantCount} />
-
-      {dry && (
         <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-medium">Dry conditions</h2>
-          <DryConditions
-            history={dryHistory}
-            zoneRooms={dry.zoneRooms}
-            readings={dry.readings}
+          <h2 className="text-lg font-medium">Day counts</h2>
+          <DayCounts
+            events={batch.history.map(({ type, occurredAt, isEstimated, notes }) => ({
+              type,
+              occurredAt,
+              isEstimated,
+              notes,
+            }))}
+            isAutoflower={batch.isAutoflower}
           />
         </section>
-      )}
 
-      <section className="flex flex-col gap-3">
-        <h2 className="text-lg font-medium">Timeline</h2>
-        <TimelineList items={items} />
-        {lossesOn.length > 0 && (
-          <p className="text-sm text-zinc-500">
-            Losses before the split are on{" "}
-            {lossesOn.map((b, i) => (
-              <span key={b.id}>
-                {i > 0 && " and "}
-                <BatchLink {...b} />
-              </span>
-            ))}
-            .
-          </p>
+        <WeightList events={batch.history} startingPlantCount={batch.startingPlantCount} />
+
+        {dry && (
+          <section className="flex flex-col gap-3">
+            <h2 className="text-lg font-medium">Dry conditions</h2>
+            <DryConditions
+              history={dryHistory}
+              zoneRooms={dry.zoneRooms}
+              readings={dry.readings}
+            />
+          </section>
         )}
-      </section>
+
+        <section className="flex flex-col gap-3">
+          <h2 className="text-lg font-medium">Timeline</h2>
+          <TimelineList items={items} />
+          {lossesOn.length > 0 && (
+            <p className="text-sm text-zinc-500">
+              Losses before the split are on{" "}
+              {lossesOn.map((b, i) => (
+                <span key={b.id}>
+                  {i > 0 && " and "}
+                  <BatchLink {...b} />
+                </span>
+              ))}
+              .
+            </p>
+          )}
+        </section>
+      </WeighedAsProvider>
     </TestDatabaseProvider>
   );
 }

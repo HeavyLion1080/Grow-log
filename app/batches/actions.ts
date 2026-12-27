@@ -12,7 +12,9 @@ import type { WeighedAs } from "@/db/weighed-as";
 import { batches, DEFAULT_USER_ID, events, phenos, rooms, strains, tables, zones } from "@/db/schema";
 import { zoneName } from "../rooms/zone-names";
 import {
+  MALE_ARCHIVE_NOTE,
   MOVED_BACK,
+  NO_LONGER_MALE,
   UNDONE_WITH_HARVEST,
   UNDONE_WITH_MOVE,
   WENT_WITH_HARVEST,
@@ -28,6 +30,7 @@ import {
   carriedOver,
   changesStage,
   dateFixBlocker,
+  isObservation,
   isStart,
   textFixBlocker,
   voidBlocker,
@@ -103,6 +106,17 @@ import {
   takesNearby,
 } from "./same-day";
 import { goesAlong } from "./seed-pop";
+import { isPhenoSex, type PhenoSex } from "@/db/pheno-sex";
+import { lockSettings } from "../settings/load-settings";
+import { numberList } from "../strains/pheno-range";
+import {
+  archiveQuestion,
+  bringBackQuestion,
+  readPhenosAsShown,
+  sexQuestionKey,
+  type SexBatch,
+} from "../strains/pheno-sex";
+import { EVENT_NAMES } from "./event-names";
 import { byName } from "./short-list";
 import { isLaterStep, isStep, orderWarning, stepBlocker, stepsFor } from "./stage-order";
 import { formatGrams, isWeightType, parseWeight, readWeighedAs } from "./weights";
@@ -583,6 +597,7 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
   const zoneId = String(formData.get("zoneId") ?? "");
   // The numbers the form said it would use, so a pop never lands on others without asking.
   const shown = String(formData.get("numbers") ?? "");
+  const sex: PhenoSex | null = formData.get("isFeminized") === "on" ? "female" : null;
 
   if (!strainId) return { error: "Pick a strain." };
   if (!label) return { error: "Label is required." };
@@ -628,7 +643,7 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
       }));
       await tx
         .insert(phenos)
-        .values(seeds.map((s) => ({ id: s.phenoId, strainId, number: s.number })));
+        .values(seeds.map((s) => ({ id: s.phenoId, strainId, number: s.number, sex })));
       // Links the batches, so their sown date can be fixed in one go.
       const seedPopId = crypto.randomUUID();
       await insertBatches(
@@ -1061,12 +1076,12 @@ export async function harvestBatches(formData: FormData): Promise<HarvestBatches
 }
 
 /**
- * Asks before a note moves a guessed start back, since a comment isn't expected to change a
+ * Asks before a note or a herm moves a guessed start back, since a comment isn't expected to change a
  * plant's age. Names the day, so picking another early day asks again.
  */
-function noteWarning(day: string, movedStart: Replacement[]): string | undefined {
+function noteWarning(day: string, movedStart: Replacement[], what: string): string | undefined {
   if (movedStart.length === 0) return undefined;
-  return `${formatCalendarDay(day)} is before this batch's start date, which is only a guess. The start would move back to fit the note, and day counts from it would change.`;
+  return `${formatCalendarDay(day)} is before this batch's start date, which is only a guess. The start would move back to fit the ${what}, and day counts from it would change.`;
 }
 
 /** Why the weighing screen won't take a batch: it already has this event, maybe from another phone. */
@@ -1102,7 +1117,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
 
   if (!batchId) return { error: "Pick a batch." };
-  if (type !== "loss" && type !== "note" && !isStep(type)) return { error: "Pick an event." };
+  if (type !== "loss" && type !== "note" && type !== "herm" && !isStep(type)) return { error: "Pick an event." };
   if (lossCount !== null && (!Number.isInteger(lossCount) || lossCount < 1)) {
     return { error: "Plants lost must be a whole number of 1 or more." };
   }
@@ -1122,14 +1137,14 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   let result: LogEventState;
   try {
     result = await db.transaction(async (tx): Promise<LogEventState> => {
-      const what = type === "note" ? "note" : "event";
+      const what = isObservation(type) ? type : "event";
       const placed = await placeEvent(tx, {
         batchId,
         day,
         timeZone,
         pickedAt,
         what,
-        allowArchived: type === "note",
+        allowArchived: isObservation(type),
       });
       if (placed.error !== undefined) return { error: placed.error };
       const { phenoId, startingPlantCount, occurredAt, movedStart, logged, before, after } = placed;
@@ -1147,8 +1162,8 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         }
       }
 
-      if (type === "note") {
-        const warning = noteWarning(day, movedStart);
+      if (isObservation(type)) {
+        const warning = noteWarning(day, movedStart, what);
         if (warning && warning !== acceptedWarning) return { warning };
       }
 
@@ -1347,6 +1362,7 @@ const HAPPENED: Partial<Record<ActiveEvent["type"], string>> = {
   archived: "was archived",
   loss: "lost plants",
   note: "got a note",
+  herm: "hermed",
   split: "was split",
 };
 
@@ -1499,9 +1515,9 @@ async function planDateFix(
 ): Promise<DateFixPlan> {
   const { type } = event;
   const split = batch.own.find((e) => e.type === "split");
-  if (!isStep(type) && type !== "moved" && type !== "loss" && type !== "note") {
+  if (!isStep(type) && type !== "moved" && type !== "loss" && !isObservation(type)) {
     return {
-      error: "Only the start, stage events, moves, losses and notes can get a new date.",
+      error: "Only the start, stage events, moves, losses, herms and notes can get a new date.",
     };
   }
 
@@ -1518,7 +1534,7 @@ async function planDateFix(
   /** Where the event goes among the batch's others, leaving out a move that goes along. */
   const place = (move?: ActiveEvent) => {
     const others = batch.logged.filter((e) => e !== event && e !== split && e !== move);
-    const what = type === "note" ? "note" : "event";
+    const what = isObservation(type) ? type : "event";
     const placed = placeAmong(others, batch.splitAt, { day, timeZone, pickedAt, what });
     if (placed.error !== undefined) return { error: placed.error };
     let { occurredAt } = placed;
@@ -1557,7 +1573,7 @@ async function planDateFix(
   const { others, before, after, occurredAt, movedStart } = placed;
 
   let warning: string | undefined;
-  if (type === "note") warning = noteWarning(day, movedStart);
+  if (isObservation(type)) warning = noteWarning(day, movedStart, type);
   if (type === "moved") {
     const change = moveOrderChange(batch.logged, event, before, after);
     if (change) {
@@ -2377,6 +2393,225 @@ export async function unarchiveBatch(batchId: string): Promise<VoidState> {
   }
 
   if (result.ok) refresh();
+  return result;
+}
+
+export type UpdatePhenoSexState = {
+  error?: string;
+  /** What was saved. */
+  done?: string;
+  /** Not saved: batches would leave the lists or come back. Send `key` back as acceptedKey to save. */
+  question?: string;
+  key?: string;
+  /** Not saved: the batches the archive doesn't fit on, and why. */
+  blocked?: { id: string; name: string; reason: string }[];
+};
+
+/**
+ * Locks every batch of these phenos, in ID order, and returns their IDs. Looks again until there are
+ * none new, since a split it waited for can have made more.
+ */
+async function lockPhenoBatches(tx: Transaction, phenoIds: string[]): Promise<string[]> {
+  let ids: string[] = [];
+  for (;;) {
+    const rows = await tx
+      .select({ id: batches.id })
+      .from(batches)
+      .where(inArray(batches.phenoId, phenoIds))
+      .orderBy(asc(batches.id))
+      .for("update");
+    if (rows.length === ids.length) return ids;
+    ids = rows.map((b) => b.id);
+  }
+}
+
+/**
+ * Marks phenos as male or female, or as not known again (T124), all or nothing. Marking one male
+ * archives its current batches on the picked day, unless that's off in Settings. If it isn't male
+ * after all, the batches that archived come back, whatever the setting is now. Both ask first. A
+ * batch the grower archived is left alone.
+ */
+export async function updatePhenoSex(formData: FormData): Promise<UpdatePhenoSexState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const strainId = String(formData.get("strainId") ?? "");
+  const picked = String(formData.get("sex") ?? "");
+  const shown = readPhenosAsShown(formData.getAll("pheno").map(String));
+  const day = String(formData.get("date") ?? "");
+  const timeZone = String(formData.get("timeZone") ?? "");
+  const acceptedKey = String(formData.get("acceptedKey") ?? "");
+  if (!strainId) return { error: "Unknown strain." };
+  if (picked !== "unknown" && !isPhenoSex(picked)) return { error: "Pick male, female or not known." };
+  if (typeof shown === "string") return { error: shown };
+  const sex: PhenoSex | null = isPhenoSex(picked) ? picked : null;
+
+  let result: UpdatePhenoSexState & { isStale?: boolean };
+  try {
+    result = await db.transaction(async (tx): Promise<typeof result> => {
+      const [strain] = await tx
+        .select({ id: strains.id })
+        .from(strains)
+        .where(eq(strains.id, strainId))
+        .for("update");
+      if (!strain) return { error: "That strain doesn't exist." };
+      const found = await tx
+        .select({ id: phenos.id, number: phenos.number, sex: phenos.sex })
+        .from(phenos)
+        .where(
+          and(
+            eq(phenos.strainId, strainId),
+            inArray(
+              phenos.id,
+              shown.map((p) => p.id),
+            ),
+          ),
+        )
+        .orderBy(asc(phenos.id))
+        // Not "update": a split needs its pheno while it holds its batch.
+        .for("no key update");
+      if (
+        found.length !== shown.length ||
+        found.some((p) => p.sex !== shown.find((s) => s.id === p.id)?.sex)
+      ) {
+        return {
+          error: "Some of those phenos were changed since this form opened, maybe on another device. Nothing was saved. Check them and save again.",
+          isStale: true,
+        };
+      }
+      // One that's male already is left alone, so a batch brought back by hand isn't archived again.
+      const changed = found.filter((p) => p.sex !== sex);
+      if (changed.length === 0) return { error: "They're already marked that way." };
+      const { archivesMales } = await lockSettings(tx, "share");
+
+      const isArchiving = sex === "male" && archivesMales;
+      const from = isArchiving ? changed : changed.filter((p) => p.sex === "male");
+      const ids = from.length > 0 ? await lockPhenoBatches(tx, from.map((p) => p.id)) : [];
+      const names = ids.length > 0 ? await batchNames(tx, ids) : new Map<string, string>();
+      const rows = ids.length > 0
+        ? await tx.select({ id: batches.id, phenoId: batches.phenoId, isMother: batches.isMother }).from(batches).where(inArray(batches.id, ids))
+        : [];
+      const affected: (SexBatch & { id: string })[] = [];
+      const archives: { batchId: string; occurredAt: Date }[] = [];
+      const movedStarts: Replacement[][] = [];
+      const voids: { batchId: string; id: string; reason: string }[] = [];
+      const blocked: { id: string; name: string; reason: string }[] = [];
+
+      const pickedDay = isArchiving && ids.length > 0 ? pickedTime(day, timeZone) : undefined;
+      for (const id of ids) {
+        const batch = await lockBatch(tx, id, { allowSplit: true });
+        // From an undone split, or split since: its plants are in other batches of the pheno.
+        if (batch.error !== undefined || batch.own.some((e) => e.type === "split")) continue;
+        const status = batchStatus(batch.startingPlantCount, batch.logged);
+        const row = rows.find((r) => r.id === id);
+        const name = names.get(id) ?? "One of the batches";
+        const about = {
+          id,
+          name,
+          phenoNumber: from.find((p) => p.id === row?.phenoId)?.number ?? 0,
+          plantCount: status.plantCount,
+          isMother: row?.isMother ?? false,
+          isDrying: status.stage === "Drying" || status.stage === "Dried",
+        };
+
+        if (!isArchiving) {
+          const own = batch.own.filter((e) => e.type === "archived");
+          if (status.stage !== "Archived" || own.some((e) => e.notes !== MALE_ARCHIVE_NOTE)) continue;
+          affected.push(about);
+          voids.push(...own.map((e) => ({ batchId: id, id: e.id, reason: NO_LONGER_MALE })));
+          continue;
+        }
+        if (status.stage === "Archived") continue;
+        if (pickedDay?.error !== undefined || !pickedDay) {
+          // Also from a form that didn't ask, e.g. the setting was changed since: draws it again.
+          return {
+            error: `Marking them male also archives their plants. Pick the day. ${pickedDay?.error ?? ""}`.trim(),
+            isStale: true,
+          };
+        }
+        const placed = placeAmong(batch.logged, batch.splitAt, {
+          day,
+          timeZone,
+          pickedAt: pickedDay.occurredAt,
+          what: "archive",
+        });
+        if (placed.error !== undefined) {
+          blocked.push({ id, name, reason: placed.error });
+          continue;
+        }
+        // Otherwise the later stage would still decide, and the batch would stay on the list.
+        const later = placed.after.find((e) => changesStage(e.type));
+        if (later) {
+          blocked.push({
+            id,
+            name,
+            reason: `${EVENT_NAMES[later.type]} is logged on ${formatCalendarDay(dayIn(timeZone, later.occurredAt))}, which is later.`,
+          });
+          continue;
+        }
+        affected.push(about);
+        archives.push({ batchId: id, occurredAt: placed.occurredAt });
+        if (placed.movedStart.length > 0) {
+          movedStarts.push(placed.movedStart.map((e) => ({ ...e, batchId: id })));
+        }
+      }
+
+      // Every check comes before the first change.
+      if (blocked.length > 0) {
+        return { error: "That day doesn't work for every batch. Nothing was saved. Pick a later day.", blocked };
+      }
+      if (affected.length > 0) {
+        const key = sexQuestionKey(
+          isArchiving ? "archive" : "bring back",
+          affected.map((b) => b.id),
+          isArchiving ? day : "",
+          movedStarts.length,
+        );
+        if (key !== acceptedKey) {
+          const sorted = affected.toSorted(byName);
+          return {
+            question: isArchiving ? archiveQuestion(sorted, movedStarts.length) : bringBackQuestion(sorted),
+            key,
+          };
+        }
+      }
+
+      await tx
+        .update(phenos)
+        .set({ sex })
+        .where(
+          inArray(
+            phenos.id,
+            changed.map((p) => p.id),
+          ),
+        );
+      await replaceInBatches(tx, movedStarts);
+      if (voids.length > 0) await insertVoids(tx, voids);
+      if (archives.length > 0) {
+        await tx.insert(events).values(
+          archives.map((e) => ({
+            ...e,
+            id: crypto.randomUUID(),
+            type: "archived" as const,
+            userId: DEFAULT_USER_ID,
+            notes: MALE_ARCHIVE_NOTE,
+            // The real clock, not now(), which is from before any wait for the locks above.
+            createdAt: sql`clock_timestamp()`,
+          })),
+        );
+      }
+      const marked = `${numberList(changed.map((p) => p.number))} marked as ${sex ?? "not known"}.`;
+      const count = `${affected.length} ${affected.length === 1 ? "batch" : "batches"}`;
+      if (affected.length === 0) return { done: marked };
+      return { done: `${marked} ${isArchiving ? `Archived ${count}` : `Brought back ${count}`}.` };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps its ticks.
+    console.error("updatePhenoSex failed", err);
+    return { error: "Couldn't save that. Nothing was changed. Please try again." };
+  }
+
+  if (result.done || result.isStale) refresh();
   return result;
 }
 

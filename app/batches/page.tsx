@@ -18,6 +18,9 @@ import { LogEvent } from "./log-event-form";
 import { MoveBatch } from "./move-form";
 import { phenoNumbering } from "./pop-numbers";
 import { PopSeeds } from "./pop-seeds-form";
+import { SexTags } from "./sex-tags";
+import { WeighedAsProvider } from "./weighed-as-default";
+import { loadSettings } from "../settings/load-settings";
 import { SeveralForms } from "./several-forms";
 import { SplitBatch } from "./split-form";
 import { ageOf } from "./stage-lengths";
@@ -137,7 +140,10 @@ async function BatchList() {
   await connection();
   await requirePageAccess();
 
-  const { batches, roomOptions, zoneNames, stageEvents, moveEvents } = await loadBatches();
+  const [{ batches, roomOptions, zoneNames, stageEvents, moveEvents }, settings] = await Promise.all([
+    loadBatches(),
+    loadSettings(),
+  ]);
   // Batches made by a split that was undone don't count.
   const split = batches.filter((b) => !b.isSplitUndone && b.splitInto);
   const current = batches.filter(isCurrent);
@@ -173,6 +179,7 @@ async function BatchList() {
         />
         {b.isRooted && <RootedTag rooted={b.rooted} isMother={b.isMother} />}
         {b.isMother && <span className={tagClass}>Mother</span>}
+        <SexTags sex={b.sex} herm={b.herm} />
       </div>
       {b.sown && (
         <AutoflowerAge sownAt={b.sown.occurredAt} isEstimated={b.sown.isEstimated} />
@@ -250,46 +257,53 @@ async function BatchList() {
         </Link>
         <span className="text-sm text-zinc-500">{b.label}</span>
       </div>
+      {(b.sex || b.herm) && (
+        <div className="mt-1 flex flex-wrap gap-x-2 text-sm">
+          <SexTags sex={b.sex} herm={b.herm} />
+        </div>
+      )}
       <Unarchive batchId={b.id} />
     </>
   );
 
   return (
     <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
-      <RememberListView>
-        {/* Harvest several not only while something is in flower: it shows what was saved after the last harvest. */}
-        <SeveralForms
-          batches={rows}
-          others={others}
-          rooms={roomOptions}
-          showMove={current.length >= 2}
-          showHarvest={current.length > 0}
-        />
-        <div className="flex w-full flex-col gap-4">
-          {current.length + split.length + archived.length === 0 ? (
-            <p className="text-zinc-500">No current batches.</p>
-          ) : (
-            <BatchViewList
-              batches={current.map((b) => ({
-                ...phenoRef(b),
-                id: b.id,
-                stage: b.stage,
-                stageStartedAt: b.stageStartedAt,
-                isMother: b.isMother,
-                zoneId: b.zoneId,
-                plantCount: b.plantCount,
-                age: ageOf(b.history),
-                rootedAt: b.rooted?.occurredAt,
-                showsAge: b.sown !== undefined,
-                card: currentCard(b),
-              }))}
-              split={split.map((b) => ({ ...phenoRef(b), id: b.id, card: splitCard(b) }))}
-              archived={archived.map((b) => ({ ...phenoRef(b), id: b.id, card: archivedCard(b) }))}
-              rooms={roomOptions}
-            />
-          )}
-        </div>
-      </RememberListView>
+      <WeighedAsProvider value={settings.weighedAs}>
+        <RememberListView>
+          {/* Harvest several not only while something is in flower: it shows what was saved after the last harvest. */}
+          <SeveralForms
+            batches={rows}
+            others={others}
+            rooms={roomOptions}
+            showMove={current.length >= 2}
+            showHarvest={current.length > 0}
+          />
+          <div className="flex w-full flex-col gap-4">
+            {current.length + split.length + archived.length === 0 ? (
+              <p className="text-zinc-500">No current batches.</p>
+            ) : (
+              <BatchViewList
+                batches={current.map((b) => ({
+                  ...phenoRef(b),
+                  id: b.id,
+                  stage: b.stage,
+                  stageStartedAt: b.stageStartedAt,
+                  isMother: b.isMother,
+                  zoneId: b.zoneId,
+                  plantCount: b.plantCount,
+                  age: ageOf(b.history),
+                  rootedAt: b.rooted?.occurredAt,
+                  showsAge: b.sown !== undefined,
+                  card: currentCard(b),
+                }))}
+                split={split.map((b) => ({ ...phenoRef(b), id: b.id, card: splitCard(b) }))}
+                archived={archived.map((b) => ({ ...phenoRef(b), id: b.id, card: archivedCard(b) }))}
+                rooms={roomOptions}
+              />
+            )}
+          </div>
+        </RememberListView>
+      </WeighedAsProvider>
     </TestDatabaseProvider>
   );
 }

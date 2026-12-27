@@ -1,8 +1,7 @@
 "use client";
 
 import { useState, type KeyboardEvent } from "react";
-import { OuncesHint } from "./weight-input";
-import { DEFAULT_WEIGHED_AS, WEIGHED_AS, WEIGHED_AS_NAMES } from "@/db/weighed-as";
+import { OuncesHint, WeighedAsSelect } from "./weight-input";
 import { batchAndPlantCount, plantCountLabel } from "./batch-count";
 import { askedBatchIds, isWetWeightDay, type HarvestQuestion } from "./harvest";
 import { formatCalendarDay, formatDay } from "./format-day";
@@ -110,16 +109,7 @@ function HarvestWeight({ isWetDay }: { isWetDay: boolean }) {
             className={`${inputClass} w-32`}
           />
         </label>
-        <label className="flex flex-col gap-1">
-          <span>Weighed as</span>
-          <select name="harvestWeighedAs" defaultValue={DEFAULT_WEIGHED_AS} className={inputClass}>
-            {WEIGHED_AS.map((w) => (
-              <option key={w} value={w}>
-                {WEIGHED_AS_NAMES[w]}
-              </option>
-            ))}
-          </select>
-        </label>
+        <WeighedAsSelect name="harvestWeighedAs" />
       </div>
       {/* Under the row, so the boxes and buttons beside it stay in line. */}
       <OuncesHint typed={typed} />

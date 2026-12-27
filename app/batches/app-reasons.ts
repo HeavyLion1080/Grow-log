@@ -23,7 +23,17 @@ export const STRAIN_NO_LONGER_AUTOFLOWER = "The strain is no longer marked as an
 export const BATCH_NOW_AUTOFLOWER = "The batch was changed to an autoflower strain.";
 export const BATCH_NO_LONGER_AUTOFLOWER = "The batch was changed to a strain that isn't an autoflower.";
 
+/** An archive that marking the pheno male made, voided when it isn't male any more (T124). */
+export const NO_LONGER_MALE = "No longer marked as male.";
+
+/**
+ * The notes on an archive that marking a pheno male made (T124). It's how the app knows which
+ * batches to bring back if the mark was wrong. Never reword it: add new wording and keep this too.
+ */
+export const MALE_ARCHIVE_NOTE = "Marked as male.";
+
 const APP_REASONS: ReadonlySet<string> = new Set([
+  NO_LONGER_MALE,
   WENT_WITH_START,
   WENT_WITH_STAGE,
   WENT_WITH_HARVEST,

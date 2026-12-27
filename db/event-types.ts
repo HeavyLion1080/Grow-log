@@ -20,5 +20,8 @@ export const EVENT_TYPES = [
   // A record of what was changed on the batch itself, like its label. The text is in notes.
   // Ignored like "voided", so it never counts as something that happened in the grow.
   "edited",
+  // A plant showed male flowers on a female, on this date (T124). Like a note, it never changes the
+  // stage, zone, plant count or day counts, and it never archives anything by itself.
+  "herm",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

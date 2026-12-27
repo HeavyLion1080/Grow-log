@@ -1,5 +1,6 @@
 "use client";
 
+import type { PhenoSex } from "@/db/pheno-sex";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { ORIGIN_LABELS, ORIGINS, type Origin } from "@/db/origins";
 import type { RoomType } from "@/db/room-types";
@@ -20,7 +21,7 @@ export type StrainOption = {
   breeder: string;
   nicknames: string[];
   isAutoflower: boolean;
-  phenos: { id: string; number: number; isKeeper: boolean; isOutsideCut: boolean }[];
+  phenos: { id: string; number: number; isKeeper: boolean; isOutsideCut: boolean; sex: PhenoSex | null }[];
 };
 export type RoomOption = {
   id: string;
