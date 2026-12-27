@@ -11,7 +11,7 @@ import { Pool } from "@neondatabase/serverless";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import * as schema from "../db/schema.ts";
-import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, phenoDecisions, readings, roomLights, rooms, roomTargets, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users, zones } from "../db/schema.ts";
+import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, phenoDecisions, readings, reservoirs, roomLights, rooms, roomTargets, tableReservoirs, tables, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users, zones } from "../db/schema.ts";
 import { dayIn } from "../app/batches/event-time.ts";
 import type { Transaction } from "../app/batches/saved-events.ts";
 import { insertRoom, insertTable } from "../app/rooms/new-room.ts";
@@ -28,7 +28,7 @@ import {
   notEmptyProblems,
   PAST_RUN,
   readOptions,
-  LIGHTS, READINGS, TARGETS,
+  LIGHTS, READINGS, RESERVOIRS, TARGETS,
   ROOMS,
   RUN,
   SCHEDULE,
@@ -166,6 +166,36 @@ async function saveReadings(tx: Transaction, roomIds: Map<string, string>) {
   );
 }
 
+/** The reservoirs, their readings and what they fed from when (T20). */
+async function saveReservoirs(tx: Transaction, roomIds: Map<string, string>) {
+  const allTables = await tx.select().from(tables);
+  for (const r of RESERVOIRS) {
+    const reservoirId = crypto.randomUUID();
+    await tx.insert(reservoirs).values({ id: reservoirId, name: r.name, capacityGallons: r.gallons, createdAt: sql`clock_timestamp()` });
+    await tx.insert(tableReservoirs).values(
+      r.feeds.map(({ room, table, ago }) => ({
+        tableId: allTables.find((t) => t.roomId === roomIds.get(room) && t.name === table)!.id,
+        reservoirId,
+        fromDay: dayAgo(clock, ago),
+        userId: DEFAULT_USER_ID,
+      })),
+    );
+    if (r.readings.length === 0) continue;
+    await tx.insert(readings).values(
+      r.readings.map(({ ago, ec, ph, tempF }) => ({
+        id: crypto.randomUUID(),
+        reservoirId,
+        kind: "spot" as const,
+        takenAt: new Date(`${dayAgo(clock, ago)}T18:00:00Z`),
+        ec,
+        ph,
+        waterTempC: fToC(tempF),
+        userId: DEFAULT_USER_ID,
+      })),
+    );
+  }
+}
+
 async function saveTargets(tx: Transaction, roomIds: Map<string, string>) {
   await tx.insert(roomTargets).values(
     TARGETS.map(({ room, ago, tempF, humidity, vpd, dewPointF }) => ({
@@ -222,6 +252,7 @@ try {
     await saveTags(tx, [...plan.originals, ...plan.parts]);
     await saveReadings(tx, roomIds);
     await saveTargets(tx, roomIds);
+    await saveReservoirs(tx, roomIds);
     await tx.insert(roomLights).values(
       LIGHTS.map(({ room, ago, hoursOn }) => ({
         id: crypto.randomUUID(),

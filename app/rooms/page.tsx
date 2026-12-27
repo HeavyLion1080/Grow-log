@@ -18,6 +18,9 @@ import { loadBatches } from "../batches/batch-data";
 import { roomGroups } from "../batches/room-groups";
 import { stageGroups } from "../batches/stage-groups";
 import { FreeZones } from "../home-rows";
+import { loadFeeding, loadLatestWater, loadReservoirs } from "../reservoirs/reservoir-data";
+import { LatestWater, ReservoirForm } from "../reservoirs/reservoir-forms";
+import { feedingNow, gallonsText } from "../reservoirs/reservoirs";
 
 async function RoomList() {
   await connection();
@@ -93,8 +96,47 @@ function zonesLine(zones: { label: string; isHidden: boolean }[]): string {
   return `${shown.join(", ") || "No zones"}${hidden > 0 ? ` (${hidden} no longer used)` : ""}`;
 }
 
-/** Rooms or tables that aren't used any more (T65). */
-function HiddenList({ kind, items }: { kind: "room" | "table"; items: { id: string; name: string }[] }) {
+/** The tanks that feed the tables (T20), each with its tables and newest reading. */
+async function ReservoirList() {
+  await connection();
+  await requirePageAccess();
+
+  const [all, feeding, latest, rooms] = await Promise.all([loadReservoirs(), loadFeeding(), loadLatestWater(), loadRooms()]);
+  const now = feedingNow(feeding);
+  const inUse = rooms.filter((r) => !r.isHidden).map((r) => ({ ...r, tables: r.tables.filter((t) => !t.isHidden) }));
+  const feeds = (id: string) =>
+    inUse
+      .map((r) => ({ room: r.name, tables: r.tables.filter((t) => now.get(t.id)?.reservoirId === id).map((t) => t.name) }))
+      .filter((r) => r.tables.length > 0)
+      .map((r) => `${r.room}: ${r.tables.join(", ")}`);
+  return (
+    <>
+      <ul className="flex flex-col gap-3">
+        {all
+          .filter((r) => !r.isHidden)
+          .map((r) => (
+            <li key={r.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <Link href={`/reservoirs/${r.id}`} className={`${tapLinkClass} font-medium`}>
+                  {r.name}
+                </Link>
+                {r.capacityGallons !== null && <span className="text-sm text-zinc-500">{gallonsText(r.capacityGallons)}</span>}
+              </div>
+              <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                {feeds(r.id).length > 0 ? `Feeds ${feeds(r.id).join(" · ")}` : "Feeds no tables yet"}
+              </p>
+              <LatestWater reading={latest.newest.get(r.id)} withEc={latest.withEc.get(r.id)} />
+            </li>
+          ))}
+      </ul>
+      <ReservoirForm />
+      <HiddenList kind="reservoir" items={all.filter((r) => r.isHidden)} />
+    </>
+  );
+}
+
+/** Rooms, tables or reservoirs that aren't used any more (T65). */
+function HiddenList({ kind, items }: { kind: "room" | "table" | "reservoir"; items: { id: string; name: string }[] }) {
   if (items.length === 0) return null;
   return (
     <details>
@@ -104,8 +146,8 @@ function HiddenList({ kind, items }: { kind: "room" | "table"; items: { id: stri
       <ul className="flex flex-col gap-2 pb-2">
         {items.map((item) => (
           <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {kind === "room" ? (
-              <Link href={`/rooms/${item.id}`} className={tapLinkClass}>
+            {kind !== "table" ? (
+              <Link href={`/${kind}s/${item.id}`} className={tapLinkClass}>
                 {item.name}
               </Link>
             ) : (
@@ -129,6 +171,12 @@ export default function RoomsPage() {
       <Suspense fallback={<p className="text-zinc-500">Loading rooms…</p>}>
         <RoomList />
       </Suspense>
+      <section className="flex flex-col gap-3">
+        <h2 className="text-xl font-semibold">Reservoirs</h2>
+        <Suspense fallback={<p className="text-zinc-500">Loading reservoirs…</p>}>
+          <ReservoirList />
+        </Suspense>
+      </section>
     </main>
   );
 }

@@ -2,14 +2,15 @@
 
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
-import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { isRoomType, ROOM_TYPE_CHOICES } from "@/db/room-types";
-import { events, readings, roomLights, rooms, roomTargets, tables, zones } from "@/db/schema";
+import { events, readings, roomLights, rooms, roomTargets, tableReservoirs, tables, zones } from "@/db/schema";
 import type { Transaction } from "@/app/batches/saved-events";
 import { addTablesToRoom, insertRoom, insertTable } from "./new-room";
 import { readTables } from "./new-tables";
+import { hiddenReservoirsOf } from "@/app/reservoirs/feeding";
 import { roomTables, roomValues, tableValues } from "./room-values";
 import { labelClash, MAX_OWN_LABEL, ownLabelField, readGrid, resizeZones } from "./zone-labels";
 import { batchesIn } from "./zone-check";
@@ -307,6 +308,7 @@ export async function removeTable(formData: FormData): Promise<RoomState> {
         };
       }
       await tx.delete(zones).where(eq(zones.tableId, tableId));
+      await tx.delete(tableReservoirs).where(eq(tableReservoirs.tableId, tableId));
       await tx.delete(tables).where(eq(tables.id, tableId));
       return { ok: true };
     });
@@ -347,6 +349,11 @@ export async function setHidden({ kind, id, isHidden }: { kind: "room" | "table"
             : await tx.select({ id: zones.id }).from(zones).where(inArray(zones.tableId, tableIds)).orderBy(asc(zones.id)).for("update");
         const inThem = await batchesIn(tx, inside.map((z) => z.id));
         if (inThem.length > 0) return { error: `There's still something in this ${what}. ${moveFirst(inThem)}` };
+      }
+      else {
+        const back = await tx.select({ id: tables.id }).from(tables).where(isRoom ? and(eq(tables.roomId, found.id), isNull(tables.hiddenAt)) : eq(tables.id, found.id));
+        const [reservoir] = await hiddenReservoirsOf(tx, back.map((t) => t.id));
+        if (reservoir) return { error: `${isRoom ? "A table in this room" : "This table"} is still on ${reservoir}, which is hidden. Bring that reservoir back first, on this page.` };
       }
       await tx.update(target).set({ hiddenAt: isHidden === true ? new Date() : null }).where(eq(target.id, found.id));
       return { ok: true };
@@ -409,6 +416,8 @@ export async function removeRoom(formData: FormData): Promise<RoomState> {
           };
         }
         await tx.delete(zones).where(inArray(zones.tableId, tableIds));
+        // No batch ever stood on them, so what fed them fed nothing.
+        await tx.delete(tableReservoirs).where(inArray(tableReservoirs.tableId, tableIds));
         await tx.delete(tables).where(eq(tables.roomId, roomId));
       }
       // With no readings and no batches ever in it, its targets judged nothing.

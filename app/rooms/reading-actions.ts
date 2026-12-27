@@ -5,7 +5,7 @@ import { refresh } from "next/cache";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
-import { DEFAULT_USER_ID, readings, rooms } from "@/db/schema";
+import { DEFAULT_USER_ID, readings, reservoirs, rooms } from "@/db/schema";
 import { dayIn } from "@/app/batches/event-time";
 import {
   dayRangeTime,
@@ -13,6 +13,7 @@ import {
   readTakenAt,
   readValues,
 } from "./readings";
+import { readWater } from "../reservoirs/reservoirs";
 
 export type ReadingState = { error?: string; ok?: boolean };
 
@@ -30,28 +31,27 @@ export async function addReading(formData: FormData): Promise<ReadingState> {
   if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const id = field(formData, "id");
-  const roomId = field(formData, "roomId");
-  if (!UUID.test(id) || !UUID.test(roomId))
+  // A room's reading, or a reservoir's (T20) if it sends that instead.
+  const reservoirId = field(formData, "reservoirId");
+  const placeId = reservoirId || field(formData, "roomId");
+  if (!UUID.test(id) || !UUID.test(placeId))
     return { error: "Reload the page and try again." };
   const time = readTakenAt(field(formData, "takenAt"));
   if (time.error !== undefined) return { error: time.error };
-  const values = readValues(
-    field(formData, "tempF"),
-    field(formData, "humidity"),
-  );
+  const values = reservoirId
+    ? readWater(field(formData, "ec"), field(formData, "ph"), field(formData, "waterTempF"))
+    : readValues(field(formData, "tempF"), field(formData, "humidity"));
   if (values.error !== undefined) return { error: values.error };
 
   try {
-    const [room] = await db
-      .select({ id: rooms.id })
-      .from(rooms)
-      .where(eq(rooms.id, roomId));
-    if (!room) return { error: GONE };
+    const from = reservoirId ? reservoirs : rooms;
+    const [place] = await db.select({ id: from.id }).from(from).where(eq(from.id, placeId));
+    if (!place) return { error: reservoirId ? "That reservoir doesn't exist anymore. Nothing was saved." : GONE };
     await db
       .insert(readings)
       .values({
         id,
-        roomId,
+        ...(reservoirId ? { reservoirId } : { roomId: placeId }),
         takenAt: time.takenAt,
         kind: "spot",
         ...values,
@@ -181,7 +181,7 @@ export async function removeReading(formData: FormData): Promise<ReadingState> {
         .where(eq(readings.id, id));
       if (!reading || reading.removedAt) return;
       const ids =
-        reading.kind === "spot"
+        reading.kind === "spot" || !reading.roomId
           ? [id]
           : (
               await tx
