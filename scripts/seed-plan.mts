@@ -479,6 +479,12 @@ export const READINGS: SampleReading[] = [
   { room: "Veg room", ago: 5, tempF: 76.2, humidity: 60 },
 ];
 
+/** The sample run (T15): batches in flower on different days, one flip a guess, one split since, and two still in veg. */
+export const RUN = {
+  name: "Winter 1",
+  batches: ["Flipped today", "Fixed flip", "Guessed flip", "Split A", "Veg run", "Guessed veg", "Auto 2"],
+};
+
 // ---- Turning it into rows ----
 
 export type SeedEvent = {

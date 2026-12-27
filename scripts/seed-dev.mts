@@ -8,10 +8,10 @@
 // npm run db:seed -- --fail-before-commit fails after every insert, to show that nothing is kept.
 import { existsSync } from "node:fs";
 import { Pool } from "@neondatabase/serverless";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import * as schema from "../db/schema.ts";
-import { batches, DEFAULT_USER_ID, events, type NewReading, readings, rooms, users } from "../db/schema.ts";
+import { batches, DEFAULT_USER_ID, events, type NewReading, readings, rooms, runs, users } from "../db/schema.ts";
 import { dayIn } from "../app/batches/event-time.ts";
 import type { Transaction } from "../app/batches/saved-events.ts";
 import { insertRoom, insertTable } from "../app/rooms/new-room.ts";
@@ -28,6 +28,7 @@ import {
   readOptions,
   READINGS,
   ROOMS,
+  RUN,
   type SeedBatch,
   seedProblems,
   STRAINS,
@@ -171,6 +172,12 @@ try {
     await saveBatches(tx, plan.originals, phenoIds, zoneIds);
     await saveBatches(tx, plan.parts, phenoIds, zoneIds);
     await saveReadings(tx, roomIds);
+    const runId = crypto.randomUUID();
+    await tx.insert(runs).values({ id: runId, name: RUN.name });
+    await tx
+      .update(batches)
+      .set({ runId, joinedRunAt: new Date() })
+      .where(inArray(batches.label, RUN.batches));
 
     const savedBatches = await tx.select().from(batches);
     const savedEvents = await tx.select().from(events).orderBy(asc(events.occurredAt), asc(events.createdAt));

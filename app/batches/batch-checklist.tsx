@@ -29,6 +29,8 @@ type Props = {
   onTick: (values: string[], isTicked: boolean) => void;
   /** Starts with every table and zone open, for a list that's already ticked. */
   startsOpen?: boolean;
+  /** Also a Tick all for each room, e.g. to put a whole flower room in a run (T15). */
+  ticksRooms?: boolean;
 };
 
 /**
@@ -36,7 +38,7 @@ type Props = {
  * several, Harvest several and a date fix on several batches. Folded rows are only hidden, so
  * their ticks are still sent.
  */
-export function BatchChecklist({ items, rooms, name, ticked, onTick, startsOpen = false }: Props) {
+export function BatchChecklist({ items, rooms, name, ticked, onTick, startsOpen = false, ticksRooms }: Props) {
   // Only what was opened or closed by hand, so it stays that way when the filter changes.
   const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(new Map());
   const groups = groupItems(items, rooms);
@@ -67,7 +69,12 @@ export function BatchChecklist({ items, rooms, name, ticked, onTick, startsOpen 
 
   return groups.map((room) => (
     <section key={room.id} className="flex flex-col gap-1">
-      {room.name && <h3 className="text-sm font-medium">{room.name}</h3>}
+      <div className="flex items-center justify-between gap-3">
+        {room.name && <h3 className="text-sm font-medium">{room.name}</h3>}
+        {ticksRooms && room.name && room.tables.length > 1 && (
+          <TickRoom name={room.name} items={room.tables.flatMap((t) => t.items)} ticked={ticked} onTick={onTick} />
+        )}
+      </div>
       {room.tables.map((table) => {
         const [zone, ...otherZones] = table.zones;
         // With batches in only one zone, the table's row names it instead of folding it again.
@@ -103,6 +110,21 @@ export function BatchChecklist({ items, rooms, name, ticked, onTick, startsOpen 
       })}
     </section>
   ));
+}
+
+/** A whole room's Tick all. */
+function TickRoom({ name, items, ticked, onTick }: { name: string; items: ChecklistItem[] } & Pick<Props, "ticked" | "onTick">) {
+  const { isAllTicked, values } = tickState(items, ticked);
+  if (values.length === 0) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => onTick(values, !isAllTicked)}
+      className="min-h-11 shrink-0 text-sm underline"
+    >
+      {isAllTicked ? "Untick" : "Tick"} all in {name}
+    </button>
+  );
 }
 
 /** A table or zone that folds. Its counts and Tick all also work while it's folded. */

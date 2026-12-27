@@ -21,6 +21,20 @@ If a ticket feels too big once Claude Code plans it, split it into two and add t
 
 Tickets that are done together, on one branch and in one pull request. "Start the next ticket" means the first batch here. When a batch is done, take it off and plan the one after it. If the list is empty, pick the next batch from the open tickets.
 
+Picked by Abdul (Dec 26) for the first week of real use, in this order. The app is used and built at the same time, so Phase 2 no longer waits for that week to end. Each batch is still planned and reviewed first, on its own branch on top of the one before.
+
+| Batch | Tickets | Why together | Tested together by | Risk |
+| --- | --- | --- | --- | --- |
+| 2. Schedules and tasks | T17, T18, T19 | Each one builds on the one before | A run on day 21: its task shows, is ticked, or is missed | High: new kinds of events and a migration. Split T19 off if the plan gets long |
+| 3. Room climate | T21, T22, T86 | Also builds the room's Environment page and its graph from T188. The rest of T188 stays in the Room page batch | A batch moved from veg to flower, with a reading outside its room's target | Medium: T86 needs a migration |
+| 4. Notes | T59, T61 | Its tags are settled together with T116 | One tagged note on a whole room, then filtering by its tag | Medium: a migration |
+| 5. Growth dates and height | T25, T25b, T50 | All add something to log that never changes the stage, in one migration | One photoperiod, one autoflower and one seed pop | Medium: a migration, and day counts must stay the same |
+| 6. What you see and do | T116, T26, T27 | All log how the plants look or respond, and share the choices and the 1 to 10. Settle T116 against note tags (T61) first | One batch rated, topped and with a pest, each fixed once | Medium: a migration |
+| 7. Dry and trim | T88, T89, T81 | All add to the same dry, from hanging to trimmed, in one migration | One batch from harvest to trimmed weight | Medium: weights must stay with the right batch |
+| 8. Pheno profile and keepers | T30, T71, T72, T73 | All are about picking keepers, and show on the profile. Smoke reviews (T29) join it once they are built | Two phenos compared, one dropped with a reason and its mother still growing | Medium: a migration, the averages are only worked out |
+
+After these come the batches below, in their own order. The ones picked above are left out of them, so their numbers have gaps.
+
 The rest of Phase 1, grouped Dec 26 so tickets that touch the same code are built, tested and merged once. Suggested order, not approved as plans yet: each batch is still planned and reviewed first. Risk is how likely a mistake is that a test has to catch, and how much it would hurt.
 
 | Batch | Tickets | Why together | Tested together by | Risk |
@@ -35,18 +49,15 @@ Not in a batch: T14 (only Abdul can finish it, with a week of real use) and T161
 
 ### Phase 2, after Phase 1
 
-Grouped Dec 26, high risk first, then the rest by feature. Suggested order, not approved as plans yet. Phase 2 still starts only after a week of real use (T14).
+Grouped Dec 26, high risk first, then the rest by feature. Suggested order, not approved as plans yet.
 
 | Batch | Tickets | Why together | Tested together by | Risk |
 | --- | --- | --- | --- | --- |
-| 1. Runs | T15 | On its own: the schedules need it | Flipping a run, fixing its flip date, and a save forced to fail | High: one save changes many batches, and a migration |
-| 2. Schedules and tasks | T17, T18, T19 | Each one builds on the one before | A run on day 21: its task shows, is ticked, or is missed | High: new kinds of events and a migration. Split T19 off if the plan gets long |
 | 3. Hide and rename zones | T65, T68, T64 | All change which zones the forms offer and what they're called, and share one migration | Hiding a used room, table and zone, then every form and old timeline | High: every form, and old history must still read right |
 | 4. Move a table | T66 | On its own | A table moved between rooms, then each batch's room on each day | High: changes which room a batch was in, and so its readings |
 | 5. Move a seed pop | T62 | On its own | A pop of 30 on the wrong strain, and a save forced to fail | High: pheno numbers, clones and flips change in one save |
 | 6. Split and archive notes | T171 | On its own | Fixing a note, with the batch archived or split the whole time | High: a mistake undoes a split or unarchives a batch |
 | 7. Fix several at once | T173, T200 | Both fix the same mistake on many batches in one save | A table on the wrong bench, and a typo added to 15 batches | High for T173, medium for T200 |
-| 8. Notes | T59, T61 | Both change the note form | One tagged note on a whole room, then filtering by its tag | Medium: a migration |
 | 9. Mothers | T63 | On its own | A mother with clones, also after it's split or archived | Medium: a migration |
 | 10. Expected harvest | T47 | On its own | Exact and guessed flips, an autoflower, and a strain with no time set | Medium: a migration, dates are only worked out |
 | 11. One menu on the Batches page | T185, T187 | Both change how the same forms open | Opening and saving every form from the menu and from a batch | Medium: many forms, no saved data changes |
@@ -64,7 +75,6 @@ Grouped Dec 26, in an order where each batch comes after the ones it needs. Sugg
 
 | Batch | Tickets | Why together | Tested together by | Risk |
 | --- | --- | --- | --- | --- |
-| 1. Room climate | T21, T22, T86 | All read the room readings that are there already, and show on the room and batch pages. After T188, whose Environment page they use | A batch moved from veg to flower, with a reading outside its room's target | Medium: T86 needs a migration |
 | 2. Reservoirs | T20, T23 | A fill needs a reservoir and its EC and pH readings | Two tables on one reservoir, filled with a saved recipe | High: a migration that changes the readings table, which holds real readings |
 | 3. Feeding | T117, T24 | Both say what a table was fed, and ticking off a feeding can log it. After T18 (Today) | A week of a feeding program, with one table watered by hand | High: one save covers many batches, and a migration |
 
@@ -72,14 +82,10 @@ Grouped Dec 26, in an order where each batch comes after the ones it needs. Sugg
 
 | Batch | Tickets | Why together | Tested together by | Risk |
 | --- | --- | --- | --- | --- |
-| 1. Growth dates and height | T25, T25b, T50 | All add something to log that never changes the stage, in one migration | One photoperiod, one autoflower and one seed pop | Medium: a migration, and day counts must stay the same |
-| 2. What you see and do | T116, T26, T27 | All log how the plants look or respond, and share the choices and the 1 to 10. Settle T116 against note tags (T61) first | One batch rated, topped and with a pest, each fixed once | Medium: a migration |
 | 3. Tagged plants | T113, T114 | T114 is what happens at harvest to the plants T113 tags. After batches 1 and 2, for heights and choices | A batch of 12 with two tagged plants, harvested | High: it stands in front of every harvest and can split a batch |
-| 4. Dry and trim | T88, T89, T81 | All add to the same dry, from hanging to trimmed, in one migration | One batch from harvest to trimmed weight | Medium: weights must stay with the right batch |
 | 5. Harvests that don't fit one batch | T82, T84 | Both change which harvest a weight belongs to. Split T84 off if the plan gets long | Tops and lowers a week apart, then several plants weighed as one | High: double saves, and the history of combined batches |
 | 6. Hash and rosin | T127, T126 | A harvest for concentrate (T127) asks for the wash weights (T126) | A frozen batch washed and pressed, next to a dried one | High: changes harvest and move, and a room type can't easily be removed |
 | 7. Smoke review | T29 | On its own | A review, then a second one later in the cure | Medium: a migration |
-| 8. Pheno profile and keepers | T30, T71, T72, T73 | All are about picking keepers, and show on the profile | Two phenos compared, one dropped with a reason and its mother still growing | Medium: a migration, the averages are only worked out |
 | 9. Yield per space, and spot or plant | T128, T115 | Both add worked-out numbers to the profile. After batches 3, 4, 6 and 8 | A 4 by 8 foot table, and one spot with the same problem on three phenos | Medium: a migration for the table size |
 
 #### Phase 5: media, then the later list
@@ -283,10 +289,12 @@ These tickets finish the MVP in CLAUDE.md: batches, events, moves, the day count
 - [x] **T218. Log clones right after Add phenos** From the T215 plan review: "Log its clones" shows after adding a new strain from a cut, but a second cut of a strain is added with Add phenos, which has no link. Offer the same link there (`?cut=` in `app/batches/form-start.ts`) when one pheno was added to a strain from a cut. No database changes. Done when: after adding a cut's number to a strain, one tap opens Add batch with it filled in.
 - [ ] **T235. Show plant counts in the zone picker** From the T217 build review: whether a used zone has room to share depends on how many plants stand in it. Show it where there's space, e.g. "Gelato #4, 6 plants" when a zone is found by typing. No database changes. Done when: a used zone says how many plants are in it before it's picked.
 - [ ] **T236. Mark zones already picked in a split** From the T217 build review: two new batches in one Split can both take A3 while both pickers still say "empty". Mark a zone picked for another new batch in the same form, without blocking it. Fits with T234. No database changes. Done when: a zone picked for one new batch shows that in the next one's picker.
+- [ ] **T237. Work on one run from the Batches page** From the T15 build review: Move several and Harvest several can't pick a run, so after flipping one, its batches are ticked again to move them. Add a run filter to the Batches page, which both forms follow (T96), and link to it from the run. No database changes. Decide when planning: whether the flip form can also move the batches in the same save. Done when: a run that was just flipped is moved without ticking its batches one by one.
+- [ ] **T238. Say so when undoing a split changes a run** From the T15 build review: "Undo split" brings the original back in the run it was in at the split. If the new batches went into or out of a run since, its plants change runs without a word. Say it in the question before undoing. No database changes. Done when: undoing a split whose new batches are in another run than the original says so first.
 
 ## Phase 2: runs, schedules and daily tasks
 
-This phase fixes the biggest pain point: missing windows like the day 21 defoliation. Start it only after a week of real use in T14.
+This phase fixes the biggest pain point: missing windows like the day 21 defoliation. It started on Dec 26, during T14's week of real use instead of after it (Abdul).
 
 - [ ] **T64. Custom zone labels** Zone labels always follow rows and columns (T13h), but growers who already have tags up on their benches may use other names. Decide when planning: whether a label can be typed by hand, what happens to a table's rows and columns once one is, and whether the new label shows on past entries. Done when: a zone can get the label on its tag, it shows everywhere, and two zones on one table can't have the same label.
 - [ ] **T65. Hide a room or table no longer used** A room or table can only be removed if nothing was ever logged in it (T13h), so a tent that was taken down stays in every list. Let it be hidden instead: it leaves the forms but stays in the history. Decide when planning: what happens to batches still in it, whether its name stays taken, and how to bring it back. Done when: a hidden room or table can't be picked in any form, every timeline still names it, and it can be brought back.
@@ -350,7 +358,7 @@ This phase fixes the biggest pain point: missing windows like the day 21 defolia
 - [x] **T156. Reload other pages when you come back to them** Since T49 only the home page loads its data again when you come back to it, since other pages have forms that could lose what was typed. A batch's page and the weighing screen would help most, e.g. someone at the scale seeing harvests logged by others. Reload only while no form on the page has unsaved typing. From the T49 review. No database changes. Done when: a harvest logged on one phone shows on the weighing screen left open on another when you come back to it, and a half-typed weight is never cleared. Built (waiting while a form holds unsaved typing, with a note that says so); tick once both halves are checked on two phones: a harvest logged on one shows on the other's weighing screen, and a half-typed weight is kept instead.
 - [x] **T167. Reload the Batches list and room pages too** T156 reloads a batch's page and the weighing screen on return, with its guard for unsaved typing (`stillTyped`). The Batches list and room pages are left out. Decide when planning: how a reload works with the list's rule that a batch that stops matching after a save stays in its place until the view changes (T90), and whether to reload once the last typing is saved instead of waiting for the next return. From the T156 review. No database changes. Done when: a batch moved on one phone shows in its new zone on the Batches list left open on another when you come back to it. Decided (Abdul, Dec 22): yes, the Batches list reloads when the grower comes back to it, so a batch that stopped matching the filter after a save stays marked only until then, and is gone once they come back (e.g. Grapefruity #1 moved out of flower leaves the Flower filter). Built (Dec 23), also on the Rooms page. A phone that locks for 5 seconds or more counts as leaving.
 - [ ] **T201. Reload the Strains page on return** T167 did the Batches list and room pages. The Strains list keeps a strain that stops matching after a save in place too (T99), so it needs the same clearing (`useReloaded`). Maybe also refresh a page that stays open and in view, e.g. a tablet on the wall, every few minutes while nothing is typed. Also note forms that already hold typing when a page the grower left is shown again: the list of typed forms starts empty then. From the T167 review. No database changes. Done when: a strain added on one phone shows on the Strains page left open on another when you come back to it.
-- [ ] **T15. Runs** A run is everything that flips into flower together. Create a run, add batches to it, and flip the whole run in one step (one flip event per batch, in one transaction). Also let one fix change a stage date, like the flip, on every batch in the run, in one transaction, since plants flipped together usually have the same wrong or guessed date. Decide when planning: what happens if the new date doesn't work for some of the batches. Fixing batches together that aren't in a run, like a whole seed pop, is T57, so use the same fix for both. Autoflowers aren't flipped (T10d), so also decide whether one can be in a run and what flipping the run does to it. Done when: flipping a run moves every batch in it to flower day 1, a wrong flip date on a run is fixed in one step, and a failed save changes none of them.
+- [x] **T15. Runs** A run is everything that flips into flower together. Create a run, add batches to it, and flip the whole run in one step (one flip event per batch, in one transaction). Also let one fix change a stage date, like the flip, on every batch in the run, in one transaction, since plants flipped together usually have the same wrong or guessed date. Decide when planning: what happens if the new date doesn't work for some of the batches. Fixing batches together that aren't in a run, like a whole seed pop, is T57, so use the same fix for both. Autoflowers aren't flipped (T10d), so also decide whether one can be in a run and what flipping the run does to it. Done when: flipping a run moves every batch in it to flower day 1, a wrong flip date on a run is fixed in one step, and a failed save changes none of them. Done (Dec 26): a batch is in one run at most. If a new date doesn't work for one batch, none change and it's named. Autoflowers can be in a run but are never flipped, and the form says so.
 - [ ] **T16. Light schedule events** Log a light change on a room ("switched to 12/12"). Show each room's current schedule from its latest light event. Done when: the room page shows 18/6 or 12/12 correctly after a change.
 - [ ] **T17. Schedule templates** A template is a list of tasks tied to a day number, e.g. "Flower day 21: defoliation window starts." Build a template once and attach it to a run. Decide when planning: whether autoflower tasks can go by days since sown, since autoflowers in one run won't all start flowering on the same day. Done when: you can build your flower template and attach it to a run.
 - [ ] **T18. Today's tasks** A Today page that lists what's due today for every run, worked out from its flower day and template. Tick a task off and it saves as an event. Autoflowers count from their own start of flowering (T10d), or from days since sown if T17 allows that. Done when: a run on day 21 shows the defoliation task, and ticking it logs a defoliation event.

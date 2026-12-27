@@ -1,6 +1,6 @@
 import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { batches, events, phenos, strains } from "@/db/schema";
+import { batches, events, phenos, runs, strains } from "@/db/schema";
 import { loadRooms } from "../rooms/room-data";
 import { zoneName } from "../rooms/zone-names";
 import type { RoomOption, StrainOption } from "./batch-form";
@@ -86,6 +86,8 @@ export async function loadBatches() {
         phenoId: batches.phenoId,
         splitEventId: batches.splitEventId,
         seedPopId: batches.seedPopId,
+        runId: batches.runId,
+        runName: runs.name,
         phenoNumber: phenos.number,
         isKeeper: phenos.isKeeper,
         sex: phenos.sex,
@@ -98,6 +100,7 @@ export async function loadBatches() {
       .from(batches)
       .innerJoin(phenos, eq(batches.phenoId, phenos.id))
       .innerJoin(strains, eq(phenos.strainId, strains.id))
+      .leftJoin(runs, eq(batches.runId, runs.id))
       // Batches from one seed pop or split share a createdAt, so list those by pheno number, then label.
       .orderBy(desc(batches.createdAt), asc(phenos.number), asc(batches.label)),
     db
