@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
+import { tapLinkClass } from "../../tap-size";
 import { BatchLink, SplitParts } from "../batch-links";
 import { EstimatedTag } from "../estimated-tag";
 import { EVENT_NAMES } from "../event-names";
@@ -51,6 +53,21 @@ export function TimelineList({ items }: { items: TimelineItem[] }) {
                 {item.notes && (
                   <p className="whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">
                     {item.notes}
+                  </p>
+                )}
+                {item.tags && (
+                  <p className="flex flex-wrap gap-x-4">
+                    {/* Every note with the tag, on every batch (T61). */}
+                    {item.tags.map((t) => (
+                      <Link
+                        key={t.id}
+                        href={`/notes?tag=${t.id}`}
+                        className={tapLinkClass}
+                        aria-label={`Notes tagged ${t.name}`}
+                      >
+                        {t.name}
+                      </Link>
+                    ))}
                   </p>
                 )}
               </div>

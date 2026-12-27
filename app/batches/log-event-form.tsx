@@ -1,6 +1,7 @@
 "use client";
 
 import { startTransition, useActionState, useState } from "react";
+import { TagPicker } from "../notes/tag-picker";
 import { logEvent, type LogEventState } from "./actions";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { MovedStartNote } from "./moved-start-note";
@@ -203,6 +204,7 @@ function LogEventForm({
           />
         </label>
       )}
+      {type === "note" && <TagPicker />}
 
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Date</span>

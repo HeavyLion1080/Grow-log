@@ -39,19 +39,21 @@ export function HiddenTicks({
   isSaved = false,
 }: {
   count: number;
-  verb: "moved" | "harvested";
+  /** "noted": Note several (T59). */
+  verb: "moved" | "harvested" | "noted";
   /** After the save, instead of before it. */
   isSaved?: boolean;
 }) {
   if (count === 0) return null;
   const isOne = count === 1;
+  const done = verb === "noted" ? "given the note" : verb;
   const be = isSaved ? (isOne ? "was" : "were") : isOne ? "is" : "are";
   return (
     <p className="text-sm text-amber-700 dark:text-amber-500">
       {count} ticked {isOne ? "batch" : "batches"} {be} hidden by the search or filters
       {isSaved
-        ? `, so ${isOne ? "it wasn't" : "they weren't"} ${verb}.`
-        : ` and won't be ${verb}.`}
+        ? `, so ${isOne ? "it wasn't" : "they weren't"} ${done}.`
+        : ` and won't be ${done}.`}
     </p>
   );
 }

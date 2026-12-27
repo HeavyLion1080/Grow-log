@@ -1,6 +1,6 @@
 import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { batches, events, phenos, runs, strains } from "@/db/schema";
+import { batches, events, eventTags, phenos, runs, strains } from "@/db/schema";
 import { loadRooms } from "../rooms/room-data";
 import { zoneName } from "../rooms/zone-names";
 import type { RoomOption, StrainOption } from "./batch-form";
@@ -76,7 +76,7 @@ export async function loadStrains() {
  * that was undone (`isSplitUndone`), which don't count and have no history.
  */
 export async function loadBatches() {
-  const [rows, allEvents, roomOptions] = await Promise.all([
+  const [rows, savedEvents, roomOptions, savedTags] = await Promise.all([
     db
       .select({
         id: batches.id,
@@ -125,7 +125,14 @@ export async function loadBatches() {
       .from(events)
       .orderBy(asc(events.occurredAt), asc(events.createdAt)),
     getRoomOptions(),
+    // Which tags each note has (T61).
+    db.select().from(eventTags).orderBy(asc(eventTags.tagId)),
   ]);
+  const tagsByEvent = Map.groupBy(savedTags, (t) => t.eventId);
+  const allEvents = savedEvents.map((e) => ({
+    ...e,
+    tagIds: tagsByEvent.get(e.id)?.map((t) => t.tagId),
+  }));
 
   type Row = (typeof rows)[number];
   const rowsById = new Map(rows.map((b) => [b.id, b]));
@@ -217,6 +224,8 @@ export async function loadBatches() {
           notes: e.notes,
           /** Tasks only (T18). */
           taskName: e.taskName ?? undefined,
+          /** Notes only (T61). */
+          tagIds: e.tagIds,
           /** Moves only (T198). */
           isZoneFixed: (e.type === "moved" && wasZoneFixed(e, eventsById)) || undefined,
           // What the server refuses on an archived batch, so the form shows it too (T162).

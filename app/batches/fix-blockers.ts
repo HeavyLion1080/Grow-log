@@ -3,7 +3,7 @@ import { isWeightType } from "./weights";
 
 // What "Fix a mistake" can do with each event. Shared by the form (browser) and its tests.
 
-export type Fix = "date" | "zone" | "weight" | "text" | "add" | "void";
+export type Fix = "date" | "zone" | "weight" | "text" | "tags" | "add" | "void";
 
 /** The blockers `loadBatches` works out for each event. Undefined ones don't reach the browser. */
 export type FixChoice = {
@@ -32,6 +32,9 @@ export function fixBlocker(fix: Fix, e: FixChoice): string | undefined {
     case "add":
       // Any event's notes, except a split's or an archive's (T163). Adding to them too (T172).
       return e.textFixBlocker;
+    case "tags":
+      // Changes nothing but the tags, so like the text, also on an archived batch.
+      return e.type === "note" ? e.textFixBlocker : "Only a note has tags.";
     case "void":
       return e.voidBlocker;
   }

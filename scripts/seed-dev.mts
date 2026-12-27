@@ -11,7 +11,7 @@ import { Pool } from "@neondatabase/serverless";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import * as schema from "../db/schema.ts";
-import { batches, DEFAULT_USER_ID, events, type NewReading, readings, rooms, roomTargets, runs, schedules, scheduleTasks, users } from "../db/schema.ts";
+import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, readings, rooms, roomTargets, runs, schedules, scheduleTasks, users } from "../db/schema.ts";
 import { dayIn } from "../app/batches/event-time.ts";
 import type { Transaction } from "../app/batches/saved-events.ts";
 import { insertRoom, insertTable } from "../app/rooms/new-room.ts";
@@ -133,6 +133,13 @@ async function saveBatches(
   }
 }
 
+/** Which tags each note has (T61), once the notes are saved. */
+async function saveTags(tx: Transaction, list: SeedBatch[]) {
+  await tx.insert(eventTags).values(
+    list.flatMap((b) => b.events.flatMap((e) => e.tagIds.map((tagId) => ({ eventId: e.id, tagId })))),
+  );
+}
+
 async function saveReadings(tx: Transaction, roomIds: Map<string, string>) {
   await tx.insert(readings).values(
     READINGS.flatMap(({ room, ago, tempF, humidity, highF, highHumidity }): NewReading[] => {
@@ -191,6 +198,7 @@ try {
     }
     await saveBatches(tx, plan.originals, phenoIds, zoneIds);
     await saveBatches(tx, plan.parts, phenoIds, zoneIds);
+    await saveTags(tx, [...plan.originals, ...plan.parts]);
     await saveReadings(tx, roomIds);
     await saveTargets(tx, roomIds);
     const runId = crypto.randomUUID();

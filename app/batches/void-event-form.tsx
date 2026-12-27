@@ -3,10 +3,14 @@
 import { startTransition, useActionState, useState } from "react";
 import type { EventType } from "@/db/event-types";
 import { WEIGHED_AS_NAMES, type WeighedAs } from "@/db/weighed-as";
+import { TagPicker } from "../notes/tag-picker";
+import { tagNames } from "../notes/tag-checks";
+import { useTags } from "../notes/tags-provider";
 import { zoneName } from "../rooms/zone-names";
 import {
   fixEventDate,
   fixMoveZone,
+  fixNoteTags,
   fixNoteText,
   fixWeight,
   voidEvent,
@@ -51,6 +55,8 @@ const FIXES = [
   ["zone", "Wrong zone"],
   ["weight", "Wrong weight"],
   ["text", "Wrong text"],
+  // Notes only (T61), so it's only offered on a batch that has one.
+  ["tags", "Wrong tags"],
   // Not a mistake, but saved like one: a follow-up under the notes (T172).
   ["add", "Add to notes"],
   ["void", "Didn't happen"],
@@ -88,6 +94,8 @@ export type VoidChoice = {
   notes: string | null;
   /** Tasks only (T18): what it was. */
   taskName?: string;
+  /** Notes only, if it has any (T61). */
+  tagIds?: string[];
   /** Moves only: its zone was fixed at some point (T198). */
   isZoneFixed?: boolean;
   /** Why this event can't be voided, if it can't. */
@@ -182,6 +190,7 @@ function VoidForm({
   const [fix, setFix] = useState<Fix>("date");
   const isDateFix = fix === "date";
   const [pickedId, setPickedId] = useState("");
+  const tagNameById = new Map(useTags().map((t) => [t.id, t.name]));
   const [isPopTicked, setIsPopTicked] = useState(true);
   const [pickedZoneId, setPickedZoneId] = useState("");
   const blockerOf = (e: VoidChoice) => fixBlocker(fix, e);
@@ -300,6 +309,7 @@ function VoidForm({
         zone: fixMoveZone,
         weight: fixWeight,
         text: fixNoteText,
+        tags: fixNoteTags,
         add: fixNoteText,
         void: voidEvent,
       }[fix];
@@ -494,6 +504,10 @@ function VoidForm({
         : "";
       return `The old move stays saved but no longer counts. The same move is logged with the right zone, and keeps its date and notes.${along}`;
     }
+    if (fix === "tags") {
+      const along = isSplit ? " The batches split from this one show the new tags too." : "";
+      return `The note is logged again with the right tags, and keeps its text, date and place. Untick them all to take them off. The tags from before stay under "Show fixes" on the batch's page.${along}`;
+    }
     if (fix === "text" && isNote) {
       return `The old text stays saved under "Show fixes" on the batch's page. The note is logged again with the right text, and keeps its date and place.`;
     }
@@ -568,6 +582,7 @@ function VoidForm({
     if (state.warning) return "Change anyway";
     if (fix === "zone") return isMulti ? `Change zone for ${alsoTicked.length + 1} batches` : "Change zone";
     if (fix === "weight") return "Change weight";
+    if (fix === "tags") return "Change tags";
     if (fix === "text") return isNote || !picked ? "Change text" : "Change notes";
     if (fix === "add" && isMulti) return `Add to notes on ${alsoTicked.length + 1} batches`;
     if (fix === "add") return isNote ? "Add to note" : "Add to notes";
@@ -626,6 +641,11 @@ function VoidForm({
                 {event.notes && (
                   <span className="block whitespace-pre-wrap text-zinc-500">{event.notes}</span>
                 )}
+                {event.tagIds && (
+                  <span className="block text-zinc-500">
+                    Tags: {tagNames(event.tagIds, tagNameById).join(", ")}
+                  </span>
+                )}
                 {blocker && <span className="block text-xs">{blocker}</span>}
               </span>
             </label>
@@ -649,7 +669,11 @@ function VoidForm({
         <legend className="mb-2 text-sm font-medium">What was wrong?</legend>
         {/* Boxes that look like buttons, so they're clearly something to tap (T209). */}
         <div className="flex flex-wrap gap-2">
-          {FIXES.filter(([value]) => !isArchived || value !== "zone").map(([value, label]) => (
+          {FIXES.filter(
+            ([value]) =>
+              (!isArchived || value !== "zone") &&
+              (value !== "tags" || events.some((e) => e.type === "note")),
+          ).map(([value, label]) => (
             <label key={value} className={fixChoiceClass}>
               <input
                 type="radio"
@@ -738,6 +762,9 @@ function VoidForm({
           />
         </label>
       )}
+
+      {/* Starts over with the tags of the note that's picked. */}
+      {fix === "tags" && picked && <TagPicker key={picked.id} had={picked.tagIds} />}
 
       {fix === "add" && picked && (
         <>

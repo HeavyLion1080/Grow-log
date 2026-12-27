@@ -23,6 +23,11 @@ const label = (fix: FixKind, to: Partial<Replacement> | null, from: Partial<Time
 };
 
 describe("fixLabel", () => {
+  it("says the tags a note has now (T61)", () => {
+    expect(label("tags", { tags: ["Feeding", "Pest"] })?.text).toBe("Tags changed to Feeding, Pest");
+    expect(label("tags", { tags: [] })?.text).toBe("Tags taken off");
+  });
+
   it("says the new date, and if it's a guess", () => {
     expect(label("date", { occurredAt: day(3) })).toEqual({ text: "Date changed to Dec 3, 2026", isEstimated: false });
     expect(label("date", { occurredAt: day(3), isEstimated: true })?.isEstimated).toBe(true);
