@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { getRoomOptions, loadBatches, loadStrains } from "../batches/batch-data";
 import { isCurrent } from "../batches/batch-status";
 import { phenoNumbering } from "../batches/pop-numbers";
+import { motherOptions } from "../batches/mothers";
 import { cutsOf } from "../batches/same-day-cuts";
 import { StageDay } from "../batches/stage-day";
 import { TestDatabaseProvider } from "../batches/test-database";
@@ -184,6 +185,7 @@ async function Setup({ searchParams }: { searchParams: Promise<PageParams> }) {
               strains={options}
               rooms={rooms}
               cuts={cutsOf(loaded.batches, (id) => loaded.zoneNames.get(id))}
+              mothers={motherOptions(loaded.batches)}
               phenoForms={
                 <div className="flex flex-col">
                   {allStrains.map((s) => (

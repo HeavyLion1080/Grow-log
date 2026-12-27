@@ -105,6 +105,7 @@ export async function loadBatches() {
         label: batches.label,
         startingPlantCount: batches.startingPlantCount,
         isMother: batches.isMother,
+        motherBatchId: batches.motherBatchId,
         phenoId: batches.phenoId,
         splitEventId: batches.splitEventId,
         seedPopId: batches.seedPopId,
@@ -211,6 +212,11 @@ export async function loadBatches() {
   const isSplitUndone = (b: Row) => b.splitEventId !== null && voidedIds.has(b.splitEventId);
   const originalOf = (b: Row) =>
     rowsById.get((b.splitEventId && splitBatchIds.get(b.splitEventId)) ?? "");
+  /** The first batch, before any split. Itself if it was never split off. */
+  const firstOf = (b: Row): Row => {
+    const original = isSplitUndone(b) ? undefined : originalOf(b);
+    return original ? firstOf(original) : b;
+  };
   /** A batch's own events, after the history it carries on from the batch it was split from. */
   const historyOf = (b: Row): typeof allEvents => {
     const own = activeByBatch.get(b.id) ?? [];
@@ -266,6 +272,9 @@ export async function loadBatches() {
     return {
       ...b,
       ...status,
+      /** The batch it was cut from (T63), which only the first batch before a split has. */
+      motherBatchId: firstOf(b).motherBatchId,
+      firstBatchId: firstOf(b).id,
       /** Keeper, candidate or dropped (T72), and if a mother of it may be there by mistake (T73). */
       phenoStatus: phenoStatusNow,
       isLetGo: isLetGo(phenoStatusNow, decided.get(b.phenoId)),

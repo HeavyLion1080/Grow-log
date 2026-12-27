@@ -55,5 +55,7 @@ export const EVENT_TYPES = [
   // How the flower smokes (T29), like a note too: the scores in review, who by in reviewer, and what it
   // tastes like in detail. A second one later in the cure is another event.
   "smoke_review",
+  // The day a batch became a mother (T63), like a note too. Whether it is one is only its mother tag.
+  "mother_start",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

@@ -33,4 +33,5 @@ export const EVENT_NAMES: Record<EventType, string> = {
   cured: "Weight after the cure",
   // See smokeTitle in smoke.ts.
   smoke_review: "Smoke review",
+  mother_start: "Became a mother",
 };

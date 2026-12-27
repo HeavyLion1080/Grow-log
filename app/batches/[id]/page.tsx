@@ -10,7 +10,7 @@ import { connection } from "next/server";
 import { loadBatches, loadStrains } from "../batch-data";
 import { BackToBatches } from "../list-link";
 import { BatchLink, SplitParts } from "../batch-links";
-import { archivedFixChoices, isArchivedBatch, isCurrent } from "../batch-status";
+import { archivedFixChoices, isArchivedBatch, isCurrent, isStart } from "../batch-status";
 import { stillMatters } from "../follow-ups";
 import { EditBatch } from "../edit-batch-form";
 import { countedFrom } from "../guess-preview";
@@ -41,6 +41,8 @@ import { loadTags } from "../../notes/tag-data";
 import { TagsProvider } from "../../notes/tags-provider";
 import { SmokeReviews } from "./smoke-reviews";
 import { WeightList } from "./weight-list";
+import { motherOptions } from "../mothers";
+import { CutFrom, MotherInfo } from "./mother-info";
 import { harvestableNow } from "../harvest";
 import { loadPastRun, pastBatch } from "../../today/load-past";
 import { PastTasks } from "../../today/past-list";
@@ -90,6 +92,24 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
       </>
     );
   }
+
+  // What it was cut from, and what was cut from it (T63). A link between two phenos doesn't show.
+  const isSamePlant = (b: (typeof batches)[number]) => b.phenoId === batch.phenoId && !b.isSplitUndone;
+  const mother = batches.find((b) => b.id === batch.motherBatchId && isSamePlant(b));
+  const asDay = ({ type, occurredAt, isEstimated, notes }: (typeof batch.history)[number]) => ({ type, occurredAt, isEstimated, notes });
+  // A mother that was split off also has the clones cut before the split.
+  const originalIds: string[] = [];
+  for (let b = batch; batch.isMother && b.splitFrom; b = batchesById.get(b.splitFrom.id)!) originalIds.push(b.splitFrom.id);
+  const clones = batches
+    .filter((b) => b.id === b.firstBatchId && isSamePlant(b) && b.motherBatchId && [batch.id, ...originalIds].includes(b.motherBatchId))
+    .map((b) => ({
+      id: b.id,
+      label: b.label,
+      plants: b.startingPlantCount,
+      start: asDay(b.history.find((e) => isStart(e.type))!),
+      isBeforeSplit: b.motherBatchId !== batch.id,
+    }))
+    .toSorted((a, b) => b.start.occurredAt.getTime() - a.start.occurredAt.getTime());
 
   const { items, lossesOn } = timelineOf(
     batch,
@@ -162,6 +182,13 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                   Split from <BatchLink {...batch.splitFrom} />
                 </p>
               )}
+              {mother && (
+                <CutFrom
+                  mother={{ id: mother.id, label: mother.label }}
+                  history={(mother.isMother ? mother.history : []).filter((e) => e.type === "mother_start").map(asDay)}
+                  start={asDay(batch.history.find((e) => isStart(e.type))!)}
+                />
+              )}
               <div className="flex flex-wrap items-start gap-x-2">
                 {isCurrent(batch) && (
                   <>
@@ -173,6 +200,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                     <LogEvent
                       batchId={batch.id}
                       isClone={batch.isClone}
+                      isMother={batch.isMother}
                       isAutoflower={batch.isAutoflower}
                       plantCount={batch.plantCount}
                       canSprout={batch.canSprout}
@@ -245,9 +273,14 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                     startingPlantCount: batch.startingPlantCount,
                     isMother: batch.isMother,
                     isSplit: batch.splitInto !== undefined,
+                    isClone: batch.isClone,
+                    motherBatchId: batch.motherBatchId,
                     lost: batch.history.reduce((sum, e) => sum + (e.lossCount ?? 0), 0),
                   }}
                   strains={strains.options}
+                  mothers={motherOptions(
+                    batches.filter((b) => b.phenoId === batch.phenoId && b.firstBatchId !== batch.firstBatchId),
+                  )}
                 />
                 {/* Also from a clone or a split batch, since they're the same plant. */}
                 {batches.some((b) => b.phenoId === batch.phenoId && b.isPopsPheno) && (
@@ -275,6 +308,14 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
             </section>
 
             {isCurrent(batch) && <OpenItems batchId={batch.id} items={batch.openItems.filter((i) => stillMatters(i, batch.stage))} />}
+
+            <MotherInfo
+              batchId={batch.id}
+              isMother={batch.isMother}
+              canLog={isCurrent(batch)}
+              history={batch.history.map(asDay)}
+              clones={clones}
+            />
 
             <section className="flex flex-col gap-3">
               <h2 className="text-lg font-medium">Day counts</h2>

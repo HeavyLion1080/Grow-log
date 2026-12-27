@@ -15,6 +15,7 @@ import { BatchViewList } from "./batch-view-list";
 import { AddExistingBatch } from "./existing-batch";
 import { RememberListView } from "./list-link";
 import { LogEvent } from "./log-event-form";
+import { motherOptions } from "./mothers";
 import { MoveBatch } from "./move-form";
 import { phenoNumbering } from "./pop-numbers";
 import { PopSeeds } from "./pop-seeds-form";
@@ -57,6 +58,9 @@ async function NewBatch({ searchParams }: { searchParams: Promise<PageParams> })
   ]);
   // Current clone batches, for Add batch's line about ones cut the same day (T181).
   const cuts = cutsOf(loaded.batches, (id) => loaded.zoneNames.get(id));
+
+  // What clones can have been cut from (T63).
+  const mothers = motherOptions(loaded.batches);
 
   const isTestDatabase = databaseBadge(process.env) === "dev";
   const use = zoneUse(loaded.batches);
@@ -115,8 +119,8 @@ async function NewBatch({ searchParams }: { searchParams: Promise<PageParams> })
         <AddSection isFolded={startsFolded(link.toString())}>
           <div className="flex flex-col gap-4">
             {popSeeds}
-            <AddExistingBatch strains={options} rooms={roomOptions} />
-            <BatchForm strains={options} rooms={roomOptions} cuts={cuts} />
+            <AddExistingBatch strains={options} rooms={roomOptions} mothers={mothers} />
+            <BatchForm strains={options} rooms={roomOptions} cuts={cuts} mothers={mothers} />
           </div>
         </AddSection>
       </ZoneUseProvider>
@@ -210,6 +214,7 @@ async function BatchList() {
         <LogEvent
           batchId={b.id}
           isClone={b.isClone}
+          isMother={b.isMother}
           isAutoflower={b.isAutoflower}
           plantCount={b.plantCount}
           canSprout={b.canSprout}

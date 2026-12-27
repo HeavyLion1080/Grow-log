@@ -97,6 +97,8 @@ export type SampleBatch = {
   pheno: number;
   plants: number;
   isMother?: boolean;
+  /** The label of the batch it was cut from (T63). */
+  cutFrom?: string;
   origin: "seed" | "clone";
   /** Batches with the same name here were sown in one "Pop seeds". */
   pop?: string;
@@ -270,11 +272,11 @@ export const BATCHES: SampleBatch[] = [
 
   // Clones.
   {
-    label: "Fresh cuts", strain: HUNT, pheno: 4, plants: 12, origin: "clone", zone: cloneTray("A1"), start: { new: 4 },
+    label: "Fresh cuts", cutFrom: "Hunt 4", strain: HUNT, pheno: 4, plants: 12, origin: "clone", zone: cloneTray("A1"), start: { new: 4 },
     expect: { kind: "current", stage: "Clone", day: 5, plants: 12, zone: cloneTray("A1") },
   },
   {
-    label: "Rooted cuts", strain: HUNT, pheno: 4, plants: 10, origin: "clone", zone: cloneTray("A2"), start: { new: 16 },
+    label: "Rooted cuts", cutFrom: "Hunt 4", strain: HUNT, pheno: 4, plants: 10, origin: "clone", zone: cloneTray("A2"), start: { new: 16 },
     then: [{ type: "rooted", ago: 6 }],
     expect: { kind: "current", stage: "Clone", day: 17, isRooted: true, plants: 10, zone: cloneTray("A2") },
   },
@@ -294,7 +296,7 @@ export const BATCHES: SampleBatch[] = [
 
   // Veg.
   {
-    label: "Veg run", strain: HUNT, pheno: 4, plants: 8, origin: "clone", zone: cloneTray("B1"), start: { new: 32 },
+    label: "Veg run", cutFrom: "Hunt 4", strain: HUNT, pheno: 4, plants: 8, origin: "clone", zone: cloneTray("B1"), start: { new: 32 },
     then: [
       { type: "rooted", ago: 22 },
       { type: "to_veg", ago: 20 },
@@ -315,6 +317,8 @@ export const BATCHES: SampleBatch[] = [
     then: [
       { type: "rooted", ago: 169 },
       { type: "to_veg", ago: 165 },
+      // Hunt 4 has no such day, so its page asks for it (T63).
+      { type: "mother_start", ago: 150 },
       { type: "moved", ago: 165, zone: veg2("B3") },
     ],
     expect: { kind: "current", stage: "Veg", day: 166, plants: 1, zone: veg2("B3") },
@@ -354,7 +358,7 @@ export const BATCHES: SampleBatch[] = [
 
   // Flower.
   {
-    label: "Flipped today", strain: CUT, pheno: 1700, plants: 4, origin: "clone", zone: cloneTray("A1"), start: { new: 45 },
+    label: "Flipped today", cutFrom: "Cookies mother", strain: CUT, pheno: 1700, plants: 4, origin: "clone", zone: cloneTray("A1"), start: { new: 45 },
     then: [
       { type: "rooted", ago: 34 },
       { type: "to_veg", ago: 30 },
@@ -387,7 +391,7 @@ export const BATCHES: SampleBatch[] = [
     expect: { kind: "current", stage: "Flower", day: 29, isEstimated: true, plants: 4, zone: flower1("A4") },
   },
   {
-    label: "Late flower", strain: CUT, pheno: 1700, plants: 4, origin: "clone", zone: cloneTray("A3"), start: { new: 95 },
+    label: "Late flower", cutFrom: "Cookies mother", strain: CUT, pheno: 1700, plants: 4, origin: "clone", zone: cloneTray("A3"), start: { new: 95 },
     then: [
       { type: "rooted", ago: 84 },
       { type: "to_veg", ago: 80 },
@@ -481,7 +485,7 @@ export const BATCHES: SampleBatch[] = [
 
   // Dried and archived.
   {
-    label: "Dried run", strain: CUT, pheno: 1700, plants: 4, origin: "clone", zone: cloneTray("B2"), start: { new: 135 },
+    label: "Dried run", cutFrom: "Cookies mother", strain: CUT, pheno: 1700, plants: 4, origin: "clone", zone: cloneTray("B2"), start: { new: 135 },
     then: [
       { type: "rooted", ago: 124 },
       { type: "to_veg", ago: 120 },
@@ -657,6 +661,7 @@ export type SeedBatch = {
   pheno: number;
   plants: number;
   isMother: boolean;
+  motherBatchId: string | null;
   seedPopId: string | null;
   splitEventId: string | null;
   /** In the order they're logged, which is also the order to save them in. */
@@ -791,12 +796,20 @@ export function buildSeed(clock: Clock): SeedPlan {
       pheno: sample.pheno,
       plants: sample.plants,
       isMother: sample.isMother ?? false,
+      motherBatchId: null,
       seedPopId: sample.pop ? popIds.get(sample.pop)! : null,
       splitEventId: null,
       events,
       expect: sample.expect,
     };
   });
+
+  for (const { label, cutFrom } of BATCHES) {
+    if (!cutFrom) continue;
+    const mother = originals.find((b) => b.label === cutFrom);
+    if (!mother) throw new Error(`${label}: no batch called ${cutFrom}.`);
+    originals.find((b) => b.label === label)!.motherBatchId = mother.id;
+  }
 
   const parts = PARTS.map((part): SeedBatch => {
     const split = splits.get(part.from);
@@ -811,6 +824,7 @@ export function buildSeed(clock: Clock): SeedPlan {
       pheno: original.pheno,
       plants: part.plants,
       isMother: false,
+      motherBatchId: null,
       seedPopId: null,
       splitEventId: split.id,
       events,

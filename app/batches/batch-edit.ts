@@ -13,8 +13,10 @@ export function batchValues(b: {
   startingPlantCount: number;
   isMother: boolean;
   isSplit: boolean;
+  /** The batch it was cut from (T63). */
+  motherBatchId: string | null;
 }): string {
-  return JSON.stringify([b.phenoId, b.label, b.startingPlantCount, b.isMother, b.isSplit]);
+  return JSON.stringify([b.phenoId, b.label, b.startingPlantCount, b.isMother, b.isSplit, b.motherBatchId]);
 }
 
 /** A batch and the batch it was split from, if any. */
@@ -75,10 +77,12 @@ export function editText(
     label?: Change<string>;
     count?: Change<number>;
     isMother?: boolean;
+    /** Labels of the batch it was cut from (T63). */
+    cutFrom?: { from?: string; to?: string };
   },
   { along, reason, isWholePop }: { along?: string; reason?: string | null; isWholePop?: boolean } = {},
 ): string {
-  const { pheno, label, count, isMother } = changes;
+  const { pheno, label, count, isMother, cutFrom } = changes;
   const end = isWholePop ? WITH_WHOLE_POP : along === undefined ? "." : `, along with "${along}".`;
   const sentences: string[] = [];
   if (pheno) sentences.push(`Pheno changed from ${pheno.from} to ${pheno.to}${end}`);
@@ -86,6 +90,15 @@ export function editText(
   if (count) sentences.push(`Starting plants changed from ${count.from} to ${count.to}${end}`);
   if (isMother !== undefined) {
     sentences.push(isMother ? "Marked as a mother." : "No longer marked as a mother.");
+  }
+  if (cutFrom) {
+    sentences.push(
+      cutFrom.to === undefined
+        ? `Cut from taken off${end}`
+        : cutFrom.from === undefined
+          ? `Cut from set to "${cutFrom.to}"${end}`
+          : `Cut from changed from "${cutFrom.from}" to "${cutFrom.to}"${end}`,
+    );
   }
   if (sentences.length === 0) return "";
   return [sentences.join(" "), ...(reason ? [reason] : [])].join("\n");
@@ -102,6 +115,8 @@ export function editWarning({
   alsoChanged,
   flower,
   counts,
+  unlinked = [],
+  isCutFromNew = false,
 }: {
   /** The new pheno's name, if it changes. */
   pheno?: string;
@@ -110,6 +125,10 @@ export function editWarning({
   /** Batches with a flower event that becomes the other kind. */
   flower: { isAutoflower: boolean; count: number; archived: number; split: number };
   counts: CountChange[];
+  /** Labels of its mother and of clones cut from it (T63), which stay on the old pheno. */
+  unlinked?: string[];
+  /** What it was cut from changes (T63), for every batch from the same split. */
+  isCutFromNew?: boolean;
 }): string | undefined {
   const text: string[] = [];
   if (pheno && alsoChanged.length > 0) {
@@ -122,6 +141,14 @@ export function editWarning({
     const changes = counts.map((c) => `"${c.label}" from ${c.from} to ${c.to}`).join(" and ");
     text.push(
       `So the split still adds up, the starting plants also change on ${changes}.`,
+    );
+  }
+  if (isCutFromNew && alsoChanged.length > 0) {
+    text.push(`Batches from the same split were cut from the same plant, so Cut from changes on ${listed(alsoChanged)} too.`);
+  }
+  if (unlinked.length > 0) {
+    text.push(
+      `Cut from won't show between this batch and ${listed(unlinked)} any more, since a mother and its clones are the same pheno.`,
     );
   }
   return text.length > 0 ? text.join(" ") : undefined;

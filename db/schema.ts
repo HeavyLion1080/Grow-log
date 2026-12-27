@@ -385,6 +385,10 @@ export const batches = pgTable(
     // plants that were lost. The current count is calculated from loss events.
     startingPlantCount: integer("starting_plant_count").notNull(),
     isMother: boolean("is_mother").notNull().default(false),
+    // The batch these clones were cut from, if it's known (T63). Only on a batch that started as a clone,
+    // never on one made by a split: that reads its original's. Not shown while the two are different
+    // phenos, e.g. after one got another pheno.
+    motherBatchId: uuid("mother_batch_id").references((): AnyPgColumn => batches.id),
     // Only for batches made by a split: the "split" event on the original batch.
     // The original's history carries on into this batch. Set once and never edited.
     splitEventId: uuid("split_event_id").references((): AnyPgColumn => events.id),
@@ -404,6 +408,9 @@ export const batches = pgTable(
     index("batches_split_event_id_index").on(t.splitEventId),
     index("batches_seed_pop_id_index").on(t.seedPopId),
     index("batches_run_id_index").on(t.runId),
+    index("batches_mother_batch_id_index").on(t.motherBatchId),
+    check("batches_not_own_mother", sql`${t.motherBatchId} IS DISTINCT FROM ${t.id}`),
+    check("batches_mother_not_on_split", sql`${t.motherBatchId} IS NULL OR ${t.splitEventId} IS NULL`),
     check("batches_joined_run_at", sql`(${t.runId} IS NULL) = (${t.joinedRunAt} IS NULL)`),
     check(
       "batches_not_from_pop_and_split",

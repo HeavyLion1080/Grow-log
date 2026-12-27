@@ -119,6 +119,7 @@ async function saveBatches(
         label: b.label,
         startingPlantCount: b.plants,
         isMother: b.isMother,
+        motherBatchId: b.motherBatchId,
         seedPopId: b.seedPopId,
         splitEventId: b.splitEventId,
       };
