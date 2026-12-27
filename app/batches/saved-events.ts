@@ -18,6 +18,9 @@ export async function readActiveEvents(tx: Transaction, ...batchIds: string[]) {
       lossCount: events.lossCount,
       weightGrams: events.weightGrams,
       weighedAs: events.weighedAs,
+      scheduleTaskId: events.scheduleTaskId,
+      taskName: events.taskName,
+      taskSkipped: events.taskSkipped,
       voidsEventId: events.voidsEventId,
       occurredAt: events.occurredAt,
       isEstimated: events.isEstimated,
@@ -106,7 +109,7 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
     await tx.insert(events).values(
       replacements
         .flatMap((r) => r.slice(i, i + 1))
-        .map(({ id, type, occurredAt, isEstimated, batchId, zoneId, lossCount, weightGrams, weighedAs, notes, ...e }) => ({
+        .map(({ id, type, occurredAt, isEstimated, batchId, zoneId, lossCount, weightGrams, weighedAs, scheduleTaskId, taskName, taskSkipped, notes, ...e }) => ({
           id: crypto.randomUUID(),
           replacesEventId: id,
           type,
@@ -120,6 +123,10 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
           // A harvest or dry done keeps its weight, unless fixWeight gave it a new one.
           weightGrams,
           weighedAs,
+          // Tasks only (T18), or it would be due again.
+          scheduleTaskId,
+          taskName,
+          taskSkipped,
           notes,
           // The real clock, not now(), which is from before any wait for the batch lock.
           // The old one is copied inside the database, because a JavaScript date would round it.

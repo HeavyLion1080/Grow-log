@@ -86,6 +86,8 @@ export type VoidChoice = {
   /** Weighed harvests only. */
   weighedAs: WeighedAs | null;
   notes: string | null;
+  /** Tasks only (T18): what it was. */
+  taskName?: string;
   /** Moves only: its zone was fixed at some point (T198). */
   isZoneFixed?: boolean;
   /** Why this event can't be voided, if it can't. */
@@ -588,7 +590,7 @@ function VoidForm({
           : (sameDay?.staying.length ?? 0);
         // Sent only for what's on screen, so ticks from another fix never go along.
         setLeftOut(isAlso ? alsoListed.length - alsoTicked.length + notListed : 0);
-        setUndoneName(picked ? EVENT_NAMES[picked.type] : "");
+        setUndoneName(picked ? (picked.taskName ?? EVENT_NAMES[picked.type]) : "");
         startTransition(() => save(formData));
       }}
       className="mt-3 flex w-full flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
@@ -612,7 +614,7 @@ function VoidForm({
                 disabled={blocker !== undefined}
               />
               <span className={blocker ? "text-zinc-500" : undefined}>
-                {EVENT_NAMES[event.type]}
+                {event.taskName ?? EVENT_NAMES[event.type]}
                 {event.zoneName && ` to ${event.zoneName}`}
                 {event.lossCount !== null &&
                   ` of ${event.lossCount} ${event.lossCount === 1 ? "plant" : "plants"}`}

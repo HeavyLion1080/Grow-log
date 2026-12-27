@@ -21,7 +21,9 @@ import { RunActions } from "../run-actions";
 import type { PickBatch } from "../run-batches-form";
 import { flipCheck, isFinished, RUN_DATE_STEPS } from "../run-checks";
 import { RunDates, type RunDateOption } from "../run-dates";
+import { loadSchedules } from "../../schedules/schedule-data";
 import { EditRun } from "../run-form";
+import { SchedulePick } from "../schedule-pick";
 import { countsInRun, RunSummary } from "../run-summary";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -47,9 +49,10 @@ async function RunDetail({ params }: { params: Promise<{ id: string }> }) {
   await requirePageAccess();
   // Postgres refuses a malformed UUID, so check it first and show "not found" instead.
   if (!UUID.test(id)) notFound();
-  const [[run], { batches, roomOptions, zoneNames, stageEvents }] = await Promise.all([
+  const [[run], { batches, roomOptions, zoneNames, stageEvents }, schedules] = await Promise.all([
     db.select().from(runs).where(eq(runs.id, id.toLowerCase())),
     loadBatches(),
+    loadSchedules(),
   ]);
   if (!run) notFound();
 
@@ -118,6 +121,11 @@ async function RunDetail({ params }: { params: Promise<{ id: string }> }) {
         <h1 className="text-2xl font-semibold wrap-anywhere">{run.name}</h1>
         {isFinished(inRun) && <p className="text-sm">Finished: nothing is growing or drying any more.</p>}
         <RunSummary batches={inRun} />
+        <SchedulePick
+          runId={run.id}
+          schedule={schedules.find((s) => s.id === run.scheduleId)}
+          schedules={schedules.map(({ id, name }) => ({ id, name }))}
+        />
         <RunActions
           runId={run.id}
           canFlip={canFlip.map(pick)}

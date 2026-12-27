@@ -30,11 +30,11 @@ export function isStart(type: EventType): type is "sown" | "cloned" {
 }
 
 /**
- * True for a note or a herm (T124): something seen on a day, that never changes the stage, zone or
+ * True for a note, a herm (T124) or a task of a schedule (T18): something seen or done on a day, that never changes the stage, zone or
  * plant count. So both can be logged and fixed on an archived batch, and fixed on a split original.
  */
 export function isObservation(type: EventType): boolean {
-  return type === "note" || type === "herm";
+  return type === "note" || type === "herm" || type === "task";
 }
 
 type VoidableEvent = { id: string; type: EventType; voidsEventId: string | null };
@@ -71,6 +71,7 @@ const FIXABLE_AFTER_SPLIT: EventType[] = [
   "dry_done",
   "note",
   "herm",
+  "task",
 ];
 
 /**

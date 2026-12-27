@@ -18,4 +18,5 @@ export const EVENT_NAMES: Record<EventType, string> = {
   split: "Split",
   edited: "Edited",
   herm: "Herm",
+  task: "Task",
 };

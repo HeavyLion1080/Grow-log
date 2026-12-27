@@ -485,6 +485,25 @@ export const RUN = {
   batches: ["Flipped today", "Fixed flip", "Guessed flip", "Split A", "Veg run", "Guessed veg", "Auto 2"],
 };
 
+/**
+ * The sample run's schedule (T17). Fixed flip is on flower day 22, so Defoliate is a day late on it and
+ * done on Split A (day 31), and Check pH is due today and was missed yesterday.
+ */
+export const SCHEDULE = {
+  name: "9 week flower",
+  tasks: [
+    { name: "Check pH and EC", countsFrom: "flower", day: 1, untilDay: 63, everyDays: 1, checkIn: "start" },
+    { name: "Defoliate", countsFrom: "flower", day: 21, untilDay: null, everyDays: null, checkIn: "garden" },
+    { name: "Second defoliation", countsFrom: "flower", day: 38, untilDay: 44, everyDays: null, checkIn: "garden" },
+    { name: "Take clones", countsFrom: "veg", day: 20, untilDay: 24, everyDays: null, checkIn: "garden" },
+    { name: "Move to a bigger pot", countsFrom: "sown", day: 14, untilDay: 18, everyDays: null, checkIn: "end" },
+  ],
+  /** Which task was ticked on which batch, and how many days ago. */
+  ticked: { task: "Defoliate", batch: "Split A", ago: 9 },
+  /** How long the run has had it, and its batches have been in the run. */
+  sinceAgo: 40,
+} as const;
+
 // ---- Turning it into rows ----
 
 export type SeedEvent = {

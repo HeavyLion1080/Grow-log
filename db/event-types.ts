@@ -23,5 +23,8 @@ export const EVENT_TYPES = [
   // A plant showed male flowers on a female, on this date (T124). Like a note, it never changes the
   // stage, zone, plant count or day counts, and it never archives anything by itself.
   "herm",
+  // A one-time task of its run's schedule, done or skipped (T18). Which one is in schedule_task_id and
+  // task_name. Like a note, it never changes the stage, zone, plant count or day counts.
+  "task",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

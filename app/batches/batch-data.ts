@@ -87,6 +87,7 @@ export async function loadBatches() {
         splitEventId: batches.splitEventId,
         seedPopId: batches.seedPopId,
         runId: batches.runId,
+        joinedRunAt: batches.joinedRunAt,
         runName: runs.name,
         phenoNumber: phenos.number,
         isKeeper: phenos.isKeeper,
@@ -112,6 +113,9 @@ export async function loadBatches() {
         lossCount: events.lossCount,
         weightGrams: events.weightGrams,
         weighedAs: events.weighedAs,
+        scheduleTaskId: events.scheduleTaskId,
+        taskName: events.taskName,
+        taskSkipped: events.taskSkipped,
         voidsEventId: events.voidsEventId,
         replacesEventId: events.replacesEventId,
         occurredAt: events.occurredAt,
@@ -211,6 +215,8 @@ export async function loadBatches() {
           weightGrams: e.weightGrams,
           weighedAs: e.weighedAs,
           notes: e.notes,
+          /** Tasks only (T18). */
+          taskName: e.taskName ?? undefined,
           /** Moves only (T198). */
           isZoneFixed: (e.type === "moved" && wasZoneFixed(e, eventsById)) || undefined,
           // What the server refuses on an archived batch, so the form shows it too (T162).

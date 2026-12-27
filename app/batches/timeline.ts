@@ -10,6 +10,9 @@ type LoggedEvent = {
   lossCount: number | null;
   weightGrams: number | null;
   weighedAs: WeighedAs | null;
+  /** Tasks only (T18). */
+  taskName?: string | null;
+  taskSkipped?: boolean | null;
   voidsEventId: string | null;
   replacesEventId: string | null;
   occurredAt: Date;
@@ -55,6 +58,8 @@ export type TimelineItem = {
   /** Weighed harvests only. */
   weighedAs: WeighedAs | null;
   notes: string | null;
+  /** Tasks only (T18): its name when it was ticked, and whether it was skipped. */
+  task?: { name: string; isSkipped: boolean };
   /** Set if it was logged on another batch, before this one was split off. */
   loggedOn?: BatchLink;
   /** Set if it was voided, also when it was logged again with another date, zone or type. */
@@ -180,6 +185,7 @@ export function timelineOf(
         weightGrams: event.weightGrams,
         weighedAs: event.weighedAs,
         notes: event.notes,
+        task: event.taskName ? { name: event.taskName, isSkipped: event.taskSkipped === true } : undefined,
         loggedOn: isOwn ? undefined : { id, label },
         voided: voidedBy && {
           fix: fixKind(event, replacement),

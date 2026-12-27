@@ -68,6 +68,11 @@ export default function RunsPage() {
         <RunList />
       </Suspense>
       <RunForm />
+      <p>
+        <Link href="/schedules" className={tapLinkClass}>
+          Schedules
+        </Link>
+      </p>
     </main>
   );
 }
