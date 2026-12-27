@@ -49,6 +49,8 @@ export type SexBatch = {
   plantCount: number;
   isMother: boolean;
   isDrying: boolean;
+  /** Bringing back only: what its archive's notes were changed to since (T171), "" if taken off. */
+  changedNotes?: string[];
 };
 
 const MAX_NAMED = 5;
@@ -90,9 +92,16 @@ export function archiveQuestion(batches: SexBatch[], movedStarts: number): strin
   return text.join(" ");
 }
 
+/** On one line, and short enough to read in a question. */
+const shortened = (notes: string) => {
+  const line = notes.replaceAll(/\s+/g, " ");
+  return line.length > 120 ? `${line.slice(0, 120).trim()}…` : line;
+};
+
 /** What to ask before bringing back what marking them male archived. */
 export function bringBackQuestion(batches: SexBatch[]): string {
-  return `${listed(batches.map((b) => b.name))} ${batches.length === 1 ? "was" : "were"} archived by marking ${batches.length === 1 ? "it" : "them"} male, and ${batches.length === 1 ? "comes" : "come"} back to the list.`;
+  const changed = batches.flatMap((b) => (b.changedNotes ?? []).filter(Boolean).map((notes) => ` The notes on ${b.name}'s archive now say "${shortened(notes)}".`));
+  return `${listed(batches.map((b) => b.name))} ${batches.length === 1 ? "was" : "were"} archived by marking ${batches.length === 1 ? "it" : "them"} male, and ${batches.length === 1 ? "comes" : "come"} back to the list.${changed.join("")}`;
 }
 
 /**

@@ -20,9 +20,10 @@ describe("fixBlocker", () => {
     expect(fixBlocker("tags", { type: "herm" })).toBe("Only a note has tags.");
   });
 
-  test("Wrong notes follows its own blocker, on any event (T163)", () => {
+  test("Wrong notes works on any event, a split and an archive too (T163, T171)", () => {
     expect(fixBlocker("text", { type: "note" })).toBeUndefined();
     expect(fixBlocker("text", { type: "flipped", voidBlocker: "split" })).toBeUndefined();
-    expect(fixBlocker("text", { type: "split", textFixBlocker: "no" })).toBe("no");
+    expect(fixBlocker("text", { type: "split", voidBlocker: "no" })).toBeUndefined();
+    expect(fixBlocker("add", { type: "archived", voidBlocker: "no" })).toBeUndefined();
   });
 });

@@ -17,7 +17,6 @@ export type FixChoice = {
   dateFixBlocker?: string;
   zoneFixBlocker?: string;
   weightFixBlocker?: string;
-  textFixBlocker?: string;
 };
 
 /**
@@ -35,21 +34,21 @@ export function fixBlocker(fix: Fix, e: FixChoice): string | undefined {
       return isWeightType(e.type) ? e.weightFixBlocker : isDryWeight(e.type) ? "For this weight, pick Wrong choice or number." : "Only a harvest or dry done has a weight.";
     case "height":
       // Changes nothing but the height, so like the text, also on an archived batch.
-      return e.type === "height" ? e.textFixBlocker : "Only a height can be changed this way.";
+      return e.type === "height" ? undefined : "Only a height can be changed this way.";
     case "details":
       // A rating, which pest, what training, or a response. Like the text, also on an archived batch.
       if (e.follows === "problem") return "This only says it cleared up. If it wasn't, pick Didn't happen.";
       // How dry done was judged, the weights after the harvest and smoke reviews too (T89, T88, T81, T29).
       return e.type === "rating" || e.follows || followable(e) || e.type === "dry_done" || isAfterHarvest(e.type)
-        ? e.textFixBlocker
+        ? undefined
         : "This event has no choice or number to change.";
     case "text":
     case "add":
-      // Any event's notes, except a split's or an archive's (T163). Adding to them too (T172).
-      return e.textFixBlocker;
+      // Any event's notes (T163), a split's and an archive's too (T171). Adding to them too (T172).
+      return undefined;
     case "tags":
       // Changes nothing but the tags, so like the text, also on an archived batch.
-      return e.type === "note" ? e.textFixBlocker : "Only a note has tags.";
+      return e.type === "note" ? undefined : "Only a note has tags.";
     case "void":
       return e.voidBlocker;
   }

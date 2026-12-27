@@ -17,6 +17,7 @@ import { movedNumbers, moveQuestion, numberChange } from "./pop-move";
 import { loadSownPhenos } from "./sown-phenos";
 import {
   batchNames,
+  findSplit,
   lockPhenoBatches,
   lockStrainsOf,
   readActiveEvents,
@@ -63,7 +64,7 @@ async function readFamily(tx: Transaction, batchId: string): Promise<Member[] | 
       .from(events)
       .where(eq(events.id, batch.splitEventId));
     const active = await readActiveEvents(tx, split.batchId);
-    if (!active.some((e) => e.id === batch.splitEventId)) return undefined;
+    if (!(await findSplit(tx, active, batch.splitEventId))) return undefined;
     firstId = split.batchId;
   }
 

@@ -6,7 +6,6 @@ import { zoneName } from "../rooms/zone-names";
 import type { RoomOption, StrainOption } from "./batch-form";
 import {
   archivedFixBlocker,
-  textFixBlocker,
   activeEvents,
   batchStatus,
   canBeSplit,
@@ -99,7 +98,7 @@ export async function loadStrains() {
  * that was undone (`isSplitUndone`), which don't count and have no history.
  */
 export async function loadBatches() {
-  const [rows, savedEvents, roomOptions, savedTags, decided] = await Promise.all([
+  const read = () => Promise.all([
     db
       .select({
         id: batches.id,
@@ -164,14 +163,20 @@ export async function loadBatches() {
     db.select().from(eventTags).orderBy(asc(eventTags.tagId)),
     loadDecisions(),
   ]);
+  let loaded = await read();
+  // The queries aren't one snapshot: a split saved in between can have batches before its event.
+  const isSplitMissing = ([found, saved]: typeof loaded) => {
+    const ids = new Set(saved.map((e) => e.id));
+    return found.some((b) => b.splitEventId && !ids.has(b.splitEventId));
+  };
+  if (isSplitMissing(loaded)) loaded = await read();
+  const [savedRows, savedEvents, roomOptions, savedTags, decided] = loaded;
   const tagsByEvent = Map.groupBy(savedTags, (t) => t.eventId);
   const allEvents = savedEvents.map((e) => ({
     ...e,
     tagIds: tagsByEvent.get(e.id)?.map((t) => t.tagId),
   }));
 
-  type Row = (typeof rows)[number];
-  const rowsById = new Map(rows.map((b) => [b.id, b]));
   const zoneNames = new Map(
     roomOptions.flatMap((r) =>
       r.tables.flatMap((t) =>
@@ -190,6 +195,10 @@ export async function loadBatches() {
   const latestOf = new Map(active.map((e) => [rootId(e.id, replaces), e]));
   const targetOf = (e: { followsEventId: string | null }) =>
     e.followsEventId ? latestOf.get(rootId(e.followsEventId, replaces)) : undefined;
+  // The newest version of the split a batch came from, if its notes were just fixed (T171).
+  const rows = savedRows.map((b) => ({ ...b, splitEventId: b.splitEventId && (latestOf.get(rootId(b.splitEventId, replaces))?.id ?? b.splitEventId) }));
+  type Row = (typeof rows)[number];
+  const rowsById = new Map(rows.map((b) => [b.id, b]));
   const followed = new Set(
     active.flatMap((e) => (e.followsEventId ? [rootId(e.followsEventId, replaces)] : [])),
   );
@@ -333,7 +342,6 @@ export async function loadBatches() {
           zoneFixBlocker: archivedFixBlocker(e.type, status.stage) ?? zoneFixBlocker(e.type),
           weightFixBlocker:
             archivedFixBlocker(e.type, status.stage, "weight") ?? voidBlocker(e.type, own),
-          textFixBlocker: archivedFixBlocker(e.type, status.stage, "text") ?? textFixBlocker(e.type),
         }))
         .reverse(),
     };
