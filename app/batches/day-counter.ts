@@ -145,6 +145,20 @@ export function stageDayRangeLabel(stage: Stage, days: number[]): string {
   return `${range} (${first === last ? `week ${first}` : `weeks ${first} to ${last}`})`;
 }
 
+/**
+ * Which of a level's batches its day range is from, and what follows it: kept mothers are left out
+ * and counted, e.g. " + 2 mothers", so one doesn't stretch the range (T189). With only mothers it's
+ * their range, and nothing follows.
+ */
+export function rangedStarts<T extends { isKeptMother?: boolean }>(
+  starts: T[],
+): { ranged: T[]; suffix: string } {
+  const others = starts.filter((s) => !s.isKeptMother);
+  const mothers = starts.length - others.length;
+  if (mothers === 0 || others.length === 0) return { ranged: starts, suffix: "" };
+  return { ranged: others, suffix: ` + ${mothers} ${mothers === 1 ? "mother" : "mothers"}` };
+}
+
 /** An autoflower's total age, e.g. "Day 60 since sown (week 9)". The day it was sown is day 1. */
 export function ageLabel(day: number): string {
   return `Day ${day} since sown (week ${weekNumber(day)})`;

@@ -1,6 +1,7 @@
 import { requirePageAccess } from "@/app/access/require-access";
 import { databaseBadge } from "@/app/database-badge";
 import { HomeLink } from "@/app/home-link";
+import { ReloadOnReturn } from "@/app/reload-on-return";
 import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
@@ -199,6 +200,8 @@ export default function StrainsPage() {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
       <HomeLink />
+      {/* E.g. a strain added on another phone (T201). */}
+      <ReloadOnReturn />
       <h1 className="text-2xl font-semibold">Strains</h1>
       <StrainForm />
       <Suspense fallback={<p className="text-zinc-500">Loading strains…</p>}>

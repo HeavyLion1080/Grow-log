@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Stage } from "../batches/batch-status";
-import { weighRooms, type WeighBatch, type ZonePlace } from "./weigh-rows";
+import { leftToWeigh, openingStep, weighRooms, type WeighBatch, type ZonePlace } from "./weigh-rows";
 
 const TZ = "America/New_York";
 // Noon UTC is 7 am in New York, so the same day.
@@ -79,5 +79,28 @@ describe("weighRooms", () => {
     expect(rooms.map((r) => [r.id, r.rows.map((row) => [row.batch.id, row.status])])).toEqual([
       ["dry", [["dried", "done"], ["drying", "to weigh"]]],
     ]);
+  });
+});
+
+describe("what's left, and the step it opens on (T196)", () => {
+  const drying = batch("drying", "Drying", "d-a1", { harvests: [harvest(31, 450)] });
+  const unweighed = batch("no weight", "Drying", "d-a1", { harvests: [harvest(30, null)] });
+  const flower = batch("flower", "Flower", "f-a2");
+
+  test("counts only batches with a missing weight", () => {
+    const batches = [drying, unweighed, flower, batch("veg", "Veg", "f-a2")];
+    // In flower, and harvested with no weight.
+    expect(leftToWeigh(batches, "harvested")).toBe(2);
+    expect(leftToWeigh(batches, "dry_done")).toBe(2);
+    const dried = batch("dried", "Dried", "d-a1", {
+      dryDones: [{ id: "d", occurredAt: at(12), weightGrams: 98 }],
+    });
+    expect(leftToWeigh([dried], "dry_done")).toBe(0);
+  });
+
+  test("opens on Dry done only when no wet weight is left and a dry one is", () => {
+    expect(openingStep({ harvested: 0, dry_done: 3 })).toBe("dry_done");
+    expect(openingStep({ harvested: 1, dry_done: 3 })).toBe("harvested");
+    expect(openingStep({ harvested: 0, dry_done: 0 })).toBe("harvested");
   });
 });

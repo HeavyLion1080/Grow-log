@@ -84,6 +84,24 @@ export function allBatches<T>(n: HomeNode<T>): T[] {
 }
 
 /**
+ * Where a strain's batches are (T202): "in 3 rooms", or with one room its name, "in Flower room".
+ * Batches with no zone aren't a room, so with none in a zone there's nothing to say.
+ */
+export function roomWords(
+  batches: { zoneId?: string | null }[],
+  rooms: RoomOption[],
+): string | undefined {
+  const places = placesOf(rooms);
+  const found = new Map<string, string>();
+  for (const { zoneId } of batches) {
+    const room = zoneId ? places.get(zoneId)?.room : undefined;
+    if (room) found.set(room.id, room.name);
+  }
+  if (found.size === 0) return undefined;
+  return found.size === 1 ? `in ${[...found.values()][0]}` : `in ${found.size} rooms`;
+}
+
+/**
  * One stage's batches by room (T182a): rooms and tables in the Rooms page's order, a table's
  * batches by zone (A2 before A10), then most days in the stage. Then the ones with no zone yet.
  */

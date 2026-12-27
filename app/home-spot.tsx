@@ -64,8 +64,12 @@ function levelsAround(el: Element): HTMLDetailsElement[] {
   return found;
 }
 
-/** Opens the levels as they were and scrolls to the batch. */
-function restore(home: Element, spot: Spot, href: string) {
+/** The ring on the row that was come back to, and how long it stays (T202). */
+const RING = ["rounded", "outline-2", "outline-offset-4", "outline-amber-500"];
+const RING_MS = 2_000;
+
+/** Opens the levels as they were and scrolls to the batch. Returns its row, if it's still there. */
+function restore(home: Element, spot: Spot, href: string): Element | null | undefined {
   for (const level of levelsIn(home)) {
     level.open = wasOpen(spot, href, level.dataset.level ?? "") ?? level.open;
   }
@@ -74,7 +78,7 @@ function restore(home: Element, spot: Spot, href: string) {
     // It may be on another table now, whose level was closed.
     for (const level of levelsAround(link)) level.open = true;
     link.scrollIntoView({ block: "center" });
-    return;
+    return link.closest("li");
   }
   // Not on Home any more, e.g. it was archived: to the closest place it was in that's still there.
   const left = [...home.querySelectorAll<HTMLElement>("section[id], [data-level]")].filter((el) =>
@@ -88,6 +92,18 @@ export function HomeSpot({ href, children }: { href: string; children: ReactNode
   const ref = useRef<HTMLDivElement>(null);
   /** Being gone back to, until the grower touches the page. */
   const going = useRef<{ spot: Spot; until: number }>(undefined);
+  /** Takes the ring off the row and stops its timer. */
+  const unmark = useRef<() => void>(undefined);
+
+  function mark(row: Element) {
+    unmark.current?.();
+    row.classList.add(...RING);
+    const timer = setTimeout(() => unmark.current?.(), RING_MS);
+    unmark.current = () => {
+      clearTimeout(timer);
+      row.classList.remove(...RING);
+    };
+  }
 
   function onClick(e: MouseEvent<HTMLDivElement>) {
     const link = (e.target as Element).closest?.("a");
@@ -116,7 +132,11 @@ export function HomeSpot({ href, children }: { href: string; children: ReactNode
     }
     if (!going.current) return;
     if (Date.now() > going.current.until) going.current = undefined;
-    else restore(home, going.current.spot, href);
+    else {
+      // Several rows can have the same strain and pheno, so the one come back to is marked.
+      const row = restore(home, going.current.spot, href);
+      if (row) mark(row);
+    }
   }, [href, children]);
 
   // From then on the page is the grower's: a new list never makes it jump.
@@ -131,6 +151,7 @@ export function HomeSpot({ href, children }: { href: string; children: ReactNode
       // Left before it settled: the next visit, e.g. by way of Rooms, starts at the top. React runs
       // effects twice under `npm run dev`, so there a late list isn't gone to again.
       stop();
+      unmark.current?.();
     };
   }, []);
 

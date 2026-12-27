@@ -182,7 +182,7 @@ export function AddSmokeReview({ batchId }: { batchId: string }) {
 }
 
 /** An Add note button that opens the note form right away, for a batch's own page. */
-export function AddNote({ batchId }: { batchId: string }) {
+export function AddNote({ batchId, onSaved }: { batchId: string; onSaved?: () => void }) {
   const [isOpen, setIsOpen] = useState(false);
 
   if (!isOpen) {
@@ -192,7 +192,9 @@ export function AddNote({ batchId }: { batchId: string }) {
       </button>
     );
   }
-  return <LogEventForm batchId={batchId} type="note" onClose={() => setIsOpen(false)} />;
+  return (
+    <LogEventForm batchId={batchId} type="note" onClose={() => setIsOpen(false)} onSaved={onSaved} />
+  );
 }
 
 function LogEventForm({
@@ -203,6 +205,7 @@ function LogEventForm({
   isAutoflower = false,
   hasFlowered = false,
   onClose,
+  onSaved,
 }: {
   batchId: string;
   type: Choice;
@@ -215,6 +218,7 @@ function LogEventForm({
   /** Only needed for a rating. */
   hasFlowered?: boolean;
   onClose: () => void;
+  onSaved?: () => void;
 }) {
   const [pickedDate, setPickedDate] = useState<string>();
   const today = useToday();
@@ -223,6 +227,7 @@ function LogEventForm({
   const [state, save, pending] = useActionState(
     async (_prev: LogEventState, formData: FormData) => {
       const result = await logEvent(formData);
+      if (result.ok) onSaved?.();
       // Stay open if a later event still decides the stage, to say why it didn't change, or if
       // the start moved back, to say so.
       if (result.ok && !result.hasLaterStage && !result.startMovedTo) onClose();
