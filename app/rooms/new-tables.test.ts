@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  byTableOrder,
+  byAddedOrder,
   duplicateNames,
   MAX_NEW_TABLES,
   readTables,
@@ -122,7 +122,7 @@ describe("roomClash", () => {
   });
 });
 
-describe("byTableOrder", () => {
+describe("byAddedOrder", () => {
   const at = (ms: number) => new Date(Date.UTC(2026, 11, 20, 12, 0, 0, ms));
 
   it("keeps the order tables were added in", () => {
@@ -130,12 +130,17 @@ describe("byTableOrder", () => {
       { name: "B", createdAt: at(5) },
       { name: "A", createdAt: at(9) },
     ];
-    expect([...tables].sort(byTableOrder).map((t) => t.name)).toEqual(["B", "A"]);
+    expect([...tables].sort(byAddedOrder).map((t) => t.name)).toEqual(["B", "A"]);
+  });
+
+  it("orders rooms saved at the same time by name, Room 2 before Room 10 (T219)", () => {
+    const rooms = ["Room 10", "Room 2"].map((name) => ({ name, createdAt: at(0) }));
+    expect(rooms.sort(byAddedOrder).map((r) => r.name)).toEqual(["Room 2", "Room 10"]);
   });
 
   it("orders tables saved at the same time by name, Bench 2 before Bench 10", () => {
     const tables = ["Bench 10", "bench 2", "Bench 1"].map((name) => ({ name, createdAt: at(0) }));
-    expect(tables.sort(byTableOrder).map((t) => t.name)).toEqual(["Bench 1", "bench 2", "Bench 10"]);
+    expect(tables.sort(byAddedOrder).map((t) => t.name)).toEqual(["Bench 1", "bench 2", "Bench 10"]);
   });
 });
 

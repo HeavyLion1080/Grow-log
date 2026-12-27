@@ -4,6 +4,8 @@ import { useId, useMemo, useRef, useState } from "react";
 import { gridOf } from "../rooms/zone-labels";
 import type { RoomOption } from "./batch-form";
 import { HiddenSelect, useHiddenSelect } from "./hidden-select";
+import { freeText, inZoneText, zoneSpace, type ZoneBatch } from "./zone-use";
+import { useZoneUse } from "./zone-use-provider";
 import { enterTakes, findPlaces, zonePlaces, type Found } from "./zone-search";
 
 /** More matches than this aren't listed: typing one more word is quicker than scrolling. */
@@ -13,6 +15,8 @@ const inputClass =
   "w-full rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 const choiceClass =
   "rounded border border-zinc-300 px-3 py-2 text-left wrap-anywhere dark:border-zinc-700";
+/** A zone something stands in. Dimmed with a color that still reads well, since it can be picked too. */
+const usedClass = "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400";
 const pickedClass = "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900";
 
 type Props = {
@@ -24,6 +28,10 @@ type Props = {
   value: string;
   /** The room it opens in while nothing is picked. */
   startRoomId?: string;
+  /** The batch being moved or split: its own zone says "here now". */
+  hereBatchId?: string;
+  /** False where what's in a zone now doesn't matter, like when a past move is corrected. */
+  showsUse?: boolean;
   /** Gets the zone's ID, or "" if looking for another one cleared it. */
   onPick: (zoneId: string) => void;
 };
@@ -32,9 +40,43 @@ type Props = {
  * Picks a zone room by room (T205): tap a room, then a table, then a zone, or type to narrow down
  * what's listed at each step (T100). It's open while nothing is picked, and folds to the zone's full
  * name once one is. Opening another room or table, or typing, clears the pick, so Save can't use the
- * old zone by mistake, and "Keep" brings it back.
+ * old zone by mistake, and "Keep" brings it back. It shows what's in each zone now and how many are
+ * free (T217), never blocking one, since zones can be shared.
  */
-export function ZonePick({ label, name, rooms, value, startRoomId, onPick }: Props) {
+export function ZonePick({
+  label,
+  name,
+  rooms,
+  value,
+  startRoomId,
+  hereBatchId,
+  showsUse = true,
+  onPick,
+}: Props) {
+  const allUse = useZoneUse();
+  const use = showsUse ? allUse : undefined;
+  /** Under a room or table: how many of its zones are free. */
+  const space = (zones: { id: string }[]) =>
+    use && <span className="block text-xs opacity-75">{freeText(zoneSpace(zones, use))}</span>;
+  /**
+   * Under something found by typing. Not in its name: Enter and the search go by that, so "a1"
+   * would stop finding A1.
+   */
+  const foundNote = (f: Found) => {
+    if (!use) return undefined;
+    if (f.zoneId) {
+      const batches = use[f.zoneId];
+      const isHere = batches?.some((b) => b.id === hereBatchId);
+      return (
+        <span className="block text-xs opacity-75">
+          {inZoneText(batches)}
+          {isHere && " (here now)"}
+        </span>
+      );
+    }
+    const found = rooms.find((r) => r.id === f.roomId)?.tables ?? [];
+    return space(found.filter((t) => !f.tableId || t.id === f.tableId).flatMap((t) => t.zones));
+  };
   const id = useId();
   const boxRef = useRef<HTMLDivElement>(null);
   const { selectRef, isMissing, pick, onInvalid } = useHiddenSelect(boxRef);
@@ -199,6 +241,7 @@ export function ZonePick({ label, name, rooms, value, startRoomId, onPick }: Pro
                 className={choiceClass}
               >
                 {f.name}
+                {foundNote(f)}
               </button>
             ))}
           </div>
@@ -235,12 +278,14 @@ export function ZonePick({ label, name, rooms, value, startRoomId, onPick }: Pro
               : !table
                 ? `Pick a table in ${room.name}`
                 : `Pick a zone on ${room.name} · ${table.name}`}
+            {table && use && ". Shows what's in each zone now."}
           </p>
           {!room && (
             <div data-choices className="grid max-h-80 grid-cols-2 gap-2 overflow-y-auto">
               {rooms.map((r) => (
                 <button key={r.id} type="button" onClick={() => goTo(r.id)} className={choiceClass}>
                   {r.name}
+                  {space(r.tables.flatMap((t) => t.zones))}
                 </button>
               ))}
             </div>
@@ -255,6 +300,7 @@ export function ZonePick({ label, name, rooms, value, startRoomId, onPick }: Pro
                   className={choiceClass}
                 >
                   {t.name}
+                  {space(t.zones)}
                 </button>
               ))}
             </div>
@@ -263,9 +309,14 @@ export function ZonePick({ label, name, rooms, value, startRoomId, onPick }: Pro
             // Laid out like the table itself: a row of zones per row, scrolling sideways if it's long.
             <div data-choices className="max-h-80 overflow-auto">
               <div
-                className={grid ? "grid w-max gap-2" : "flex flex-wrap gap-2"}
+                className={
+                  grid ? `grid gap-2 ${use ? "" : "w-max"}` : "flex flex-wrap items-stretch gap-2"
+                }
                 style={
-                  grid && { gridTemplateColumns: `repeat(${grid.columns}, minmax(3rem, auto))` }
+                  grid && {
+                    // Fixed widths with names in them, so a long one is cut off, not the grid stretched.
+                    gridTemplateColumns: `repeat(${grid.columns}, ${use ? "minmax(3.5rem, 6rem)" : "minmax(3rem, auto)"})`,
+                  }
                 }
               >
                 {table.zones.map((z) => (
@@ -273,10 +324,18 @@ export function ZonePick({ label, name, rooms, value, startRoomId, onPick }: Pro
                     key={z.id}
                     type="button"
                     aria-pressed={z.id === value}
+                    aria-label={use && zoneAria(z.label, use[z.id], hereBatchId)}
                     onClick={() => choose(z.id)}
-                    className={`rounded border border-zinc-300 px-2 py-2 text-center dark:border-zinc-700 ${z.id === value ? pickedClass : ""}`}
+                    className={`rounded border border-zinc-300 text-center dark:border-zinc-700 ${use ? "px-1 py-1.5" : "px-2 py-2"} ${use && !grid ? "w-20" : ""} ${z.id === value ? pickedClass : use?.[z.id] ? usedClass : ""}`}
                   >
-                    {z.label}
+                    {use ? (
+                      <>
+                        <span className="block font-medium wrap-anywhere">{z.label}</span>
+                        <InZone batches={use[z.id]} hereBatchId={hereBatchId} />
+                      </>
+                    ) : (
+                      z.label
+                    )}
                   </button>
                 ))}
               </div>
@@ -286,5 +345,34 @@ export function ZonePick({ label, name, rooms, value, startRoomId, onPick }: Pro
       )}
       {isMissing && !picked && <p className="text-sm text-red-600">Pick a zone.</p>}
     </div>
+  );
+}
+
+/** What a zone's button reads out: every batch, since the button itself only has room for one. */
+function zoneAria(label: string, batches: ZoneBatch[] | undefined, hereBatchId?: string): string {
+  const isHere = batches?.some((b) => b.id === hereBatchId);
+  return `${label}, ${inZoneText(batches)}${isHere ? " (here now)" : ""}`;
+}
+
+/**
+ * What's in a zone, in a narrow button: the strain cut off if it's long, but never the pheno's
+ * number, since in a pheno hunt a whole table is one strain.
+ */
+function InZone({ batches = [], hereBatchId }: { batches?: ZoneBatch[]; hereBatchId?: string }) {
+  if (batches.length === 0) return <span className="block text-xs">empty</span>;
+  const more = batches.length > 1 ? ` +${batches.length - 1}` : "";
+  if (batches.some((b) => b.id === hereBatchId)) {
+    return <span className="block text-xs">here now{more}</span>;
+  }
+  const [first] = batches;
+  return (
+    <span className="block text-xs">
+      <span className="block truncate">{first.strainName}</span>
+      <span className="block">
+        #{first.phenoNumber}
+        {more}
+      </span>
+      {first.isDried && <span className="block">dried</span>}
+    </span>
   );
 }

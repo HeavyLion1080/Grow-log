@@ -128,7 +128,7 @@ function MoveForm({
       onKeyDown={(e) => keepEnterFromAnswering(e, question)}
       className="mt-3 flex w-full flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
     >
-      <MoveFields rooms={rooms} onZoneChange={setZoneId} onDateChange={setPickedDay} />
+      <MoveFields rooms={rooms} hereBatchId={batchId} onZoneChange={setZoneId} onDateChange={setPickedDay} />
 
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
 
@@ -164,10 +164,13 @@ export function roomTypeOf(rooms: RoomOption[], zoneId: string): RoomOption["typ
 /** Zone, date and notes. Also used by the form that moves several batches. */
 export function MoveFields({
   rooms,
+  hereBatchId,
   onZoneChange,
   onDateChange,
 }: {
   rooms: RoomOption[];
+  /** The one batch being moved, so its own zone says "here now". */
+  hereBatchId?: string;
   /** Gets the zone's ID, or "" if looking for another one cleared it. */
   onZoneChange?: (zoneId: string) => void;
   onDateChange?: (day: string) => void;
@@ -183,6 +186,7 @@ export function MoveFields({
         name="zoneId"
         rooms={rooms}
         value={zoneId}
+        hereBatchId={hereBatchId}
         onPick={(picked) => {
           setZoneId(picked);
           onZoneChange?.(picked);

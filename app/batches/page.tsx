@@ -20,6 +20,8 @@ import { phenoNumbering } from "./pop-numbers";
 import { PopSeeds } from "./pop-seeds-form";
 import { SexTags } from "./sex-tags";
 import { WeighedAsProvider } from "./weighed-as-default";
+import { ZoneUseProvider } from "./zone-use-provider";
+import { zoneUse } from "./zone-use";
 import { loadSettings } from "../settings/load-settings";
 import { SeveralForms } from "./several-forms";
 import { SplitBatch } from "./split-form";
@@ -54,6 +56,7 @@ async function NewBatch({ searchParams }: { searchParams: Promise<PageParams> })
   const cuts = cutsOf(loaded.batches, (id) => loaded.zoneNames.get(id));
 
   const isTestDatabase = databaseBadge(process.env) === "dev";
+  const use = zoneUse(loaded.batches);
 
   // Popping seeds makes its own phenos, so any strain will do.
   const popSeeds = allStrains.length > 0 && roomOptions.length > 0 && (
@@ -78,7 +81,9 @@ async function NewBatch({ searchParams }: { searchParams: Promise<PageParams> })
   if (allPhenos.length === 0 || roomOptions.length === 0) {
     return (
       <div className="flex w-full flex-col gap-1 text-zinc-500">
-        <TestDatabaseProvider isOn={isTestDatabase}>{popSeeds}</TestDatabaseProvider>
+        <TestDatabaseProvider isOn={isTestDatabase}>
+          <ZoneUseProvider value={use}>{popSeeds}</ZoneUseProvider>
+        </TestDatabaseProvider>
         {pop && roomOptions.length === 0 && (
           <p>To pop seeds of the strain you just added, add a room first.</p>
         )}
@@ -103,13 +108,15 @@ async function NewBatch({ searchParams }: { searchParams: Promise<PageParams> })
 
   return (
     <TestDatabaseProvider isOn={isTestDatabase}>
-      <AddSection isFolded={startsFolded(link.toString())}>
-        <div className="flex flex-col gap-4">
-          {popSeeds}
-          <AddExistingBatch strains={options} rooms={roomOptions} />
-          <BatchForm strains={options} rooms={roomOptions} cuts={cuts} />
-        </div>
-      </AddSection>
+      <ZoneUseProvider value={use}>
+        <AddSection isFolded={startsFolded(link.toString())}>
+          <div className="flex flex-col gap-4">
+            {popSeeds}
+            <AddExistingBatch strains={options} rooms={roomOptions} />
+            <BatchForm strains={options} rooms={roomOptions} cuts={cuts} />
+          </div>
+        </AddSection>
+      </ZoneUseProvider>
     </TestDatabaseProvider>
   );
 }
@@ -269,40 +276,42 @@ async function BatchList() {
   return (
     <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
       <WeighedAsProvider value={settings.weighedAs}>
-        <RememberListView>
-          {/* Harvest several not only while something is in flower: it shows what was saved after the last harvest. */}
-          <SeveralForms
-            batches={rows}
-            others={others}
-            rooms={roomOptions}
-            showMove={current.length >= 2}
-            showHarvest={current.length > 0}
-          />
-          <div className="flex w-full flex-col gap-4">
-            {current.length + split.length + archived.length === 0 ? (
-              <p className="text-zinc-500">No current batches.</p>
-            ) : (
-              <BatchViewList
-                batches={current.map((b) => ({
-                  ...phenoRef(b),
-                  id: b.id,
-                  stage: b.stage,
-                  stageStartedAt: b.stageStartedAt,
-                  isMother: b.isMother,
-                  zoneId: b.zoneId,
-                  plantCount: b.plantCount,
-                  age: ageOf(b.history),
-                  rootedAt: b.rooted?.occurredAt,
-                  showsAge: b.sown !== undefined,
-                  card: currentCard(b),
-                }))}
-                split={split.map((b) => ({ ...phenoRef(b), id: b.id, card: splitCard(b) }))}
-                archived={archived.map((b) => ({ ...phenoRef(b), id: b.id, card: archivedCard(b) }))}
-                rooms={roomOptions}
-              />
-            )}
-          </div>
-        </RememberListView>
+        <ZoneUseProvider value={zoneUse(batches)}>
+          <RememberListView>
+            {/* Harvest several not only while something is in flower: it shows what was saved after the last harvest. */}
+            <SeveralForms
+              batches={rows}
+              others={others}
+              rooms={roomOptions}
+              showMove={current.length >= 2}
+              showHarvest={current.length > 0}
+            />
+            <div className="flex w-full flex-col gap-4">
+              {current.length + split.length + archived.length === 0 ? (
+                <p className="text-zinc-500">No current batches.</p>
+              ) : (
+                <BatchViewList
+                  batches={current.map((b) => ({
+                    ...phenoRef(b),
+                    id: b.id,
+                    stage: b.stage,
+                    stageStartedAt: b.stageStartedAt,
+                    isMother: b.isMother,
+                    zoneId: b.zoneId,
+                    plantCount: b.plantCount,
+                    age: ageOf(b.history),
+                    rootedAt: b.rooted?.occurredAt,
+                    showsAge: b.sown !== undefined,
+                    card: currentCard(b),
+                  }))}
+                  split={split.map((b) => ({ ...phenoRef(b), id: b.id, card: splitCard(b) }))}
+                  archived={archived.map((b) => ({ ...phenoRef(b), id: b.id, card: archivedCard(b) }))}
+                  rooms={roomOptions}
+                />
+              )}
+            </div>
+          </RememberListView>
+        </ZoneUseProvider>
       </WeighedAsProvider>
     </TestDatabaseProvider>
   );

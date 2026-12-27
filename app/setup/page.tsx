@@ -9,6 +9,8 @@ import { phenoNumbering } from "../batches/pop-numbers";
 import { cutsOf } from "../batches/same-day-cuts";
 import { StageDay } from "../batches/stage-day";
 import { TestDatabaseProvider } from "../batches/test-database";
+import { ZoneUseProvider } from "../batches/zone-use-provider";
+import { zoneUse } from "../batches/zone-use";
 import { databaseBadge } from "../database-badge";
 import { HomeLink } from "../home-link";
 import { gridOf } from "../rooms/zone-labels";
@@ -168,34 +170,36 @@ async function Setup({ searchParams }: { searchParams: Promise<PageParams> }) {
               their page.
             </p>
           )}
-          <PlantsStep
-            garden={garden}
-            popStrains={allStrains.map(({ id, name, breeder, nicknames, isAutoflower, origin }) => ({
-              id,
-              name,
-              breeder,
-              nicknames,
-              isAutoflower,
-              numbering: phenoNumbering(origin, phenosOf(id), sownPhenos),
-            }))}
-            strains={options}
-            rooms={rooms}
-            cuts={cutsOf(loaded.batches, (id) => loaded.zoneNames.get(id))}
-            phenoForms={
-              <div className="flex flex-col">
-                {allStrains.map((s) => (
-                  <AddPhenosForm
-                    key={s.id}
-                    strainId={s.id}
-                    numbering={phenoNumbering(s.origin, phenosOf(s.id), sownPhenos)}
-                    asksForCuts={s.origin !== "clone"}
-                    title={`Add a number to ${s.name}`}
-                    startsOpen={!forms.canPickPheno && allStrains.length === 1}
-                  />
-                ))}
-              </div>
-            }
-          />
+          <ZoneUseProvider value={zoneUse(loaded.batches)}>
+            <PlantsStep
+              garden={garden}
+              popStrains={allStrains.map(({ id, name, breeder, nicknames, isAutoflower, origin }) => ({
+                id,
+                name,
+                breeder,
+                nicknames,
+                isAutoflower,
+                numbering: phenoNumbering(origin, phenosOf(id), sownPhenos),
+              }))}
+              strains={options}
+              rooms={rooms}
+              cuts={cutsOf(loaded.batches, (id) => loaded.zoneNames.get(id))}
+              phenoForms={
+                <div className="flex flex-col">
+                  {allStrains.map((s) => (
+                    <AddPhenosForm
+                      key={s.id}
+                      strainId={s.id}
+                      numbering={phenoNumbering(s.origin, phenosOf(s.id), sownPhenos)}
+                      asksForCuts={s.origin !== "clone"}
+                      title={`Add a number to ${s.name}`}
+                      startsOpen={!forms.canPickPheno && allStrains.length === 1}
+                    />
+                  ))}
+                </div>
+              }
+            />
+          </ZoneUseProvider>
           {current.length > 0 && (
             <details className="rounded border border-zinc-300 px-3 dark:border-zinc-700">
               <summary className="font-medium">

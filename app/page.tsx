@@ -27,13 +27,11 @@ import { LatestReading } from "./rooms/reading-list";
 import { stageGroups, type GroupName } from "./batches/stage-groups";
 import { SexTags } from "./batches/sex-tags";
 import { tagClass } from "./batches/tag-class";
+import { freeText } from "./batches/zone-use";
 import { tapLinkClass } from "./tap-size";
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const sectionId = (name: GroupName) => name.toLowerCase().replaceAll(" ", "-");
-/** "3 of 8 zones free", or "full" (T176). */
-const freeText = (t: { zoneCount: number; freeZones: number }) =>
-  t.freeZones === 0 ? "full" : `${t.freeZones} of ${counted(t.zoneCount, "zone", "zones")} free`;
 
 type HomeParams = { by?: string | string[]; then?: string | string[] };
 

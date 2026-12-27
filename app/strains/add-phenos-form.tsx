@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { startTransition, useActionState, useState, type ReactNode } from "react";
 import { addPhenos, type AddPhenosState } from "./actions";
 import { PHENO_SEXES, SEX_NAMES } from "@/db/pheno-sex";
 import { exampleRange, nextPhenoNumber, type PhenoNumbering } from "../batches/pop-numbers";
+import { tapLinkClass } from "../tap-size";
 import { numberList, phenoNumbers } from "./pheno-range";
 
 const initialState: AddPhenosState = {};
@@ -21,6 +23,7 @@ export function AddPhenosForm({
   asksForCuts,
   title = "Add or remove phenos",
   startsOpen = false,
+  phenoIds = [],
   children,
 }: {
   strainId: string;
@@ -29,6 +32,8 @@ export function AddPhenosForm({
   asksForCuts: boolean;
   title?: string;
   startsOpen?: boolean;
+  /** The strain's phenos, to offer "Log its clones" after adding one cut while it's still there. Left out in setup. */
+  phenoIds?: string[];
   children?: ReactNode;
 }) {
   // Only how it starts: it stays open after a save, so "Added" can be read.
@@ -147,7 +152,19 @@ export function AddPhenosForm({
         )}
       </form>
       {state.error && !pending && <p className="mt-1 text-red-600">{state.error}</p>}
-      {state.added && !pending && <p className="mt-1 text-green-700">{state.added}</p>}
+      {state.added && !pending && (
+        <p className="mt-1 text-green-700">
+          {state.added}
+          {state.cutPhenoId && phenoIds.includes(state.cutPhenoId) && (
+            <>
+              {" "}
+              <Link href={`/batches?cut=${state.cutPhenoId}`} className={tapLinkClass}>
+                Log its clones
+              </Link>
+            </>
+          )}
+        </p>
+      )}
       {children}
     </details>
   );
