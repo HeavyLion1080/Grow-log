@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { setRecipeHidden } from "../recipes/recipe-actions";
 import { setReservoirHidden } from "../reservoirs/reservoir-actions";
 import { setHidden } from "./actions";
 
-/** Hides a room, table or reservoir that's no longer used, or brings it back (T65). Nothing in it is lost, so it doesn't ask twice. */
-export function HideButton({ kind, id, name, isHidden = false }: { kind: "room" | "table" | "reservoir"; id: string; name: string; isHidden?: boolean }) {
+/** Hides a room, table, reservoir or recipe that's no longer used, or brings it back (T65). Nothing in it is lost, so it doesn't ask twice. */
+export function HideButton({ kind, id, name, isHidden = false }: { kind: "room" | "table" | "reservoir" | "recipe"; id: string; name: string; isHidden?: boolean }) {
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
   return (
@@ -18,7 +19,12 @@ export function HideButton({ kind, id, name, isHidden = false }: { kind: "room" 
           startTransition(async () => {
             try {
               const next = !isHidden;
-              const result = kind === "reservoir" ? setReservoirHidden({ id, isHidden: next }) : setHidden({ kind, id, isHidden: next });
+              const result = 
+                kind === "recipe"
+                  ? setRecipeHidden({ id, isHidden: next })
+                  : kind === "reservoir"
+                    ? setReservoirHidden({ id, isHidden: next })
+                    : setHidden({ kind, id, isHidden: next });
               setError((await result).error);
             } catch {
               setError("Couldn't reach the app. Check the connection and try again.");

@@ -13,6 +13,10 @@ import { FreeZones, TableView, totals } from "@/app/home-rows";
 import { loadTags } from "@/app/notes/tag-data";
 import { TagsProvider } from "@/app/notes/tags-provider";
 import { ReloadOnReturn } from "@/app/reload-on-return";
+import { loadRecipes } from "@/app/recipes/recipe-data";
+import { FedBy } from "@/app/reservoirs/fill-forms";
+import { loadFeeding, loadFills, loadLatestWater, loadReservoirs } from "@/app/reservoirs/reservoir-data";
+import { feedingNow } from "@/app/reservoirs/reservoirs";
 import { findRoom, RoomHeader, zonesOf } from "../room-header";
 
 /** What's in a room, table by table and zone by zone (T188), like Home by room. */
@@ -21,7 +25,30 @@ async function RoomPlants({ params }: PageProps<"/rooms/[id]/plants">) {
   await connection();
   await requirePageAccess();
   const room = await findRoom(id);
-  const [{ batches, zoneNames, roomOptions }, tags] = await Promise.all([loadBatches(), loadTags()]);
+  const [{ batches, zoneNames, roomOptions }, tags, reservoirs, feeding, fills, recipes, water] = await Promise.all([
+    loadBatches(),
+    loadTags(),
+    loadReservoirs(),
+    loadFeeding(),
+    loadFills(),
+    loadRecipes(),
+    loadLatestWater(),
+  ]);
+  const feeds = feedingNow(feeding);
+  const fedBy = (tableId: string) => {
+    const reservoir = reservoirs.find((r) => r.id === feeds.get(tableId)?.reservoirId);
+    return (
+      reservoir && (
+        <FedBy
+          reservoir={reservoir}
+          fills={fills.filter((f) => f.reservoirId === reservoir.id)}
+          recipes={recipes}
+          reading={water.newest.get(reservoir.id)}
+          withEc={water.withEc.get(reservoir.id)}
+        />
+      )
+    );
+  };
   const zones = zonesOf(room.id, roomOptions);
   const here = roomGroups(
     stageGroups(batches).groups.flatMap((g) => g.batches),
@@ -48,7 +75,7 @@ async function RoomPlants({ params }: PageProps<"/rooms/[id]/plants">) {
             <ul className="flex flex-col gap-4">
               {here.tables.map((t) => (
                 <li key={t.id}>
-                  <TableView t={t} isOpen zoneNames={zoneNames} />
+                  <TableView t={t} isOpen zoneNames={zoneNames} fedBy={fedBy(t.id)} />
                 </li>
               ))}
             </ul>

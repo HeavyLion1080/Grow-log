@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { readings, reservoirs, tableReservoirs } from "@/db/schema";
+import { readings, reservoirFills, reservoirs, tableReservoirs } from "@/db/schema";
+import type { Fill } from "./fills";
 import type { Feeding, Reservoir, WaterReading } from "./reservoirs";
 
 // Server-side only. Removed rows are left out everywhere.
@@ -56,4 +57,24 @@ export async function loadWater(reservoirId: string, limit: number): Promise<Wat
     .where(and(eq(readings.reservoirId, reservoirId), isNull(readings.removedAt)))
     .orderBy(desc(readings.takenAt), desc(readings.createdAt))
     .limit(limit);
+}
+
+/** Every reservoir's fills, or one's, newest first. */
+export async function loadFills(reservoirId?: string): Promise<Fill[]> {
+  const rows = await db
+    .select({ fill: reservoirFills, reading: readings })
+    .from(reservoirFills)
+    .leftJoin(readings, and(eq(readings.id, reservoirFills.readingId), isNull(readings.removedAt)))
+    .where(and(isNull(reservoirFills.removedAt), reservoirId ? eq(reservoirFills.reservoirId, reservoirId) : undefined))
+    .orderBy(desc(reservoirFills.filledAt), desc(reservoirFills.createdAt));
+  return rows.map(({ fill, reading }) => ({
+    id: fill.id,
+    reservoirId: fill.reservoirId,
+    filledAt: fill.filledAt,
+    kind: fill.kind,
+    gallons: fill.gallons,
+    recipeId: fill.recipeId,
+    notes: fill.notes,
+    water: reading && { readingId: reading.id, ec: reading.ec, ph: reading.ph, waterTempC: reading.waterTempC },
+  }));
 }

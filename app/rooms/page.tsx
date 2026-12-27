@@ -130,6 +130,9 @@ async function ReservoirList() {
           ))}
       </ul>
       <ReservoirForm />
+      <Link href="/recipes" className={`${tapLinkClass} self-start`}>
+        Recipes
+      </Link>
       <HiddenList kind="reservoir" items={all.filter((r) => r.isHidden)} />
     </>
   );

@@ -3,16 +3,12 @@
 import { useState, useTransition } from "react";
 import { formatCalendarDay } from "../batches/format-day";
 import { deviceTimeZone } from "../batches/use-today";
+import { DayField, MomentFields, NumberField, pickedMoment, WaterFields } from "./moment-fields";
 import { addDayRange, addReading, type ReadingState } from "./reading-actions";
 
 type Mode = "spot" | "range";
 /** What it's a reading of: a room's air, or a reservoir's water (T20). */
 type Place = { roomId: string; reservoirId?: undefined } | { reservoirId: string; roomId?: undefined };
-
-const pad = (n: number) => String(n).padStart(2, "0");
-const localDay = (d: Date) =>
-  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const localTime = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 const newIds = () => ({
   spot: crypto.randomUUID(),
@@ -20,8 +16,6 @@ const newIds = () => ({
   high: crypto.randomUUID(),
 });
 
-const inputClass =
-  "rounded border border-zinc-300 px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900";
 const buttonClass =
   "rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700";
 
@@ -40,31 +34,6 @@ export function AddReading(place: Place) {
     );
   }
   return <ReadingForm {...place} onClose={() => setIsOpen(false)} />;
-}
-
-function NumberField({
-  name,
-  label,
-  unit,
-}: {
-  name: string;
-  label: string;
-  unit?: string;
-}) {
-  return (
-    <label className="flex flex-col gap-1 text-sm">
-      {label}
-      <span className="flex items-center gap-1">
-        <input
-          name={name}
-          inputMode="decimal"
-          autoComplete="off"
-          className={`${inputClass} w-24`}
-        />
-        {unit}
-      </span>
-    </label>
-  );
 }
 
 /**
@@ -92,14 +61,8 @@ function ReadingForm({
     let save: () => Promise<ReadingState>;
     let saved: string;
     if (mode === "spot") {
-      // Boxes left as they were filled in mean now, also if the form was left open for a while.
-      const untouched =
-        data.get("day") === localDay(now) &&
-        data.get("time") === localTime(now);
-      const takenAt = untouched
-        ? new Date()
-        : new Date(`${data.get("day")}T${data.get("time")}`);
-      if (Number.isNaN(takenAt.getTime())) {
+      const takenAt = pickedMoment(data, now);
+      if (!takenAt) {
         setState({ error: "Pick a valid date and time." });
         return;
       }
@@ -175,45 +138,15 @@ function ReadingForm({
           <p className="text-sm text-zinc-500">
             {reservoirId ? "Type what the tank reads now. Leave out what you didn't measure." : "Type what it reads now, not its min or max."}
           </p>
-          <div className="flex flex-wrap gap-3">
-            <label className="flex flex-col gap-1 text-sm">
-              Date
-              <input
-                key={now.getTime()}
-                type="date"
-                name="day"
-                defaultValue={localDay(now)}
-                max={localDay(now)}
-                required
-                className={inputClass}
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              Time
-              <input
-                key={now.getTime()}
-                type="time"
-                name="time"
-                defaultValue={localTime(now)}
-                required
-                className={inputClass}
-              />
-            </label>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            {reservoirId ? (
-              <>
-                <NumberField name="ec" label="EC" unit="mS/cm" />
-                <NumberField name="ph" label="pH" />
-                <NumberField name="waterTempF" label="Water temp" unit="°F" />
-              </>
-            ) : (
-              <>
-                <NumberField name="tempF" label="Temp" unit="°F" />
-                <NumberField name="humidity" label="Humidity" unit="%" />
-              </>
-            )}
-          </div>
+          <MomentFields now={now} />
+          {reservoirId ? (
+            <WaterFields />
+          ) : (
+            <div className="flex flex-wrap gap-3">
+              <NumberField name="tempF" label="Temp" unit="°F" />
+              <NumberField name="humidity" label="Humidity" unit="%" />
+            </div>
+          )}
         </>
       ) : (
         <>
@@ -221,18 +154,7 @@ function ReadingForm({
             The lowest and highest of one day, e.g. from the controller&apos;s
             history.
           </p>
-          <label className="flex flex-col gap-1 text-sm">
-            Date
-            <input
-              key={now.getTime()}
-              type="date"
-              name="day"
-              defaultValue={localDay(now)}
-              max={localDay(now)}
-              required
-              className={`${inputClass} self-start`}
-            />
-          </label>
+          <DayField now={now} />
           <div className="flex flex-wrap gap-3">
             <NumberField name="lowTempF" label="Low temp" unit="°F" />
             <NumberField name="highTempF" label="High temp" unit="°F" />
