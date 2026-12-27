@@ -61,20 +61,31 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
       {/* So Home from another page comes back to this view (T182a). */}
       <RememberHomeView href={homeHref(view)} />
       {groups.length > 0 && <ViewSwitch view={view} />}
-      {groups.length === 0 ? (
+      {batches.length === 0 ? (
+        // First launch (T13d): nothing about it is stored, it's only that there's no batch yet.
+        <section aria-label="Set up" className="flex flex-col gap-2">
+          <h2 className="text-lg font-medium">Welcome</h2>
+          <p>Set up your rooms, strains and plants step by step. You can stop and carry on any time.</p>
+          <p>
+            <Link href="/setup" className={`${tapLinkClass} font-medium`}>
+              {canImport && roomOptions.length === 0 ? "Set up your grow" : "Carry on setting up"}
+            </Link>
+          </p>
+          {canImport && (
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              A lot of plants?{" "}
+              <Link href="/import" className={tapLinkClass}>
+                Import a sheet
+              </Link>
+            </p>
+          )}
+        </section>
+      ) : groups.length === 0 ? (
         <p className="text-zinc-500">
           Nothing growing right now.{" "}
           <Link href="/batches" className={tapLinkClass}>
             Add a batch
           </Link>
-          {canImport && (
-            <>
-              {" or "}
-              <Link href="/import" className={tapLinkClass}>
-                import a sheet
-              </Link>
-            </>
-          )}
         </p>
       ) : view.by === "stage" ? (
         <nav aria-label="Stages" className="flex flex-wrap gap-x-4">

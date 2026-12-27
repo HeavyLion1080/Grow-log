@@ -35,7 +35,10 @@ const initialState: CreateBatchState = {};
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
-/** Adds a new batch, or one that's already growing if `existing` is set. */
+/**
+ * Adds a new batch, or one that's already growing if `existing` is set. Without its `onClose`, the
+ * form stays open for the next one (T13d), like a new batch's, and the zone picker on its table.
+ */
 export function BatchForm({
   strains,
   rooms,
@@ -44,7 +47,7 @@ export function BatchForm({
 }: {
   strains: StrainOption[];
   rooms: RoomOption[];
-  existing?: { onClose: (added: boolean) => void };
+  existing?: { onClose?: (added: boolean) => void };
   /** Current clone batches, for the line about ones cut the same day (T181). */
   cuts?: Cut[];
 }) {
@@ -56,6 +59,8 @@ export function BatchForm({
   const [zoneId, setZoneId] = useState("");
   // Only for an existing batch.
   const [stage, setStage] = useState<CurrentStage>();
+  // Goes up after each save, so its stage and dates start over too: they keep their own picks.
+  const [savedCount, setSavedCount] = useState(0);
   // What the last save was for, so a duplicate question goes away once the pheno, zone or day
   // (T181), or an existing batch's stage (T183), changes. The server asks again for the new ones.
   const [sentFor, setSentFor] = useState("");
@@ -64,7 +69,7 @@ export function BatchForm({
   const [state, save, pending] = useActionState(
     async (_prev: CreateBatchState, formData: FormData) => {
       const result = await createBatch(formData);
-      if (result.ok && existing) {
+      if (result.ok && existing?.onClose) {
         existing.onClose(true);
       } else if (result.ok) {
         formRef.current?.reset();
@@ -73,6 +78,8 @@ export function BatchForm({
         setPickedDate(undefined);
         setPhenoId("");
         setZoneId("");
+        setStage(undefined);
+        setSavedCount((n) => n + 1);
       }
       return result;
     },
@@ -224,6 +231,7 @@ export function BatchForm({
 
       {existing ? (
         <ExistingFields
+          key={savedCount}
           stages={CURRENT_STAGES}
           isAutoflower={strain?.isAutoflower ?? false}
           onStageChange={setStage}
@@ -274,10 +282,10 @@ export function BatchForm({
             Add it anyway
           </button>
         )}
-        {existing && (
+        {existing?.onClose && (
           <button
             type="button"
-            onClick={() => existing.onClose(false)}
+            onClick={() => existing.onClose?.(false)}
             disabled={pending}
             className="px-4 py-2"
           >

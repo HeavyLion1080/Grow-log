@@ -11,7 +11,8 @@ const initialState: CreateStrainState = {};
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
-export function StrainForm() {
+/** `isSetup` leaves out the links to the Batches page: setup adds the plants itself (T13d). */
+export function StrainForm({ isSetup = false }: { isSetup?: boolean }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [state, save, pending] = useActionState(createStrain, initialState);
   // Seed or Clone (T180): the pheno number is only for a cut.
@@ -93,7 +94,7 @@ export function StrainForm() {
       {state.ok && !pending && (
         <p className="text-sm text-green-700">
           Strain added.
-          {state.added?.origin === "seed" && (
+          {!isSetup && state.added?.origin === "seed" && (
             <>
               {" "}
               <Link href={`/batches?pop=${state.added.id}`} className={tapLinkClass}>
@@ -102,7 +103,7 @@ export function StrainForm() {
               with Pop seeds.
             </>
           )}
-          {state.added?.cutPhenoId && (
+          {!isSetup && state.added?.cutPhenoId && (
             <>
               {" "}
               <Link href={`/batches?cut=${state.added.cutPhenoId}`} className={tapLinkClass}>

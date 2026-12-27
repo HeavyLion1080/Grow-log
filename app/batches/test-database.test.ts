@@ -23,7 +23,7 @@ it("puts the note in every form that saves an event", () => {
 });
 
 it("turns the note on from the page, since it's off by default", () => {
-  for (const page of ["page.tsx", "[id]/page.tsx", "../strains/page.tsx", "../import/page.tsx"]) {
+  for (const page of ["page.tsx", "[id]/page.tsx", "../strains/page.tsx", "../import/page.tsx", "../setup/page.tsx"]) {
     expect(/<TestDatabaseProvider\b/.test(read(page)), page).toBe(true);
   }
   // Both forms on a strain that save events are inside it.
