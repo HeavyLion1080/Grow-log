@@ -154,7 +154,7 @@ async function BatchList() {
   await connection();
   await requirePageAccess();
 
-  const [{ batches, roomOptions, zoneNames, stageEvents, moveEvents }, settings, tags] = await Promise.all([
+  const [{ batches, roomOptions, zoneNames, stageEvents, moveEvents, sharedNotes }, settings, tags] = await Promise.all([
     loadBatches(),
     loadSettings(),
     loadTags(),
@@ -236,6 +236,7 @@ async function BatchList() {
           pop={b.pop}
           stageEvents={stageEvents}
           moveEvents={moveEvents}
+          sharedNotes={sharedNotes}
           rooms={roomOptions}
           splitFrom={b.splitFrom}
         />
@@ -262,6 +263,7 @@ async function BatchList() {
           events={b.voidChoices}
           stageEvents={stageEvents}
           moveEvents={moveEvents}
+          sharedNotes={sharedNotes}
           rooms={roomOptions}
           isSplit
           splitFrom={b.splitFrom}

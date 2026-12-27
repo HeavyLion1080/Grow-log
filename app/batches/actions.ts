@@ -89,6 +89,7 @@ import {
   type ExistingEvent,
   type KnownDate,
 } from "./existing-steps";
+import { isSameText, lineChange, withLineChange } from "./line-change";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
 import { flowerStep, strainChangedError } from "./flower-event";
 import { formatHeight, heightClash, parseHeight, pistilsBlocker, sproutWarning } from "./growth";
@@ -283,6 +284,8 @@ export type VoidState = {
   blocked?: { id: string; name: string; reason: string }[];
   /** How many batches' notes it was added to, if it was several at once (T179). */
   batchesAdded?: number;
+  /** How many batches' notes were changed, retagged or removed, if it was several at once (T200). */
+  batchesFixed?: number;
   /** How many batches it was undone on, if it was several at once. */
   batchesUndone?: number;
 };
@@ -2281,6 +2284,13 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
     result = await db.transaction(async (tx): Promise<VoidState> => {
       if (alsoEventIds.length > 0) {
         const timeZone = String(formData.get("timeZone") ?? "");
+        const [picked] = isId(eventId) ? await tx.select({ type: events.type }).from(events).where(eq(events.id, eventId)) : [];
+        if (picked?.type === "note") {
+          const same = await lockSameNotes(tx, { batchId, eventId, alsoEventIds, timeZone });
+          if (same.error !== undefined) return same;
+          await insertVoids(tx, same.rows.map(({ event }) => ({ ...event, reason: notes || null })));
+          return { ok: true, batchesFixed: same.rows.length };
+        }
         return voidStepOnBatches(tx, {
           batchId,
           eventId,
@@ -2712,7 +2722,7 @@ async function lockSameStep(
     eventId: string;
     alsoEventIds: string[];
     timeZone: string;
-    /** "notes" is a stage event too, but only its notes change (T179). */
+    /** "notes" is a stage event or a plain note, and only its notes change (T179, T200). */
     kind?: "step" | "move" | "notes";
     /**
      * Only the date fix passes this (T85): a harvest or dry done on a nearby day is let in too. A
@@ -2745,7 +2755,7 @@ async function lockSameStep(
   }
   const picked = pickedBatch.own.find((e) => e.id === eventId);
   if (!picked) return { error: (await missingEvent(tx, batchId, eventId)).message };
-  if (kind !== "move" && !isSharedStep(picked.type)) {
+  if (kind !== "move" && !isSharedStep(picked.type) && !(kind === "notes" && picked.type === "note")) {
     return { error: "Only stage events can be changed on several batches at once." };
   }
   if (kind === "move" && picked.type !== "moved") {
@@ -2780,14 +2790,10 @@ async function lockSameStep(
       block(CHANGED_SINCE);
       continue;
     }
-    // An archived batch's Fix a mistake only has its notes (T158), so it's never listed, and a
-    // form left open from before it was archived is refused, the picked batch too.
-    if (archivedStage(batch) === "Archived") {
-      block(
-        kind === "notes"
-          ? "It was archived. Add to its notes on its own page instead."
-          : "It was archived. Unarchive it first, with the Unarchive button on its page.",
-      );
+    // An archived batch's Fix a mistake only has its notes (T158), so it's only listed for those, and
+    // a form left open from before it was archived is refused, the picked batch too.
+    if (kind !== "notes" && archivedStage(batch) === "Archived") {
+      block("It was archived. Unarchive it first, with the Unarchive button on its page.");
       continue;
     }
     rows.push({ id: pair.batchId, name, batch, event });
@@ -3405,9 +3411,24 @@ export async function fixNoteTags(formData: FormData): Promise<VoidState> {
     return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }
 
+  const alsoEventIds = [...new Set(formData.getAll("alsoEventId").map((id) => String(id)))];
+  const timeZone = String(formData.get("timeZone") ?? "");
+  if (alsoEventIds.length > 0 && pickedTime("2000-01-01", timeZone).error !== undefined) {
+    return { error: "Couldn't read your time zone. Reload the page and try again." };
+  }
+
   let result: VoidState;
   try {
     result = await db.transaction(async (tx): Promise<VoidState> => {
+      if (alsoEventIds.length > 0) {
+        const same = await lockSameNotes(tx, { batchId, eventId, alsoEventIds, timeZone });
+        if (same.error !== undefined) return same;
+        if (sameTags(same.picked.tagIds, tagIds)) return { error: "The notes already have those tags." };
+        const tagError = await checkTags(tx, tagIds, same.picked.tagIds);
+        if (tagError) return { error: tagError };
+        await replaceInBatches(tx, same.rows.map(({ event }) => [{ ...event, tagIds, reason: notes || null, keepsCreatedAt: true }]));
+        return { ok: true, batchesFixed: same.rows.length };
+      }
       const batch = await lockBatch(tx, batchId, { allowSplit: true });
       if (batch.error !== undefined) return { error: batch.error };
       const event = batch.own.find((e) => e.id === eventId);
@@ -3487,6 +3508,64 @@ async function addNotesOnBatches(
 }
 
 /**
+ * Makes the same change to the notes of several batches (T200), e.g. a typo in a follow-up added to
+ * a whole table: the picked one gets the typed text, and the others only the lines that changed in
+ * it. If one can't, none change.
+ */
+async function fixNotesOnBatches(
+  tx: Transaction,
+  { text, reason, ...ticked }: Parameters<typeof addNotesOnBatches>[1],
+): Promise<VoidState> {
+  const locked = await lockSameStep(tx, { ...ticked, kind: "notes" });
+  if (locked.error !== undefined) return { error: locked.error };
+  const { picked, rows, blocked, total } = locked;
+  const change = lineChange(splitNotes(picked).own ?? "", text);
+  if (!change) return { error: "No line was changed, so there's nothing to change on the other batches. To add one, pick Add to notes." };
+
+  const changes: Replacement[][] = [];
+  for (const { id, name, event } of rows) {
+    const right = event.id === picked.id ? text : withLineChange(splitNotes(event).own ?? "", change);
+    const notes = right === undefined ? null : withOwnText(event, right);
+    const reasonNot =
+      right === undefined
+        ? "Its notes don't have that line now, or have it more than once."
+        : event.type === "note" && !right
+          ? "That's all its note says. Use Remove note for that."
+          : (notes?.length ?? 0) > MAX_NOTES_LENGTH
+            ? "There's no room for it in these notes."
+            : undefined;
+    if (reasonNot) blocked.push({ id, name, reason: reasonNot });
+    else changes.push([{ ...event, notes, reason, keepsCreatedAt: true }]);
+  }
+  if (blocked.length > 0) {
+    blocked.sort(byName);
+    return { error: `Nothing was changed. It doesn't work for ${blocked.length} of the ${total} batches.`, blocked };
+  }
+  await replaceInBatches(tx, changes);
+  return { ok: true, batchesFixed: changes.length };
+}
+
+/**
+ * The same note on several batches (T200), e.g. from Note several: the picked one and the ticked ones,
+ * which must still say the same. For other tags, or to remove them all. If one can't, none change.
+ */
+async function lockSameNotes(tx: Transaction, ticked: { batchId: string; eventId: string; alsoEventIds: string[]; timeZone: string }) {
+  const locked = await lockSameStep(tx, { ...ticked, kind: "notes" });
+  if (locked.error !== undefined) return { error: locked.error };
+  const { picked, rows, blocked, total } = locked;
+  // Never a harvest or another stage event, which "notes" lets in.
+  if (picked.type !== "note") return { error: "Only a note can be changed this way." };
+  for (const { id, name, event } of rows) {
+    if (!isSameText(event.notes, picked.notes) || !sameTags(event.tagIds, picked.tagIds)) blocked.push({ id, name, reason: CHANGED_SINCE });
+  }
+  if (blocked.length > 0) {
+    blocked.sort(byName);
+    return { error: `Nothing was changed. ${blocked.length} of the ${total} batches don't have the same note now.`, blocked };
+  }
+  return { picked, rows };
+}
+
+/**
  * Gives a note new text (T58), or any other event new notes (T163): voids it and logs it again
  * with the grower's new text, all or nothing. Its date, "estimated" tag with how the date was
  * guessed, place among the batch's other events, zone, count and weight stay. Also on an archived
@@ -3510,9 +3589,6 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
   // The box starts with today's date, so that alone is nothing typed.
   if (isAdd && (!text || isOnlyDayPrefix(text))) return { error: "Type what to add." };
   const alsoEventIds = [...new Set(formData.getAll("alsoEventId").map((id) => String(id)))];
-  if (alsoEventIds.length > 0 && !isAdd) {
-    return { error: "Only adding to notes works on several batches at once." };
-  }
   const timeZone = String(formData.get("timeZone") ?? "");
   if (alsoEventIds.length > 0 && pickedTime("2000-01-01", timeZone).error !== undefined) {
     return { error: "Couldn't read your time zone. Reload the page and try again." };
@@ -3525,7 +3601,7 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
   try {
     result = await db.transaction(async (tx): Promise<VoidState> => {
       if (alsoEventIds.length > 0) {
-        return addNotesOnBatches(tx, {
+        return (isAdd ? addNotesOnBatches : fixNotesOnBatches)(tx, {
           batchId,
           eventId,
           alsoEventIds,

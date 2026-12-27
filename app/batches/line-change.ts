@@ -9,7 +9,8 @@ const linesOf = (text: string) => (text.trim() ? text.trim().split(/\r?\n/).map(
 
 /**
  * What a fix changed: the lines between the ones that are the same at the start and at the end.
- * Undefined if nothing was replaced or taken off, also when lines were only added.
+ * Undefined if nothing was replaced or taken off, also when lines were only added, or if the text had
+ * those lines twice: then only one of them changed, and another batch could lose its only one.
  */
 export function lineChange(before: string, after: string): LineChange | undefined {
   const old = linesOf(before);
@@ -20,8 +21,12 @@ export function lineChange(before: string, after: string): LineChange | undefine
   while (end < old.length - start && end < now.length - start && old.at(-1 - end) === now.at(-1 - end)) end++;
   const from = old.slice(start, old.length - end);
   if (from.length === 0 || from.every((l) => l === "")) return undefined;
-  return { from, to: now.slice(start, now.length - end) };
+  const change = { from, to: now.slice(start, now.length - end) };
+  return withLineChange(before, change) === undefined ? undefined : change;
 }
+
+/** True if two texts say the same, whatever their line breaks. */
+export const isSameText = (a: string | null, b: string | null) => linesOf(a ?? "").join("\n") === linesOf(b ?? "").join("\n");
 
 /** The same change on another text, or undefined if it doesn't have those lines exactly once. */
 export function withLineChange(text: string, { from, to }: LineChange): string | undefined {

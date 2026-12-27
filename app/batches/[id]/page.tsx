@@ -50,7 +50,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   await connection();
   await requirePageAccess();
 
-  const [{ batches, roomOptions, zoneNames, stageEvents, moveEvents }, strains, settings, tags] = await Promise.all([
+  const [{ batches, roomOptions, zoneNames, stageEvents, moveEvents, sharedNotes }, strains, settings, tags] = await Promise.all([
     loadBatches(),
     loadStrains(),
     loadSettings(),
@@ -208,6 +208,8 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                       <VoidEvent
                         batchId={batch.id}
                         events={archivedFixChoices(batch.voidChoices)}
+                        stageEvents={stageEvents}
+                        sharedNotes={sharedNotes}
                         rooms={roomOptions}
                         splitFrom={batch.splitFrom}
                         isArchived
@@ -227,6 +229,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                     pop={batch.pop}
                     stageEvents={stageEvents}
                     moveEvents={moveEvents}
+                    sharedNotes={sharedNotes}
                     rooms={roomOptions}
                     isSplit={batch.splitInto !== undefined}
                     splitFrom={batch.splitFrom}

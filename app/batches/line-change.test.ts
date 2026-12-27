@@ -6,8 +6,10 @@ describe("lineChange", () => {
     expect(lineChange("Topped\nDec 24: Fed cal-mgg\nLooks good", "Topped\nDec 24: Fed cal-mag\nLooks good")).toEqual({ from: ["Dec 24: Fed cal-mgg"], to: ["Dec 24: Fed cal-mag"] });
     expect(lineChange("a\nb\nc", "a\nc")).toEqual({ from: ["b"], to: [] });
     expect(lineChange("typo", "")).toEqual({ from: ["typo"], to: [] });
-    // The same line twice: only one goes.
-    expect(lineChange("a\na", "a")).toEqual({ from: ["a"], to: [] });
+  });
+  it("is nothing if the text had the line twice and only one changed", () => {
+    expect(lineChange("a\na", "a")).toBeUndefined();
+    expect(lineChange("a\nb\na", "x\nb\na")).toBeUndefined();
   });
   it("is nothing if lines were only added, or only spaces and line breaks differ", () => {
     expect(lineChange("a", "a\nb")).toBeUndefined();
