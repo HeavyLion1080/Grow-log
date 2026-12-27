@@ -22,6 +22,17 @@ export default function SettingsPage() {
         <LoadedSettings />
       </Suspense>
       <section className="flex flex-col gap-1">
+        <h2 className="font-medium">Set up step by step</h2>
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          Add your rooms, strains and what&apos;s growing now, one step at a time.
+        </p>
+        <p>
+          <Link href="/setup" className={tapLinkClass}>
+            Set up step by step
+          </Link>
+        </p>
+      </section>
+      <section className="flex flex-col gap-1">
         <h2 className="font-medium">Import a sheet</h2>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           Fill in your rooms, strains and batches in Excel or Google Sheets and add them all at once.

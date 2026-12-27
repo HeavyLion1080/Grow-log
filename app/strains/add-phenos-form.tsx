@@ -19,14 +19,20 @@ export function AddPhenosForm({
   strainId,
   numbering,
   asksForCuts,
+  title = "Add or remove phenos",
+  startsOpen = false,
   children,
 }: {
   strainId: string;
   numbering: PhenoNumbering;
   /** Not on a strain from a cut, where every number that wasn't sown is one (T216). */
   asksForCuts: boolean;
+  title?: string;
+  startsOpen?: boolean;
   children?: ReactNode;
 }) {
+  // Only how it starts: it stays open after a save, so "Added" can be read.
+  const [isOpen] = useState(startsOpen);
   const [typed, setTyped] = useState("");
   const [isCut, setIsCut] = useState(false);
   const [sex, setSex] = useState("");
@@ -50,9 +56,9 @@ export function AddPhenosForm({
   const numbers = typed.trim() ? phenoNumbers(typed) : undefined;
 
   return (
-    <details className="mt-2 text-sm">
+    <details open={isOpen} className="mt-2 text-sm">
       <summary className="cursor-pointer text-zinc-600 dark:text-zinc-400">
-        Add or remove phenos
+        {title}
       </summary>
       <form
         // Not action={save}: React clears the form after an action, even a failed one.

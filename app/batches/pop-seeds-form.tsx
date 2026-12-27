@@ -101,28 +101,46 @@ export function PopSeeds({
   );
 }
 
-function PopSeedsForm({
+/**
+ * Without `onClose`, the form stays open for the next pop (T13d). `startsGrowing` starts it on
+ * "Already growing".
+ */
+export function PopSeedsForm({
   strains,
   rooms,
   startStrainId,
+  startsGrowing = false,
   onClose,
 }: {
   strains: PopStrainOption[];
   rooms: RoomOption[];
   startStrainId?: string;
-  onClose: (added?: string) => void;
+  startsGrowing?: boolean;
+  onClose?: (added?: string) => void;
 }) {
   const [strainId, setStrainId] = useState(startStrainId ?? "");
   const [zoneId, setZoneId] = useState("");
   const [count, setCount] = useState("");
-  const [isExisting, setIsExisting] = useState(false);
+  const [isExisting, setIsExisting] = useState(startsGrowing);
+  // Goes up after each save, so the stage and dates start over too: they keep their own picks.
+  const [savedCount, setSavedCount] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
   const [pickedDate, setPickedDate] = useState<string>();
   const today = useToday();
 
   const [state, save, pending] = useActionState(
     async (_prev: PopSeedsState, formData: FormData) => {
       const result = await popSeeds(formData);
-      if (result.added) onClose(result.added);
+      if (result.added && onClose) onClose(result.added);
+      else if (result.added) {
+        formRef.current?.reset();
+        setStrainId("");
+        setZoneId("");
+        setCount("");
+        setIsExisting(startsGrowing);
+        setPickedDate(undefined);
+        setSavedCount((n) => n + 1);
+      }
       return result;
     },
     initialState,
@@ -133,6 +151,7 @@ function PopSeedsForm({
 
   return (
     <form
+      ref={formRef}
       // Not action={save}: React clears the form after an action, even a failed one.
       onSubmit={(e) => {
         e.preventDefault();
@@ -143,7 +162,7 @@ function PopSeedsForm({
       }}
       className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
     >
-      <h2 className="font-medium">Pop seeds</h2>
+      <h2 className="font-medium">{startsGrowing ? "Plants from seed" : "Pop seeds"}</h2>
 
       <FormPick
         label="Strain"
@@ -155,7 +174,7 @@ function PopSeedsForm({
       />
 
       <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">Number of seeds</span>
+        <span className="text-sm font-medium">{startsGrowing ? "Number of plants" : "Number of seeds"}</span>
         <input
           name="count"
           type="number"
@@ -195,6 +214,7 @@ function PopSeedsForm({
 
       {isExisting ? (
         <ExistingFields
+          key={savedCount}
           stages={SEED_STAGES}
           origin="seed"
           isAutoflower={strain?.isAutoflower ?? false}
@@ -220,6 +240,7 @@ function PopSeedsForm({
         </p>
       )}
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.added && !pending && <p className="text-sm text-green-700">{state.added}</p>}
 
       <TestDatabaseNote />
       <div className="flex gap-2">
@@ -228,11 +249,13 @@ function PopSeedsForm({
           disabled={pending}
           className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
         >
-          {pending ? "Saving…" : "Pop seeds"}
+          {pending ? "Saving…" : startsGrowing ? "Add plants" : "Pop seeds"}
         </button>
-        <button type="button" onClick={() => onClose()} disabled={pending} className="px-4 py-2">
-          Cancel
-        </button>
+        {onClose && (
+          <button type="button" onClick={() => onClose()} disabled={pending} className="px-4 py-2">
+            Cancel
+          </button>
+        )}
       </div>
     </form>
   );
