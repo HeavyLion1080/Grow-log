@@ -10,6 +10,7 @@ export const FORM_NAMES = {
   move: "Move several",
   harvest: "Harvest several",
   note: "Note several",
+  see: "Log training, problem or rating",
   water: "Log watering or feeding",
 } as const;
 
@@ -41,6 +42,7 @@ export function menuItems({
     move: currentCount >= 2,
     harvest: harvestableCount >= 2,
     note: currentCount >= 2,
+    see: currentCount >= 2,
     // Also with a single batch: it's logged here only.
     water: waterableCount >= 1,
   };

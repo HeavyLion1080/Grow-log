@@ -6,7 +6,7 @@ const all = { hasStrain: true, hasPheno: true, hasRoom: true, currentCount: 2, h
 
 describe("menuItems (T185)", () => {
   it("lists every form that can be used, in order", () => {
-    expect(menuItems(all)).toEqual(["pop", "add", "existing", "move", "harvest", "note", "water"]);
+    expect(menuItems(all)).toEqual(["pop", "add", "existing", "move", "harvest", "note", "see", "water"]);
   });
 
   it("needs two batches to move or note, and two in flower to harvest", () => {
@@ -15,9 +15,9 @@ describe("menuItems (T185)", () => {
   });
 
   it("needs a room to add, and a pheno except for Pop seeds", () => {
-    expect(menuItems({ ...all, hasPheno: false })).toEqual(["pop", "move", "harvest", "note", "water"]);
-    expect(menuItems({ ...all, hasRoom: false })).toEqual(["move", "harvest", "note", "water"]);
-    expect(menuItems({ ...all, hasStrain: false, hasPheno: false })).toEqual(["move", "harvest", "note", "water"]);
+    expect(menuItems({ ...all, hasPheno: false })).toEqual(["pop", "move", "harvest", "note", "see", "water"]);
+    expect(menuItems({ ...all, hasRoom: false })).toEqual(["move", "harvest", "note", "see", "water"]);
+    expect(menuItems({ ...all, hasStrain: false, hasPheno: false })).toEqual(["move", "harvest", "note", "see", "water"]);
   });
 });
 

@@ -2,7 +2,7 @@
 
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
-import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { CHANGED_SINCE, missingEventMessage } from "./stale-event";
 import { db } from "@/db";
@@ -118,7 +118,7 @@ import {
   readDry,
 } from "./dry";
 import { readSmoke, sameReview } from "./smoke";
-import { followable, readFixedDetails, readResponse, readSeen, rootId } from "./follow-ups";
+import { followable, readFixedDetails, readResponse, readSeen, rootId, type SeenFields } from "./follow-ups";
 import {
   batchName,
   batchNames,
@@ -2075,8 +2075,9 @@ export type NoteBatchesState = {
   /** Asks first: these batches' guessed start would move back to fit the note. */
   warning?: { key: string; day: string; batches: { id: string; name: string }[] };
   saved?: {
-    /** The notes, to take them back with undoNotes. */
+    /** The notes, to take them back with undoNotes. A batch can have several (T251). */
     eventIds: string[];
+    batches: number;
     plants: number;
     /** How many batches' guessed start moved back. */
     movedStarts: number;
@@ -2131,11 +2132,41 @@ export async function waterBatches(formData: FormData): Promise<NoteBatchesState
   });
 }
 
-/** Logs the same thing on every batch the form ticked: what noteBatches and waterBatches share. */
+/**
+ * Logs the same rating, problem or training on several batches (T251), all or nothing, like logEvent
+ * does on one. Sent and retried like noteBatches, with enough IDs for each batch's events, since
+ * every rated thing is an event of its own.
+ */
+export async function seeBatches(formData: FormData): Promise<NoteBatchesState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const type = (["rating", "problem", "training"] as const).find((t) => t === formData.get("type"));
+  if (!type) return { error: "Pick what to log." };
+  const seen = readSeen(type, (name) => String(formData.get(name) ?? ""));
+  if (seen.error !== undefined) return { error: seen.error };
+  return logOnBatches(formData, {
+    type,
+    seen: seen.value,
+    needsNoResponse: type === "training" && formData.get("noResponse") === "on",
+    growing: type === "training" ? "Log it on its own page, or untick it." : undefined,
+    // Its own form doesn't show these before flower.
+    needsFlower: seen.value.some((s) => s.aspect === "frost" || s.aspect === "amber"),
+    check: async () => undefined,
+  });
+}
+
+/** Logs the same thing on every batch the form ticked: what noteBatches, waterBatches and seeBatches share. */
 async function logOnBatches(
   formData: FormData,
-  { type, wateringId, growing = type === "watered" ? "Untick it." : undefined, check, before, write }: {
-    type: "note" | "watered";
+  { type, seen = [{}], needsNoResponse = false, needsFlower = false, wateringId, growing = type === "watered" ? "Untick it." : undefined, check, before, write }: {
+    type: "note" | "watered" | "rating" | "problem" | "training";
+    /** What each batch gets: one event for each. Only the first has the notes. */
+    seen?: Partial<SeenFields>[];
+    /** A training that never waits for a response (T27): that's a follow-up of its own. */
+    needsNoResponse?: boolean;
+    /** Has a rating of frost or amber, which plants don't have before flower. */
+    needsFlower?: boolean;
     /** Only for batches that are growing, with what to do about one that isn't any more. */
     growing?: string;
     wateringId?: string;
@@ -2146,11 +2177,13 @@ async function logOnBatches(
     write?: (tx: Transaction, rows: { id: string }[]) => Promise<void>;
   },
 ): Promise<NoteBatchesState> {
-  const what = type === "note" ? "note" : "watering";
+  const what = observationName(type);
+  // "batchId:id", or "batchId:id1:id2:…" where a batch can get several events. The first says if it's saved.
+  const idCount = seen.length + (needsNoResponse ? 1 : 0);
   const noteIds = new Map(
     formData.getAll("note").map((pair) => {
-      const [batchId = "", noteId = ""] = String(pair).toLowerCase().split(":");
-      return [batchId, noteId] as const;
+      const [batchId = "", ...ids] = String(pair).toLowerCase().split(":");
+      return [batchId, ids.slice(0, idCount)] as const;
     }),
   );
   // Always locked in ID order, like moveBatches, so two bulk saves can't wait on each other.
@@ -2162,7 +2195,7 @@ async function logOnBatches(
   const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
 
   if (batchIds.length === 0) return { error: "Tick at least one batch." };
-  if (![...noteIds].flat().every(isId)) return { error: "Couldn't read the ticked batches. Reload the page and try again." };
+  if (![...noteIds].every(([id, ids]) => ids.length === idCount && [id, ...ids].every(isId))) return { error: "Couldn't read the ticked batches. Reload the page and try again." };
   if (dateError !== undefined) return { error: dateError };
   if (type === "note" && !notes) return { error: "Write something in the note." };
   if (notes.length > MAX_NOTES_LENGTH) {
@@ -2189,14 +2222,17 @@ async function logOnBatches(
         const status = batchStatus(batch.startingPlantCount, batch.logged);
         if (status.stage === "Archived") {
           isStale = true;
-          return refuse(batchId, `it was archived since. ${type === "note" ? "Add the note on its own page, or untick it." : "Untick it, or unarchive it first."}`);
+          return refuse(batchId, `it was archived since. ${type === "watered" ? "Untick it, or unarchive it first." : `${type === "note" ? "Add the note" : "Log it"} on its own page, or untick it.`}`);
         }
         plants += status.plantCount;
         // Saved already, by a save whose reply got lost.
-        if (batch.own.some((e) => e.id === noteIds.get(batchId))) continue;
+        if (batch.own.some((e) => e.id === noteIds.get(batchId)![0])) continue;
         if (growing && !canWater(status)) {
           isStale = true;
           return refuse(batchId, `it was harvested or has no plants left. ${growing}`);
+        }
+        if (needsFlower && !batch.logged.some((e) => e.type === "flipped" || e.type === "flowering")) {
+          return refuse(batchId, "it hasn't been in flower yet, so it can't be rated on frost or amber. Untick it, or empty those.");
         }
         const place = placeAmong(batch.logged, batch.splitAt, { day, timeZone, pickedAt, what });
         if (place.error !== undefined) return refuse(batchId, place.error);
@@ -2221,24 +2257,40 @@ async function logOnBatches(
 
       await replaceInBatches(tx, moved.map((p) => p.movedStart));
       if (placed.length > 0) {
-        const rows = placed.map((p) => ({ ...p, id: noteIds.get(p.batchId)! }));
+        const rows = placed.flatMap(({ batchId, occurredAt }) =>
+          seen.map((fields, i) => ({ fields, batchId, occurredAt, id: noteIds.get(batchId)![i], notes: i === 0 ? notes || null : null })),
+        );
         await before?.(tx);
         await tx.insert(events).values(
-          rows.map(({ id, batchId, occurredAt }) => ({
+          rows.map(({ fields, id, batchId, occurredAt, notes }) => ({
+            ...fields,
             id,
             type,
             occurredAt,
             batchId,
             userId: DEFAULT_USER_ID,
-            notes: notes || null,
+            notes,
             wateringId,
             // The real clock, not now(), which is from before any wait for the locks above.
             createdAt: sql`clock_timestamp()`,
           })),
         );
+        if (needsNoResponse) {
+          await tx.insert(events).values(
+            rows.map(({ id, batchId, occurredAt }) => ({
+              id: noteIds.get(batchId)!.at(-1)!,
+              type: "follow_up" as const,
+              occurredAt,
+              batchId,
+              userId: DEFAULT_USER_ID,
+              followsEventId: id,
+              createdAt: sql`clock_timestamp()`,
+            })),
+          );
+        }
         await write?.(tx, rows);
       }
-      return { saved: { eventIds: [...noteIds.values()], plants, movedStarts: moved.length } };
+      return { saved: { eventIds: [...noteIds.values()].flat(), batches: batchIds.length, plants, movedStarts: moved.length } };
     });
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
@@ -2250,8 +2302,9 @@ async function logOnBatches(
 }
 
 /**
- * Takes back notes or a watering just saved on several batches (T59, T117) by voiding them, all or nothing. Refused if one
- * was fixed since, e.g. on another phone, and names it. One removed already is left alone.
+ * Takes back what was just saved on several batches (T59, T117, T251) by voiding it, all or nothing. Refused if one
+ * was fixed since, or a training or problem was answered, e.g. on another phone, and names it. One
+ * removed already is left alone.
  */
 export async function undoNotes(eventIds: string[]): Promise<VoidState> {
   const locked = await accessError();
@@ -2270,12 +2323,12 @@ export async function undoNotes(eventIds: string[]): Promise<VoidState> {
   return result;
 }
 
-/** Voids notes or waterings saved together, all or nothing. Locks their batches, in ID order. */
+/** Voids what logOnBatches saved together, all or nothing. Locks their batches, in ID order. */
 async function voidLogged(tx: Transaction, ids: string[]): Promise<VoidState> {
   const rows = await tx
     .select({ id: events.id, batchId: events.batchId })
     .from(events)
-    .where(and(inArray(events.id, ids), inArray(events.type, ["note", "watered"])));
+    .where(and(inArray(events.id, ids), inArray(events.type, ["note", "watered", "rating", "problem", "training", "follow_up"])));
   if (rows.length !== ids.length) return { error: "Those don't exist." };
   const batchIds = [...new Set(rows.map((r) => r.batchId))].sort();
   await tx
@@ -2293,6 +2346,19 @@ async function voidLogged(tx: Transaction, ids: string[]): Promise<VoidState> {
     return {
       error: `Nothing was undone. It was changed since on ${[...names.values()].sort().join(", ")}. Remove it with "Fix a mistake" on each batch instead.`,
     };
+  }
+  // The answer can be on a batch it was split into since. Saving one locks this batch too.
+  const answers = await tx
+    .select({ id: events.id, batchId: events.batchId })
+    .from(events)
+    .where(and(inArray(events.followsEventId, ids), notInArray(events.id, ids)));
+  if (answers.length > 0) {
+    const voided = await tx.select({ id: events.voidsEventId }).from(events).where(inArray(events.voidsEventId, answers.map((a) => a.id)));
+    const counting = answers.filter((a) => !voided.some((v) => v.id === a.id));
+    if (counting.length > 0) {
+      const names = await batchNames(tx, counting.map((a) => a.batchId));
+      return { error: `Nothing was undone. It was answered since on ${[...names.values()].sort().join(", ")}. Remove the answer there first.` };
+    }
   }
   const own = (await readActiveEvents(tx, ...batchIds)).filter((e) => ids.includes(e.id));
   if (own.length > 0) await insertVoids(tx, own.map((e) => ({ ...e, reason: null })));
@@ -2412,7 +2478,7 @@ export async function skipProgram(formData: FormData): Promise<TickProgramState>
   try {
     result = await db.transaction(async (tx): Promise<TickProgramState> => {
       const claimed = await claimTurn(tx, { id, tableProgramId, turn, stepId, stepName: get("stepName"), day });
-      const saved = { saved: { eventIds: [], plants: 0, movedStarts: 0 } };
+      const saved = { saved: { eventIds: [], batches: 0, plants: 0, movedStarts: 0 } };
       if (claimed.isSaved) return saved;
       if (claimed.wasTicked) return { wasTicked: true };
       if (claimed.error !== undefined || !claimed.step) return { error: claimed.error };
