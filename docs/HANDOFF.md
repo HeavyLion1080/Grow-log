@@ -20,7 +20,7 @@ Dec 27, 2026. For a new Claude Code session on another computer. Delete this fil
 | #143 Room climate | `t21-room-climate` | `0029` |
 | #144 Notes, and the guard and check hooks | `t59-notes` | `0030` |
 | #145 Docs: shorter CLAUDE.md, with worker agents | `docs-lean-claude` | none |
-| PRNUM Growth dates and height | `t25-growth` | `0031` |
+| #146 Growth dates and height | `t25-growth` | `0031` |
 
 - Migrations up to `0031` are already on the shared `dev` database.
 - Before the first merge, Abdul makes one backup branch and one dump of live, and each pull request with a migration names both.
