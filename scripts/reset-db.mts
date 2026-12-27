@@ -9,7 +9,7 @@ import { drizzle } from "drizzle-orm/neon-serverless";
 import { migrate } from "drizzle-orm/neon-serverless/migrator";
 import { describeDatabase, devRefusal, refusal } from "./reset-target.mts";
 
-const TABLES = ["users", "rooms", "tables", "zones", "strains", "phenos", "batches", "events", "readings", "runs", "schedules", "schedule_tasks", "schedule_task_versions", "run_past_schedules", "task_checks"];
+const TABLES = ["users", "rooms", "tables", "zones", "strains", "phenos", "batches", "events", "readings", "room_targets", "runs", "schedules", "schedule_tasks", "schedule_task_versions", "run_past_schedules", "task_checks"];
 
 // Checked before .env.local is loaded: `vercel env pull` writes VERCEL=1 into it.
 const refused = refusal({

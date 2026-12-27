@@ -475,8 +475,26 @@ export const READINGS: SampleReading[] = [
   // What's drying now.
   { room: "Drying room", ago: 2, tempF: 60.8, humidity: 61 },
   { room: "Drying room", ago: 1, tempF: 60.1, humidity: 60 },
+  // Below its target 12 days ago, before the target changed, and above it 3 days ago (T86).
+  { room: "Flower room 1", ago: 14, tempF: 79.2, humidity: 58 },
+  { room: "Flower room 1", ago: 12, tempF: 70.1, humidity: 57 },
+  { room: "Flower room 1", ago: 11, tempF: 78.4, humidity: 55 },
+  { room: "Flower room 1", ago: 5, tempF: 71.3, humidity: 46, highF: 81.6, highHumidity: 54 },
+  { room: "Flower room 1", ago: 3, tempF: 84.4, humidity: 52 },
+  { room: "Flower room 1", ago: 2, tempF: 78.1, humidity: 49 },
   { room: "Flower room 1", ago: 1, tempF: 77.5, humidity: 48 },
   { room: "Veg room", ago: 5, tempF: 76.2, humidity: 60 },
+];
+
+/** What a room is kept at from a day on (T86). The flower room's changed, and the veg room has none. */
+type SampleTarget = {
+  room: string; ago: number; tempF: [number, number]; humidity: [number | null, number]; vpd?: [number, number]; dewPointF?: [number, number];
+};
+
+export const TARGETS: SampleTarget[] = [
+  { room: "Flower room 1", ago: 20, tempF: [72, 84], humidity: [50, 60], vpd: [1, 1.5] },
+  { room: "Flower room 1", ago: 7, tempF: [70, 82], humidity: [null, 55], vpd: [1.1, 1.7] },
+  { room: "Drying room", ago: 25, tempF: [58, 62], humidity: [55, 62], dewPointF: [44, 50] },
 ];
 
 /** The sample run (T15): batches in flower on different days, one flip a guess, one split since, and two still in veg. */

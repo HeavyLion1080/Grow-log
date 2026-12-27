@@ -11,7 +11,7 @@ import { Pool } from "@neondatabase/serverless";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import * as schema from "../db/schema.ts";
-import { batches, DEFAULT_USER_ID, events, type NewReading, readings, rooms, runs, schedules, scheduleTasks, users } from "../db/schema.ts";
+import { batches, DEFAULT_USER_ID, events, type NewReading, readings, rooms, roomTargets, runs, schedules, scheduleTasks, users } from "../db/schema.ts";
 import { dayIn } from "../app/batches/event-time.ts";
 import type { Transaction } from "../app/batches/saved-events.ts";
 import { insertRoom, insertTable } from "../app/rooms/new-room.ts";
@@ -26,7 +26,7 @@ import {
   dayAgo,
   notEmptyProblems,
   readOptions,
-  READINGS,
+  READINGS, TARGETS,
   ROOMS,
   RUN,
   SCHEDULE,
@@ -151,6 +151,25 @@ async function saveReadings(tx: Transaction, roomIds: Map<string, string>) {
   );
 }
 
+async function saveTargets(tx: Transaction, roomIds: Map<string, string>) {
+  await tx.insert(roomTargets).values(
+    TARGETS.map(({ room, ago, tempF, humidity, vpd, dewPointF }) => ({
+      id: crypto.randomUUID(),
+      roomId: roomIds.get(room)!,
+      userId: DEFAULT_USER_ID,
+      fromDay: dayAgo(clock, ago),
+      tempLowC: fToC(tempF[0]),
+      tempHighC: fToC(tempF[1]),
+      humidityLow: humidity[0],
+      humidityHigh: humidity[1],
+      vpdLow: vpd?.[0],
+      vpdHigh: vpd?.[1],
+      dewPointLowC: dewPointF && fToC(dewPointF[0]),
+      dewPointHighC: dewPointF && fToC(dewPointF[1]),
+    })),
+  );
+}
+
 console.log(`Endpoint: ${target.endpoint} (the dev branch). Time zone ${timeZone}, today ${clock.today}.`);
 try {
   await db.transaction(async (tx) => {
@@ -173,6 +192,7 @@ try {
     await saveBatches(tx, plan.originals, phenoIds, zoneIds);
     await saveBatches(tx, plan.parts, phenoIds, zoneIds);
     await saveReadings(tx, roomIds);
+    await saveTargets(tx, roomIds);
     const runId = crypto.randomUUID();
     const since = new Date(`${dayAgo(clock, SCHEDULE.sinceAgo)}T12:00:00Z`);
     const scheduleId = crypto.randomUUID();

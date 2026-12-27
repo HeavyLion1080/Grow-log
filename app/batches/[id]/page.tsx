@@ -24,8 +24,8 @@ import { Unarchive } from "../unarchive-button";
 import { UndoSplit } from "../undo-split-button";
 import { VoidEvent } from "../void-event-form";
 import { DayCounts } from "./day-counts";
-import { DryConditions } from "./dry-conditions";
-import { dryReadings } from "../../rooms/reading-data";
+import { RoomConditions } from "./room-conditions";
+import { batchConditions } from "../../rooms/reading-data";
 import { TimelineList } from "./timeline-list";
 import { WeighedAsProvider } from "../weighed-as-default";
 import { loadSettings } from "../../settings/load-settings";
@@ -82,13 +82,14 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
     (zoneId) => zoneNames.get(zoneId),
   );
   const flowerFrom = batch.stageStart && countedFrom(batch.stageStart.type);
-  const dryHistory = batch.history.map(({ type, occurredAt, isEstimated, zoneId }) => ({
+  const conditionHistory = batch.history.map(({ type, occurredAt, isEstimated, zoneId, notes }) => ({
     type,
     occurredAt,
     isEstimated,
     zoneId,
+    notes,
   }));
-  const dry = await dryReadings(dryHistory, roomOptions);
+  const conditions = await batchConditions(conditionHistory, roomOptions);
 
   return (
     <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
@@ -247,14 +248,10 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
 
           <WeightList events={batch.history} startingPlantCount={batch.startingPlantCount} />
 
-          {dry && (
+          {conditions && (
             <section className="flex flex-col gap-3">
-              <h2 className="text-lg font-medium">Dry conditions</h2>
-              <DryConditions
-                history={dryHistory}
-                zoneRooms={dry.zoneRooms}
-                readings={dry.readings}
-              />
+              <h2 className="text-lg font-medium">Room conditions</h2>
+              <RoomConditions history={conditionHistory} {...conditions} />
             </section>
           )}
 

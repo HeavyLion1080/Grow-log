@@ -14,7 +14,7 @@ type Events = Parameters<typeof stageLengths>[0];
 const daysText = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 
 /** "Clone", "Clone and veg" or "Clone, veg and flower". */
-function joinStages([first, ...rest]: Stage[]): string {
+export function joinStages([first, ...rest]: Stage[]): string {
   if (rest.length === 0) return first;
   const names = [first, ...rest.map((s) => s.toLowerCase())];
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;

@@ -7,7 +7,7 @@ import { AddTable } from "./add-table-form";
 import { EditRoom } from "./edit-room-form";
 import { EditTable } from "./edit-table-form";
 import Link from "next/link";
-import { loadLatestReadings } from "./reading-data";
+import { loadLatestReadings, loadTargets } from "./reading-data";
 import { LatestReading } from "./reading-list";
 import { loadRooms } from "./room-data";
 import { RoomForm } from "./room-form";
@@ -18,7 +18,7 @@ async function RoomList() {
   await connection();
   await requirePageAccess();
 
-  const [rooms, latest] = await Promise.all([loadRooms(), loadLatestReadings()]);
+  const [rooms, latest, targets] = await Promise.all([loadRooms(), loadLatestReadings(), loadTargets()]);
 
   if (rooms.length === 0) {
     return <p className="text-zinc-500">No rooms yet.</p>;
@@ -35,7 +35,7 @@ async function RoomList() {
             <span className="text-sm text-zinc-500">{room.type}</span>
             <EditRoom room={room} />
           </div>
-          <LatestReading readings={latest.get(room.id) ?? []} />
+          <LatestReading readings={latest.get(room.id) ?? []} targets={targets.filter((t) => t.roomId === room.id)} isDrying={room.type === "drying"} />
           {room.tables.length === 0 && <p className="text-sm text-zinc-500">No tables</p>}
           {room.tables.map((table) => (
             <div key={table.id} className="text-sm text-zinc-600 dark:text-zinc-400">
