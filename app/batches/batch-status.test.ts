@@ -29,6 +29,17 @@ describe("herms (T124)", () => {
   });
 });
 
+test("heights, first pistils and sprout dates change nothing, and can always be fixed (T25, T25b, T50)", () => {
+  for (const type of ["height", "first_pistils", "sprouted"] as const) {
+    const event = (t: EventType) => ({ type: t, zoneId: t === "moved" ? "a1" : null, lossCount: null });
+    const own = [event("sown"), event("moved"), event("to_veg")];
+    expect(batchStatus(3, [...own, event(type)])).toEqual(batchStatus(3, own));
+    expect(carriedOver([event(type)])).toHaveLength(1);
+    expect(voidBlocker(type, types("sown", "moved", type, "split"))).toBeUndefined();
+    expect(archivedFixBlocker(type, "Archived")).toBeUndefined();
+  }
+});
+
 describe("notes", () => {
   test("can be voided and get another date, also after a split", () => {
     for (const own of [types("sown", "moved", "note"), types("sown", "moved", "note", "split")]) {
@@ -91,8 +102,8 @@ describe("fixes on an archived batch (T158, T162)", () => {
 
   test("nothing else, also not by Wrong weight", () => {
     for (const type of ["sown", "moved", "loss", "archived", "flipped"] as EventType[]) {
-      expect(archivedFixBlocker(type, "Archived")).toMatch(/only its notes, herms and weights/);
-      expect(archivedFixBlocker(type, "Archived", "weight")).toMatch(/only its notes, herms and weights/);
+      expect(archivedFixBlocker(type, "Archived")).toMatch(/only its notes, weights and/);
+      expect(archivedFixBlocker(type, "Archived", "weight")).toMatch(/only its notes, weights and/);
     }
   });
 

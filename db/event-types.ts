@@ -26,5 +26,12 @@ export const EVENT_TYPES = [
   // A one-time task of its run's schedule, done or skipped (T18). Which one is in schedule_task_id and
   // task_name. Like a note, it never changes the stage, zone, plant count or day counts.
   "task",
+  // How tall the batch is (T25), in height_cm. This and the two below are like a note too.
+  "height",
+  // The day most plants showed their first pistils after a flip (T25b). Not "flowering", which starts
+  // the flower stage of an autoflower.
+  "first_pistils",
+  // The day a seed came up (T50). Days still count from when it was sown.
+  "sprouted",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

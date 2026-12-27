@@ -9,6 +9,7 @@ import { useTags } from "../notes/tags-provider";
 import { zoneName } from "../rooms/zone-names";
 import {
   fixEventDate,
+  fixHeight,
   fixMoveZone,
   fixNoteTags,
   fixNoteText,
@@ -30,6 +31,8 @@ import { EVENT_NAMES } from "./event-names";
 import { fixBlocker, type Fix } from "./fix-blockers";
 import { StepDateField } from "./existing-fields";
 import { harvestSavedWithMove, moveSavedOnStage, moveSavedWithHarvest, splitNotes } from "./existing-steps";
+import { formatHeight, toInches } from "./growth";
+import { HeightInput } from "./height-input";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { formatDay, formatTime, shortDay } from "./format-day";
 import { MovedStartNote } from "./moved-start-note";
@@ -54,6 +57,8 @@ const FIXES = [
   ["date", "Wrong date"],
   ["zone", "Wrong zone"],
   ["weight", "Wrong weight"],
+  // Heights only (T25), so it's only offered on a batch that has one.
+  ["height", "Wrong height"],
   ["text", "Wrong text"],
   // Notes only (T61), so it's only offered on a batch that has one.
   ["tags", "Wrong tags"],
@@ -91,6 +96,8 @@ export type VoidChoice = {
   weightGrams: number | null;
   /** Weighed harvests only. */
   weighedAs: WeighedAs | null;
+  /** Heights only (T25). */
+  heightCm: number | null;
   notes: string | null;
   /** Tasks only (T18): what it was. */
   taskName?: string;
@@ -308,6 +315,7 @@ function VoidForm({
         date: fixEventDate,
         zone: fixMoveZone,
         weight: fixWeight,
+        height: fixHeight,
         text: fixNoteText,
         tags: fixNoteTags,
         add: fixNoteText,
@@ -523,6 +531,9 @@ function VoidForm({
       const along = isSplit ? " The batches split from this one show it too." : "";
       return `Goes under ${isNote ? "the note's text" : "the notes"}, which stay as they are, and keeps the date, zone and weight. The timeline says it was added to, and the version before stays under "Show fixes".${along}`;
     }
+    if (fix === "height") {
+      return "The old height stays saved but no longer counts. The same event is logged with the right height, and keeps its date and notes.";
+    }
     if (fix === "weight") {
       return "The old event stays saved but no longer counts. The same event is logged with the right weight, and keeps its date and notes. Leave the weight empty to take it off.";
     }
@@ -582,6 +593,7 @@ function VoidForm({
     if (state.warning) return "Change anyway";
     if (fix === "zone") return isMulti ? `Change zone for ${alsoTicked.length + 1} batches` : "Change zone";
     if (fix === "weight") return "Change weight";
+    if (fix === "height") return "Change height";
     if (fix === "tags") return "Change tags";
     if (fix === "text") return isNote || !picked ? "Change text" : "Change notes";
     if (fix === "add" && isMulti) return `Add to notes on ${alsoTicked.length + 1} batches`;
@@ -634,6 +646,7 @@ function VoidForm({
                 {event.lossCount !== null &&
                   ` of ${event.lossCount} ${event.lossCount === 1 ? "plant" : "plants"}`}
                 {event.weightGrams !== null && `, ${formatGrams(event.weightGrams)}`}
+                {event.heightCm !== null && `, ${formatHeight(event.heightCm)}`}
                 {event.weighedAs && ` (${WEIGHED_AS_NAMES[event.weighedAs].toLowerCase()})`}
                 {" · "}
                 {formatDay(event.occurredAt)}
@@ -660,8 +673,8 @@ function VoidForm({
 
       {isArchived && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          This batch is archived, so only its notes and weights can be fixed. Unarchive it to fix
-          anything else. For a weight, pick Wrong weight.
+          This batch is archived, so only its notes, weights and what was noticed or measured can be
+          fixed. Unarchive it to fix anything else. For a weight, pick Wrong weight.
         </p>
       )}
 
@@ -672,7 +685,8 @@ function VoidForm({
           {FIXES.filter(
             ([value]) =>
               (!isArchived || value !== "zone") &&
-              (value !== "tags" || events.some((e) => e.type === "note")),
+              (value !== "tags" || events.some((e) => e.type === "note")) &&
+              (value !== "height" || events.some((e) => e.type === "height")),
           ).map(([value, label]) => (
             <label key={value} className={fixChoiceClass}>
               <input
@@ -744,6 +758,11 @@ function VoidForm({
           defaultValue={picked.weightGrams === null ? "" : String(picked.weightGrams)}
           defaultWeighedAs={picked.weighedAs}
         />
+      )}
+
+      {/* Starts over with the height of the event that's picked. */}
+      {fix === "height" && picked && picked.heightCm !== null && (
+        <HeightInput key={picked.id} defaultValue={String(toInches(picked.heightCm))} />
       )}
 
       {fix === "text" && picked && (

@@ -19,6 +19,7 @@ export async function readActiveEvents(tx: Transaction, ...batchIds: string[]) {
       lossCount: events.lossCount,
       weightGrams: events.weightGrams,
       weighedAs: events.weighedAs,
+      heightCm: events.heightCm,
       scheduleTaskId: events.scheduleTaskId,
       taskName: events.taskName,
       taskSkipped: events.taskSkipped,
@@ -123,7 +124,7 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
       .flatMap((r) => r.slice(i, i + 1))
       .map((e) => ({ ...e, newId: crypto.randomUUID() }));
     await tx.insert(events).values(
-      next.map(({ id, newId, type, occurredAt, isEstimated, batchId, zoneId, lossCount, weightGrams, weighedAs, scheduleTaskId, taskName, taskSkipped, notes, ...e }) => ({
+      next.map(({ id, newId, type, occurredAt, isEstimated, batchId, zoneId, lossCount, weightGrams, weighedAs, heightCm, scheduleTaskId, taskName, taskSkipped, notes, ...e }) => ({
           id: newId,
           replacesEventId: id,
           type,
@@ -137,6 +138,8 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
           // A harvest or dry done keeps its weight, unless fixWeight gave it a new one.
           weightGrams,
           weighedAs,
+          // Heights only (T25).
+          heightCm,
           // Tasks only (T18), or it would be due again.
           scheduleTaskId,
           taskName,

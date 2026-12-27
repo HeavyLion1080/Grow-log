@@ -24,6 +24,7 @@ import { Unarchive } from "../unarchive-button";
 import { UndoSplit } from "../undo-split-button";
 import { VoidEvent } from "../void-event-form";
 import { DayCounts } from "./day-counts";
+import { Heights } from "./heights";
 import { RoomConditions } from "./room-conditions";
 import { batchConditions } from "../../rooms/reading-data";
 import { TimelineList } from "./timeline-list";
@@ -158,6 +159,10 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                       isClone={batch.isClone}
                       isAutoflower={batch.isAutoflower}
                       plantCount={batch.plantCount}
+                      canSprout={batch.canSprout}
+                      canShowPistils={batch.canShowPistils}
+                      popUnsprouted={batch.popUnsprouted}
+                      stage={batch.stage}
                     />
                     {/* A shortcut to Log event's note, since notes are logged most. */}
                     <AddNote batchId={batch.id} />
@@ -248,8 +253,20 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                   notes,
                 }))}
                 isAutoflower={batch.isAutoflower}
+                popSprouts={batch.popSprouts}
               />
             </section>
+
+            <Heights
+              events={batch.history.map(({ type, occurredAt, isEstimated, notes, heightCm }) => ({
+                type,
+                occurredAt,
+                isEstimated,
+                notes,
+                heightCm,
+              }))}
+              isAutoflower={batch.isAutoflower}
+            />
 
             <WeightList events={batch.history} startingPlantCount={batch.startingPlantCount} />
 

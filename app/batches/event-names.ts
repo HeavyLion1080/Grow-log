@@ -19,4 +19,7 @@ export const EVENT_NAMES: Record<EventType, string> = {
   edited: "Edited",
   herm: "Herm",
   task: "Task",
+  height: "Height",
+  first_pistils: "First pistils",
+  sprouted: "Sprouted",
 };

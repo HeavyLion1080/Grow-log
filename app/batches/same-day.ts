@@ -13,6 +13,8 @@ const SHARED_STEPS = [
   "flowering",
   "harvested",
   "dry_done",
+  // Not a stage event, but a pop's are logged together (T50), so they can be fixed together too.
+  "sprouted",
 ] as const satisfies readonly EventType[];
 export type SharedStep = (typeof SHARED_STEPS)[number];
 

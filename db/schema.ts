@@ -390,6 +390,8 @@ export const events = pgTable(
     weightGrams: numeric("weight_grams", { precision: 8, scale: 1, mode: "number" }),
     // Weighed harvests only: how the plant went on the scale, e.g. whole or with fan leaves off.
     weighedAs: weighedAs("weighed_as"),
+    // Heights only (T25): how tall the batch is. Saved in cm, shown in inches.
+    heightCm: numeric("height_cm", { precision: 5, scale: 2, mode: "number" }),
     // Tasks only (T18): which one, its name back then, and whether it was skipped, not done.
     scheduleTaskId: uuid("schedule_task_id").references(() => scheduleTasks.id),
     taskName: text("task_name"),
@@ -424,6 +426,11 @@ export const events = pgTable(
       "events_weight_in_range",
       sql`${t.weightGrams} > 0 AND ${t.weightGrams} <= 100000`,
     ),
+    // Compared as text, since "height" is a new enum value (T25). Also keeps older code from logging a
+    // fixed height again without it.
+    check("events_height_only_on_height", sql`(${t.type}::text = 'height') = (${t.heightCm} IS NOT NULL)`),
+    // The same limit as MAX_HEIGHT_CM in app/batches/limits.ts.
+    check("events_height_in_range", sql`${t.heightCm} > 0 AND ${t.heightCm} <= 600`),
     // Compared as text, since "task" is a new enum value (T18). Also keeps older code from logging a
     // fixed task again without them.
     check(

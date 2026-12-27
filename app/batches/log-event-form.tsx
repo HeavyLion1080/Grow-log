@@ -1,10 +1,14 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useState, type MouseEvent } from "react";
 import { TagPicker } from "../notes/tag-picker";
 import { logEvent, type LogEventState } from "./actions";
+import type { Stage } from "./batch-status";
+import { formatHeight } from "./growth";
+import { HeightInput } from "./height-input";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { MovedStartNote } from "./moved-start-note";
+import { SproutedToo, type Seed } from "./sprouted-too";
 import { stepsFor, type Step } from "./stage-order";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
@@ -19,7 +23,7 @@ const actionButtonClass =
 const submitClass =
   "rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900";
 
-type Choice = Step | "loss" | "herm" | "note";
+type Choice = Step | "sprouted" | "first_pistils" | "height" | "loss" | "herm" | "note";
 const LABELS: Record<Choice, string> = {
   rooted: "Rooted",
   to_veg: "To veg",
@@ -28,6 +32,9 @@ const LABELS: Record<Choice, string> = {
   harvested: "Harvested",
   dry_done: "Dry done",
   archived: "Archive",
+  sprouted: "Sprouted",
+  first_pistils: "First pistils",
+  height: "Height",
   loss: "Loss",
   herm: "Herm",
   note: "Note",
@@ -38,10 +45,26 @@ type BatchProps = {
   isClone: boolean;
   isAutoflower: boolean;
   plantCount: number;
+  /** Grown from seed, with no sprout date yet (T50). */
+  canSprout: boolean;
+  /** Flipped, so its first pistils can be logged (T25b). */
+  canShowPistils: boolean;
+  /** The batches of its seed pop with no sprout date yet, itself too. */
+  popUnsprouted?: Seed[];
+  stage?: Stage;
 };
 
 /** A Log event button that opens the choices, then a form for the one picked. */
-export function LogEvent({ batchId, isClone, isAutoflower, plantCount }: BatchProps) {
+export function LogEvent({
+  batchId,
+  isClone,
+  isAutoflower,
+  plantCount,
+  canSprout,
+  canShowPistils,
+  popUnsprouted,
+  stage,
+}: BatchProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [choice, setChoice] = useState<Choice>();
 
@@ -60,15 +83,27 @@ export function LogEvent({ batchId, isClone, isAutoflower, plantCount }: BatchPr
 
   if (choice) {
     return (
-      <LogEventForm batchId={batchId} type={choice} plantCount={plantCount} onClose={close} />
+      <LogEventForm
+        batchId={batchId}
+        type={choice}
+        plantCount={plantCount}
+        popUnsprouted={popUnsprouted}
+        isAutoflower={isAutoflower}
+        onClose={close}
+      />
     );
   }
 
   const choices: Choice[] = [
+    // Past seedling it's only to fill in a missed date, so it goes last.
+    ...(canSprout && stage === "Seedling" ? (["sprouted"] as const) : []),
     ...stepsFor(isAutoflower).filter((step) => step !== "rooted" || isClone),
+    ...(canShowPistils ? (["first_pistils"] as const) : []),
+    "height",
     "loss",
     "herm",
     "note",
+    ...(canSprout && stage !== "Seedling" ? (["sprouted"] as const) : []),
   ];
   return (
     <div className="mt-3 flex w-full flex-wrap gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
@@ -102,16 +137,23 @@ function LogEventForm({
   batchId,
   type,
   plantCount,
+  popUnsprouted = [],
+  isAutoflower = false,
   onClose,
 }: {
   batchId: string;
   type: Choice;
   /** Only needed for a loss. */
   plantCount?: number;
+  /** Only needed for a sprout date. */
+  popUnsprouted?: Seed[];
+  /** Only needed for a height. */
+  isAutoflower?: boolean;
   onClose: () => void;
 }) {
   const [pickedDate, setPickedDate] = useState<string>();
   const today = useToday();
+  const otherSeeds = type === "sprouted" ? popUnsprouted.filter((s) => s.batchId !== batchId) : [];
 
   const [state, save, pending] = useActionState(
     async (_prev: LogEventState, formData: FormData) => {
@@ -123,6 +165,28 @@ function LogEventForm({
     },
     initialState,
   );
+
+  // The question is about that height on that day, so changing either takes it away and Save comes back.
+  const [isChangedSince, setIsChangedSince] = useState(false);
+  const clash = pending || isChangedSince ? undefined : state.heightClash;
+
+  /** `heightAnswer` answers the question about another height that day. */
+  function send(form: HTMLFormElement, heightAnswer = "") {
+    const formData = new FormData(form);
+    formData.set("batchId", batchId);
+    formData.set("type", type);
+    formData.set("timeZone", deviceTimeZone());
+    // Sends back the warning that was on screen, so a different one still gets shown.
+    formData.set("acceptedWarning", state.warning ?? "");
+    formData.set("heightAnswer", heightAnswer);
+    setIsChangedSince(false);
+    startTransition(() => save(formData));
+  }
+  // Not submit buttons, so Enter in the height box never answers the question.
+  const answer = (e: MouseEvent<HTMLButtonElement>, heightAnswer: string) => {
+    const { form } = e.currentTarget;
+    if (form?.reportValidity()) send(form, heightAnswer);
+  };
 
   if (state.ok && (state.hasLaterStage || state.startMovedTo)) {
     return (
@@ -145,13 +209,11 @@ function LogEventForm({
       // Not action={save}: React clears the form after an action, even a failed one.
       onSubmit={(e) => {
         e.preventDefault();
-        const formData = new FormData(e.currentTarget);
-        formData.set("batchId", batchId);
-        formData.set("type", type);
-        formData.set("timeZone", deviceTimeZone());
-        // Sends back the warning that was on screen, so a different one still gets shown.
-        formData.set("acceptedWarning", state.warning ?? "");
-        startTransition(() => save(formData));
+        send(e.currentTarget);
+      }}
+      onChange={(e) => {
+        const { name } = e.target as Partial<HTMLInputElement>;
+        if (name === "height" || name === "date") setIsChangedSince(true);
       }}
       className="mt-3 flex w-full flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
     >
@@ -172,6 +234,29 @@ function LogEventForm({
           Male flowers or bananas on a female. The batch stays on the list. If it&apos;s only one
           plant, say which in the notes. If you cull it, log a loss too.
         </p>
+      )}
+
+      {type === "sprouted" && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          The day {plantCount === 1 ? "it" : "most of them"} came up. Day counts still go from when it
+          was sown. For a seed that never came up, log a loss.
+        </p>
+      )}
+      {type === "first_pistils" && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          The day most of the plants showed new white hairs at the bud sites after the flip, not
+          preflowers from before it. Flower day 1 stays the day of the flip.
+        </p>
+      )}
+      {type === "height" && (
+        <>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            For the whole batch, from the top of the medium to the tallest top, or to the average of the
+            canopy. Pick one and keep to it. For the stretch ratio, log one at the{" "}
+            {isAutoflower ? "start of flowering" : "flip"} and one when the stretch is over.
+          </p>
+          <HeightInput />
+        </>
       )}
 
       {type === "loss" && (
@@ -219,6 +304,8 @@ function LogEventForm({
         />
       </label>
 
+      {otherSeeds.length > 0 && <SproutedToo seeds={otherSeeds} />}
+
       {type !== "note" && (
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium">
@@ -235,11 +322,41 @@ function LogEventForm({
         </p>
       )}
 
+      {clash && (
+        <div role="alert" className="flex flex-col gap-2 text-sm text-amber-700 dark:text-amber-500">
+          <p>
+            This batch already has a height of {formatHeight(clash.heightCm)} that day, which is far
+            from this one. Was it wrong, or is this another batch? For another batch, cancel and log it
+            there. If the new one is the typo, correct it above.
+            {clash.isBeforeSplit && " It's from before the split, so fix it on the batch it was logged on."}
+          </p>
+          {!clash.isBeforeSplit && (
+            <button
+              type="button"
+              onClick={(e) => answer(e, `replace:${clash.eventId}`)}
+              className={`${submitClass} min-h-12 self-start`}
+            >
+              {formatHeight(clash.heightCm)} was wrong, replace it
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={(e) => answer(e, `keep:${clash.eventId}`)}
+            className={`${actionButtonClass} self-start`}
+          >
+            Both are right, keep both
+          </button>
+        </div>
+      )}
+
       <TestDatabaseNote />
       <div className="flex gap-2">
-        <button type="submit" disabled={pending} className={submitClass}>
-          {pending ? "Saving…" : state.warning ? "Log anyway" : "Save"}
-        </button>
+        {/* The question has its own buttons. */}
+        {!clash && (
+          <button type="submit" disabled={pending} className={submitClass}>
+            {pending ? "Saving…" : state.warning ? "Log anyway" : "Save"}
+          </button>
+        )}
         <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
           Cancel
         </button>

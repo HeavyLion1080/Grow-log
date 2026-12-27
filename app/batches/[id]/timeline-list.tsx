@@ -8,6 +8,7 @@ import { EstimatedTag } from "../estimated-tag";
 import { EVENT_NAMES } from "../event-names";
 import { fixLabel } from "../fix-label";
 import { formatDay, formatDayTime } from "../format-day";
+import { formatHeight } from "../growth";
 import { fixCount, type TimelineItem } from "../timeline";
 import { useToday } from "../use-today";
 import { formatGrams } from "../weights";
@@ -131,6 +132,7 @@ function ItemName({ item }: { item: TimelineItem }) {
       {item.lossCount !== null &&
         ` of ${item.lossCount} ${item.lossCount === 1 ? "plant" : "plants"}`}
       {item.weightGrams !== null && `, ${formatGrams(item.weightGrams)}`}
+      {item.heightCm != null && `, ${formatHeight(item.heightCm)}`}
       {item.weighedAs && <span className={`ml-2 ${tagClass}`}>{WEIGHED_AS_NAMES[item.weighedAs]}</span>}
     </>
   );

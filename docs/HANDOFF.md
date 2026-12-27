@@ -20,20 +20,21 @@ Dec 27, 2026. For a new Claude Code session on another computer. Delete this fil
 | #143 Room climate | `t21-room-climate` | `0029` |
 | #144 Notes, and the guard and check hooks | `t59-notes` | `0030` |
 | #145 Docs: shorter CLAUDE.md, with worker agents | `docs-lean-claude` | none |
+| PRNUM Growth dates and height | `t25-growth` | `0031` |
 
-- Migrations up to `0030` are already on the shared `dev` database.
+- Migrations up to `0031` are already on the shared `dev` database.
 - Before the first merge, Abdul makes one backup branch and one dump of live, and each pull request with a migration names both.
 - None of them has been tried on a real phone.
 
 ## Next
 
-1. Start "Growth dates and height" (T25, T25b, T50) on a new branch from `docs-lean-claude`.
-2. Then What you see and do, Dry and trim, and Pheno profile and keepers.
+1. Start "What you see and do" (T116, T26, T27) on a new branch from `t25-growth`. Settle T116 against note tags (T61) first.
+2. Then Dry and trim, and Pheno profile and keepers.
 3. Before Abdul's first bulk date fix on live, remind them to back up live.
 
 ## On the other computer
 
-- `git fetch`, then `git checkout docs-lean-claude` and `npm install`. Node must be 24 (`node -v`).
+- `git fetch`, then `git checkout t25-growth` and `npm install`. Node must be 24 (`node -v`).
 - `.env.local` isn't in git. It must point at `dev`.
 - The hooks in `.claude/settings.json` come with the branch. Claude Code may ask to trust the folder first.
 - Claude's memory and the browser checks are only on the laptop, in `.claude/projects/<this project>/` in the user folder: `memory/` and `handoff/`. Copy `handoff/` over by hand, without `node_modules`, or write new checks. They run the built app on port 3107 against a throwaway database, never on `dev`'s own tables. Port 3000 is Abdul's own dev server.

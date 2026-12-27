@@ -8,6 +8,7 @@ paths:
   - "app/batches/existing-*"
   - "app/batches/first-events*"
   - "app/batches/flower-event*"
+  - "app/batches/growth*"
   - "app/batches/guess-preview*"
   - "app/batches/stage-*"
   - "app/batches/moved-start*"
@@ -19,6 +20,9 @@ paths:
 # Stages, day counts and autoflowers
 
 - A batch added when it's already growing (`existingEvents` in `app/batches/existing-steps.ts`) gets no event for a rooted or veg date that isn't known, so those day counts stay empty instead of wrong. An unknown start goes on the earliest known day and an unknown move on the day the current stage started, both estimated. A guessed start never blocks an earlier event: it moves back to just before it, in the same transaction, and stays estimated. It doesn't move forward again if that event is voided. Steps on the same day are saved 1 second apart in grow order, with the move last, so a date fix (1 ms before the next step) fits in between.
+- **First pistils** (`first_pistils`, T25b) on a photoperiod batch is not `flowering`: it never starts a stage, and flower day 1 stays the flip. Once per flip, so a revegged batch can have it again. A flip can still be fixed, undone or turned into `flowering` after it, and then the batch page shows no count instead of a wrong one (`pistilDays`).
+- **Stretch ratio** (T25, `stretch` in `app/batches/growth.ts`): the tallest height after the flip, on a later day, over the one closest to the flip (or the start of flowering), at most 3 days from it. "So far" while it's in flower.
+- **Sprouted** (T50) never changes the stage or a day count, and an autoflower's age still counts from sown. Days to sprout, days to root and flip to first pistils are lengths of time, so the first day isn't counted. A pop shows how many came up once one sprout date is logged (`popSprouts`): a seed that got to a later stage came up too.
 - Weeks follow the day number: days 1 to 7 are week 1, so days 22 to 28 are week 4 (`weekNumber` in `app/batches/day-counter.ts`). A guess of 3 weeks ago is day 22. Only veg and flower show the week, e.g. "Flower day 22 (week 4)". Seedling, clone and drying show days only. Write it with `stageDayLabel` in `app/batches/day-counter.ts`, on every page and in the guess preview. A range of days, like a folded seed pop, is written with `stageDayRangeLabel`, e.g. "Flower day 20 to 23 (weeks 3 to 4)".
 - Autoflowers also show their total age from veg until harvest, e.g. "Day 60 since sown (week 9)" (`ageStart` and `ageLabel` in `app/batches/day-counter.ts`). The day it was sown is day 1. Seedlings don't show it, since their day count is already their age. A guessed sown date gets the "estimated" tag. If the sown date is unknown, or it was grown from a clone, the age is left out.
 - Autoflowers (`is_autoflower` on the strain) flower by age, so they log `flowering` ("Started flowering", the day most plants show their first pistils) instead of `flipped`. Both start the Flower stage at day 1. `flipped` always means a switch to 12/12. The server refuses the wrong one for the strain. Get a batch's steps from `stepsFor` in `app/batches/stage-order.ts`.

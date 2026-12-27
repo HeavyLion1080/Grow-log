@@ -11,6 +11,8 @@ type LoggedEvent = {
   lossCount: number | null;
   weightGrams: number | null;
   weighedAs: WeighedAs | null;
+  /** Heights only (T25). */
+  heightCm?: number | null;
   /** Tasks only (T18). */
   taskName?: string | null;
   taskSkipped?: boolean | null;
@@ -34,10 +36,10 @@ export type TimelineBatch = BatchLink & {
 };
 
 /**
- * What was fixed about a voided event: its date, its zone, its weight, its text, its tags, what kind of event it is (a
+ * What was fixed about a voided event: its date, its zone, its weight, its height, its text, its tags, what kind of event it is (a
  * flip became "Started flowering" or the other way round), or that it never happened.
  */
-export type FixKind = "date" | "zone" | "weight" | "text" | "tags" | "type" | "mistake";
+export type FixKind = "date" | "zone" | "weight" | "height" | "text" | "tags" | "type" | "mistake";
 
 /** The event logged in place of a fixed one: what the fix changed it to. */
 export type Replacement = {
@@ -47,6 +49,7 @@ export type Replacement = {
   zoneName?: string;
   weightGrams: number | null;
   weighedAs: WeighedAs | null;
+  heightCm?: number | null;
   /** Notes only: the names of its tags. */
   tags?: string[];
 };
@@ -62,6 +65,8 @@ export type TimelineItem = {
   weightGrams: number | null;
   /** Weighed harvests only. */
   weighedAs: WeighedAs | null;
+  /** Heights only (T25). */
+  heightCm?: number | null;
   notes: string | null;
   /** Tasks only (T18): its name when it was ticked, and whether it was skipped. */
   task?: { name: string; isSkipped: boolean };
@@ -99,6 +104,8 @@ function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixK
   if (event.type !== replacement.type) return "type";
   // Only moves have a zone. Some events from before T41 have one too, which a date fix drops.
   if (event.type === "moved" && event.zoneId !== replacement.zoneId) return "zone";
+  // Before the text: logging another height the same day can fix the first and add to its notes.
+  if ((event.heightCm ?? null) !== (replacement.heightCm ?? null)) return "height";
   // A text fix keeps the date (T58), and a date fix keeps the grower's text, though not always
   // the line on how the date was guessed, so only the grower's own text is compared, on any event
   // (T163). Only when the time stayed too, so an old date fix that dropped some text isn't one.
@@ -201,6 +208,7 @@ export function timelineOf(
         lossCount: event.lossCount,
         weightGrams: event.weightGrams,
         weighedAs: event.weighedAs,
+        heightCm: event.heightCm,
         notes: event.notes,
         task: event.taskName ? { name: event.taskName, isSkipped: event.taskSkipped === true } : undefined,
         tags: event.tagIds?.length
@@ -231,6 +239,7 @@ export function timelineOf(
                 : undefined,
             weightGrams: replacement.weightGrams,
             weighedAs: replacement.weighedAs,
+            heightCm: replacement.heightCm,
             tags: tagNames(replacement.tagIds ?? [], tagNameById),
           },
         },

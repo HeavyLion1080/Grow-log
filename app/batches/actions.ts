@@ -48,6 +48,7 @@ import {
   dateFixBlocker,
   isObservation,
   isStart,
+  observationName,
   textFixBlocker,
   voidBlocker,
   zoneFixBlocker,
@@ -87,6 +88,7 @@ import {
 } from "./existing-steps";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
 import { flowerStep, strainChangedError } from "./flower-event";
+import { formatHeight, heightClash, parseHeight, pistilsBlocker, sproutWarning } from "./growth";
 import {
   batchName,
   batchNames,
@@ -216,6 +218,16 @@ export type LogEventState = {
   startMovedTo?: Date;
   /** Not saved: the batch was already weighed, maybe on another phone, so the page is out of date. */
   isStale?: boolean;
+  /**
+   * Not saved: the batch has a height that day that's far from this one (T25). Send "replace:<id>" as
+   * heightAnswer if that one was wrong, or "keep:<id>" to have both.
+   */
+  heightClash?: {
+    eventId: string;
+    heightCm: number;
+    /** It's from before the split, on the original, so it can't be replaced from here. */
+    isBeforeSplit: boolean;
+  };
 };
 
 export type SplitPart = {
@@ -452,6 +464,7 @@ async function placeEvent(
     startingPlantCount: batch.startingPlantCount,
     runId: batch.runId,
     joinedRunAt: batch.joinedRunAt,
+    own: batch.own,
     logged: batch.logged,
     ...placed,
   };
@@ -1394,13 +1407,18 @@ export async function harvestBatches(formData: FormData): Promise<HarvestBatches
 }
 
 /**
- * Asks before a note or a herm moves a guessed start back, since a comment isn't expected to change a
+ * Asks before something only seen or done, e.g. a note or a height, moves a guessed start back, since a comment isn't expected to change a
  * plant's age. Names the day, so picking another early day asks again.
  */
 function noteWarning(day: string, movedStart: Replacement[], what: string): string | undefined {
   if (movedStart.length === 0) return undefined;
   return `${formatCalendarDay(day)} is before this batch's start date, which is only a guess. The start would move back to fit the ${what}, and day counts from it would change.`;
 }
+
+/** What logEvent takes, next to the stage events. */
+const LOGGED_HERE = ["loss", "note", "herm", "height", "first_pistils", "sprouted"] as const;
+const isLoggedHere = (type: unknown): type is (typeof LOGGED_HERE)[number] =>
+  LOGGED_HERE.some((t) => t === type);
 
 /** Why the weighing screen won't take a batch: it already has this event, maybe from another phone. */
 function alreadyWeighedError(
@@ -1414,8 +1432,75 @@ function alreadyWeighedError(
 }
 
 /**
- * Saves a stage event (rooted, to veg, flip, …), a loss or a plain note. Asks first if the order
- * looks wrong, or if a note would move a guessed start.
+ * Logs that a batch grown from seed came up (T50), and any other batches ticked along with it, e.g.
+ * from the same pop, all or nothing. A batch has it once.
+ */
+async function logSprouted(
+  tx: Transaction,
+  { batchIds, day, timeZone, pickedAt, notes, acceptedWarning }: {
+    batchIds: string[];
+    day: string;
+    timeZone: string;
+    pickedAt: Date;
+    notes: string | null;
+    acceptedWarning: string;
+  },
+): Promise<LogEventState> {
+  const names = await batchNames(tx, batchIds);
+  const refuse = (batchId: string, reason: string, isStale = false) => ({
+    error:
+      batchIds.length === 1
+        ? reason
+        : `Nothing was saved. ${names.get(batchId) ?? "One of the batches"}: ${reason}`,
+    isStale,
+  });
+  const placed: { batchId: string; occurredAt: Date; movedStart: Replacement[] }[] = [];
+  const warnings: { name: string; warning: string }[] = [];
+  // Always locked in ID order, like moveBatches, so two bulk saves can't wait on each other.
+  for (const batchId of batchIds.toSorted()) {
+    const place = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what: observationName("sprouted") });
+    if (place.error !== undefined) return refuse(batchId, place.error);
+    if (!place.logged.some((e) => e.type === "sown")) {
+      return refuse(batchId, "Only batches that started from seed can sprout.");
+    }
+    const done = place.logged.find((e) => e.type === "sprouted");
+    if (done) {
+      const on = formatCalendarDay(dayIn(timeZone, done.occurredAt));
+      return refuse(
+        batchId,
+        `It already sprouted on ${on}. To change that, use Fix a mistake on the batch's page.`,
+        true,
+      );
+    }
+    const warning = [noteWarning(day, place.movedStart, observationName("sprouted")), sproutWarning(place.before)]
+      .filter(Boolean)
+      .join(" ");
+    if (warning) warnings.push({ name: names.get(batchId) ?? "One of the batches", warning });
+    placed.push({ batchId, occurredAt: place.occurredAt, movedStart: place.movedStart });
+  }
+  const warning = batchIds.length === 1 ? warnings.at(0)?.warning : groupedWarning(warnings);
+  if (warning && warning !== acceptedWarning) return { warning };
+
+  await replaceInBatches(tx, placed.map((p) => p.movedStart));
+  await tx.insert(events).values(
+    placed.map(({ batchId, occurredAt }) => ({
+      id: crypto.randomUUID(),
+      type: "sprouted" as const,
+      occurredAt,
+      batchId,
+      userId: DEFAULT_USER_ID,
+      notes,
+      // The real clock, not now(), which is from before any wait for the locks above.
+      createdAt: sql`clock_timestamp()`,
+    })),
+  );
+  return { ok: true, startMovedTo: placed.find((p) => p.movedStart.length > 0)?.movedStart[0].occurredAt };
+}
+
+/**
+ * Saves a stage event (rooted, to veg, flip, …), a loss, a plain note, or something seen or measured,
+ * like a height. Asks first if the order looks wrong, if a note would move a guessed start, or if a
+ * height is far from another one that day.
  */
 export async function logEvent(formData: FormData): Promise<LogEventState> {
   const locked = await accessError();
@@ -1433,10 +1518,16 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   // From the weighing screen (/weigh): the weight is needed, and only the batch's first harvest or
   // dry done is taken, so two phones can't weigh the same batch twice.
   const isWeighScreen = formData.get("weighScreen") === "on";
+  const height = type === "height" ? parseHeight(String(formData.get("height") ?? "")) : undefined;
+  const [heightAnswer, answeredId] = String(formData.get("heightAnswer") ?? "").split(":");
+  // Sprouted only: other batches of its seed pop, ticked in the form.
+  const alsoBatchIds = type === "sprouted" ? formData.getAll("alsoBatchId").map(String) : [];
   const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
 
   if (!batchId) return { error: "Pick a batch." };
-  if (type !== "loss" && type !== "note" && type !== "herm" && !isStep(type)) return { error: "Pick an event." };
+  if (!isLoggedHere(type) && !isStep(type)) return { error: "Pick an event." };
+  if (![batchId, ...alsoBatchIds].every(isId)) return { error: "That batch doesn't exist." };
+  if (height?.error !== undefined) return { error: height.error };
   if (lossCount !== null && (!Number.isInteger(lossCount) || lossCount < 1)) {
     return { error: "Plants lost must be a whole number of 1 or more." };
   }
@@ -1456,7 +1547,17 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   let result: LogEventState;
   try {
     result = await db.transaction(async (tx): Promise<LogEventState> => {
-      const what = isObservation(type) ? type : "event";
+      if (type === "sprouted") {
+        return logSprouted(tx, {
+          batchIds: [...new Set([batchId, ...alsoBatchIds])],
+          day,
+          timeZone,
+          pickedAt,
+          notes: notes || null,
+          acceptedWarning,
+        });
+      }
+      const what = observationName(type);
       const placed = await placeEvent(tx, {
         batchId,
         day,
@@ -1466,7 +1567,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         allowArchived: isObservation(type),
       });
       if (placed.error !== undefined) return { error: placed.error };
-      const { phenoId, startingPlantCount, occurredAt, movedStart, logged, before, after } = placed;
+      const { phenoId, startingPlantCount, occurredAt, movedStart, own, logged, before, after } = placed;
 
       if (lossCount !== null) {
         // Counts every loss, even ones dated after this one, so the total can't go below 0.
@@ -1486,6 +1587,41 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
       if (isObservation(type)) {
         const warning = noteWarning(day, movedStart, what);
         if (warning && warning !== acceptedWarning) return { warning };
+      }
+
+      if (type === "first_pistils") {
+        if (await readIsAutoflower(tx, phenoId)) {
+          return { error: "Autoflowers log their first pistils as Started flowering." };
+        }
+        const blocker = pistilsBlocker(logged, day, timeZone);
+        if (blocker) return { error: blocker };
+      }
+
+      if (height) {
+        const clash = heightClash(logged, height.cm, day, timeZone);
+        if (clash && clash.id !== answeredId) {
+          return {
+            heightClash: {
+              eventId: clash.id,
+              heightCm: clash.heightCm!,
+              isBeforeSplit: !own.some((e) => e.id === clash.id),
+            },
+          };
+        }
+        // Never saves a second height when the grower said to replace one.
+        if (!clash && heightAnswer === "replace") {
+          return { error: "Nothing was saved. The height or date changed since the question. Check them and save again." };
+        }
+        if (clash && heightAnswer === "replace") {
+          const wrong = own.find((e) => e.id === clash.id);
+          if (!wrong) return { error: "That height is from before the split. Fix it on the batch it was logged on." };
+          const added: ReturnType<typeof notesWith> = notes ? notesWith(wrong, notes) : { notes: wrong.notes };
+          if (added.error !== undefined) return { error: added.error };
+          await replaceEvents(tx, batchId, [
+            { ...wrong, heightCm: height.cm, notes: added.notes, reason: null, keepsCreatedAt: true },
+          ]);
+          return { ok: true };
+        }
       }
 
       if (isWeighScreen && isWeightType(type)) {
@@ -1521,6 +1657,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         lossCount,
         weightGrams,
         weighedAs: weighed.weighedAs,
+        heightCm: height?.cm,
         notes: notes || null,
         // The real clock, not now(), which is from before any wait for the lock above.
         createdAt: sql`clock_timestamp()`,
@@ -1852,6 +1989,9 @@ const HAPPENED: Partial<Record<ActiveEvent["type"], string>> = {
   loss: "lost plants",
   note: "got a note",
   herm: "hermed",
+  height: "was measured",
+  first_pistils: "showed its first pistils",
+  sprouted: "sprouted",
   split: "was split",
 };
 
@@ -2006,7 +2146,7 @@ async function planDateFix(
   const split = batch.own.find((e) => e.type === "split");
   if (!isStep(type) && type !== "moved" && type !== "loss" && !isObservation(type)) {
     return {
-      error: "Only the start, stage events, moves, losses, herms and notes can get a new date.",
+      error: "This event can't get a new date.",
     };
   }
 
@@ -2023,7 +2163,7 @@ async function planDateFix(
   /** Where the event goes among the batch's others, leaving out a move that goes along. */
   const place = (move?: ActiveEvent) => {
     const others = batch.logged.filter((e) => e !== event && e !== split && e !== move);
-    const what = isObservation(type) ? type : "event";
+    const what = observationName(type);
     const placed = placeAmong(others, batch.splitAt, { day, timeZone, pickedAt, what });
     if (placed.error !== undefined) return { error: placed.error };
     let { occurredAt } = placed;
@@ -2062,7 +2202,14 @@ async function planDateFix(
   const { others, before, after, occurredAt, movedStart } = placed;
 
   let warning: string | undefined;
-  if (isObservation(type)) warning = noteWarning(day, movedStart, type);
+  if (isObservation(type)) warning = noteWarning(day, movedStart, observationName(type));
+  if (type === "sprouted") {
+    warning = [warning, sproutWarning(before)].filter(Boolean).join(" ") || undefined;
+  }
+  if (type === "first_pistils") {
+    const blocker = pistilsBlocker(others, day, timeZone);
+    if (blocker) return { error: blocker };
+  }
   if (type === "moved") {
     const change = moveOrderChange(batch.logged, event, before, after);
     if (change) {
@@ -2688,6 +2835,52 @@ export async function fixWeight(formData: FormData): Promise<VoidState> {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("fixWeight failed", err);
     return { error: "Couldn't change the weight. Nothing was saved. Please try again." };
+  }
+
+  if (result.ok) refresh();
+  return result;
+}
+
+/**
+ * Gives a height event another height (T25): voids it and logs it again. Its date, notes, "estimated"
+ * tag and place stay. Also on an archived batch or a split original, like a note's text.
+ */
+export async function fixHeight(formData: FormData): Promise<VoidState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const batchId = String(formData.get("batchId") ?? "");
+  const eventId = String(formData.get("eventId") ?? "");
+  const height = parseHeight(String(formData.get("height") ?? ""));
+  const notes = String(formData.get("notes") ?? "").trim();
+
+  if (!batchId) return { error: "Pick a batch." };
+  if (!eventId) return { error: "Pick an event." };
+  if (height.error !== undefined) return { error: height.error };
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  let result: VoidState;
+  try {
+    result = await db.transaction(async (tx): Promise<VoidState> => {
+      const batch = await lockBatch(tx, batchId, { allowSplit: true });
+      if (batch.error !== undefined) return { error: batch.error };
+      const event = batch.own.find((e) => e.id === eventId);
+      if (!event) return { error: (await missingEvent(tx, batchId, eventId)).message };
+      if (event.type !== "height") return { error: "Only a height can be changed this way." };
+      if (event.heightCm === height.cm) {
+        return { error: `The height is already ${formatHeight(height.cm)}.` };
+      }
+      await replaceEvents(tx, batchId, [
+        { ...event, heightCm: height.cm, reason: notes || null, keepsCreatedAt: true },
+      ]);
+      return { ok: true };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("fixHeight failed", err);
+    return { error: "Couldn't change the height. Nothing was saved. Please try again." };
   }
 
   if (result.ok) refresh();
