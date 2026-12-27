@@ -1,0 +1,289 @@
+"use client";
+
+import Link from "next/link";
+import { startTransition, useActionState, useState, useTransition } from "react";
+import { KIND_NAMES } from "@/db/program-kinds";
+import { skipProgram, tickProgram, undoProgramTick, type TickProgramState } from "../batches/actions";
+import { batchAndPlantCount, plantTotal } from "../batches/batch-count";
+import { dayNumber } from "../batches/day-counter";
+import { dayIn } from "../batches/event-time";
+import { EstimatedTag } from "../batches/estimated-tag";
+import { formatCalendarDay } from "../batches/format-day";
+import { MAX_NOTES_LENGTH } from "../batches/limits";
+import { tagClass } from "../batches/tag-class";
+import { TestDatabaseNote } from "../batches/test-database";
+import { deviceTimeZone } from "../batches/use-today";
+import { Mix, WaterFields } from "../batches/water-fields";
+import { amountOver } from "../batches/watering";
+import { inputClass } from "../rooms/table-fields";
+import { tapLinkClass } from "../tap-size";
+import { addDays, DAYS_AHEAD } from "../today/due-tasks";
+import { daysLate, dueOn, mixFor, type TableProgram } from "./programs";
+
+const buttonClass = "min-h-12 rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700";
+type Due = { p: TableProgram; due: string };
+
+/** Feeding and IPM on Today (T24): what to mix for each table now, what was just done, and what's coming. */
+export function ProgramList({ programs, today }: { programs: TableProgram[]; today: string }) {
+  const timeZone = deviceTimeZone();
+  const all = programs
+    .flatMap((p): Due[] => {
+      const due = dueOn(p, timeZone);
+      return due ? [{ p, due }] : [];
+    })
+    .toSorted((a, b) => a.due.localeCompare(b.due));
+  const now = all.filter((d) => d.due <= today);
+  const soon = all.filter((d) => d.due > today && d.due <= addDays(today, DAYS_AHEAD));
+  const done = programs.filter((p) => p.last && (p.last.day === today || dayIn(timeZone, p.last.checkedAt) === today));
+  if (now.length + soon.length + done.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="text-lg font-medium">Feeding and IPM</h2>
+      {now.length > 0 && (
+        <ul className="flex flex-col gap-3">
+          {now.map((d) => (
+            <TurnCard key={`${d.p.id}:${d.p.next.turn}`} {...d} today={today} />
+          ))}
+        </ul>
+      )}
+      {done.length > 0 && (
+        <ul className="flex flex-col divide-y divide-zinc-200 dark:divide-zinc-800">
+          {done.map((p) => (
+            <DoneRow key={p.last!.id} p={p} last={p.last!} />
+          ))}
+        </ul>
+      )}
+      {soon.length > 0 && (
+        <details>
+          <summary>Feeding and IPM, next 7 days ({soon.length})</summary>
+          <ul className="flex flex-col gap-3 pt-1">
+            {soon.map((d) => (
+              <TurnCard key={`${d.p.id}:${d.p.next.turn}`} {...d} today={today} />
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+function Where({ p }: { p: TableProgram }) {
+  return (
+    <>
+      <Link href={`/rooms/${p.roomId}/plants`} className={tapLinkClass}>
+        {p.roomName} · {p.tableName}
+      </Link>{" "}
+      · {p.programName} ({KIND_NAMES[p.kind]})
+    </>
+  );
+}
+
+function DoneRow({ p, last }: { p: TableProgram; last: NonNullable<TableProgram["last"]> }) {
+  const [error, setError] = useState<string>();
+  const [pending, start] = useTransition();
+  return (
+    <li className="flex items-center justify-between gap-3 py-2 text-sm">
+      <span className="wrap-anywhere">
+        {last.isSkipped ? "Skipped:" : "✓"} {last.name}
+        <span className="block text-zinc-600 dark:text-zinc-400">
+          <Where p={p} />
+        </span>
+        {error && !pending && (
+          <span role="alert" className="block text-red-600">
+            {error}
+          </span>
+        )}
+      </span>
+      <button
+        type="button"
+        aria-label={`Undo ${last.name} on ${p.tableName}`}
+        disabled={pending}
+        onClick={() =>
+          start(async () => {
+            try {
+              setError((await undoProgramTick(last.id)).error);
+            } catch {
+              setError("Couldn't reach the app. Check the connection and try again.");
+            }
+          })
+        }
+        className="shrink-0 underline"
+      >
+        Undo
+      </button>
+    </li>
+  );
+}
+
+/** tickProgram or skipProgram. */
+type Send = (formData: FormData) => Promise<TickProgramState>;
+
+function TurnCard({ p, due, today }: Due & { today: string }) {
+  const { next, batches } = p;
+  const [isOpen, setIsOpen] = useState(false);
+  // Ladybugs aren't mixed by the gallon: the amount is for what's fed or sprayed from a recipe.
+  const amount = p.kind === "pest" && !next.recipe ? undefined : p.amount;
+  const [asked, setAsked] = useState<FormData>();
+  const [unanswered, setUnanswered] = useState<{ formData: FormData; send: Send }>();
+  const [state, save, pending] = useActionState(async (_prev: TickProgramState, { formData, send }: { formData: FormData; send: Send }): Promise<TickProgramState> => {
+    try {
+      const result = await send(formData);
+      setUnanswered(undefined);
+      setAsked(result.warning && formData);
+      return result;
+    } catch {
+      // Only this very save can be sent again: one that was changed would be taken as saved already.
+      setUnanswered({ formData, send });
+      return { error: "No answer from the app, so it may or may not be saved. Try again: that never saves it twice." };
+    }
+  }, {});
+  const plants = plantTotal(batches);
+  const late = daysLate(due, today);
+  const flowering = batches.filter((b) => b.stage === "Flower" && b.stageStartedAt);
+  const flowerDays = flowering.map((b) => dayNumber(b.stageStartedAt!, { today, timeZone: deviceTimeZone() })).toSorted((a, b) => a - b);
+  const gallons = mixFor(amount, batches);
+
+  const send = (formData: FormData, how: Send) => {
+    // New IDs each time. Only "Try again", after no answer, sends the same ones.
+    formData.set("id", crypto.randomUUID());
+    formData.set("wateringId", crypto.randomUUID());
+    formData.set("tableProgramId", p.id);
+    formData.set("turn", String(next.turn));
+    formData.set("stepId", next.stepId);
+    formData.set("stepName", next.name);
+    formData.set("recipeId", next.recipe?.id ?? "");
+    formData.set("kind", p.kind);
+    formData.set("timeZone", deviceTimeZone());
+    formData.delete("note");
+    for (const b of batches) formData.append("note", `${b.id}:${crypto.randomUUID()}`);
+    startTransition(() => save({ formData, send: how }));
+  };
+  /** As planned, today. */
+  const sendPlanned = (how: Send) => {
+    const formData = new FormData();
+    formData.set("date", today);
+    if (amount) {
+      formData.set("amount", String(amount.amount));
+      formData.set("unit", amount.unit);
+      formData.set("measuredAs", amount.measuredAs);
+    }
+    send(formData, how);
+  };
+
+  return (
+    <li className="flex flex-col gap-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+      <div className="flex flex-col gap-1">
+        <p className="font-medium wrap-anywhere">
+          {next.name}
+          {late > 0 && (
+            <span className={`${tagClass} ml-2`}>
+              {late} {late === 1 ? "day" : "days"} late
+            </span>
+          )}
+        </p>
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          <Where p={p} />
+          <span className="block">
+            {batchAndPlantCount(batches.length, plants)}
+            {amount && ` · ${amountOver(amount, batches.length)}`}
+          </span>
+        </p>
+        {due !== today && (
+          <p className="text-sm">
+            {late > 0 ? "Was due" : "Due"} {formatCalendarDay(due)}
+          </p>
+        )}
+        {p.kind === "feeding" && p.fedBy && <p className="text-sm">On {p.fedBy}. Done logs a watering by hand, not a fill.</p>}
+        {/* A warning, never a block: what's fine in flower differs by product and grower. */}
+        {p.kind === "pest" && flowerDays.length > 0 && (
+          <p className="text-sm text-amber-700 dark:text-amber-500">
+            In flower, day {flowerDays[0]}
+            {flowerDays.at(-1)! > flowerDays[0] && ` to ${flowerDays.at(-1)}`}
+            {flowering.some((b) => b.isStageStartEstimated) && <EstimatedTag />}. Check the label before you spray.
+          </p>
+        )}
+      </div>
+      {!isOpen && next.recipe && <Mix recipe={next.recipe} gallons={gallons} />}
+      {state.error && !pending && (
+        <p role="alert" className="text-sm text-red-600">
+          {state.error}
+        </p>
+      )}
+      {state.wasTicked && !pending && (
+        <p role="status" className="text-sm">
+          This was ticked already, maybe on another phone.
+        </p>
+      )}
+      {asked && state.warning && !pending && (
+        <div className="flex flex-col items-start gap-2 text-sm">
+          <p className="text-amber-700 dark:text-amber-500">
+            That day is before the start date of {state.warning.batches.map((b) => b.name).join(", ")}, which is only a guess. The start would move back to fit it.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              asked.set("acceptedWarning", state.warning!.key);
+              send(asked, tickProgram);
+            }}
+            className={buttonClass}
+          >
+            Save it anyway
+          </button>
+        </div>
+      )}
+      {unanswered && !pending && (
+        <button type="button" onClick={() => startTransition(() => save(unanswered))} className={`self-start ${buttonClass}`}>
+          Try again
+        </button>
+      )}
+      {isOpen ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(new FormData(e.currentTarget), tickProgram);
+          }}
+          className="flex flex-col gap-4"
+        >
+          <fieldset disabled={pending || !!unanswered} className="contents">
+            <WaterFields plants={plants} turn={{ amount, recipe: next.recipe, isFeeding: p.kind === "feeding" }} />
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-medium">Day you did it</span>
+              <input name="date" type="date" required min={p.last?.day} max={today} defaultValue={today} className={`${inputClass} self-start`} />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-medium">Notes (optional)</span>
+              <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
+            </label>
+          </fieldset>
+          <TestDatabaseNote />
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" disabled={pending || !!unanswered} className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900">
+              {pending ? "Saving…" : `Save on ${batchAndPlantCount(batches.length, plants)}`}
+            </button>
+            <button type="button" disabled={pending} onClick={() => setIsOpen(false)} className="px-4 py-2">
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-label={`Done: ${next.name} on ${p.tableName}`}
+            disabled={pending || !!unanswered}
+            onClick={() => sendPlanned(tickProgram)}
+            className="min-h-12 rounded bg-zinc-900 px-5 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          >
+            {pending ? "Saving…" : "Done"}
+          </button>
+          <button type="button" aria-label={`Skip: ${next.name} on ${p.tableName}`} disabled={pending || !!unanswered} onClick={() => sendPlanned(skipProgram)} className={buttonClass}>
+            Skip
+          </button>
+          <button type="button" aria-label={`Details: ${next.name} on ${p.tableName}`} disabled={pending || !!unanswered} onClick={() => setIsOpen(true)} className={buttonClass}>
+            Details
+          </button>
+        </div>
+      )}
+    </li>
+  );
+}

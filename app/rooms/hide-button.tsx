@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { setProgramHidden } from "../programs/program-actions";
 import { setRecipeHidden } from "../recipes/recipe-actions";
 import { setReservoirHidden } from "../reservoirs/reservoir-actions";
 import { setHidden } from "./actions";
 
-/** Hides a room, table, reservoir or recipe that's no longer used, or brings it back (T65). Nothing in it is lost, so it doesn't ask twice. */
-export function HideButton({ kind, id, name, isHidden = false }: { kind: "room" | "table" | "reservoir" | "recipe"; id: string; name: string; isHidden?: boolean }) {
+/** Hides a room, table, reservoir, recipe or program that's no longer used, or brings it back (T65). Nothing in it is lost, so it doesn't ask twice. */
+export function HideButton({ kind, id, name, isHidden = false }: { kind: "room" | "table" | "reservoir" | "recipe" | "program"; id: string; name: string; isHidden?: boolean }) {
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
   return (
@@ -20,7 +21,9 @@ export function HideButton({ kind, id, name, isHidden = false }: { kind: "room" 
             try {
               const next = !isHidden;
               const result = 
-                kind === "recipe"
+                kind === "program"
+                  ? setProgramHidden({ id, isHidden: next })
+                  : kind === "recipe"
                   ? setRecipeHidden({ id, isHidden: next })
                   : kind === "reservoir"
                     ? setReservoirHidden({ id, isHidden: next })

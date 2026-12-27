@@ -19,6 +19,7 @@ export async function loadRecipes(): Promise<Recipe[]> {
         .map(({ product, perGallon, unit }) => ({ product, perGallon, unit })),
       isHidden: r.hiddenAt !== null,
       isReplaced: replaced.has(r.id),
+      replacesRecipeId: r.replacesRecipeId,
     }))
     .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
 }

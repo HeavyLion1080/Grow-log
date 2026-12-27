@@ -27,6 +27,7 @@ import { loadLatestReadings, loadTargets } from "./rooms/reading-data";
 import { LatestReading } from "./rooms/reading-list";
 import { stageGroups, type GroupName } from "./batches/stage-groups";
 import { tagClass } from "./batches/tag-class";
+import { loadTablePrograms } from "./programs/load-table-programs";
 import { DueLine } from "./today/due-line";
 import { isCurrent } from "./batches/batch-status";
 import { waitingOf } from "./today/waiting";
@@ -68,7 +69,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
     // For the note forms by location (T190).
     view.by === "room" ? loadTags() : [],
   ]);
-  const dueRuns = await loadDueRuns(batches);
+  const [dueRuns, programs] = await Promise.all([loadDueRuns(batches), loadTablePrograms(batches, roomOptions)]);
   const { groups, driedCount } = stageGroups(batches);
   // A new grower can bring a whole sheet at once (T75), by the same rule as the Import page.
   const canImport = batches.length === 0 && !(await readTaken(db));
@@ -83,6 +84,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
       {/* So Home from another page comes back to this view (T182a). */}
       <RememberHomeView href={homeHref(view)} />
       <DueLine
+        programs={programs.map(({ next, batches: here }) => ({ next: { ...next, recipe: undefined }, batches: here }))}
         // Only what the count needs, not each batch's name and place.
         runs={dueRuns.map((run) => ({
           ...run,
