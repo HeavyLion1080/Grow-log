@@ -2,8 +2,8 @@ import { isOrigin, type Origin } from "../../db/origins";
 import type { PhenoSex } from "../../db/pheno-sex";
 import { MAX_PHENOS_PER_ADD, phenoNumberError } from "./pheno-range";
 
-// The checks for a new strain and its phenos. Pure, so the server actions and the one-time import
-// (scripts/import-grow.mts) share them, and they can be tested.
+// The checks for a new strain and its phenos. Pure, so the server actions and the Import page
+// (app/import) share them, and they can be tested.
 
 export type StrainFields = {
   name: string;
@@ -11,7 +11,7 @@ export type StrainFields = {
   cross: string | null;
   origin: Origin;
   isAutoflower: boolean;
-  /** Other names a search finds it by (T165). The one-time import has none. */
+  /** Other names a search finds it by (T165). A sheet has none. */
   nicknames?: string[];
 };
 

@@ -1,6 +1,6 @@
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { cellDay, columnIndex, readXlsx, unzip, xmlText } from "./xlsx.mts";
+import { cellDay, columnIndex, readXlsx, unzip, xmlText } from "./xlsx";
 
 /** A zip of the given files, deflated, with sizes only in the central directory and a data
  * descriptor, as some writers do. */
@@ -85,7 +85,7 @@ describe("readXlsx", () => {
           `<c r="C1" t="s"><v>2</v></c><c r="D1" t="e"><v>#N/A</v></c><c r="E1" s="2"/></row>`,
       ),
     );
-    expect(sheets.get("Batches & more")![0]).toEqual(["GMO <3", true, "A & B", null, null]);
+    expect(sheets.get("Batches & more")![0]).toEqual(["GMO <3", true, "A & B", "#N/A"]);
   });
 
   it("reads the 1904 date setting", () => {
@@ -122,5 +122,26 @@ describe("helpers", () => {
 
   it("decodes XML text", () => {
     expect(xmlText("a &amp; b &#65;&#x42; _x000D_")).toBe("a & b AB \r");
+  });
+});
+
+describe("limits and dates", () => {
+  it("skips empty cells far out, and says where something typed is", () => {
+    const wb = readXlsx(workbook(`<row r="1"><c r="A1"><v>1</v></c></row><row r="1048576"><c r="A1048576" s="2"/></row>`));
+    expect(wb.sheets.get("Batches & more")).toEqual([[1]]);
+    expect(wb.tooFar!.size).toBe(0);
+    const far = readXlsx(workbook(`<row r="1048576"><c r="XFD1048576"><v>1</v></c></row>`));
+    expect(far.tooFar!.get("Batches & more")).toBe("XFD1048576");
+  });
+
+  it("refuses a small file that unzips to too much", () => {
+    expect(() => readXlsx(workbook(" ".repeat(21 * 1024 * 1024)))).toThrow("too large");
+  });
+
+  it("refuses days the calendar doesn't have", () => {
+    expect(cellDay("2026-02-31", false)).toBeUndefined();
+    expect(cellDay("13/45/2026", false)).toBeUndefined();
+    expect(cellDay("2/3/2026", false)).toBe("2026-02-03");
+    expect(cellDay(1e12, false)).toBeUndefined();
   });
 });

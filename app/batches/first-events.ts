@@ -9,7 +9,7 @@ import {
 } from "./existing-steps";
 
 // Works out a new batch's first events without saving anything. Pure, so the forms' server actions
-// and the one-time import (scripts/import-grow.mts) can share it, and it can be tested.
+// and the Import page (app/import) can share it, and it can be tested.
 
 /** How a new batch starts: on one day, or already growing with a date for each step so far. */
 export type FirstSteps =

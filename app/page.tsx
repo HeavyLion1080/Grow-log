@@ -20,6 +20,8 @@ import {
 } from "./batches/home-tree";
 import { HomeSpot } from "./home-spot";
 import { RememberHomeView } from "./home-view-memory";
+import { db } from "@/db";
+import { readTaken } from "./import/save-import";
 import { loadLatestReadings } from "./rooms/reading-data";
 import { LatestReading } from "./rooms/reading-list";
 import { stageGroups, type GroupName } from "./batches/stage-groups";
@@ -46,6 +48,8 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
     view.by === "room" ? loadLatestReadings() : undefined,
   ]);
   const { groups, driedCount } = stageGroups(batches);
+  // A new grower can bring a whole sheet at once (T75), by the same rule as the Import page.
+  const canImport = batches.length === 0 && !(await readTaken(db));
   // A zone's label alone, for rows under their room and table (T175).
   const zoneLabels: ZoneNames = new Map(
     roomOptions.flatMap((r) => r.tables.flatMap((t) => t.zones.map((z) => [z.id, z.label] as const))),
@@ -63,6 +67,14 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
           <Link href="/batches" className={tapLinkClass}>
             Add a batch
           </Link>
+          {canImport && (
+            <>
+              {" or "}
+              <Link href="/import" className={tapLinkClass}>
+                import a sheet
+              </Link>
+            </>
+          )}
         </p>
       ) : view.by === "stage" ? (
         <nav aria-label="Stages" className="flex flex-wrap gap-x-4">
