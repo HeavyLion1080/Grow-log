@@ -7,7 +7,7 @@ import { batchStatus } from "@/app/batches/batch-status";
 import { batchNames, readActiveEvents, type Transaction } from "@/app/batches/saved-events";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
-import { batches, DEFAULT_USER_ID, events, runs } from "@/db/schema";
+import { batches, DEFAULT_USER_ID, events, runPastSchedules, runs, schedules, taskChecks } from "@/db/schema";
 import { runEditText, runNameError } from "./run-checks";
 
 // Runs (T15): their name, and which batches are in them. The flip is flipBatches in
@@ -72,6 +72,55 @@ export async function renameRun(formData: FormData): Promise<RunState> {
   return result;
 }
 
+/**
+ * Puts a schedule on a run, changes it, or takes it off (an empty `scheduleId`). Tasks from before
+ * now are never overdue. Refused if the run's schedule changed since the form opened (`opened`).
+ */
+export async function setRunSchedule(formData: FormData): Promise<RunState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const runId = String(formData.get("runId") ?? "");
+  const scheduleId = String(formData.get("scheduleId") ?? "").toLowerCase();
+  const opened = String(formData.get("opened") ?? "");
+  if (!UUID.test(runId)) return { error: GONE };
+  if (scheduleId && !UUID.test(scheduleId)) return { error: "Pick a schedule." };
+
+  let result: RunState;
+  try {
+    result = await db.transaction(async (tx): Promise<RunState> => {
+      // The schedule first, then the run, like every save on both.
+      if (scheduleId) {
+        const [schedule] = await tx.select().from(schedules).where(eq(schedules.id, scheduleId)).for("share");
+        if (!schedule || schedule.removedAt) return { error: "That schedule was removed. Nothing was saved." };
+      }
+      const run = await lockRun(tx, runId);
+      if (!run) return { error: GONE };
+      if ((run.scheduleId ?? "") !== opened) {
+        return { error: "This run's schedule was changed since you opened this form. Nothing was saved." };
+      }
+      if (scheduleId !== opened) {
+        // The one it had stays known, for looking back at how the run was grown (T244).
+        if (run.scheduleId && run.scheduleSince) {
+          await tx.insert(runPastSchedules).values({
+            id: crypto.randomUUID(), runId, scheduleId: run.scheduleId, since: run.scheduleSince, until: new Date(),
+          });
+        }
+        await tx
+          .update(runs)
+          .set({ scheduleId: scheduleId || null, scheduleSince: scheduleId ? new Date() : null })
+          .where(eq(runs.id, runId));
+      }
+      return { ok: true };
+    });
+  } catch (err) {
+    console.error("setRunSchedule failed", err);
+    return { error: "Couldn't save the schedule. Nothing was changed. Please try again." };
+  }
+  refresh();
+  return result;
+}
+
 /** Removes a run with no batches left in it, e.g. one added by mistake. */
 export async function removeRun(runId: string): Promise<RunState> {
   const locked = await accessError();
@@ -84,6 +133,12 @@ export async function removeRun(runId: string): Promise<RunState> {
     result = await db.transaction(async (tx): Promise<RunState> => {
       const run = await lockRun(tx, runId);
       if (!run) return { error: GONE };
+      const [check] = await tx
+        .select({ id: taskChecks.id })
+        .from(taskChecks)
+        .where(eq(taskChecks.runId, runId))
+        .limit(1);
+      if (check) return { error: "This run has daily tasks ticked on it, so it stays. Nothing was removed." };
       const rows = await tx
         .select({ id: batches.id, splitEventId: batches.splitEventId })
         .from(batches)
@@ -101,6 +156,8 @@ export async function removeRun(runId: string): Promise<RunState> {
       if (rows.length > 0) {
         await setRun(tx, rows.map((b) => b.id), null, runEditText({ from: run.name }));
       }
+      // Nothing was grown or ticked in it, so its past schedules say nothing.
+      await tx.delete(runPastSchedules).where(eq(runPastSchedules.runId, runId));
       await tx.delete(runs).where(eq(runs.id, runId));
       return { ok: true };
     });

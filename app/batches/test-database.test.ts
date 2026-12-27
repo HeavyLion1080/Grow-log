@@ -23,11 +23,13 @@ it("puts the note in every form that saves an event", () => {
   for (const name of ["flip-form", "run-dates", "run-batches-form"]) {
     forms.push({ name, text: read(`../runs/${name}.tsx`) });
   }
+  // Ticking a task saves an event on each batch.
+  forms.push({ name: "today-list", text: read("../today/today-list.tsx") });
   for (const f of forms) expect(f.text.includes("<TestDatabaseNote />"), f.name).toBe(true);
 });
 
 it("turns the note on from the page, since it's off by default", () => {
-  for (const page of ["page.tsx", "[id]/page.tsx", "../strains/page.tsx", "../import/page.tsx", "../setup/page.tsx", "../runs/[id]/page.tsx"]) {
+  for (const page of ["page.tsx", "[id]/page.tsx", "../strains/page.tsx", "../import/page.tsx", "../setup/page.tsx", "../runs/[id]/page.tsx", "../today/page.tsx"]) {
     expect(/<TestDatabaseProvider\b/.test(read(page)), page).toBe(true);
   }
   // Both forms on a strain that save events are inside it.

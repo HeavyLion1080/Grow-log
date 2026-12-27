@@ -11,7 +11,7 @@ import { Pool } from "@neondatabase/serverless";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import * as schema from "../db/schema.ts";
-import { batches, DEFAULT_USER_ID, events, type NewReading, readings, rooms, runs, users } from "../db/schema.ts";
+import { batches, DEFAULT_USER_ID, events, type NewReading, readings, rooms, runs, schedules, scheduleTasks, users } from "../db/schema.ts";
 import { dayIn } from "../app/batches/event-time.ts";
 import type { Transaction } from "../app/batches/saved-events.ts";
 import { insertRoom, insertTable } from "../app/rooms/new-room.ts";
@@ -29,6 +29,7 @@ import {
   READINGS,
   ROOMS,
   RUN,
+  SCHEDULE,
   type SeedBatch,
   seedProblems,
   STRAINS,
@@ -173,11 +174,27 @@ try {
     await saveBatches(tx, plan.parts, phenoIds, zoneIds);
     await saveReadings(tx, roomIds);
     const runId = crypto.randomUUID();
-    await tx.insert(runs).values({ id: runId, name: RUN.name });
+    const since = new Date(`${dayAgo(clock, SCHEDULE.sinceAgo)}T12:00:00Z`);
+    const scheduleId = crypto.randomUUID();
+    await tx.insert(schedules).values({ id: scheduleId, name: SCHEDULE.name });
+    const tasks = SCHEDULE.tasks.map((t) => ({ ...t, id: crypto.randomUUID(), scheduleId, countsSince: since }));
+    await tx.insert(scheduleTasks).values(tasks);
+    await tx.insert(runs).values({ id: runId, name: RUN.name, scheduleId, scheduleSince: since });
     await tx
       .update(batches)
-      .set({ runId, joinedRunAt: new Date() })
+      .set({ runId, joinedRunAt: since })
       .where(inArray(batches.label, RUN.batches));
+    const { task, batch, ago } = SCHEDULE.ticked;
+    await tx.insert(events).values({
+      id: crypto.randomUUID(),
+      type: "task",
+      occurredAt: new Date(`${dayAgo(clock, ago)}T12:00:00Z`),
+      batchId: plan.parts.find((b) => b.label === batch)!.id,
+      userId: DEFAULT_USER_ID,
+      scheduleTaskId: tasks.find((t) => t.name === task)!.id,
+      taskName: task,
+      taskSkipped: false,
+    });
 
     const savedBatches = await tx.select().from(batches);
     const savedEvents = await tx.select().from(events).orderBy(asc(events.occurredAt), asc(events.createdAt));

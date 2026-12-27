@@ -28,6 +28,8 @@ import { stageGroups, type GroupName } from "./batches/stage-groups";
 import { SexTags } from "./batches/sex-tags";
 import { tagClass } from "./batches/tag-class";
 import { freeText } from "./batches/zone-use";
+import { DueLine } from "./today/due-line";
+import { loadDueRuns } from "./today/load-due";
 import { tapLinkClass } from "./tap-size";
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -45,6 +47,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
     // Only the room view shows readings (T169).
     view.by === "room" ? loadLatestReadings() : undefined,
   ]);
+  const dueRuns = await loadDueRuns(batches);
   const { groups, driedCount } = stageGroups(batches);
   // A new grower can bring a whole sheet at once (T75), by the same rule as the Import page.
   const canImport = batches.length === 0 && !(await readTaken(db));
@@ -58,6 +61,15 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
     <HomeSpot href={homeHref(view)}>
       {/* So Home from another page comes back to this view (T182a). */}
       <RememberHomeView href={homeHref(view)} />
+      <DueLine
+        // Only what the count needs, not each batch's name and place.
+        runs={dueRuns.map((run) => ({
+          ...run,
+          batches: run.batches.map(({ id, stage, isMother, isAutoflower, plantCount, joinedRunAt, history }) => ({
+            id, stage, isMother, isAutoflower, plantCount, joinedRunAt, history,
+          })),
+        }))}
+      />
       {groups.length > 0 && <ViewSwitch view={view} />}
       {batches.length === 0 ? (
         // First launch (T13d): nothing about it is stored, it's only that there's no batch yet.
@@ -576,6 +588,9 @@ export default function Home({ searchParams }: { searchParams: Promise<HomeParam
       <ReloadOnReturn />
       <h1 className="text-2xl font-semibold">Grow Log</h1>
       <nav aria-label="Pages" className="flex flex-wrap gap-x-4">
+        <Link href="/today" className={tapLinkClass}>
+          Today
+        </Link>
         <Link href="/batches" className={tapLinkClass}>
           Batches
         </Link>

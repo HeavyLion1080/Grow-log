@@ -100,6 +100,13 @@ function ItemName({ item }: { item: TimelineItem }) {
       </>
     );
   }
+  if (item.task) {
+    return (
+      <>
+        {item.task.name} <span className={tagClass}>{item.task.isSkipped ? "task skipped" : "task"}</span>
+      </>
+    );
+  }
   return (
     <>
       {EVENT_NAMES[item.type]}

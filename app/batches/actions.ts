@@ -9,7 +9,20 @@ import { isUniqueViolation } from "@/db/errors";
 import { isOrigin, type Origin } from "@/db/origins";
 import type { RoomType } from "@/db/room-types";
 import type { WeighedAs } from "@/db/weighed-as";
-import { batches, DEFAULT_USER_ID, events, phenos, rooms, runs, strains, tables, zones } from "@/db/schema";
+import {
+  batches,
+  DEFAULT_USER_ID,
+  events,
+  phenos,
+  rooms,
+  runs,
+  schedules,
+  scheduleTasks,
+  strains,
+  tables,
+  zones,
+} from "@/db/schema";
+import { countStart, tickOf } from "../today/due-tasks";
 import { beforeStageError, flipCheck } from "../runs/run-checks";
 import { zoneName } from "../rooms/zone-names";
 import {
@@ -1116,6 +1129,146 @@ export async function flipBatches(formData: FormData): Promise<FlipBatchesState>
 
   if (result.saved || isStale) refresh();
   return result;
+}
+
+export type TickTaskState = {
+  error?: string;
+  /** The ticks saved, to take them back with undoTicks. Batches ticked already are skipped. */
+  saved?: { eventIds: string[]; alreadyTicked: number };
+};
+
+/**
+ * Ticks a one-time task of a run's schedule on the ticked batches (T18): one "task" event each, done
+ * or skipped, all or nothing. Checks again that each batch is in the run, the run still has that task,
+ * and the batch is in the stage it's for.
+ */
+export async function tickTask(formData: FormData): Promise<TickTaskState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const runId = String(formData.get("runId") ?? "").toLowerCase();
+  const taskId = String(formData.get("taskId") ?? "").toLowerCase();
+  const batchIds = [
+    ...new Set(formData.getAll("batchId").map((id) => String(id).toLowerCase())),
+  ].sort();
+  const isSkipped = formData.get("skipped") === "on";
+  const day = String(formData.get("date") ?? "");
+  const timeZone = String(formData.get("timeZone") ?? "");
+  const notes = String(formData.get("notes") ?? "").trim();
+  const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
+
+  if (!runId || !taskId) return { error: "Pick a task." };
+  if (batchIds.length === 0) return { error: "Tick at least one batch." };
+  if (dateError !== undefined) return { error: dateError };
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `Notes can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  let result: TickTaskState;
+  try {
+    result = await db.transaction(async (tx): Promise<TickTaskState> => {
+      // The schedule, then the run, then the batches in ID order, like every save on them.
+      const [found] = await tx
+        .select({ task: scheduleTasks, scheduleId: schedules.id })
+        .from(scheduleTasks)
+        .innerJoin(schedules, eq(scheduleTasks.scheduleId, schedules.id))
+        .where(eq(scheduleTasks.id, taskId))
+        .for("share", { of: schedules });
+      const [run] = await tx.select().from(runs).where(eq(runs.id, runId)).for("no key update");
+      // Read again: it may have been changed while this waited for the lock.
+      const [task] = await tx.select().from(scheduleTasks).where(eq(scheduleTasks.id, taskId));
+      if (!found || !task || task.removedAt || task.everyDays !== null || !run || run.scheduleId !== found.scheduleId) {
+        return { error: "The schedule was changed, so nothing was saved. The page is up to date again." };
+      }
+      const names = await batchNames(tx, batchIds);
+      const refuse = (batchId: string, reason: string) => ({
+        error: `Nothing was saved. ${names.get(batchId) ?? "One of the batches"}: ${reason}`,
+      });
+
+      const ticks: { id: string; batchId: string; occurredAt: Date }[] = [];
+      let alreadyTicked = 0;
+      for (const batchId of batchIds) {
+        const batch = await lockBatch(tx, batchId);
+        if (batch.error !== undefined) return refuse(batchId, batch.error);
+        if (batch.runId !== runId) return refuse(batchId, "it isn't in this run any more.");
+        const [kind] = await tx
+          .select({ isMother: batches.isMother, isAutoflower: strains.isAutoflower })
+          .from(batches)
+          .innerJoin(phenos, eq(batches.phenoId, phenos.id))
+          .innerJoin(strains, eq(phenos.strainId, strains.id))
+          .where(eq(batches.id, batchId));
+        const status = batchStatus(batch.startingPlantCount, batch.logged);
+        const start = countStart(task.countsFrom, { ...status, ...kind, history: batch.logged });
+        if (!start) return refuse(batchId, "this task isn't for it any more, e.g. it's in another stage now.");
+        if (tickOf(taskId, batch.logged, start.ticksFrom)) {
+          alreadyTicked++;
+          continue;
+        }
+        const startDay = dayIn(timeZone, start.startedAt);
+        if (day < startDay) {
+          return refuse(batchId, `its day 1 is ${formatCalendarDay(startDay)}. Pick a later date.`);
+        }
+        const placed = placeAmong(batch.logged, batch.splitAt, { day, timeZone, pickedAt, what: "task" });
+        if (placed.error !== undefined) return refuse(batchId, placed.error);
+        ticks.push({ id: crypto.randomUUID(), batchId, occurredAt: placed.occurredAt });
+      }
+      if (ticks.length > 0) {
+        await tx.insert(events).values(
+          ticks.map((t) => ({
+            ...t,
+            type: "task" as const,
+            userId: DEFAULT_USER_ID,
+            scheduleTaskId: taskId,
+            taskName: task.name,
+            taskSkipped: isSkipped,
+            notes: notes || null,
+            // The real clock, not now(), which is from before any wait for the locks above.
+            createdAt: sql`clock_timestamp()`,
+          })),
+        );
+      }
+      return { saved: { eventIds: ticks.map((t) => t.id), alreadyTicked } };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("tickTask failed", err);
+    return { error: "Couldn't save the task. Nothing was saved. Please try again." };
+  }
+  // Also after a refusal, since the page was out of date.
+  refresh();
+  return result;
+}
+
+/** Takes ticks of a task back by voiding them, all or nothing. Ones taken back already are left alone. */
+export async function undoTicks(eventIds: string[]): Promise<VoidState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const ids = new Set((Array.isArray(eventIds) ? eventIds : []).map(String));
+  if (ids.size === 0) return { error: "Pick a task." };
+  try {
+    await db.transaction(async (tx) => {
+      const rows = await tx
+        .select({ batchId: events.batchId })
+        .from(events)
+        .where(and(inArray(events.id, [...ids]), eq(events.type, "task")));
+      const batchIds = [...new Set(rows.map((r) => r.batchId))].sort();
+      if (batchIds.length === 0) return;
+      await tx
+        .select({ id: batches.id })
+        .from(batches)
+        .where(inArray(batches.id, batchIds))
+        .orderBy(asc(batches.id))
+        .for("update");
+      const own = (await readActiveEvents(tx, ...batchIds)).filter((e) => e.type === "task" && ids.has(e.id));
+      if (own.length > 0) await insertVoids(tx, own.map((e) => ({ ...e, reason: null })));
+    });
+  } catch (err) {
+    console.error("undoTicks failed", err);
+    return { error: "Couldn't undo it. Nothing was changed. Please try again." };
+  }
+  refresh();
+  return { ok: true };
 }
 
 /**
