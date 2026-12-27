@@ -47,7 +47,7 @@ PRs #141 to #146 are merged and live. New ones, each branch on top of the one be
 | Quicker hand watering (T285), #174 | `t285-same-watering` | none |
 | Say it for a split and a new batch too (T296), #175 | `t296-male-split-add` | none |
 | Fix or undo a whole watering (T283), #176 | `t283-fix-watering` | none |
-| Fix the date of a whole watering (T299) | `t299-watering-date` | none |
+| Fix the date of a whole watering (T299), #177 | `t299-watering-date` | none |
 
 - Migrations up to the last one here are also on the shared `dev` database.
 - Before the first merge, Abdul makes one backup branch and one dump of live, and each pull request with a migration names both.
