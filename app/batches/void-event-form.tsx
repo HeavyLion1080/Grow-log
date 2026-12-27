@@ -30,6 +30,7 @@ import { isStart } from "./batch-status";
 import { stillStartsStage, type StageStart } from "./day-counter";
 import { EstimatedTag } from "./estimated-tag";
 import { EVENT_NAMES } from "./event-names";
+import type { SmokeScores } from "@/db/smoke-review";
 import { fixBlocker, type Fix } from "./fix-blockers";
 import { StepDateField } from "./existing-fields";
 import { harvestSavedWithMove, moveSavedOnStage, moveSavedWithHarvest, splitNotes } from "./existing-steps";
@@ -113,6 +114,9 @@ export type VoidChoice = {
   trimGrams?: number | null;
   larfGrams?: number | null;
   meterReading?: number | null;
+  /** Smoke reviews only (T29). */
+  review?: SmokeScores | null;
+  reviewer?: string | null;
   follows?: "training" | "problem";
   /** Tasks only (T18): what it was. */
   taskName?: string;
@@ -696,7 +700,7 @@ function VoidForm({
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           This batch is archived, so only its notes, weights and what was noticed or measured can be
           fixed. Unarchive it to fix anything else. For a wet or dry weight, pick
-          Wrong weight. For any other weight, or how dry was judged, pick Wrong choice or number.
+          Wrong weight. For any other weight, a smoke review, or how dry was judged, pick Wrong choice or number.
         </p>
       )}
 

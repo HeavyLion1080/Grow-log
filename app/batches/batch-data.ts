@@ -131,6 +131,8 @@ export async function loadBatches() {
         detail: events.detail,
         score: events.score,
         followsEventId: events.followsEventId,
+        review: events.review,
+        reviewer: events.reviewer,
         voidsEventId: events.voidsEventId,
         replacesEventId: events.replacesEventId,
         occurredAt: events.occurredAt,
@@ -299,6 +301,9 @@ export async function loadBatches() {
           trimGrams: e.trimGrams,
           larfGrams: e.larfGrams,
           meterReading: e.meterReading,
+          /** Smoke reviews only (T29). */
+          review: e.review,
+          reviewer: e.reviewer,
           follows: e.type === "follow_up" ? followable(targetOf(e) ?? { type: "training" }) : undefined,
           /** Notes only (T61). */
           tagIds: e.tagIds,

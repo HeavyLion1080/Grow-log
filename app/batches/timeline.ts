@@ -4,6 +4,8 @@ import { isAppReason } from "./app-reasons";
 import { sameTags, tagNames } from "../notes/tag-checks";
 import { notesAdded, splitNotes } from "./existing-steps";
 import { dryTitle, isDryWeight, judgedText } from "./dry";
+import { sameReview } from "./smoke";
+import type { SmokeScores } from "@/db/smoke-review";
 import { eventTitle } from "./follow-ups";
 import type { Aspect } from "@/db/see-and-do";
 
@@ -28,6 +30,9 @@ type LoggedEvent = {
   detail?: string | null;
   score?: number | null;
   followsEventId?: string | null;
+  /** Smoke reviews only (T29). */
+  review?: SmokeScores | null;
+  reviewer?: string | null;
   /** Notes only (T61). */
   tagIds?: string[];
   voidsEventId: string | null;
@@ -129,6 +134,7 @@ function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixK
   if (
     (event.detail ?? null) !== (replacement.detail ?? null) ||
     (event.score ?? null) !== (replacement.score ?? null) ||
+    !sameReview(event, replacement) ||
     // How dry was judged (T89), or a weight after the harvest (T88, T81).
     judgedText(event) !== judgedText(replacement) ||
     (isDryWeight(event.type) && dryTitle(event) !== dryTitle(replacement))

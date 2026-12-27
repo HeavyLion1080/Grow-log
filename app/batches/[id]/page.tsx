@@ -38,6 +38,7 @@ import { ZoneUseProvider } from "../zone-use-provider";
 import { zoneUse } from "../zone-use";
 import { loadTags } from "../../notes/tag-data";
 import { TagsProvider } from "../../notes/tags-provider";
+import { SmokeReviews } from "./smoke-reviews";
 import { WeightList } from "./weight-list";
 import { harvestableNow } from "../harvest";
 import { loadPastRun, pastBatch } from "../../today/load-past";
@@ -288,6 +289,20 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
             />
 
             <WeightList events={batch.history} startingPlantCount={batch.startingPlantCount} />
+
+            {/* Asked for once it's dry. One that went back to veg still shows the reviews it has. */}
+            {(batch.history.some((e) => e.type === "smoke_review") ||
+              (batch.isHarvested && (batch.stage === "Dried" || batch.stage === "Archived"))) && (
+              <SmokeReviews
+                batchId={batch.id}
+                events={batch.history
+                  .filter((e) => e.type === "smoke_review" || e.type === "dry_done")
+                  .map(({ id, type, occurredAt, isEstimated, notes, detail, review, reviewer }) => ({
+                    id, type, occurredAt, isEstimated, notes, detail, review, reviewer,
+                  }))}
+                reviewers={[...new Set(batches.flatMap((b) => b.history.flatMap((e) => e.reviewer ?? [])))].sort()}
+              />
+            )}
 
             {conditions && (
               <section className="flex flex-col gap-3">

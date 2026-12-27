@@ -1,5 +1,5 @@
 import type { EventType } from "@/db/event-types";
-import { isDryWeight } from "./dry";
+import { isAfterHarvest } from "./dry";
 
 export type Stage = "Seedling" | "Clone" | "Veg" | "Flower" | "Drying" | "Dried" | "Archived";
 
@@ -49,6 +49,7 @@ const OBSERVATIONS: Partial<Record<EventType, string>> = {
   sample_weight: "sample weight",
   trimmed: "trimmed weight",
   cured: "cured weight",
+  smoke_review: "smoke review",
 };
 
 /**
@@ -178,7 +179,7 @@ export function dateFixBlocker(
  * so they never carry over into new batches. `active` includes the history from before a split.
  */
 export function canBeSplit(active: { type: EventType }[]): boolean {
-  return !active.some((e) => e.type === "harvested" || e.type === "dry_done" || isDryWeight(e.type));
+  return !active.some((e) => e.type === "harvested" || e.type === "dry_done" || isAfterHarvest(e.type));
 }
 
 /**

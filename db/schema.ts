@@ -7,6 +7,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   numeric,
   pgEnum,
   pgTable,
@@ -25,6 +26,7 @@ import { PHENO_SEXES } from "./pheno-sex";
 import { READING_KINDS, READING_SOURCES } from "./readings";
 import { ROOM_TYPES } from "./room-types";
 import { CHECK_INS, COUNTS_FROM } from "./schedule-types";
+import type { SmokeScores } from "./smoke-review";
 import type { Aspect } from "./see-and-do";
 import { WEIGHED_AS } from "./weighed-as";
 
@@ -452,6 +454,9 @@ export const events = pgTable(
     // Follow-ups only: the training or problem it answers. That one can be fixed since, so compare them
     // with rootId in app/batches/follow-ups.ts. A trigger (drizzle/0032_see_and_do.sql) checks it.
     followsEventId: uuid("follows_event_id").references((): AnyPgColumn => events.id),
+    // Smoke reviews only (T29): what was rated, 1 to 10 (db/smoke-review.ts), and who by.
+    review: jsonb("review").$type<SmokeScores>(),
+    reviewer: text("reviewer"),
     // Voids only: the event this one marks as a mistake.
     voidsEventId: uuid("voids_event_id"),
     // The voided event this one was logged again for, with another date or zone, or as the other
@@ -512,7 +517,18 @@ export const events = pgTable(
     ),
     check(
       "events_detail_fits_type",
-      sql`CASE WHEN ${t.type}::text IN ('problem', 'training') THEN ${t.detail} IS NOT NULL WHEN ${t.type}::text = 'rating' THEN ${t.detail} IS NULL OR ${t.aspect} IS NOT DISTINCT FROM 'terps' WHEN ${t.type}::text = 'task' THEN ${t.detail} IS NULL OR ${t.taskSkipped} IS FALSE WHEN ${t.type}::text = 'sample_weight' THEN TRUE ELSE ${t.detail} IS NULL END`,
+      sql`CASE WHEN ${t.type}::text IN ('problem', 'training') THEN ${t.detail} IS NOT NULL WHEN ${t.type}::text = 'rating' THEN ${t.detail} IS NULL OR ${t.aspect} IS NOT DISTINCT FROM 'terps' WHEN ${t.type}::text = 'task' THEN ${t.detail} IS NULL OR ${t.taskSkipped} IS FALSE WHEN ${t.type}::text IN ('sample_weight', 'smoke_review') THEN TRUE ELSE ${t.detail} IS NULL END`,
+    ),
+    // At least one score, each one that's in SMOKE_ASPECTS (db/smoke-review.ts) and a whole number from 1
+    // to 10. Also keeps older code from logging a fixed review again without it.
+    check(
+      "events_review_fits_type",
+      sql`CASE WHEN ${t.type}::text <> 'smoke_review' THEN ${t.review} IS NULL WHEN ${t.review} IS NULL OR jsonb_typeof(${t.review}) <> 'object' THEN FALSE ELSE ${t.review} <> '{}'::jsonb AND ${t.review} - ARRAY['structure', 'look', 'bud_smell', 'broken_smell', 'taste', 'smoothness', 'ash', 'potency']::text[] = '{}'::jsonb AND NOT jsonb_path_exists(${t.review}, 'strict $.* ? (@.type() != "number" || @ < 1 || @ > 10 || @.floor() != @)') END`,
+    ),
+    // The same limit as MAX_REVIEWER in db/smoke-review.ts.
+    check(
+      "events_reviewer_only_on_review",
+      sql`${t.reviewer} IS NULL OR (${t.type}::text = 'smoke_review' AND char_length(btrim(${t.reviewer})) BETWEEN 1 AND 40)`,
     ),
     // The same limit as MAX_DETAIL in db/see-and-do.ts.
     check("events_detail_length", sql`char_length(btrim(${t.detail})) BETWEEN 1 AND 60`),

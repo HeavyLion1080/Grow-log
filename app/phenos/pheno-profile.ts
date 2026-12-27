@@ -1,5 +1,6 @@
 import type { EventType } from "../../db/event-types";
 import { ASPECT_NAMES, RATING_ASPECTS, type Aspect } from "../../db/see-and-do";
+import { SMOKE_ASPECTS, SMOKE_NAMES, type SmokeScores } from "../../db/smoke-review";
 import { WEIGHED_AS, WEIGHED_AS_NAMES, type WeighedAs } from "../../db/weighed-as";
 import { daysBetween, type Clock } from "../batches/day-counter";
 import { finishedWeights } from "../batches/dry";
@@ -26,6 +27,7 @@ export type ProfileEvent = {
   aspect: Aspect | null;
   detail: string | null;
   score: number | null;
+  review: SmokeScores | null;
 };
 
 /** `history` is what counts on it, oldest first, with the events from before a split. */
@@ -118,6 +120,12 @@ function valuesOf({ history, isAutoflower, isMother }: ProfileBatch, clock: Cloc
     const events = scored.filter((e) => nameOf(e) === name);
     add(name, events.map((e) => e.id).join(), mean(events.map((e) => e.score!)), events.some((e) => e.isEstimated));
   }
+  const reviews = history.filter((e) => e.type === "smoke_review");
+  for (const aspect of SMOKE_ASPECTS) {
+    const rated = reviews.filter((e) => e.review?.[aspect]);
+    if (rated.length === 0) continue;
+    add(`smoke-${aspect}`, rated.map((e) => e.id).join(), mean(rated.map((e) => e.review![aspect]!)), false);
+  }
   return all;
 }
 
@@ -174,6 +182,8 @@ const RATINGS = [
   // Amber is a percent on one day, so an average says nothing.
   ...RATING_ASPECTS.filter((a) => a !== "amber").map((a) => ({ key: a as string, name: ASPECT_NAMES[a], write: outOfTen })),
   { key: "response", name: "Response to training", write: outOfTen },
+  // Named apart from the living plant's terps.
+  ...SMOKE_ASPECTS.map((a) => ({ key: `smoke-${a}`, name: `Smoke: ${SMOKE_NAMES[a][0].toLowerCase()}${SMOKE_NAMES[a].slice(1)}`, write: outOfTen })),
 ];
 
 /** Every measure the pheno has, in the order they're always shown. One with nothing is left out. */

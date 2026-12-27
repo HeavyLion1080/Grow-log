@@ -7,7 +7,7 @@ let ids = 0;
 /** An event this many days after Jan 1, 2026. */
 const on = (type: EventType, day: number, more: Partial<ProfileEvent> = {}): ProfileEvent => ({
   id: `e${ids++}`, type, occurredAt: new Date(Date.UTC(2026, 0, 1 + day, 17)), isEstimated: false, notes: null, lossCount: null,
-  weightGrams: null, weighedAs: null, trimGrams: null, larfGrams: null, heightCm: null, aspect: null, detail: null, score: null, ...more,
+  weightGrams: null, weighedAs: null, trimGrams: null, larfGrams: null, heightCm: null, aspect: null, detail: null, score: null, review: null, ...more,
 });
 const batch = (history: ProfileEvent[], more: Partial<ProfileBatch> = {}): ProfileBatch => ({
   id: `b${ids++}`, startingPlantCount: 1, isAutoflower: false, isMother: false, history, ...more,
@@ -95,6 +95,15 @@ it("averages ratings on each batch first, and leaves amber out", () => {
   const often = batch([rate("vigor", 1, 2), rate("vigor", 2, 2), rate("vigor", 3, 2), rate("amber", 3, 20)]);
   const once = batch([rate("vigor", 1, 8), on("follow_up", 5, { score: 7 }), on("follow_up", 6)]);
   expect(values(often, once)).toEqual({ vigor: "5 of 10", response: "7 of 10" });
+});
+
+it("averages smoke reviews, apart from the living plant's terps", () => {
+  const review = (day: number, scores: ProfileEvent["review"]) => on("smoke_review", day, { review: scores });
+  const twice = batch([on("rating", 1, { aspect: "terps", score: 3 }), review(100, { potency: 8, bud_smell: 6 }), review(120, { potency: 6 })]);
+  expect(values(twice, batch([review(90, { potency: 9 })]))).toEqual({
+    terps: "3 of 10", "smoke-bud_smell": "6 of 10", "smoke-potency": "8 of 10",
+  });
+  expect(compareRows([profileRows([twice], clock)]).map((r) => r.name)).toContain("Smoke: terps, whole bud");
 });
 
 it("counts herms per batch and problems by name", () => {

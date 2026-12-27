@@ -31,4 +31,6 @@ export const EVENT_NAMES: Record<EventType, string> = {
   sample_weight: "Sample weight",
   trimmed: "Trimmed weight",
   cured: "Weight after the cure",
+  // See smokeTitle in smoke.ts.
+  smoke_review: "Smoke review",
 };

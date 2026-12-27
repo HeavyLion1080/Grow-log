@@ -12,7 +12,10 @@ import {
 } from "@/db/see-and-do";
 import { isDryWeight, type DryFields } from "./dry";
 import { DryWeightInput, JudgedInput } from "./dry-inputs";
+import { Scores } from "./scores";
 import { SOMETHING_ELSE } from "./follow-ups";
+import type { SmokeFields } from "./smoke";
+import { SmokeInput } from "./smoke-inputs";
 
 // The boxes for ratings, problems, trainings and responses (T116, T26, T27), in the log form and in
 // "Fix a mistake". What they send is read in follow-ups.ts.
@@ -26,34 +29,6 @@ const HINTS: Partial<Record<RatingAspect, string>> = {
   frost: "10 is the frostiest",
   terps: "10 smells the strongest",
 };
-
-function Scores({ name, label, hint, defaultValue, empty, required, noneLabel }: {
-  name: string;
-  label: string;
-  hint?: string;
-  defaultValue?: string;
-  empty: string;
-  required?: boolean;
-  noneLabel?: string;
-}) {
-  return (
-    <label className="flex flex-col gap-1">
-      <span className="text-sm font-medium">
-        {label}
-        {hint && <span className="font-normal text-zinc-500"> ({hint})</span>}
-      </span>
-      <select name={name} required={required} defaultValue={defaultValue ?? ""} className={`${inputClass} self-start`}>
-        <option value="">{empty}</option>
-        {Array.from({ length: 10 }, (_, i) => (
-          <option key={i} value={i + 1}>
-            {i + 1}
-          </option>
-        ))}
-        {noneLabel && <option value="none">{noneLabel}</option>}
-      </select>
-    </label>
-  );
-}
 
 /** How a batch rates on one thing. Terps also have what they smell like. */
 export function RatingInput({ aspect, isFix, score, smell }: {
@@ -192,11 +167,12 @@ export function ResponseInput({ defaultValue }: { defaultValue?: string }) {
 
 /** What "Wrong choice or number" shows for the event that's picked. */
 export function DetailsInput({ event }: {
-  event: { type: string; score?: number | null; weightGrams?: number | null } & Omit<DryFields, "weightGrams">;
+  event: { type: string; score?: number | null; weightGrams?: number | null } & Omit<DryFields, "weightGrams"> & { review?: SmokeFields["review"] | null; reviewer?: string | null };
 }) {
   const { type, aspect, detail, score } = event;
   if (type === "rating") return <RatingInput aspect={aspect as RatingAspect} isFix score={score} smell={detail} />;
   if (type === "problem") return problemPick(aspect as ProblemAspect, detail);
+  if (type === "smoke_review") return <SmokeInput event={{ review: event.review ?? {}, reviewer: event.reviewer, detail }} />;
   if (type === "dry_done") return <JudgedInput event={event} />;
   if (isDryWeight(type)) return <DryWeightInput type={type} event={event} />;
   if (type === "follow_up") return <ResponseInput defaultValue={score ? String(score) : "none"} />;

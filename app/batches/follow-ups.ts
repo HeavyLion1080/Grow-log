@@ -11,6 +11,8 @@ import {
 } from "../../db/see-and-do";
 import type { Stage } from "./batch-status";
 import { dryTitle } from "./dry";
+import { smokeTitle } from "./smoke";
+import type { SmokeScores } from "../../db/smoke-review";
 import { dayIn } from "./event-time";
 
 // Ratings, problems, trainings and what followed them (T116, T26, T27). What's still waiting is
@@ -27,6 +29,9 @@ export type SeenEvent = {
   weightGrams?: number | null;
   trimGrams?: number | null;
   larfGrams?: number | null;
+  /** Smoke reviews only (T29). */
+  review?: SmokeScores | null;
+  reviewer?: string | null;
 };
 
 /** A training, also a ticked task that is one, or a problem. Undefined for anything else. */
@@ -76,7 +81,7 @@ export function eventTitle(
         ? `${targetName(target, "Training")} responded ${e.score} of 10`
         : `${targetName(target, "Training")}: no response needed`;
     default:
-      return dryTitle(e);
+      return smokeTitle(e) ?? dryTitle(e);
   }
 }
 
