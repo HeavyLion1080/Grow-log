@@ -8,6 +8,7 @@ import { JumpLinks } from "./jump-links";
 import { ReloadOnReturn } from "./reload-on-return";
 import { viewQuery } from "./batches/batch-view";
 import { roomGroups } from "./batches/room-groups";
+import { freeText } from "./batches/zone-use";
 import {
   allBatches,
   homeHref,
@@ -36,7 +37,7 @@ import { TestDatabaseProvider } from "./batches/test-database";
 import { databaseBadge } from "./database-badge";
 import { loadTags } from "./notes/tag-data";
 import { TagsProvider } from "./notes/tags-provider";
-import { BatchList, BatchRow, counted, StageRanges, TableView, totals, type HomeBatch, type ZoneNames } from "./home-rows";
+import { BatchList, BatchRow, counted, FreeZones, StageRanges, TableView, totals, type HomeBatch, type ZoneNames } from "./home-rows";
 
 const sectionId = (name: GroupName) => name.toLowerCase().replaceAll(" ", "-");
 
@@ -422,7 +423,9 @@ function RoomView({
                 </Link>
               </h2>
               {typeOf(r.id) && <span className={tagClass}>{typeOf(r.id)}</span>}
-              <span className="text-sm text-zinc-500">{totals(r.batchCount, r.plantCount)}</span>
+              <span className="text-sm text-zinc-500">
+                {totals(r.batchCount, r.plantCount)} · <FreeZones tables={r.tables} isRoom />
+              </span>
             </div>
             <LatestReading
               readings={readings.get(r.id) ?? []}
@@ -468,7 +471,8 @@ function RoomView({
           {empty
             .map((r) => {
               const type = typeOf(r.id);
-              const what = [type, r.hasDried && "only dried batches"].filter(Boolean).join(", ");
+              const zones = r.tables.reduce((n, t) => ({ zoneCount: n.zoneCount + t.zoneCount, freeZones: n.freeZones + t.freeZones }), { zoneCount: 0, freeZones: 0 });
+              const what = [type, r.hasDried && "only dried batches", freeText(zones)].filter(Boolean).join(", ");
               return what ? `${r.name} (${what})` : r.name;
             })
             .join(", ")}

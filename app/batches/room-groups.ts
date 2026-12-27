@@ -24,6 +24,11 @@ export type TableGroup<T> = Named &
     zones: ZoneLine<T>[];
     /** A dried batch is in one of its zones (T169). */
     hasDried: boolean;
+    /**
+     * What stands in each used zone that can free up by itself (T177): not a hidden one, which never
+     * gets used again, nor one with a dried batch, which only leaves when someone moves it.
+     */
+    used: T[][];
   };
 export type RoomGroup<T> = Named & {
   /** Every table of the room in the Rooms page's order, empty ones too (T182b). */
@@ -112,7 +117,7 @@ export function roomGroups<T extends RoomBatch>(
   onHome: T[],
   allRooms: RoomOption[],
   dried: { zoneId?: string | null; plantCount: number }[] = [],
-): { rooms: RoomGroup<T>[]; all: RoomGroup<T>[]; noZone: T[]; empty: (Named & { hasDried: boolean })[] } {
+): { rooms: RoomGroup<T>[]; all: RoomGroup<T>[]; noZone: T[]; empty: (RoomGroup<T> & { hasDried: boolean })[] } {
   // A hidden zone isn't free space (T65), but a batch that's back in one, e.g. unarchived, still shows.
   const rooms = pickable(allRooms, new Set([...onHome, ...dried].flatMap((b) => b.zoneId ?? [])));
   const places = placesOf(rooms);
@@ -143,6 +148,10 @@ export function roomGroups<T extends RoomBatch>(
         plantCount: batches.reduce((sum, b) => sum + b.plantCount, 0),
         zones: zoneLines(t.zones, inZone, (id) => driedZones.has(id)),
         hasDried: t.zones.some((z) => driedZones.has(z.id)),
+        used: t.zones.flatMap((z) => {
+          const standing = z.isHidden || driedZones.has(z.id) ? [] : inZone(z.id).filter(usesZone);
+          return standing.length > 0 ? [standing] : [];
+        }),
       };
     });
     const batchCount = tables.reduce((sum, t) => sum + t.batches.length, 0);
@@ -158,12 +167,8 @@ export function roomGroups<T extends RoomBatch>(
     noZone: onHome
       .filter((b) => !isPlaced(b))
       .sort((a, b) => byStage(a, b) || byDaysInStage(a, b)),
-    empty: rooms
+    empty: all
       .filter((r) => !full.has(r.id))
-      .map(({ id, name, tables }) => ({
-        id,
-        name,
-        hasDried: tables.some((t) => t.zones.some((z) => driedZones.has(z.id))),
-      })),
+      .map((r) => ({ ...r, hasDried: r.tables.some((t) => t.hasDried) })),
   };
 }

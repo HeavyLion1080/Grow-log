@@ -51,7 +51,7 @@ describe("roomGroups (T46)", () => {
       ["Veg room", ["Bench 1", "a1", "a2", "a10"], ["Bench 2", "b1"]],
       ["Flower room", ["Table", "f"]],
     ]);
-    expect(result.empty).toEqual([{ id: "empty", name: "Empty room", hasDried: false }]);
+    expect(result.empty).toMatchObject([{ id: "empty", name: "Empty room", hasDried: false }]);
   });
 
   test("in one zone, grow order first, then most days in the stage", () => {
@@ -121,7 +121,7 @@ describe("empty tables and rooms (T169)", () => {
       { zoneId: "E1", plantCount: 2 },
     ]);
     expect(result.rooms[0].tables[1]).toMatchObject({ hasDried: true, zoneCount: 1, freeZones: 0 });
-    expect(result.empty).toEqual([
+    expect(result.empty).toMatchObject([
       { id: "flower", name: "Flower room", hasDried: false },
       { id: "empty", name: "Empty room", hasDried: true },
     ]);
@@ -223,7 +223,7 @@ describe("hidden zones and own labels (T64, T65, T68)", () => {
     const back = roomGroups([batch("x", "Veg", "B1")], list).rooms[0].tables[0];
     expect(back).toMatchObject({ zoneCount: 3, freeZones: 2 });
     expect(roomGroups([batch("x", "Veg", "B1")], list).noZone).toEqual([]);
-    expect(roomGroups([], room([hidden("B1")])).empty).toEqual([]);
+    expect(roomGroups([], room([hidden("B1")])).empty).toMatchObject([]);
   });
 
   test("zones keep the grid's order and rows whatever they're called", () => {
@@ -242,4 +242,18 @@ test("every room is in `all`, also one with only dried batches or nothing (T188)
   expect(all.map((r) => r.name)).toEqual(rooms.map((r) => r.name));
   const flower = all.find((r) => r.tables.some((t) => t.hasDried))!;
   expect(flower.batchCount).toBe(0);
+});
+
+test("`used` has what stands in each zone that can free up by itself (T177)", () => {
+  const hidden = rooms.map((r) => ({
+    ...r,
+    tables: r.tables.map((t) => ({ ...t, zones: t.zones.map((z) => (z.id === "B1" ? { ...z, isHidden: true as const } : z)) })),
+  }));
+  const { all } = roomGroups(
+    [batch("a", "Flower", "A1"), batch("b", "Drying", "A1"), batch("gone", "Flower", "A1", 1, { plantCount: 0 }), batch("h", "Veg", "B1"), batch("f", "Flower", "F1")],
+    hidden,
+    [{ zoneId: "F1", plantCount: 2 }],
+  );
+  // Not the hidden zone, nor the one that also holds a dried batch.
+  expect(all.flatMap((r) => r.tables.flatMap((t) => t.used.map((z) => z.map((b) => b.id))))).toEqual([["a", "b"]]);
 });

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import type { loadBatches } from "./batches/batch-data";
 import { HarvestExpected } from "./batches/harvest-expected";
-import { toHarvestBatch } from "./batches/harvest-time";
+import { FreeSoon } from "./batches/free-soon";
+import { toHarvestBatch, type HarvestBatch } from "./batches/harvest-time";
 import { ProblemTags } from "./batches/problem-tags";
 import { byStage, type TableGroup } from "./batches/room-groups";
 import { SexTags } from "./batches/sex-tags";
@@ -106,7 +107,7 @@ export function TableView({
       <summary className="min-h-11 cursor-pointer">
         <span className="font-medium">{t.name}</span>
         <span className="block text-sm text-zinc-600 dark:text-zinc-400">
-          {totals(t.batches.length, t.plantCount)} · {freeText(t)}
+          {totals(t.batches.length, t.plantCount)} · <FreeZones tables={[t]} />
         </span>
         <StageRanges batches={t.batches} />
       </summary>
@@ -132,6 +133,17 @@ export function TableView({
         )}
       </ul>
     </details>
+  );
+}
+
+/** "3 of 8 zones free, 2 more after harvests by Jan 10, 2027", of a table or a whole room (T177). */
+export function FreeZones({ tables, isRoom }: { tables: TableGroup<HarvestBatch>[]; isRoom?: boolean }) {
+  const sum = (of: (t: TableGroup<HarvestBatch>) => number) => tables.reduce((n, t) => n + of(t), 0);
+  return (
+    <>
+      {freeText({ zoneCount: sum((t) => t.zoneCount), freeZones: sum((t) => t.freeZones) })}
+      <FreeSoon zones={tables.flatMap((t) => t.used.map((z) => z.map(toHarvestBatch)))} isRoom={isRoom} isFull={tables.every((t) => t.freeZones === 0)} />
+    </>
   );
 }
 
