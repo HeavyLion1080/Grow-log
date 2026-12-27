@@ -6,6 +6,8 @@ import { isCurrent } from "@/app/batches/batch-status";
 import { ForgetListView } from "@/app/batches/list-link";
 import { roomGroups } from "@/app/batches/room-groups";
 import { stageGroups } from "@/app/batches/stage-groups";
+import { WaterButton } from "@/app/batches/water-buttons";
+import { canWater } from "@/app/batches/watering";
 import { TestDatabaseProvider } from "@/app/batches/test-database";
 import { databaseBadge } from "@/app/database-badge";
 import { HomeAndBack } from "@/app/home-link";
@@ -75,7 +77,16 @@ async function RoomPlants({ params }: PageProps<"/rooms/[id]/plants">) {
             <ul className="flex flex-col gap-4">
               {here.tables.map((t) => (
                 <li key={t.id}>
-                  <TableView t={t} isOpen zoneNames={zoneNames} fedBy={fedBy(t.id)} />
+                  <TableView t={t} isOpen zoneNames={zoneNames} showWatered
+                    fedBy={
+                      <>
+                        {fedBy(t.id)}
+                        {!room.hiddenAt && t.batches.some(canWater) && (
+                          <WaterButton batchIds={t.batches.filter(canWater).map((b) => b.id)}>{`Log watering on ${t.name}`}</WaterButton>
+                        )}
+                      </>
+                    }
+                  />
                 </li>
               ))}
             </ul>

@@ -51,6 +51,7 @@ const OBSERVATIONS: Partial<Record<EventType, string>> = {
   cured: "cured weight",
   smoke_review: "smoke review",
   mother_start: "day it became a mother",
+  watered: "watering",
 };
 
 /**

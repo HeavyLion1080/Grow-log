@@ -16,11 +16,13 @@ import {
   events,
   phenos,
   rooms,
+  recipes,
   runs,
   schedules,
   scheduleTasks,
   strains,
   tables,
+  waterings,
   zones,
 } from "@/db/schema";
 import { countStart, tickOf } from "../today/due-tasks";
@@ -29,6 +31,7 @@ import { isId, readTagIds, sameTags } from "../notes/tag-checks";
 import { beforeStageError, flipCheck } from "../runs/run-checks";
 import { endFeeding, feedingRows } from "@/app/reservoirs/feeding";
 import { feedingNow } from "@/app/reservoirs/reservoirs";
+import { canWater, readWatering } from "./watering";
 import { zoneError } from "../rooms/zone-check";
 import { tableValues } from "../rooms/room-values";
 import { tableName, zoneName } from "../rooms/zone-names";
@@ -2074,6 +2077,59 @@ export async function noteBatches(formData: FormData): Promise<NoteBatchesState>
   const locked = await accessError();
   if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
+  const tagIds = readTagIds(formData);
+  return logOnBatches(formData, {
+    type: "note",
+    check: (tx) => checkTags(tx, tagIds),
+    write: (tx, rows) => insertEventTags(tx, rows.map(({ id }) => ({ id, tagIds }))),
+  });
+}
+
+/**
+ * Logs one watering or feeding by hand on several batches (T117), or one, all or nothing: a `watered`
+ * event on each, all pointing to the same watering. Sent and retried like noteBatches, with an ID for
+ * the watering too.
+ */
+export async function waterBatches(formData: FormData): Promise<NoteBatchesState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const get = (name: string) => String(formData.get(name) ?? "");
+  const wateringId = get("wateringId").toLowerCase();
+  const recipeId = get("recipeId");
+  if (!isId(wateringId) || (recipeId && !isId(recipeId))) return { error: "Reload the page and try again." };
+  const read = readWatering(get);
+  if (read.error !== undefined) return { error: read.error };
+  const { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh } = read;
+  return logOnBatches(formData, {
+    type: "watered",
+    wateringId,
+    check: async (tx) => {
+      if (!recipeId) return undefined;
+      // One changed since the form opened is fine: that version is what the grower mixed.
+      const [recipe] = await tx.select({ id: recipes.id }).from(recipes).where(eq(recipes.id, recipeId));
+      return recipe ? undefined : "That recipe doesn't exist anymore. Nothing was saved.";
+    },
+    before: async (tx) => {
+      await tx.insert(waterings).values({ id: wateringId, amount, unit, measuredAs, recipeId: recipeId || null, ec, ph, runoffEc, runoffPh, userId: DEFAULT_USER_ID });
+    },
+  });
+}
+
+/** Logs the same thing on every batch the form ticked: what noteBatches and waterBatches share. */
+async function logOnBatches(
+  formData: FormData,
+  { type, wateringId, check, before, write }: {
+    type: "note" | "watered";
+    wateringId?: string;
+    /** Refuses the save with what it returns. */
+    check: (tx: Transaction) => Promise<string | undefined>;
+    /** Run once it's sure to be saved, around the events. */
+    before?: (tx: Transaction) => Promise<void>;
+    write?: (tx: Transaction, rows: { id: string }[]) => Promise<void>;
+  },
+): Promise<NoteBatchesState> {
+  const what = type === "note" ? "note" : "watering";
   const noteIds = new Map(
     formData.getAll("note").map((pair) => {
       const [batchId = "", noteId = ""] = String(pair).toLowerCase().split(":");
@@ -2085,14 +2141,13 @@ export async function noteBatches(formData: FormData): Promise<NoteBatchesState>
   const day = String(formData.get("date") ?? "");
   const timeZone = String(formData.get("timeZone") ?? "");
   const notes = String(formData.get("notes") ?? "").replaceAll("\r\n", "\n").trim();
-  const tagIds = readTagIds(formData);
   const accepted = String(formData.get("acceptedWarning") ?? "");
   const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
 
   if (batchIds.length === 0) return { error: "Tick at least one batch." };
   if (![...noteIds].flat().every(isId)) return { error: "Couldn't read the ticked batches. Reload the page and try again." };
   if (dateError !== undefined) return { error: dateError };
-  if (!notes) return { error: "Write something in the note." };
+  if (type === "note" && !notes) return { error: "Write something in the note." };
   if (notes.length > MAX_NOTES_LENGTH) {
     return { error: `Notes can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }
@@ -2117,18 +2172,22 @@ export async function noteBatches(formData: FormData): Promise<NoteBatchesState>
         const status = batchStatus(batch.startingPlantCount, batch.logged);
         if (status.stage === "Archived") {
           isStale = true;
-          return refuse(batchId, "it was archived since. Add the note on its own page, or untick it.");
+          return refuse(batchId, `it was archived since. ${type === "note" ? "Add the note on its own page, or untick it." : "Untick it, or unarchive it first."}`);
         }
         plants += status.plantCount;
         // Saved already, by a save whose reply got lost.
         if (batch.own.some((e) => e.id === noteIds.get(batchId))) continue;
-        const place = placeAmong(batch.logged, batch.splitAt, { day, timeZone, pickedAt, what: "note" });
+        if (type === "watered" && !canWater(status)) {
+          isStale = true;
+          return refuse(batchId, "it was harvested or has no plants left. Untick it.");
+        }
+        const place = placeAmong(batch.logged, batch.splitAt, { day, timeZone, pickedAt, what });
         if (place.error !== undefined) return refuse(batchId, place.error);
         placed.push({ batchId, occurredAt: place.occurredAt, movedStart: place.movedStart });
       }
 
-      const tagError = await checkTags(tx, tagIds);
-      if (tagError) return { error: tagError };
+      const refused = await check(tx);
+      if (refused) return { error: refused };
       const moved = placed.filter((p) => p.movedStart.length > 0);
       const key = [day, ...moved.map((p) => p.batchId)].join(" ");
       if (moved.length > 0 && key !== accepted) {
@@ -2146,33 +2205,35 @@ export async function noteBatches(formData: FormData): Promise<NoteBatchesState>
       await replaceInBatches(tx, moved.map((p) => p.movedStart));
       if (placed.length > 0) {
         const rows = placed.map((p) => ({ ...p, id: noteIds.get(p.batchId)! }));
+        await before?.(tx);
         await tx.insert(events).values(
           rows.map(({ id, batchId, occurredAt }) => ({
             id,
-            type: "note" as const,
+            type,
             occurredAt,
             batchId,
             userId: DEFAULT_USER_ID,
-            notes,
+            notes: notes || null,
+            wateringId,
             // The real clock, not now(), which is from before any wait for the locks above.
             createdAt: sql`clock_timestamp()`,
           })),
         );
-        await insertEventTags(tx, rows.map(({ id }) => ({ id, tagIds })));
+        await write?.(tx, rows);
       }
       return { saved: { eventIds: [...noteIds.values()], plants, movedStarts: moved.length } };
     });
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
-    console.error("noteBatches failed", err);
-    return { error: "Couldn't save the note. Nothing was saved. Please try again." };
+    console.error(`Logging a ${what} on several batches failed`, err);
+    return { error: `Couldn't save the ${what}. Nothing was saved. Please try again.` };
   }
   if (result.saved || isStale) refresh();
   return result;
 }
 
 /**
- * Takes back notes just saved on several batches (T59) by voiding them, all or nothing. Refused if one
+ * Takes back notes or a watering just saved on several batches (T59, T117) by voiding them, all or nothing. Refused if one
  * was fixed since, e.g. on another phone, and names it. One removed already is left alone.
  */
 export async function undoNotes(eventIds: string[]): Promise<VoidState> {
@@ -2187,8 +2248,8 @@ export async function undoNotes(eventIds: string[]): Promise<VoidState> {
       const rows = await tx
         .select({ id: events.id, batchId: events.batchId })
         .from(events)
-        .where(and(inArray(events.id, ids), eq(events.type, "note")));
-      if (rows.length !== ids.length) return { error: "Those notes don't exist." };
+        .where(and(inArray(events.id, ids), inArray(events.type, ["note", "watered"])));
+      if (rows.length !== ids.length) return { error: "Those don't exist." };
       const batchIds = [...new Set(rows.map((r) => r.batchId))].sort();
       await tx
         .select({ id: batches.id })
@@ -2203,7 +2264,7 @@ export async function undoNotes(eventIds: string[]): Promise<VoidState> {
       if (fixed.length > 0) {
         const names = await batchNames(tx, fixed.map((f) => f.batchId));
         return {
-          error: `Nothing was undone. The note was changed since on ${[...names.values()].sort().join(", ")}. Remove it with "Fix a mistake" on each batch instead.`,
+          error: `Nothing was undone. It was changed since on ${[...names.values()].sort().join(", ")}. Remove it with "Fix a mistake" on each batch instead.`,
         };
       }
       const own = (await readActiveEvents(tx, ...batchIds)).filter((e) => ids.includes(e.id));

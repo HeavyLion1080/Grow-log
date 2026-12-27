@@ -2,21 +2,22 @@ import { describe, expect, it } from "vitest";
 import { harvestRoomFor, linkedForm, menuItems } from "./batch-menu";
 import { NO_ZONE } from "./checklist-groups";
 
-const all = { hasStrain: true, hasPheno: true, hasRoom: true, currentCount: 2, harvestableCount: 2 };
+const all = { hasStrain: true, hasPheno: true, hasRoom: true, currentCount: 2, harvestableCount: 2, waterableCount: 1 };
 
 describe("menuItems (T185)", () => {
   it("lists every form that can be used, in order", () => {
-    expect(menuItems(all)).toEqual(["pop", "add", "existing", "move", "harvest", "note"]);
+    expect(menuItems(all)).toEqual(["pop", "add", "existing", "move", "harvest", "note", "water"]);
   });
 
   it("needs two batches to move or note, and two in flower to harvest", () => {
-    expect(menuItems({ ...all, currentCount: 1, harvestableCount: 1 })).toEqual(["pop", "add", "existing"]);
+    expect(menuItems({ ...all, currentCount: 1, harvestableCount: 1 })).toEqual(["pop", "add", "existing", "water"]);
+    expect(menuItems({ ...all, waterableCount: 0 })).not.toContain("water");
   });
 
   it("needs a room to add, and a pheno except for Pop seeds", () => {
-    expect(menuItems({ ...all, hasPheno: false })).toEqual(["pop", "move", "harvest", "note"]);
-    expect(menuItems({ ...all, hasRoom: false })).toEqual(["move", "harvest", "note"]);
-    expect(menuItems({ ...all, hasStrain: false, hasPheno: false })).toEqual(["move", "harvest", "note"]);
+    expect(menuItems({ ...all, hasPheno: false })).toEqual(["pop", "move", "harvest", "note", "water"]);
+    expect(menuItems({ ...all, hasRoom: false })).toEqual(["move", "harvest", "note", "water"]);
+    expect(menuItems({ ...all, hasStrain: false, hasPheno: false })).toEqual(["move", "harvest", "note", "water"]);
   });
 });
 

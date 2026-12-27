@@ -12,6 +12,7 @@ import { cutsOf } from "./same-day-cuts";
 import { isArchivedBatch, isCurrent } from "./batch-status";
 import { BatchViewList } from "./batch-view-list";
 import { RememberListView } from "./list-link";
+import { loadRecipes } from "../recipes/recipe-data";
 import { LogEvent } from "./log-event-form";
 import { motherOptions } from "./mothers";
 import { MoveBatch } from "./move-form";
@@ -76,7 +77,8 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
     addRooms,
     settings,
     tags,
-  ] = await Promise.all([loadBatches(), loadStrains(), getRoomOptions(), loadSettings(), loadTags()]);
+    recipes,
+  ] = await Promise.all([loadBatches(), loadStrains(), getRoomOptions(), loadSettings(), loadTags(), loadRecipes()]);
   // Batches made by a split that was undone don't count.
   const split = batches.filter((b) => !b.isSplitUndone && b.splitInto);
   const current = batches.filter(isCurrent);
@@ -266,6 +268,7 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
                 batches={rows}
                 others={others}
                 rooms={roomOptions}
+                recipes={recipes}
                 needs={needs}
                 isEmpty={isEmpty}
               >

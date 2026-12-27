@@ -8,7 +8,9 @@ import { dayIn } from "../batches/event-time";
 export type NoteRow = PhenoRef & {
   id: string;
   /** A problem or training is listed too, under the ready-made tag for it (T116, T27). */
-  kind: "note" | "problem" | "training";
+  kind: "note" | "problem" | "training" | "watering";
+  /** Waterings only (T117): the same on every batch watered together. */
+  wateringId?: string;
   batchId: string;
   occurredAt: Date;
   isEstimated: boolean;
@@ -67,7 +69,8 @@ export function matchesNote(
 ): boolean {
   const text = searchable([note.text, ...note.tagIds.map((id) => tagNameById.get(id) ?? "")].join(" "));
   return (
-    (!view.tag || note.tagIds.includes(view.tag)) &&
+    // Some water every day, which would bury the notes, so only under their tag.
+    (view.tag ? note.tagIds.includes(view.tag) : note.kind !== "watering") &&
     (!view.strain || note.strainId === view.strain) &&
     (!view.room || note.roomId === view.room) &&
     (!view.run || note.runId === view.run) &&
@@ -100,8 +103,8 @@ export function groupNotes(notes: NoteRow[], timeZone: string): NoteGroup[] {
   const groups = new Map<string, NoteGroup>();
   for (const note of notes.toSorted((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())) {
     const day = dayIn(timeZone, note.occurredAt);
-    const { kind, text, tagIds } = note;
-    const key = JSON.stringify([day, kind, text, tagIds]);
+    const { kind, text, tagIds, wateringId } = note;
+    const key = JSON.stringify([day, kind, text, tagIds, wateringId]);
     const group = groups.get(key);
     if (group) group.notes.push(note);
     else groups.set(key, { key, day, text, tagIds, notes: [note] });

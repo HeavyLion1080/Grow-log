@@ -34,4 +34,6 @@ export const EVENT_NAMES: Record<EventType, string> = {
   // See smokeTitle in smoke.ts.
   smoke_review: "Smoke review",
   mother_start: "Became a mother",
+  // See wateringTitle in watering.ts.
+  watered: "Watered",
 };

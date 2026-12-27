@@ -57,5 +57,8 @@ export const EVENT_TYPES = [
   "smoke_review",
   // The day a batch became a mother (T63), like a note too. Whether it is one is only its mother tag.
   "mother_start",
+  // Watered or fed by hand (T117), like a note too. What it was is in the waterings row it points to
+  // (watering_id), shared by every batch watered together.
+  "watered",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

@@ -10,6 +10,7 @@ export const FORM_NAMES = {
   move: "Move several",
   harvest: "Harvest several",
   note: "Note several",
+  water: "Log watering or feeding",
 } as const;
 
 export type FormKind = keyof typeof FORM_NAMES;
@@ -21,6 +22,7 @@ export function menuItems({
   hasRoom,
   currentCount,
   harvestableCount,
+  waterableCount,
 }: {
   hasStrain: boolean;
   hasPheno: boolean;
@@ -28,6 +30,8 @@ export function menuItems({
   currentCount: number;
   /** Current batches in flower with plants left. */
   harvestableCount: number;
+  /** Current batches that are growing, with plants left (`canWater`). */
+  waterableCount: number;
 }): FormKind[] {
   const can: Record<FormKind, boolean> = {
     // Popping seeds makes its own phenos, so any strain will do.
@@ -37,6 +41,8 @@ export function menuItems({
     move: currentCount >= 2,
     harvest: harvestableCount >= 2,
     note: currentCount >= 2,
+    // Also with a single batch: it's logged here only.
+    water: waterableCount >= 1,
   };
   return (Object.keys(FORM_NAMES) as FormKind[]).filter((kind) => can[kind]);
 }

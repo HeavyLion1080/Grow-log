@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import type { RoomOption } from "@/app/batches/batch-form";
 import type { Stage } from "@/app/batches/batch-status";
 import { harvestCheck } from "@/app/batches/harvest";
+import { canWater } from "@/app/batches/watering";
 import { pickable } from "@/app/batches/zone-search";
 import { tapLinkClass } from "@/app/tap-size";
 import { db } from "@/db";
@@ -53,6 +54,7 @@ export function RoomHeader({
         // Not on a hidden room: it's only there to look back at.
         isHidden={room.hiddenAt !== null}
         toHarvest={batches.filter((b) => harvestCheck(b) === "harvest").map((b) => b.id)}
+        toWater={batches.filter(canWater).map((b) => b.id)}
         hasDryingRoom={pickable(all).some((r) => r.type === "drying")}
       />
       <p className="text-zinc-500">
