@@ -41,6 +41,7 @@ import { canWater } from "../watering";
 import { ZoneUseProvider } from "../zone-use-provider";
 import { zoneUse } from "../zone-use";
 import { loadTags } from "../../notes/tag-data";
+import { loadRecipes } from "../../recipes/recipe-data";
 import { TagsProvider } from "../../notes/tags-provider";
 import { SmokeReviews } from "./smoke-reviews";
 import { WeightList } from "./weight-list";
@@ -59,11 +60,12 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   await connection();
   await requirePageAccess();
 
-  const [{ batches, roomOptions, zoneNames, stageEvents, moveEvents, sharedNotes }, strains, settings, tags] = await Promise.all([
+  const [{ batches, roomOptions, zoneNames, stageEvents, moveEvents, sharedNotes }, strains, settings, tags, recipes] = await Promise.all([
     loadBatches(),
     loadStrains(),
     loadSettings(),
     loadTags(),
+    loadRecipes(),
   ]);
   const batchesById = new Map(batches.map((b) => [b.id, b]));
   const batch = batchesById.get(id.toLowerCase());
@@ -254,6 +256,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                         events={archivedFixChoices(batch.voidChoices)}
                         stageEvents={stageEvents}
                         sharedNotes={sharedNotes}
+                        recipes={recipes}
                         rooms={roomOptions}
                         splitFrom={batch.splitFrom}
                         isArchived
@@ -274,6 +277,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                     stageEvents={stageEvents}
                     moveEvents={moveEvents}
                     sharedNotes={sharedNotes}
+                    recipes={recipes}
                     rooms={roomOptions}
                     isSplit={batch.splitInto !== undefined}
                     splitFrom={batch.splitFrom}

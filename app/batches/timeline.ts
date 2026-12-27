@@ -137,6 +137,8 @@ function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixK
   if (
     (event.detail ?? null) !== (replacement.detail ?? null) ||
     (event.score ?? null) !== (replacement.score ?? null) ||
+    // What a watering was (T283): its own row, so only a changed one has another ID.
+    event.watering?.id !== replacement.watering?.id ||
     !sameReview(event, replacement) ||
     // How dry was judged (T89), or a weight after the harvest (T88, T81).
     judgedText(event) !== judgedText(replacement) ||

@@ -2,6 +2,11 @@ import { describe, expect, test } from "vitest";
 import { fixBlocker } from "./fix-blockers";
 
 describe("fixBlocker", () => {
+  test("a watering's amount can be changed, a height's can't this way (T283)", () => {
+    expect(fixBlocker("details", { type: "watered" })).toBeUndefined();
+    expect(fixBlocker("details", { type: "height" })).toMatch(/no choice or number/);
+  });
+
   test("an archived batch's harvest takes Wrong weight, also once undefined fields are dropped (T162)", () => {
     // As the browser gets it: weightFixBlocker was undefined on the server, so it's not there.
     const harvest = { type: "harvested" as const, voidBlocker: "archived", dateFixBlocker: "archived" };

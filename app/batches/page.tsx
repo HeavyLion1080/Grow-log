@@ -207,6 +207,7 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
           stageEvents={stageEvents}
           moveEvents={moveEvents}
           sharedNotes={sharedNotes}
+          recipes={recipes}
           rooms={roomOptions}
           splitFrom={b.splitFrom}
         />
@@ -235,6 +236,7 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
           stageEvents={stageEvents}
           moveEvents={moveEvents}
           sharedNotes={sharedNotes}
+          recipes={recipes}
           rooms={roomOptions}
           isSplit
           splitFrom={b.splitFrom}
