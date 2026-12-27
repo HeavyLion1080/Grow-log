@@ -7,8 +7,11 @@ import { db } from "@/db";
 import { DECISION_NAMES } from "@/db/pheno-decisions";
 import { phenos, strains } from "@/db/schema";
 import { MAX_NOTES_LENGTH } from "../batches/limits";
+import { lockStrainsOf } from "../batches/saved-events";
+import { readFlowerTime, timeOf, toColumns } from "../strains/flower-time";
 import { loadDecisions, saveDecisions } from "./decision-data";
 import { isDecision, phenoStatus, readReason } from "./pheno-status";
+import { phenoTimeKey } from "./pheno-time";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -60,6 +63,46 @@ export async function decidePheno(formData: FormData): Promise<DecidePhenoState>
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("decidePheno failed", err);
+    return { error: "Couldn't save it. Nothing was changed. Please try again." };
+  }
+  // Also after an error, so a page left open shows what it is now.
+  refresh();
+  return result;
+}
+
+export type PhenoTimeState = { error?: string; ok?: boolean };
+
+/** Saves a pheno's own flowering time (T47), or takes it off if it's empty. */
+export async function savePhenoTime(formData: FormData): Promise<PhenoTimeState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const phenoId = String(formData.get("phenoId") ?? "");
+  if (!UUID.test(phenoId)) return { error: "Unknown pheno." };
+
+  let result: PhenoTimeState;
+  try {
+    result = await db.transaction(async (tx): Promise<PhenoTimeState> => {
+      // Its strain first, looked up again after the lock, since a whole pop can move to another one (T62).
+      await lockStrainsOf(tx, [phenoId]);
+      const [pheno] = await tx
+        .select({ isAutoflower: strains.isAutoflower, flowerDaysMin: phenos.flowerDaysMin, flowerDaysMax: phenos.flowerDaysMax, flowerDaysFromSeed: phenos.flowerDaysFromSeed })
+        .from(phenos)
+        .innerJoin(strains, eq(phenos.strainId, strains.id))
+        .where(eq(phenos.id, phenoId))
+        .for("no key update", { of: phenos });
+      if (!pheno) return { error: "That pheno doesn't exist any more." };
+      if (phenoTimeKey(pheno.isAutoflower, timeOf(pheno, pheno.isAutoflower)) !== formData.get("opened")) {
+        return { error: "This time or its strain was changed after you opened this form. Nothing was saved. Press Cancel, then open it again." };
+      }
+      const read = readFlowerTime(String(formData.get("flowerTime") ?? ""), pheno.isAutoflower);
+      if (read.error !== undefined) return { error: read.error };
+      await tx.update(phenos).set(toColumns(read.time)).where(eq(phenos.id, phenoId));
+      return { ok: true };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("savePhenoTime failed", err);
     return { error: "Couldn't save it. Nothing was changed. Please try again." };
   }
   // Also after an error, so a page left open shows what it is now.

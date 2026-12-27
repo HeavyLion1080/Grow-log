@@ -48,6 +48,7 @@ function readStrainFields(formData: FormData) {
     origin: formData.get("origin"),
     isAutoflower: formData.get("isAutoflower") === "on",
     nicknames: String(formData.get("nicknames") ?? ""),
+    flowerTime: String(formData.get("flowerTime") ?? ""),
   });
 }
 
@@ -199,6 +200,9 @@ export async function updateStrain(formData: FormData): Promise<UpdateStrainStat
           origin: fields.origin,
           isAutoflower,
           nicknames: fields.nicknames,
+          flowerDaysMin: fields.flowerDaysMin,
+          flowerDaysMax: fields.flowerDaysMax,
+          flowerDaysFromSeed: fields.flowerDaysFromSeed,
         })
         .where(eq(strains.id, strainId));
       await replaceInBatches(tx, changes);

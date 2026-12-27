@@ -19,6 +19,8 @@ import { StageDay } from "../../batches/stage-day";
 import { tagClass } from "../../batches/tag-class";
 import { TestDatabaseProvider } from "../../batches/test-database";
 import { DecidePheno } from "../decide-form";
+import { timeOf, timeText } from "../../strains/flower-time";
+import { PhenoTime } from "../time-form";
 import { DecisionList } from "../decision-list";
 import { isLetGo, phenoStatus } from "../pheno-status";
 import { batchesOfPheno, toProfile } from "../profile-data";
@@ -43,6 +45,9 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
         strainId: strains.id,
         strainName: strains.name,
         breeder: strains.breeder,
+        isAutoflower: strains.isAutoflower,
+        ownTime: { flowerDaysMin: phenos.flowerDaysMin, flowerDaysMax: phenos.flowerDaysMax, flowerDaysFromSeed: phenos.flowerDaysFromSeed },
+        strainTime: { flowerDaysMin: strains.flowerDaysMin, flowerDaysMax: strains.flowerDaysMax, flowerDaysFromSeed: strains.flowerDaysFromSeed },
       })
       .from(phenos)
       .innerJoin(strains, eq(phenos.strainId, strains.id))
@@ -58,6 +63,8 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
   const isGone = isLetGo(status, latest && { latest, wasKeeper: decisions.some((d) => d.wasKeeper || d.decision === "keeper") });
   const own = batchesOfPheno(batches, pheno.id);
   const mothers = own.filter((b) => isCurrent(b) && b.isMother);
+  const ownTime = timeOf(pheno.ownTime, pheno.isAutoflower);
+  const strainTime = timeOf(pheno.strainTime, pheno.isAutoflower);
   const others = batches.some((b) => b.strainId === pheno.strainId && b.phenoId !== pheno.id && !b.isSplitUndone);
 
   return (
@@ -81,6 +88,18 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
           </p>
         )}
         <DecidePheno phenoId={pheno.id} status={status} />
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-lg font-medium">{pheno.isAutoflower ? "Seed to harvest" : "Flowering time"}</h2>
+        <p className="text-sm">
+          {ownTime
+            ? `Ready on ${timeText(ownTime)}, its own time.`
+            : strainTime
+              ? `Ready on ${timeText(strainTime)}, like the strain.`
+              : "Not set, so its batches don't show an expected harvest date. Set it here, or for the whole strain with Edit on the Strains page."}
+        </p>
+        <PhenoTime phenoId={pheno.id} isAutoflower={pheno.isAutoflower} own={ownTime} />
       </section>
 
       <section className="flex flex-col gap-3">

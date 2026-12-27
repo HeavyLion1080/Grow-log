@@ -7,6 +7,8 @@ import { ForgetListView } from "./batches/list-link";
 import { JumpLinks } from "./jump-links";
 import { ReloadOnReturn } from "./reload-on-return";
 import { AutoflowerAge, RootedTag, StageDay, StageDayRange } from "./batches/stage-day";
+import { HarvestExpected } from "./batches/harvest-expected";
+import { toHarvestBatch } from "./batches/harvest-time";
 import { viewQuery } from "./batches/batch-view";
 import { byStage, roomGroups, type TableGroup } from "./batches/room-groups";
 import {
@@ -600,6 +602,7 @@ function BatchRow({
         <ProblemTags items={b.openItems} stage={b.stage} />
       </div>
       {b.sown && <AutoflowerAge sownAt={b.sown.occurredAt} isEstimated={b.sown.isEstimated} />}
+      <HarvestExpected batch={toHarvestBatch(b)} />
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
         {counted(b.plantCount, "plant", "plants")}
         {!label && !hidePlace && <> · {(b.zoneId && zoneNames.get(b.zoneId)) ?? "No zone yet"}</>}

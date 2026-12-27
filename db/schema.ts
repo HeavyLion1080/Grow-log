@@ -137,12 +137,18 @@ export const strains = pgTable(
     origin: strainOrigin("origin"),
     // Autoflowers flower by age, so their batches log "flowering" instead of "flipped".
     isAutoflower: boolean("is_autoflower").notNull().default(false),
+    // When it's ready (T47): the flower day, or the day since sown for an autoflower, as a range. All
+    // three or none. See app/strains/flower-time.ts.
+    flowerDaysMin: integer("flower_days_min"),
+    flowerDaysMax: integer("flower_days_max"),
+    flowerDaysFromSeed: boolean("flower_days_from_seed"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   // Name + breeder is unique, ignoring capitals.
   (t) => [
     uniqueIndex("strains_name_breeder_unique").on(sql`lower(${t.name})`, sql`lower(${t.breeder})`),
     // The same limit as MAX_NICKNAMES in app/strains/strain-checks.ts.
+    check("strains_flower_days", sql`num_nonnulls(${t.flowerDaysMin}, ${t.flowerDaysMax}, ${t.flowerDaysFromSeed}) IN (0, 3) AND (${t.flowerDaysMin} IS NULL OR (${t.flowerDaysMin} >= 20 AND ${t.flowerDaysMin} <= ${t.flowerDaysMax} AND ${t.flowerDaysMax} <= 300))`),
     check("strains_nicknames_max", sql`cardinality(${t.nicknames}) <= 10`),
   ],
 );
@@ -162,10 +168,16 @@ export const phenos = pgTable(
     isCut: boolean("is_cut").notNull().default(false),
     // Null until the grower knows (T124). Its clones have the same genetics, so it's not per batch.
     sex: phenoSex("sex"),
+    // Its own time, which wins over the strain's (T47): the flower day, or the day since sown for an autoflower, as a range. All
+    // three or none. See app/strains/flower-time.ts.
+    flowerDaysMin: integer("flower_days_min"),
+    flowerDaysMax: integer("flower_days_max"),
+    flowerDaysFromSeed: boolean("flower_days_from_seed"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     unique("phenos_strain_id_number_unique").on(t.strainId, t.number),
+    check("phenos_flower_days", sql`num_nonnulls(${t.flowerDaysMin}, ${t.flowerDaysMax}, ${t.flowerDaysFromSeed}) IN (0, 3) AND (${t.flowerDaysMin} IS NULL OR (${t.flowerDaysMin} >= 20 AND ${t.flowerDaysMin} <= ${t.flowerDaysMax} AND ${t.flowerDaysMax} <= 300))`),
     check("phenos_number_positive", sql`${t.number} >= 1`),
     // The same limit as MAX_PHENO_NUMBER in app/strains/pheno-range.ts (T160).
     check("phenos_number_max", sql`${t.number} <= 9999`),

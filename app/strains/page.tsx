@@ -13,6 +13,7 @@ import { isCurrent } from "../batches/batch-status";
 import { phenoMarks } from "../batches/form-pick-labels";
 import { isMarkedCut, phenoNumbering } from "../batches/pop-numbers";
 import { loadSownPhenos } from "../batches/sown-phenos";
+import { timeOf, timeText } from "./flower-time";
 import { hasMotherOf, lastHarvestOf } from "./strain-facts";
 import { loadDecisions } from "../phenos/decision-data";
 import { phenoStatus } from "../phenos/pheno-status";
@@ -64,6 +65,7 @@ async function StrainList() {
     }));
     const hasMother = hasMotherOf(strainBatches);
     const lastHarvest = lastHarvestOf(strainBatches);
+    const time = timeOf(strain, strain.isAutoflower);
     return {
       id: strain.id,
       name: strain.name,
@@ -89,6 +91,9 @@ async function StrainList() {
               : "Origin not set"}
             {strain.isAutoflower && " · Autoflower"}
           </p>
+          {time && (
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">Ready on {timeText(time)}</p>
+          )}
           {strain.cross && (
             <p className="text-sm text-zinc-600 dark:text-zinc-400">{strain.cross}</p>
           )}
