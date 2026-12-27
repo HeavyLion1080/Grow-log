@@ -9,7 +9,7 @@ import type { RoomOption } from "./batch-form";
 import { BatchNames } from "./batch-names";
 import type { FilterBatch, PhenoRef } from "./batch-view";
 import { FormBar, KeepInView } from "./form-bar";
-import { askedBatchIds, pageHarvestSeveral } from "./harvest";
+import { askedBatchIds, harvestCheck, pageHarvestSeveral } from "./harvest";
 import {
   addHarvestAnswer,
   AskedWeight,
@@ -63,7 +63,12 @@ export function MoveSeveralForm({
   onClose,
 }: Props & { start?: Extract<SeveralStart, { kind: "move" }>; onClose: () => void }) {
   // Also the ones the filter hides now, so a grower can tick one strain, then another.
-  const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(() => new Set(start?.batchIds));
+  const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(() => {
+    if (!start?.isHarvest) return new Set(start?.batchIds);
+    // Not one that was hung on another phone since the room's page loaded: it would move again.
+    const ready = new Set(batches.filter((b) => harvestCheck(b) === "harvest").map((b) => b.id));
+    return new Set(start.batchIds.filter((id) => ready.has(id)));
+  });
   const { matching, isFiltered, filterName, stage } = useListFilter(batches, others, rooms);
 
   // Only batches still on the list, in case one left it while this was open.
@@ -98,6 +103,7 @@ export function MoveSeveralForm({
     deviceTimeZone(),
   );
   const question = serverQuestion ?? pageQuestion;
+  const isDryingZone = roomTypeOf(rooms, zoneId) === "drying";
   const nameOf = (id: string) => {
     const b = batches.find((other) => other.id === id);
     return b && `${b.strainName} #${b.phenoNumber} ${b.label}`;
@@ -182,6 +188,13 @@ export function MoveSeveralForm({
 
         <p className="text-sm font-medium">Move to</p>
         <MoveFields rooms={rooms} start={start} onZoneChange={setZoneId} onDateChange={setPickedDay} />
+        {start?.isHarvest && !isDryingZone && (
+          <p role="status" className={`text-sm ${zoneId ? "text-amber-700 dark:text-amber-500" : "text-zinc-600 dark:text-zinc-400"}`}>
+            {zoneId
+              ? "This isn't a drying room, so only the move is saved, not the harvest."
+              : "Pick a zone in a drying room, so the harvest is saved with the move. Everything in flower is ticked: untick what goes to another zone, or isn't cut yet."}
+          </p>
+        )}
 
         <p className="text-sm font-medium">Which batches?</p>
 

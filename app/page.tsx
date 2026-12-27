@@ -6,11 +6,8 @@ import { loadBatches } from "./batches/batch-data";
 import { ForgetListView } from "./batches/list-link";
 import { JumpLinks } from "./jump-links";
 import { ReloadOnReturn } from "./reload-on-return";
-import { AutoflowerAge, RootedTag, StageDay, StageDayRange } from "./batches/stage-day";
-import { HarvestExpected } from "./batches/harvest-expected";
-import { toHarvestBatch } from "./batches/harvest-time";
 import { viewQuery } from "./batches/batch-view";
-import { byStage, roomGroups, type TableGroup } from "./batches/room-groups";
+import { roomGroups } from "./batches/room-groups";
 import {
   allBatches,
   homeHref,
@@ -27,11 +24,8 @@ import { db } from "@/db";
 import { readTaken } from "./import/save-import";
 import { loadLatestReadings, loadTargets } from "./rooms/reading-data";
 import { LatestReading } from "./rooms/reading-list";
-import { isKeptMother, stageGroups, type GroupName } from "./batches/stage-groups";
-import { ProblemTags } from "./batches/problem-tags";
-import { SexTags } from "./batches/sex-tags";
+import { stageGroups, type GroupName } from "./batches/stage-groups";
 import { tagClass } from "./batches/tag-class";
-import { freeText } from "./batches/zone-use";
 import { DueLine } from "./today/due-line";
 import { isCurrent } from "./batches/batch-status";
 import { waitingOf } from "./today/waiting";
@@ -42,9 +36,8 @@ import { TestDatabaseProvider } from "./batches/test-database";
 import { databaseBadge } from "./database-badge";
 import { loadTags } from "./notes/tag-data";
 import { TagsProvider } from "./notes/tags-provider";
-import { HomeNote } from "./home-note";
+import { BatchList, BatchRow, counted, StageRanges, TableView, totals, type HomeBatch, type ZoneNames } from "./home-rows";
 
-const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const sectionId = (name: GroupName) => name.toLowerCase().replaceAll(" ", "-");
 
 /** Mothers of phenos the grower dropped or unmarked, so they aren't kept by mistake (T73). */
@@ -196,12 +189,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
   );
 }
 
-type HomeBatch = Awaited<ReturnType<typeof loadBatches>>["batches"][number];
-type ZoneNames = Map<string, string>;
 type RoomOptions = Awaited<ReturnType<typeof loadBatches>>["roomOptions"];
-
-const totals = (batches: number, plants: number) =>
-  `${counted(batches, "batch", "batches")} · ${counted(plants, "plant", "plants")}`;
 
 /**
  * A room's type as a small label, e.g. "flower room" (T169). Left out when the name already says
@@ -376,60 +364,6 @@ function NodeView({
 }
 
 /**
- * A level's stage days (T182b): one range per stage in grow order, since a room or table can hold
- * several, e.g. "Veg day 3 to 10 · Flower day 20". Under a stage it's just that stage's range.
- */
-function StageRanges({ batches }: { batches: HomeBatch[] }) {
-  const stages = [...new Set(batches.toSorted(byStage).map((b) => b.stage))];
-  return (
-    <span className="block text-sm">
-      {stages.map((stage, i) => (
-        <span key={stage ?? "none"}>
-          {i > 0 && " · "}
-          <StageDayRange
-            stage={stage}
-            starts={batches
-              .filter((b) => b.stage === stage)
-              .map((b) => ({
-                startedAt: b.stageStartedAt,
-                isEstimated: b.isStageStartEstimated,
-                isKeptMother: isKeptMother(b),
-              }))}
-          />
-        </span>
-      ))}
-    </span>
-  );
-}
-
-/** Batch rows in a list, e.g. under a zone or "No zone yet". */
-function BatchList({
-  batches,
-  zoneNames,
-  zoneLabels,
-  hidePlace,
-  canNote,
-}: {
-  batches: HomeBatch[];
-  zoneNames: ZoneNames;
-  zoneLabels?: ZoneNames;
-  hidePlace?: boolean;
-  canNote?: boolean;
-}) {
-  return (
-    <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
-      {batches.map((b) => (
-        <li key={b.id} className="py-2">
-          <BatchRow b={b} zoneNames={zoneNames} zoneLabels={zoneLabels} hidePlace={hidePlace} />
-          {/* By room, then by location only (T190). */}
-          {canNote && <HomeNote batchId={b.id} />}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/**
  * Home by room (T46, T182b): the same batches as by stage, room by room, for a walk through the
  * grow. By location, each room lists every table, and a table every zone in order; by strain, a
  * room's strains, phenos and batches. Rooms with nothing growing are named at the end.
@@ -509,7 +443,7 @@ function RoomView({
                     <TableView
                       t={t}
                       // Open when it's the only table with something on it (T182).
-                      isOnly={used.length === 1 && t.batches.length > 0}
+                      isOpen={used.length === 1 && t.batches.length > 0}
                       zoneNames={zoneNames}
                     />
                   </li>
@@ -541,117 +475,6 @@ function RoomView({
           .
         </p>
       )}
-    </>
-  );
-}
-
-/**
- * A table in Home by room, then by location (T182b): tapped open to every zone in order, each
- * with its batches under its label. Runs of empty zones in a row are one line. A table with
- * nothing on Home is one dimmed line.
- */
-function TableView({
-  t,
-  isOnly,
-  zoneNames,
-}: {
-  t: TableGroup<HomeBatch>;
-  isOnly: boolean;
-  zoneNames: ZoneNames;
-}) {
-  if (t.batches.length === 0) {
-    return (
-      <p data-level={`location:${t.id}`} className="text-sm text-zinc-500">
-        {t.name} ·{" "}
-        {t.hasDried
-          ? `only dried batches · ${freeText(t)}`
-          : `empty · ${counted(t.zoneCount, "zone", "zones")}`}
-      </p>
-    );
-  }
-  return (
-    <details open={isOnly} data-level={`location:${t.id}`}>
-      <summary className="min-h-11 cursor-pointer">
-        <span className="font-medium">{t.name}</span>
-        <span className="block text-sm text-zinc-600 dark:text-zinc-400">
-          {totals(t.batches.length, t.plantCount)} · {freeText(t)}
-        </span>
-        <StageRanges batches={t.batches} />
-      </summary>
-      <ul className="mt-2 ml-3 flex flex-col gap-2 border-l-2 border-zinc-200 pl-3 dark:border-zinc-800">
-        {t.zones.map((z) =>
-          z.kind === "empty" ? (
-            <li key={`${z.firstLabel}-${z.lastLabel}`} className="text-sm text-zinc-500">
-              <ZoneTag label={`${z.firstLabel} to ${z.lastLabel}`} /> · {z.count} empty
-            </li>
-          ) : z.batches.length === 0 ? (
-            <li key={z.id} className="text-sm text-zinc-500">
-              <ZoneTag label={z.label} /> · {z.hasDried ? "dried batch" : "empty"}
-            </li>
-          ) : (
-            <li key={z.id}>
-              <div className="flex items-baseline gap-2">
-                <ZoneTag label={z.label} />
-                {z.hasDried && <span className="text-sm text-zinc-500">also holds a dried batch</span>}
-              </div>
-              <BatchList batches={z.batches} zoneNames={zoneNames} hidePlace canNote />
-            </li>
-          ),
-        )}
-      </ul>
-    </details>
-  );
-}
-
-/** A zone's label as the tag that starts a row in Home by room (T175), e.g. "A3". */
-function ZoneTag({ label }: { label: string }) {
-  return (
-    <span className="inline-block min-w-10 rounded bg-zinc-100 px-1.5 text-center text-sm font-medium whitespace-nowrap dark:bg-zinc-800">
-      {label}
-    </span>
-  );
-}
-
-/**
- * One batch on Home: its name, stage day and where it is. With `zoneLabels` it starts with its
- * zone's label instead of ending with the zone's full name (T175). With `hidePlace` it shows
- * neither, since it's under its zone's label already (T182b).
- */
-function BatchRow({
-  b,
-  zoneNames,
-  zoneLabels,
-  hidePlace,
-}: {
-  b: HomeBatch;
-  zoneNames: ZoneNames;
-  zoneLabels?: ZoneNames;
-  hidePlace?: boolean;
-}) {
-  const label = zoneLabels && b.zoneId ? zoneLabels.get(b.zoneId) : undefined;
-  return (
-    <>
-      <div className="flex flex-wrap items-baseline gap-x-2">
-        {label && <ZoneTag label={label} />}
-        <Link href={`/batches/${b.id}`} className={`${tapLinkClass} font-medium`}>
-          {b.strainName} #{b.phenoNumber}
-        </Link>
-        <span className="text-sm text-zinc-500">{b.label}</span>
-      </div>
-      <div className="flex flex-wrap items-center gap-x-2 text-sm">
-        <StageDay stage={b.stage} startedAt={b.stageStartedAt} isEstimated={b.isStageStartEstimated} />
-        {b.isRooted && <RootedTag rooted={b.rooted} isMother={b.isMother} />}
-        {b.isMother && <span className={tagClass}>Mother</span>}
-        {b.isKeeper && <span className={tagClass}>Keeper</span>}
-        <SexTags sex={b.sex} herm={b.herm} />
-        <ProblemTags items={b.openItems} stage={b.stage} />
-      </div>
-      {b.sown && <AutoflowerAge sownAt={b.sown.occurredAt} isEstimated={b.sown.isEstimated} />}
-      <HarvestExpected batch={toHarvestBatch(b)} />
-      <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        {counted(b.plantCount, "plant", "plants")}
-        {!label && !hidePlace && <> · {(b.zoneId && zoneNames.get(b.zoneId)) ?? "No zone yet"}</>}
-      </p>
     </>
   );
 }

@@ -235,3 +235,11 @@ describe("hidden zones and own labels (T64, T65, T68)", () => {
     ]);
   });
 });
+
+test("every room is in `all`, also one with only dried batches or nothing (T188)", () => {
+  const { rooms: shown, all } = roomGroups([batch("a1", "Veg", "A1")], rooms, [{ zoneId: "F1", plantCount: 2 }]);
+  expect(shown).toHaveLength(1);
+  expect(all.map((r) => r.name)).toEqual(rooms.map((r) => r.name));
+  const flower = all.find((r) => r.tables.some((t) => t.hasDried))!;
+  expect(flower.batchCount).toBe(0);
+});

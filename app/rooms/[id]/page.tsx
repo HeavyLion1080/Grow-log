@@ -2,11 +2,7 @@ import { requirePageAccess } from "@/app/access/require-access";
 import { HomeAndBack } from "@/app/home-link";
 import { ReloadOnReturn } from "@/app/reload-on-return";
 import { Suspense } from "react";
-import { eq } from "drizzle-orm";
-import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { db } from "@/db";
-import { rooms } from "@/db/schema";
 import { loadBatches } from "../../batches/batch-data";
 import { isCurrent } from "../../batches/batch-status";
 import { ClimateHistory, NowTiles } from "../climate";
@@ -16,21 +12,14 @@ import { arrivedIn } from "../lights";
 import { loadLatestReadings, loadLights, loadRoomReadings, loadTargets } from "../reading-data";
 import { AddReading } from "../reading-form";
 import { RoomTargets } from "../target-form";
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { findRoom, RoomHeader, zonesOf } from "./room-header";
 
 async function RoomDetail({ params, searchParams }: PageProps<"/rooms/[id]">) {
   const [{ id }, { days }] = await Promise.all([params, searchParams]);
   await connection();
   await requirePageAccess();
 
-  // Postgres refuses a malformed UUID, so check it first and show "not found" instead.
-  if (!UUID.test(id)) notFound();
-  const [room] = await db
-    .select()
-    .from(rooms)
-    .where(eq(rooms.id, id.toLowerCase()));
-  if (!room) notFound();
+  const room = await findRoom(id);
   const range = readRange(days);
   const [readings, latest, targets, lights, { batches, roomOptions }] = await Promise.all([
     loadRoomReadings(room.id, loadedFrom(range, new Date())),
@@ -41,10 +30,9 @@ async function RoomDetail({ params, searchParams }: PageProps<"/rooms/[id]">) {
     // For the question after a flip (T16).
     loadBatches(),
   ]);
-  const zones = new Set(roomOptions.find((r) => r.id === room.id)?.tables.flatMap((t) => t.zones.map((z) => z.id)));
-  const here = batches
-    .filter((b) => isCurrent(b) && b.zoneId && zones.has(b.zoneId))
-    .map((b) => ({
+  const zones = zonesOf(room.id, roomOptions);
+  const inRoom = batches.filter((b) => isCurrent(b) && b.zoneId && zones.has(b.zoneId));
+  const here = inRoom.map((b) => ({
       stage: b.stage,
       isAutoflower: b.isAutoflower,
       isMother: b.isMother,
@@ -56,12 +44,7 @@ async function RoomDetail({ params, searchParams }: PageProps<"/rooms/[id]">) {
 
   return (
     <>
-      <div>
-        <h1 className="text-2xl font-semibold">{room.name}</h1>
-        <p className="text-zinc-500">
-          {room.type} room{room.hiddenAt && ", hidden. Bring it back on the Rooms page to use it again."}
-        </p>
-      </div>
+      <RoomHeader room={room} page="environment" batches={inRoom} rooms={roomOptions} />
       {/* A drying room is dark, so only if something was logged. */}
       {(room.type !== "drying" || lights.length > 0) && (
         <section className="flex flex-col gap-3">

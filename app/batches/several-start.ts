@@ -1,5 +1,5 @@
 // Opening Move several or Harvest several with one batch ticked (T187): from its card on the Batches
-// page, from the batch's own page, or after a harvest.
+// page, from the batch's own page, or after a harvest. A room's page ticks everything in flower (T188).
 import { useRouter } from "next/navigation";
 import { createContext, useContext } from "react";
 
@@ -9,7 +9,20 @@ export type SeveralStart = {
   /** Only if the grower picked one. */
   day?: string;
   notes?: string;
-} & ({ kind: "move"; zoneId?: string } | { kind: "harvest"; roomId: string });
+} & (
+  | {
+      kind: "move";
+      zoneId?: string;
+      /** From a room's "Move and harvest room" (T188): without a drying room it's only a move. */
+      isHarvest?: boolean;
+    }
+  | {
+      kind: "harvest";
+      roomId: string;
+      /** From a room's "Harvest room" (T188), so everything in flower there is ticked. */
+      isWholeRoom?: boolean;
+    }
+);
 
 /** Kept for the one trip from a batch's page to the Batches page. A reload forgets it. */
 let waiting: SeveralStart | undefined;

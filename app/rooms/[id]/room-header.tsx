@@ -1,0 +1,76 @@
+import { eq } from "drizzle-orm";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import type { RoomOption } from "@/app/batches/batch-form";
+import type { Stage } from "@/app/batches/batch-status";
+import { harvestCheck } from "@/app/batches/harvest";
+import { pickable } from "@/app/batches/zone-search";
+import { tapLinkClass } from "@/app/tap-size";
+import { db } from "@/db";
+import { rooms } from "@/db/schema";
+import { RoomMenu } from "./room-menu";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The room in a page's link, or "not found". */
+export async function findRoom(id: string) {
+  // Postgres refuses a malformed UUID, so check it first and show "not found" instead.
+  if (!UUID.test(id)) notFound();
+  const [room] = await db
+    .select()
+    .from(rooms)
+    .where(eq(rooms.id, id.toLowerCase()));
+  if (!room) notFound();
+  return room;
+}
+
+/** A room's zones, hidden ones too. */
+export const zonesOf = (roomId: string, all: RoomOption[]): ReadonlySet<string> =>
+  new Set(all.find((r) => r.id === roomId)?.tables.flatMap((t) => t.zones.map((z) => z.id)));
+
+/** The top of a room's two pages (T188): its name, the switch between them and the menu. */
+export function RoomHeader({
+  room,
+  page,
+  batches,
+  rooms: all,
+}: {
+  room: Awaited<ReturnType<typeof findRoom>>;
+  page: "environment" | "plants";
+  /** The current batches in it. */
+  batches: { id: string; stage?: Stage; plantCount: number }[];
+  rooms: RoomOption[];
+}) {
+  const pages = [
+    { key: "environment", name: "Environment", href: `/rooms/${room.id}` },
+    { key: "plants", name: "Plants", href: `/rooms/${room.id}/plants` },
+  ];
+  return (
+    <div className="flex flex-col gap-2">
+      <RoomMenu
+        roomId={room.id}
+        name={room.name}
+        // Not on a hidden room: it's only there to look back at.
+        isHidden={room.hiddenAt !== null}
+        toHarvest={batches.filter((b) => harvestCheck(b) === "harvest").map((b) => b.id)}
+        hasDryingRoom={pickable(all).some((r) => r.type === "drying")}
+      />
+      <p className="text-zinc-500">
+        {room.type} room{room.hiddenAt && ", hidden. Bring it back on the Rooms page to use it again."}
+      </p>
+      <nav aria-label="This room" className="flex gap-6">
+        {pages.map((p) =>
+          p.key === page ? (
+            <span key={p.key} aria-current="page" className="inline-flex min-h-11 items-center font-medium">
+              {p.name}
+            </span>
+          ) : (
+            <Link key={p.key} href={p.href} className={tapLinkClass}>
+              {p.name}
+            </Link>
+          ),
+        )}
+      </nav>
+    </div>
+  );
+}

@@ -329,8 +329,8 @@ export function BatchForms({
         <div ref={questionBox} role="alert" tabIndex={-1} className="flex scroll-mt-4 flex-col gap-2 text-sm">
           <p>
             {FORM_NAMES[question.kind]} isn&apos;t finished. Start over with{" "}
-            {question.batchIds.length === 1 ? "this batch" : "these batches"}? If you keep it, what you just filled in
-            on the batch isn&apos;t used.
+            {question.batchIds.length === 1 ? "this batch" : "these batches"}? If you keep it, what you just picked
+            isn&apos;t used.
           </p>
           <div className="flex gap-2">
             <button type="button" onClick={() => begin(question, true)} className={buttonClass}>
