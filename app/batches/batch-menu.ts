@@ -31,7 +31,7 @@ export function menuItems({
   currentCount: number;
   /** Current batches in flower with plants left. */
   harvestableCount: number;
-  /** Current batches that are growing, with plants left (`canWater`). */
+  /** Current batches that are growing or drying, with plants left. */
   waterableCount: number;
 }): FormKind[] {
   const can: Record<FormKind, boolean> = {

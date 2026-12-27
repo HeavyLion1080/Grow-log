@@ -14,7 +14,7 @@ import { NoteSeveralForm, SeeSeveralForm, WaterSeveralForm } from "./note-severa
 import { PopSeedsForm, type PopStrainOption } from "./pop-seeds-form";
 import type { Cut } from "./same-day-cuts";
 import type { Recipe } from "../recipes/recipes";
-import { canWater } from "./watering";
+import { canWater, type sameAgain } from "./watering";
 import { SeveralStartContext, takeStart, type SeveralStart } from "./several-start";
 
 type Props = {
@@ -26,7 +26,7 @@ type Props = {
   cuts: Cut[];
   mothers: MotherOption[];
   /** Every current batch, for the forms that work on several. */
-  batches: (FilterBatch & RowBatch)[];
+  batches: (FilterBatch & RowBatch & Parameters<typeof sameAgain>[0][number])[];
   /** The archived and split batches, for useListFilter. */
   others: PhenoRef[];
   rooms: RoomOption[];
@@ -226,7 +226,8 @@ export function BatchForms({
     hasRoom,
     currentCount: batches.length,
     harvestableCount: batches.filter((b) => harvestCheck(b) === "harvest").length,
-    waterableCount: batches.filter(canWater).length,
+    // Drying ones too: a watering from before the harvest can be logged late (T285).
+    waterableCount: batches.filter((b) => canWater(b) || (b.stage === "Drying" && b.plantCount > 0)).length,
   });
   // An unfinished form stays in the menu, so it can be got back to.
   const listed = (Object.keys(FORM_NAMES) as FormKind[]).filter(

@@ -187,7 +187,7 @@ export async function loadBatches() {
     const saved = wateringsById.get(id ?? "");
     if (!saved) return undefined;
     const { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh } = saved.watering;
-    return { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh, recipe: saved.recipe ?? undefined, batches: watered.get(id)?.length ?? 0 };
+    return { id: saved.watering.id, recipeId: saved.watering.recipeId, amount, unit, measuredAs, ec, ph, runoffEc, runoffPh, recipe: saved.recipe ?? undefined, batches: watered.get(id)?.length ?? 0 };
   };
   const allEvents = savedEvents.map((e) => ({
     ...e,
@@ -327,7 +327,7 @@ export async function loadBatches() {
       /** Trainings waiting for a response and problems not dealt with, whatever the stage (T27, T116). */
       openItems: openItems(history, replaces),
       /** The last time it was watered by hand (T117). */
-      lastWatered: lastWatered && { occurredAt: lastWatered.occurredAt, isEstimated: lastWatered.isEstimated, title: eventTitle(lastWatered)! },
+      lastWatered: lastWatered && { occurredAt: lastWatered.occurredAt, isEstimated: lastWatered.isEstimated, title: eventTitle(lastWatered)!, watering: lastWatered.watering, isOwn: own.includes(lastWatered) },
       isClone: history.some((e) => e.type === "cloned"),
       /** Harvested or dried, so it can't be split: a weight belongs to one batch (splitBlocker). */
       isHarvested: !canBeSplit(history),

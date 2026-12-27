@@ -2120,6 +2120,7 @@ export async function waterBatches(formData: FormData): Promise<NoteBatchesState
   return logOnBatches(formData, {
     type: "watered",
     wateringId,
+    isLateFine: true,
     check: async (tx) => {
       if (!recipeId) return undefined;
       // One changed since the form opened is fine: that version is what the grower mixed.
@@ -2159,7 +2160,7 @@ export async function seeBatches(formData: FormData): Promise<NoteBatchesState> 
 /** Logs the same thing on every batch the form ticked: what noteBatches, waterBatches and seeBatches share. */
 async function logOnBatches(
   formData: FormData,
-  { type, seen = [{}], needsNoResponse = false, needsFlower = false, wateringId, growing = type === "watered" ? "Untick it." : undefined, check, before, write }: {
+  { type, seen = [{}], needsNoResponse = false, needsFlower = false, isLateFine = false, wateringId, growing = type === "watered" ? "Untick it." : undefined, check, before, write }: {
     type: "note" | "watered" | "rating" | "problem" | "training";
     /** What each batch gets: one event for each. Only the first has the notes. */
     seen?: Partial<SeenFields>[];
@@ -2167,6 +2168,8 @@ async function logOnBatches(
     needsNoResponse?: boolean;
     /** Has a rating of frost or amber, which plants don't have before flower. */
     needsFlower?: boolean;
+    /** `growing` goes by how a batch was on that day, for one that was harvested since (T285). */
+    isLateFine?: boolean;
     /** Only for batches that are growing, with what to do about one that isn't any more. */
     growing?: string;
     wateringId?: string;
@@ -2227,7 +2230,7 @@ async function logOnBatches(
         plants += status.plantCount;
         // Saved already, by a save whose reply got lost.
         if (batch.own.some((e) => e.id === noteIds.get(batchId)![0])) continue;
-        if (growing && !canWater(status)) {
+        if (growing && !canWater(status) && !(isLateFine && status.stage === "Drying" && status.plantCount > 0)) {
           isStale = true;
           return refuse(batchId, `it was harvested or has no plants left. ${growing}`);
         }
@@ -2236,6 +2239,11 @@ async function logOnBatches(
         }
         const place = placeAmong(batch.logged, batch.splitAt, { day, timeZone, pickedAt, what });
         if (place.error !== undefined) return refuse(batchId, place.error);
+        // A forgotten watering can be from before the harvest (T285), so what counts is how it was then.
+        if (isLateFine && !canWater(batchStatus(batch.startingPlantCount, place.before))) {
+          isStale = true;
+          return refuse(batchId, `it was harvested by then. Pick a day before that, or untick it.`);
+        }
         placed.push({ batchId, occurredAt: place.occurredAt, movedStart: place.movedStart });
       }
 

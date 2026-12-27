@@ -2,6 +2,7 @@ import { MAX_WATER_AMOUNT, WATERED_AS, WATER_UNITS, type WateredAs, type WaterUn
 import { readNumber } from "../rooms/readings";
 import { readWater } from "../reservoirs/reservoirs";
 import type { Stage } from "./batch-status";
+import { dayIn } from "./event-time";
 
 // Watering and feeding by hand (T117). Plain functions, safe for client components.
 
@@ -17,11 +18,42 @@ export type WateringValues = {
   runoffPh: number | null;
 };
 /** As it shows on a batch: `batches` is how many it still counts on, since a total is for all of them. */
-export type WateringInfo = WateringValues & { recipe?: string; batches: number };
+export type WateringInfo = WateringValues & { id: string; recipeId: string | null; recipe?: string; batches: number };
 
 /** Hand watering is for plants that are growing, so not once they're cut. */
 export const canWater = (b: { stage?: Stage; plantCount: number }) =>
   b.plantCount > 0 && b.stage !== "Drying" && b.stage !== "Dried" && b.stage !== "Archived";
+
+/** `isOwn` is false for one from before the batch was split off. */
+type Watered = { lastWatered?: { occurredAt: Date; isOwn: boolean; watering?: WateringInfo } };
+/** What "Same as last time" fills in (T285), and when that was. */
+export type SameAgain = Pick<WateringInfo, "amount" | "unit" | "measuredAs" | "recipeId"> & { text: string; occurredAt: Date };
+
+/**
+ * The last watering of these batches, if they all had the same, or the same for each plant. A total is
+ * only right for exactly the batches it was for, before any of them was split. What was measured, like EC, isn't part of it: that's new each time.
+ */
+export function sameAgain(batches: Watered[]): SameAgain | undefined {
+  const last = batches[0]?.lastWatered;
+  const w = last?.watering;
+  if (!w || (w.amount === null && !w.recipeId)) return undefined;
+  const isSame = ({ lastWatered: other }: Watered) =>
+    w.measuredAs === "total"
+      ? other?.isOwn && other.watering?.id === w.id
+      : other?.watering && (["amount", "unit", "measuredAs", "recipeId"] as const).every((k) => other.watering![k] === w[k]);
+  if (!batches.every(isSame) || (w.measuredAs === "total" && batches.length !== w.batches)) return undefined;
+  const { amount, unit, measuredAs, recipeId } = w;
+  const text = [amountOver(w, w.batches), w.recipe && `with ${w.recipe}`].filter(Boolean).join(" ");
+  return { amount, unit, measuredAs, recipeId, text, occurredAt: new Date(Math.max(...batches.map((b) => +b.lastWatered!.occurredAt))) };
+}
+
+/**
+ * True if a batch can be watered on the picked day (YYYY-MM-DD): it's growing, or it's drying now and
+ * the day is before its harvest, for a watering that was forgotten. Not the harvest's own day, since a
+ * past day's event goes after that day's others.
+ */
+export const couldWater = (b: { stage?: Stage; plantCount: number; stageStartedAt?: Date }, day: string, timeZone: string) =>
+  canWater(b) || (day !== "" && b.stage === "Drying" && b.plantCount > 0 && b.stageStartedAt !== undefined && day < dayIn(timeZone, b.stageStartedAt));
 
 /** The amount box, for the save and for the mix shown while typing. */
 export const readAmount = (typed: string) => readNumber(typed, "How much", 0.01, MAX_WATER_AMOUNT, "", 2);
@@ -78,7 +110,7 @@ export function amountOver(w: Pick<WateringValues, "amount" | "unit" | "measured
  * "Watered 1 gal a plant with Bloom · EC 2.4, pH 5.8 · runoff EC 2.8, pH 6.1". A total always says how
  * many batches it was for, so it never reads as what one of them got.
  */
-export function wateringTitle(w: WateringInfo | undefined): string {
+export function wateringTitle(w: Omit<WateringInfo, "id" | "recipeId"> | undefined): string {
   if (!w) return "Watered";
   const amount = amountOver(w, w.batches);
   const runoff = pairText(w.runoffEc, w.runoffPh);
