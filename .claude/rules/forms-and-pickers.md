@@ -1,7 +1,9 @@
 ---
 paths:
   - "app/batches/batch-form*"
-  - "app/batches/existing-batch*"
+  - "app/batches/batch-forms*"
+  - "app/batches/batch-menu*"
+  - "app/batches/several-start*"
   - "app/batches/form-pick*"
   - "app/batches/form-start*"
   - "app/batches/hidden-select*"

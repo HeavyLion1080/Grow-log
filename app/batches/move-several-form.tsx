@@ -21,6 +21,7 @@ import {
 import { HiddenTicks, useListFilter } from "./list-filter";
 import { MoveFields, roomTypeOf } from "./move-form";
 import { formatDay } from "./format-day";
+import type { SeveralStart } from "./several-start";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { tapLinkClass } from "../tap-size";
@@ -37,53 +38,6 @@ type Props = {
   rooms: RoomOption[];
 };
 
-/** Batches to open the form with, already ticked, e.g. the ones Harvest several just harvested. */
-export type MoveStart = {
-  batchIds: string[];
-  /** Counts up on each start, so the same batches can open it again. */
-  n: number;
-};
-
-/**
- * A Move several button that opens a checklist of batches. Closing it clears it. A new `start`
- * opens it again with only those batches ticked.
- */
-export function MoveSeveral({ start, ...props }: Props & { start?: MoveStart }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [wasOpen, setWasOpen] = useState(false);
-  const [openedWith, setOpenedWith] = useState(start);
-  if (start !== openedWith) {
-    setOpenedWith(start);
-    if (start) setIsOpen(true);
-  }
-
-  if (!isOpen) {
-    const button = (
-      <button
-        type="button"
-        onClick={() => setIsOpen(true)}
-        className="min-h-12 self-start rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700"
-      >
-        Move several
-      </button>
-    );
-    // Not when the page opens, only after the form was closed.
-    return wasOpen ? <KeepInView isInline>{button}</KeepInView> : button;
-  }
-  return (
-    <MoveSeveralForm
-      // A new start replaces what was ticked or typed before.
-      key={openedWith?.n ?? 0}
-      {...props}
-      startIds={openedWith?.batchIds}
-      onClose={() => {
-        setIsOpen(false);
-        setWasOpen(true);
-      }}
-    />
-  );
-}
-
 /** Names the batches that weren't moved because of their guessed start, with a link to fix each. */
 function StartFixNote({ batches = [] }: { batches?: MoveBatchesState["needStartFix"] }) {
   if (batches.length === 0) return null;
@@ -98,15 +52,18 @@ function StartFixNote({ batches = [] }: { batches?: MoveBatchesState["needStartF
   );
 }
 
-function MoveSeveralForm({
+/**
+ * A checklist of batches to move together. `start` ticks some and fills in what was already picked.
+ */
+export function MoveSeveralForm({
   batches,
   others,
   rooms,
-  startIds,
+  start,
   onClose,
-}: Props & { startIds?: string[]; onClose: () => void }) {
+}: Props & { start?: Extract<SeveralStart, { kind: "move" }>; onClose: () => void }) {
   // Also the ones the filter hides now, so a grower can tick one strain, then another.
-  const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(() => new Set(startIds));
+  const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(() => new Set(start?.batchIds));
   const { matching, isFiltered, filterName, stage } = useListFilter(batches, others, rooms);
 
   // Only batches still on the list, in case one left it while this was open.
@@ -131,8 +88,8 @@ function MoveSeveralForm({
   // The page's own question, as soon as a drying zone is picked (T214). It follows the ticks, the
   // filter, the zone and the date. The server's comes first until something changes, like in Move.
   const today = useToday();
-  const [zoneId, setZoneId] = useState("");
-  const [pickedDay, setPickedDay] = useState<string>();
+  const [zoneId, setZoneId] = useState(start?.zoneId ?? "");
+  const [pickedDay, setPickedDay] = useState(start?.day);
   const { question: pageQuestion, guessedLater } = pageHarvestSeveral(
     ticked,
     zoneId,
@@ -212,7 +169,7 @@ function MoveSeveralForm({
         onKeyDown={(e) => keepEnterFromAnswering(e, question)}
         className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
       >
-        <p className="font-medium">Move several batches</p>
+        <h2 tabIndex={-1} className="font-medium">Move several batches</h2>
 
         {/* Too long for the bar, so the page goes to it instead. */}
         {state.error && !pending && state.needStartFix && (
@@ -224,7 +181,7 @@ function MoveSeveralForm({
         )}
 
         <p className="text-sm font-medium">Move to</p>
-        <MoveFields rooms={rooms} onZoneChange={setZoneId} onDateChange={setPickedDay} />
+        <MoveFields rooms={rooms} start={start} onZoneChange={setZoneId} onDateChange={setPickedDay} />
 
         <p className="text-sm font-medium">Which batches?</p>
 

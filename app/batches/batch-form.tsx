@@ -9,7 +9,6 @@ import { createBatch, type CreateBatchState } from "./actions";
 import { ExistingFields } from "./existing-fields";
 import { CURRENT_STAGES, originOfStage, type CurrentStage } from "./existing-steps";
 import { FormPick, phenoChoices, strainChoices } from "./form-pick";
-import { startingCut, withoutParam } from "./form-start";
 import { CutFromPick } from "./cut-from-pick";
 import { MAX_PLANT_COUNT } from "./limits";
 import { onlyMother, type MotherOption } from "./mothers";
@@ -47,19 +46,24 @@ const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
 /**
- * Adds a new batch, or one that's already growing if `existing` is set. Without its `onClose`, the
- * form stays open for the next one (T13d), like a new batch's, and the zone picker on its table.
+ * Adds a new batch, or one that's already growing if `isExisting`. Without `onClose`, the form stays
+ * open for the next one (T13d), and the zone picker on its table.
  */
 export function BatchForm({
   strains,
   rooms,
-  existing,
+  isExisting = false,
+  onClose,
+  asked,
   cuts = [],
   mothers,
 }: {
   strains: StrainOption[];
   rooms: RoomOption[];
-  existing?: { onClose?: (added: boolean) => void };
+  isExisting?: boolean;
+  onClose?: (added: boolean) => void;
+  /** What a `?cut=` link asks for (T215). A new `n` for each link read. */
+  asked?: { n: number; strainId: string; phenoId: string };
   /** Current clone batches, for the line about ones cut the same day (T181). */
   cuts?: Cut[];
   /** What clones can have been cut from (T63). */
@@ -85,8 +89,8 @@ export function BatchForm({
   const [state, save, pending] = useActionState(
     async (_prev: CreateBatchState, formData: FormData) => {
       const result = await createBatch(formData);
-      if (result.ok && existing?.onClose) {
-        existing.onClose(true);
+      if (result.ok && onClose) {
+        onClose(true);
       } else if (result.ok) {
         formRef.current?.reset();
         setStrainId("");
@@ -103,32 +107,23 @@ export function BatchForm({
     initialState,
   );
 
-  // "Log its clones" after adding a cut (T215). Read from the link on every visit, like Pop seeds.
-  // Only fills in these three, so what was already typed stays. Never as the form's first state:
-  // Clone would count as how the page drew it, and the emptied form as typed in (typed-forms.ts).
-  const isNew = !existing;
-  // "Batch added." from an earlier save would look like the clones were saved already.
+  // "Log its clones" after adding a cut (T215). Only fills in these three, so what was already typed
+  // stays. Never as the form's first state: Clone would count as how the page drew it, and the
+  // emptied form as typed in (typed-forms.ts). "Batch added." from an earlier save would look like
+  // the clones were saved already. Once for each link: effects run again each time Next shows the
+  // page again.
   const [isFromLink, setIsFromLink] = useState(false);
+  const filled = useRef(0);
   useEffect(() => {
-    if (!isNew) return;
-    const asked = new URLSearchParams(location.search).get("cut") ?? undefined;
-    // The kept page can still have the list from before the cut was added. Its new one follows.
-    const cut = startingCut(strains, asked);
-    if (!cut) return;
-    // Read once: off the link, so Back to Batches or a reload doesn't fill it in again.
-    window.history.replaceState(
-      null,
-      "",
-      `${location.pathname}${withoutParam(location.search, "cut")}`,
-    );
+    if (!asked || asked.n === filled.current) return;
+    filled.current = asked.n;
     queueMicrotask(() => {
-      setStrainId(cut.strainId);
-      setPhenoId(cut.phenoId);
+      setStrainId(asked.strainId);
+      setPhenoId(asked.phenoId);
       setOrigin("clone");
       setIsFromLink(true);
-      requestAnimationFrame(() => formRef.current?.scrollIntoView({ block: "start" }));
     });
-  }, [isNew, strains]);
+  }, [asked]);
 
   const strain = strains.find((s) => s.id === strainId);
   const phenos = strain?.phenos ?? [];
@@ -137,13 +132,13 @@ export function BatchForm({
   // A new clone batch only: Pop seeds makes new phenos, and an existing one is asked about by its
   // stage and zone when it's saved (T183).
   const cutThatDay =
-    !existing && origin === "clone" && pheno && day
+    !isExisting && origin === "clone" && pheno && day
       ? sameDayCuts(cuts, pheno.id, day, deviceTimeZone())
       : [];
   // A new cut starts on the only mother there is. One that's been growing may be older than her.
-  const isCut = (existing && stage ? (originOfStage(stage) ?? origin) : origin) === "clone";
+  const isCut = (isExisting && stage ? (originOfStage(stage) ?? origin) : origin) === "clone";
   const motherId =
-    pickedMother?.phenoId === phenoId ? pickedMother.id : existing ? "" : onlyMother(mothers, phenoId);
+    pickedMother?.phenoId === phenoId ? pickedMother.id : isExisting ? "" : onlyMother(mothers, phenoId);
   const sendsFor = [phenoId, zoneId, day, origin, stage].join(" ");
   const warning = state.warning && sentFor === sendsFor ? state.warning : undefined;
 
@@ -161,7 +156,7 @@ export function BatchForm({
       }}
       className="flex scroll-mt-4 flex-col gap-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
     >
-      {existing && <h2 className="font-medium">Add existing batch</h2>}
+      <h2 tabIndex={-1} className="font-medium">{isExisting ? "Add existing batch" : "Add batch"}</h2>
 
       <FormPick
         label="Strain"
@@ -197,7 +192,7 @@ export function BatchForm({
         </p>
       )}
 
-      {!existing && (
+      {!isExisting && (
         <fieldset>
           <legend className="mb-1 text-sm font-medium">Started from</legend>
           <div className="flex gap-4">
@@ -236,7 +231,7 @@ export function BatchForm({
       </label>
 
       <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">{existing ? "Plant count now" : "Plant count"}</span>
+        <span className="text-sm font-medium">{isExisting ? "Plant count now" : "Plant count"}</span>
         <input
           name="plantCount"
           type="number"
@@ -255,14 +250,14 @@ export function BatchForm({
       </label>
 
       <ZonePick
-        label={existing ? "Current zone" : "Starting zone"}
+        label={isExisting ? "Current zone" : "Starting zone"}
         name="zoneId"
         rooms={rooms}
         value={zoneId}
         onPick={setZoneId}
       />
 
-      {existing ? (
+      {isExisting ? (
         <ExistingFields
           key={savedCount}
           stages={CURRENT_STAGES}
@@ -316,10 +311,10 @@ export function BatchForm({
             Add it anyway
           </button>
         )}
-        {existing?.onClose && (
+        {onClose && (
           <button
             type="button"
-            onClick={() => existing.onClose?.(false)}
+            onClick={() => onClose(false)}
             disabled={pending}
             className="px-4 py-2"
           >

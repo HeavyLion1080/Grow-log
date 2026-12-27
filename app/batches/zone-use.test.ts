@@ -67,16 +67,16 @@ describe("zoneUse (T217)", () => {
 it("every part of a page with a zone picker says what's in each zone", () => {
   const appDir = join(__dirname, "..");
   const pages = readdirSync(appDir, { recursive: true, encoding: "utf8" }).filter((f) => /page\.tsx$/.test(f));
-  // Each component of a page by itself: the Batches page draws its forms in two of them.
+  // Each component of a page by itself, since each needs its own.
   const parts = pages.flatMap((f) =>
     readFileSync(join(appDir, f), "utf8")
       .split(/^(?=(?:export default )?(?:async )?function )/m)
       .map((text) => ({ f, text })),
   );
   const withPicker = parts.filter((p) =>
-    /<(BatchForm|AddExistingBatch|PopSeeds|PlantsStep|MoveBatch|SeveralForms|SplitBatch)\b/.test(p.text),
+    /<(BatchForm|BatchForms|PlantsStep|MoveBatch|SplitBatch)\b/.test(p.text),
   );
-  expect(withPicker.length).toBeGreaterThanOrEqual(4);
+  expect(withPicker.length).toBeGreaterThanOrEqual(3);
   for (const { f, text } of withPicker) expect(text, f).toContain("<ZoneUseProvider");
 });
 

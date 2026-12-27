@@ -6,7 +6,7 @@ paths:
   - "app/batches/dry*"
   - "app/batches/weigh*"
   - "app/batches/move-*"
-  - "app/batches/several-forms*"
+  - "app/batches/several-start*"
   - "app/batches/list-filter*"
   - "app/batches/split-form*"
   - "app/weigh/**"

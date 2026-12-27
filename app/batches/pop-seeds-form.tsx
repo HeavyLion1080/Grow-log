@@ -7,7 +7,6 @@ import type { RoomOption } from "./batch-form";
 import { ExistingFields } from "./existing-fields";
 import { popNumbers, popPreview, type PhenoNumbering } from "./pop-numbers";
 import { FormPick, strainChoices } from "./form-pick";
-import { startingPopStrain, withoutParam } from "./form-start";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { ZonePick } from "./zone-pick";
@@ -28,97 +27,24 @@ const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
 /**
- * A Pop seeds button that opens the form. Closing the form clears it. `startStrainId`, from a
- * `?pop=` link (T180), opens it with that strain picked, if it's listed.
- */
-export function PopSeeds({
-  strains,
-  rooms,
-  startStrainId,
-}: {
-  strains: PopStrainOption[];
-  rooms: RoomOption[];
-  startStrainId?: string;
-}) {
-  /** `n` goes up with each link read, so the form starts over even for the same strain. */
-  const [start, setStart] = useState(() => ({
-    strainId: startingPopStrain(strains, startStrainId),
-    n: 0,
-  }));
-  const [isOpen, setIsOpen] = useState(start.strainId !== undefined);
-  const [added, setAdded] = useState<string>();
-  const formTop = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    // From the link itself, on every visit: Next keeps a page that was left, with its state, so the
-    // form may already be here, closed or on another strain (T208).
-    const asked = new URLSearchParams(location.search).get("pop") ?? undefined;
-    if (asked === undefined) return;
-    const strain = startingPopStrain(strains, asked);
-    // The kept page can still have the list from before the strain was added. Its new one follows.
-    if (strain === undefined) return;
-    // Read once: off the link, so Back to Batches or a reload doesn't open it again.
-    window.history.replaceState(null, "", `${location.pathname}${withoutParam(location.search, "pop")}`);
-    queueMicrotask(() => {
-      setStart((prev) => ({ strainId: strain, n: prev.n + 1 }));
-      setIsOpen(true);
-      // Once the form is drawn.
-      requestAnimationFrame(() => formTop.current?.scrollIntoView({ block: "start" }));
-    });
-  }, [startStrainId, strains]);
-
-  if (!isOpen) {
-    return (
-      <div className="flex flex-col gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            setAdded(undefined);
-            setStart((prev) => ({ strainId: undefined, n: prev.n }));
-            setIsOpen(true);
-          }}
-          className="self-start rounded bg-zinc-900 px-4 py-2 text-white dark:bg-zinc-100 dark:text-zinc-900"
-        >
-          Pop seeds
-        </button>
-        {added && <p className="text-sm text-green-700">{added}</p>}
-      </div>
-    );
-  }
-  return (
-    <div ref={formTop} className="scroll-mt-4">
-      <PopSeedsForm
-        // A new link starts the form over on its strain.
-        key={start.n}
-        strains={strains}
-        rooms={rooms}
-        startStrainId={start.strainId}
-        onClose={(message) => {
-          setAdded(message);
-          setIsOpen(false);
-        }}
-      />
-    </div>
-  );
-}
-
-/**
  * Without `onClose`, the form stays open for the next pop (T13d). `startsGrowing` starts it on
- * "Already growing".
+ * "Already growing". `asked` is the strain a `?pop=` link asks for (T180).
  */
 export function PopSeedsForm({
   strains,
   rooms,
-  startStrainId,
+  asked,
   startsGrowing = false,
   onClose,
 }: {
   strains: PopStrainOption[];
   rooms: RoomOption[];
-  startStrainId?: string;
+  /** A new `n` for each link read. */
+  asked?: { n: number; strainId: string };
   startsGrowing?: boolean;
   onClose?: (added?: string) => void;
 }) {
-  const [strainId, setStrainId] = useState(startStrainId ?? "");
+  const [strainId, setStrainId] = useState("");
   const [zoneId, setZoneId] = useState("");
   const [count, setCount] = useState("");
   const [isExisting, setIsExisting] = useState(startsGrowing);
@@ -146,6 +72,15 @@ export function PopSeedsForm({
     initialState,
   );
 
+  // Filled in after it's drawn, so the form doesn't count it as how it started (typed-forms.ts).
+  // Once for each link: effects run again each time Next shows the page again.
+  const filled = useRef(0);
+  useEffect(() => {
+    if (!asked || asked.n === filled.current) return;
+    filled.current = asked.n;
+    queueMicrotask(() => setStrainId(asked.strainId));
+  }, [asked]);
+
   const strain = strains.find((s) => s.id === strainId);
   const numbers = strain && count ? popNumbers(strain.numbering, Number(count)) : undefined;
 
@@ -162,7 +97,7 @@ export function PopSeedsForm({
       }}
       className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
     >
-      <h2 className="font-medium">{startsGrowing ? "Plants from seed" : "Pop seeds"}</h2>
+      <h2 tabIndex={-1} className="font-medium">{startsGrowing ? "Plants from seed" : "Pop seeds"}</h2>
 
       <FormPick
         label="Strain"

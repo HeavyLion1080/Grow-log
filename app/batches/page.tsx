@@ -5,27 +5,23 @@ import { ReloadOnReturn } from "@/app/reload-on-return";
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
-import { startsFolded } from "./add-fold";
-import { AddSection } from "./add-section";
+import { BatchForms } from "./batch-forms";
+import { harvestRoomFor } from "./batch-menu";
 import { getRoomOptions, loadBatches, loadStrains } from "./batch-data";
-import { BatchForm } from "./batch-form";
 import { cutsOf } from "./same-day-cuts";
 import { isArchivedBatch, isCurrent } from "./batch-status";
 import { BatchViewList } from "./batch-view-list";
-import { AddExistingBatch } from "./existing-batch";
 import { RememberListView } from "./list-link";
 import { LogEvent } from "./log-event-form";
 import { motherOptions } from "./mothers";
 import { MoveBatch } from "./move-form";
 import { phenoNumbering } from "./pop-numbers";
-import { PopSeeds } from "./pop-seeds-form";
 import { ProblemTags } from "./problem-tags";
 import { SexTags } from "./sex-tags";
 import { WeighedAsProvider } from "./weighed-as-default";
 import { ZoneUseProvider } from "./zone-use-provider";
 import { zoneUse } from "./zone-use";
 import { loadSettings } from "../settings/load-settings";
-import { SeveralForms } from "./several-forms";
 import { SplitBatch } from "./split-form";
 import { ageOf } from "./stage-lengths";
 import { AutoflowerAge, RootedTag, StageDay } from "./stage-day";
@@ -42,93 +38,6 @@ import { HarvestExpected } from "./harvest-expected";
 import { toHarvestBatch } from "./harvest-time";
 
 type PageParams = Record<string, string | string[] | undefined>;
-
-async function NewBatch({ searchParams }: { searchParams: Promise<PageParams> }) {
-  await connection();
-  await requirePageAccess();
-  // A strain to pop seeds of, from "Make batches from this strain" on the Strains page (T180).
-  const params = await searchParams;
-  const { pop, cut } = params;
-  const link = new URLSearchParams(
-    Object.entries(params).flatMap(([name, value]) => (typeof value === "string" ? [[name, value]] : [])),
-  );
-
-  const [{ allStrains, allPhenos, sownPhenos, options }, roomOptions, loaded] = await Promise.all([
-    loadStrains(),
-    getRoomOptions(),
-    loadBatches(),
-  ]);
-  // Current clone batches, for Add batch's line about ones cut the same day (T181).
-  const cuts = cutsOf(loaded.batches, (id) => loaded.zoneNames.get(id));
-
-  // What clones can have been cut from (T63).
-  const mothers = motherOptions(loaded.batches);
-
-  const isTestDatabase = databaseBadge(process.env) === "dev";
-  const use = zoneUse(loaded.batches);
-
-  // Popping seeds makes its own phenos, so any strain will do.
-  const popSeeds = allStrains.length > 0 && roomOptions.length > 0 && (
-    <PopSeeds
-      strains={allStrains.map(({ id, name, breeder, nicknames, isAutoflower, origin }) => ({
-        id,
-        name,
-        breeder,
-        nicknames,
-        isAutoflower,
-        numbering: phenoNumbering(
-          origin,
-          allPhenos.filter((p) => p.strainId === id),
-          sownPhenos,
-        ),
-      }))}
-      rooms={roomOptions}
-      startStrainId={typeof pop === "string" ? pop : undefined}
-    />
-  );
-
-  if (allPhenos.length === 0 || roomOptions.length === 0) {
-    return (
-      <div className="flex w-full flex-col gap-1 text-zinc-500">
-        <TestDatabaseProvider isOn={isTestDatabase}>
-          <ZoneUseProvider value={use}>{popSeeds}</ZoneUseProvider>
-        </TestDatabaseProvider>
-        {pop && roomOptions.length === 0 && (
-          <p>To pop seeds of the strain you just added, add a room first.</p>
-        )}
-        {cut && roomOptions.length === 0 && (
-          <p>To log clones of the cut you just added, add a room first.</p>
-        )}
-        <p>Before you can add a batch:</p>
-        {allPhenos.length === 0 && (
-          <Link href="/strains" className={tapLinkClass}>
-            {/* Seeds can be popped already, so this is only about cuts (T180). */}
-            {popSeeds ? "To add clones, add a strain with a pheno" : "Add a strain with at least one pheno"}
-          </Link>
-        )}
-        {roomOptions.length === 0 && (
-          <Link href="/rooms" className={tapLinkClass}>
-            {loaded.roomOptions.length > 0 ? "Bring back a hidden room" : "Add a room with at least one zone"}
-          </Link>
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <TestDatabaseProvider isOn={isTestDatabase}>
-      <ZoneUseProvider value={use}>
-        <AddSection isFolded={startsFolded(link.toString())}>
-          <div className="flex flex-col gap-4">
-            {popSeeds}
-            <AddExistingBatch strains={options} rooms={roomOptions} mothers={mothers} />
-            <BatchForm strains={options} rooms={roomOptions} cuts={cuts} mothers={mothers} />
-          </div>
-        </AddSection>
-      </ZoneUseProvider>
-    </TestDatabaseProvider>
-  );
-}
 
 type LoadedBatch = Awaited<ReturnType<typeof loadBatches>>["batches"][number];
 
@@ -156,19 +65,55 @@ const phenoRef = ({
   phenoNumber,
 });
 
-async function BatchList() {
+async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) {
   await connection();
   await requirePageAccess();
+  const { pop, cut } = await searchParams;
 
-  const [{ batches, roomOptions, zoneNames, stageEvents, moveEvents, sharedNotes }, settings, tags] = await Promise.all([
-    loadBatches(),
-    loadSettings(),
-    loadTags(),
-  ]);
+  const [
+    { batches, roomOptions, zoneNames, stageEvents, moveEvents, sharedNotes },
+    { allStrains, allPhenos, sownPhenos, options },
+    addRooms,
+    settings,
+    tags,
+  ] = await Promise.all([loadBatches(), loadStrains(), getRoomOptions(), loadSettings(), loadTags()]);
   // Batches made by a split that was undone don't count.
   const split = batches.filter((b) => !b.isSplitUndone && b.splitInto);
   const current = batches.filter(isCurrent);
   const archived = batches.filter(isArchivedBatch);
+
+  const popStrains = allStrains.map(({ id, name, breeder, nicknames, isAutoflower, origin }) => ({
+    id,
+    name,
+    breeder,
+    nicknames,
+    isAutoflower,
+    numbering: phenoNumbering(
+      origin,
+      allPhenos.filter((p) => p.strainId === id),
+      sownPhenos,
+    ),
+  }));
+  const canPop = allStrains.length > 0 && addRooms.length > 0;
+  const needs = (allPhenos.length === 0 || addRooms.length === 0) && (
+    <div className="flex w-full flex-col gap-1 text-zinc-500">
+      {pop && addRooms.length === 0 && <p>To pop seeds of the strain you just added, add a room first.</p>}
+      {cut && addRooms.length === 0 && <p>To log clones of the cut you just added, add a room first.</p>}
+      <p>Before you can add a batch:</p>
+      {allPhenos.length === 0 && (
+        <Link href="/strains" className={tapLinkClass}>
+          {/* Seeds can be popped already, so this is only about cuts (T180). */}
+          {canPop ? "To add clones, add a strain with a pheno" : "Add a strain with at least one pheno"}
+        </Link>
+      )}
+      {addRooms.length === 0 && (
+        <Link href="/rooms" className={tapLinkClass}>
+          {roomOptions.length > 0 ? "Bring back a hidden room" : "Add a room with at least one zone"}
+        </Link>
+      )}
+    </div>
+  );
+  const isEmpty = current.length + split.length + archived.length === 0;
 
   // For Move several, Harvest several and Note several, which only list what the page's filters show.
   const rows = current.map((b) => ({
@@ -213,7 +158,12 @@ async function BatchList() {
       </p>
       {b.splitFrom && <p className="text-sm text-zinc-500">Split from {b.splitFrom.label}</p>}
       <div className="flex flex-wrap items-start gap-x-2">
-        <MoveBatch batchId={b.id} rooms={roomOptions} harvestable={harvestableNow(b)} />
+        <MoveBatch
+          batchId={b.id}
+          rooms={roomOptions}
+          harvestable={harvestableNow(b)}
+          offersSeveral={current.length >= 2}
+        />
         <LogEvent
           batchId={b.id}
           isClone={b.isClone}
@@ -225,6 +175,7 @@ async function BatchList() {
           hasFlowered={b.hasFlowered}
           popUnsprouted={b.popUnsprouted}
           stage={b.stage}
+          harvestRoomId={harvestRoomFor(b, current, roomOptions)}
         />
         {b.plantCount >= 2 && !b.isHarvested && (
           <SplitBatch
@@ -303,17 +254,22 @@ async function BatchList() {
         <WeighedAsProvider value={settings.weighedAs}>
           <ZoneUseProvider value={zoneUse(batches)}>
             <RememberListView>
-              {/* Harvest several not only while something is in flower: it shows what was saved after the last harvest. */}
-              <SeveralForms
+              <BatchForms
+                popStrains={popStrains}
+                strains={options}
+                hasPheno={allPhenos.length > 0}
+                addRooms={addRooms}
+                // Current clone batches, for Add batch's line about ones cut the same day (T181).
+                cuts={cutsOf(batches, (id) => zoneNames.get(id))}
+                // What clones can have been cut from (T63).
+                mothers={motherOptions(batches)}
                 batches={rows}
                 others={others}
                 rooms={roomOptions}
-                showMove={current.length >= 2}
-                showHarvest={current.length > 0}
-                showNote={current.length >= 2}
-              />
-              <div className="flex w-full flex-col gap-4">
-                {current.length + split.length + archived.length === 0 ? (
+                needs={needs}
+                isEmpty={isEmpty}
+              >
+                {isEmpty ? (
                   <p className="text-zinc-500">No current batches.</p>
                 ) : (
                   <BatchViewList
@@ -335,7 +291,7 @@ async function BatchList() {
                     rooms={roomOptions}
                   />
                 )}
-              </div>
+              </BatchForms>
             </RememberListView>
           </ZoneUseProvider>
         </WeighedAsProvider>
@@ -354,17 +310,17 @@ export default function BatchesPage({
       <HomeLink />
       {/* E.g. a batch moved on another phone (T167). */}
       <ReloadOnReturn />
-      <h1 className="text-2xl font-semibold">Batches</h1>
-      {/* The add, Move several and Harvest several buttons share a row, so the first batch is on
-          screen when the page opens from a room (T208). Anything opened takes the whole width. */}
-      <div className="flex flex-wrap items-start gap-x-2 gap-y-4">
-        <Suspense fallback={<p className="w-full text-zinc-500">Loading form…</p>}>
-          <NewBatch searchParams={searchParams} />
-        </Suspense>
-        <Suspense fallback={<p className="w-full text-zinc-500">Loading batches…</p>}>
-          <BatchList />
-        </Suspense>
-      </div>
+      {/* The heading comes with its menu, which needs the batches (BatchForms). */}
+      <Suspense
+        fallback={
+          <>
+            <h1 className="text-2xl font-semibold">Batches</h1>
+            <p className="text-zinc-500">Loading batches…</p>
+          </>
+        }
+      >
+        <Batches searchParams={searchParams} />
+      </Suspense>
     </main>
   );
 }

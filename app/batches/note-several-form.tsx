@@ -35,36 +35,8 @@ type FormState = NoteBatchesState & {
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
-/** A Note several button that logs one note on every ticked batch (T59), e.g. gnats in a whole room. */
-export function NoteSeveral(props: Props) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [wasOpen, setWasOpen] = useState(false);
-
-  if (isOpen) {
-    return (
-      <NoteSeveralForm
-        {...props}
-        onClose={() => {
-          setIsOpen(false);
-          setWasOpen(true);
-        }}
-      />
-    );
-  }
-  const button = (
-    <button
-      type="button"
-      onClick={() => setIsOpen(true)}
-      className="min-h-12 self-start rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700"
-    >
-      Note several
-    </button>
-  );
-  // Not when the page opens, only after the form was closed.
-  return wasOpen ? <KeepInView isInline>{button}</KeepInView> : button;
-}
-
-function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { onClose: () => void }) {
+/** Logs one note on every ticked batch (T59), e.g. gnats in a whole room. */
+export function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { onClose: () => void }) {
   // Also the ones the filter hides now, so a grower can tick one room, then another.
   const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(new Set());
   const [pickedDate, setPickedDate] = useState<string>();
@@ -129,7 +101,7 @@ function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { onClose:
         }}
         className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
       >
-        <p className="font-medium">One note on several batches</p>
+        <h2 tabIndex={-1} className="font-medium">One note on several batches</h2>
 
         {/* Too long for the bar, so the page goes to it instead. */}
         {warning && (

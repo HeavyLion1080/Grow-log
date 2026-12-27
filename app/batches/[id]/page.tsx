@@ -42,6 +42,7 @@ import { TagsProvider } from "../../notes/tags-provider";
 import { SmokeReviews } from "./smoke-reviews";
 import { WeightList } from "./weight-list";
 import { motherOptions } from "../mothers";
+import { harvestRoomFor } from "../batch-menu";
 import { CutFrom, MotherInfo } from "./mother-info";
 import { harvestableNow } from "../harvest";
 import { HarvestExpected } from "../harvest-expected";
@@ -203,6 +204,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                       batchId={batch.id}
                       rooms={roomOptions}
                       harvestable={harvestableNow(batch)}
+                      offersSeveral={batches.some((b) => b.id !== batch.id && isCurrent(b))}
                     />
                     <LogEvent
                       batchId={batch.id}
@@ -215,6 +217,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                       hasFlowered={batch.hasFlowered}
                       popUnsprouted={batch.popUnsprouted}
                       stage={batch.stage}
+                      harvestRoomId={harvestRoomFor(batch, batches.filter(isCurrent), roomOptions)}
                     />
                     {/* A shortcut to Log event's note, since notes are logged most. */}
                     <AddNote batchId={batch.id} />

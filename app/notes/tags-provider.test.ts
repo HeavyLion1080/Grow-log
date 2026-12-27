@@ -9,7 +9,7 @@ it("every page with a note form has the tags", () => {
   const pages = readdirSync(appDir, { recursive: true, encoding: "utf8" })
     .filter((name) => /(^|[\\/])page\.tsx$/.test(name))
     .map((name) => ({ name, text: readFileSync(join(appDir, name), "utf8") }))
-    .filter((p) => /<(LogEvent|AddNote|VoidEvent|SeveralForms|HomeNote)\b/.test(p.text));
+    .filter((p) => /<(LogEvent|AddNote|VoidEvent|BatchForms|HomeNote)\b/.test(p.text));
   expect(pages.length).toBeGreaterThanOrEqual(3);
   for (const p of pages) expect(p.text, p.name).toContain("<TagsProvider");
 });

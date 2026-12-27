@@ -19,6 +19,7 @@ import { FormBar, KeepInView } from "./form-bar";
 import { harvestCheck, isWetWeightDay, strainsOf } from "./harvest";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { HiddenTicks, useListFilter } from "./list-filter";
+import type { SeveralStart } from "./several-start";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { tapLinkClass } from "../tap-size";
@@ -48,51 +49,24 @@ const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
 /**
- * A Harvest several button that logs a harvest on every ticked batch of a room (T91). It stays on
- * the page without its button when nothing is left in flower, so what was saved can still be read.
+ * Logs a harvest on every ticked batch of a room (T91). `start` picks the room and ticks only the
+ * batch it came from (T187).
  */
-export function HarvestSeveral(props: Props) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [wasOpen, setWasOpen] = useState(false);
-
-  if (isOpen) {
-    return (
-      <HarvestSeveralForm
-        {...props}
-        onClose={() => {
-          setIsOpen(false);
-          setWasOpen(true);
-        }}
-      />
-    );
-  }
-  if (props.batches.filter((b) => harvestCheck(b) === "harvest").length < 2) return null;
-  const button = (
-    <button
-      type="button"
-      onClick={() => setIsOpen(true)}
-      className="min-h-12 self-start rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700"
-    >
-      Harvest several
-    </button>
-  );
-  // Not when the page opens, only after the form was closed.
-  return wasOpen ? <KeepInView isInline>{button}</KeepInView> : button;
-}
-
-function HarvestSeveralForm({
+export function HarvestSeveralForm({
   batches,
   others,
   rooms,
+  start,
   onMoveThese,
   onClose,
-}: Props & { onClose: () => void }) {
-  const [roomId, setRoomId] = useState("");
+}: Props & { start?: Extract<SeveralStart, { kind: "harvest" }>; onClose: () => void }) {
+  const [roomId, setRoomId] = useState(start?.roomId ?? "");
   // Every batch listed in the room when it was picked. One that gets there later, e.g. moved in on another
   // phone or hidden by the filter until then, stays unticked, so it's never harvested unseen.
-  const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(new Set());
+  const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(() => new Set(start?.batchIds));
+  const [isFromBatch, setIsFromBatch] = useState(start !== undefined);
   const [strainsOpen, setStrainsOpen] = useState<boolean>();
-  const [pickedDate, setPickedDate] = useState<string>();
+  const [pickedDate, setPickedDate] = useState(start?.day);
   const today = useToday();
   const { matching, isFiltered, filterName } = useListFilter(batches, others, rooms);
 
@@ -166,7 +140,7 @@ function HarvestSeveralForm({
         }}
         className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
       >
-        <p className="font-medium">Harvest several batches</p>
+        <h2 tabIndex={-1} className="font-medium">Harvest several batches</h2>
 
         {isFiltered && (
           <p className="text-sm text-zinc-600 wrap-anywhere dark:text-zinc-400">
@@ -183,6 +157,7 @@ function HarvestSeveralForm({
             value={isRoomPicked ? roomId : ""}
             onChange={(e) => {
               setRoomId(e.target.value);
+              setIsFromBatch(false);
               setTickedIds(new Set(inRoom(e.target.value, "harvest").map((b) => b.id)));
             }}
             disabled={pending}
@@ -215,7 +190,7 @@ function HarvestSeveralForm({
 
             <label className="flex flex-col gap-1">
               <span className="text-sm font-medium">Notes (optional)</span>
-              <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
+              <textarea name="notes" defaultValue={start?.notes} rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
               <span className="text-xs text-zinc-500">Saved on every batch you harvest.</span>
             </label>
 
@@ -223,7 +198,9 @@ function HarvestSeveralForm({
             <p className="text-sm text-zinc-600 dark:text-zinc-400">
               {listed.length === 0
                 ? "The search or filters hide every batch in flower here."
-                : "The batches listed when you picked the room are ticked. Untick the ones you're not cutting."}
+                : isFromBatch
+                  ? "Only the batch you came from is ticked. Tick the others you're cutting."
+                  : "The batches listed when you picked the room are ticked. Untick the ones you're not cutting."}
               {listed.length > 0 &&
                 isFiltered &&
                 " Any that show up when you change the search or filters start unticked."}
