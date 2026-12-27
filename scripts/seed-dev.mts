@@ -344,8 +344,11 @@ try {
     const watered = [...plan.originals, ...plan.parts].filter((b) => {
       const own = inVeg.filter((e) => e.batchId === b.id);
       const isDone = own.some((e) => e.type === "archived" || e.type === "split");
+      // Like the app: not one with no plants left, or from a split that was undone.
+      const hasPlants = b.plants > own.reduce((sum, e) => sum + (e.lossCount ?? 0), 0);
+      const isUndone = b.splitEventId !== null && !inVeg.some((e) => e.id === b.splitEventId);
       const last = own.at(-1)!.occurredAt;
-      return !isDone && last < at(WATERING.ago) && vegZones.has(own.findLast((e) => e.type === "moved")?.zoneId ?? "");
+      return !isDone && hasPlants && !isUndone && last < at(WATERING.ago) && vegZones.has(own.findLast((e) => e.type === "moved")?.zoneId ?? "");
     });
     const wateringId = crypto.randomUUID();
     const [recipe] = await tx.select({ id: recipes.id }).from(recipes).where(eq(recipes.name, WATERING.recipe));
