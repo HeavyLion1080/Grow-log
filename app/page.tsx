@@ -23,6 +23,7 @@ import { RememberHomeView } from "./home-view-memory";
 import { loadLatestReadings } from "./rooms/reading-data";
 import { LatestReading } from "./rooms/reading-list";
 import { stageGroups, type GroupName } from "./batches/stage-groups";
+import { SexTags } from "./batches/sex-tags";
 import { tagClass } from "./batches/tag-class";
 import { tapLinkClass } from "./tap-size";
 
@@ -536,6 +537,7 @@ function BatchRow({
         {b.isRooted && <RootedTag rooted={b.rooted} isMother={b.isMother} />}
         {b.isMother && <span className={tagClass}>Mother</span>}
         {b.isKeeper && <span className={tagClass}>Keeper</span>}
+        <SexTags sex={b.sex} herm={b.herm} />
       </div>
       {b.sown && <AutoflowerAge sownAt={b.sown.occurredAt} isEstimated={b.sown.isEstimated} />}
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
@@ -564,6 +566,9 @@ export default function Home({ searchParams }: { searchParams: Promise<HomeParam
         </Link>
         <Link href="/weigh" className={tapLinkClass}>
           Weights
+        </Link>
+        <Link href="/settings" className={tapLinkClass}>
+          Settings
         </Link>
       </nav>
       <Suspense fallback={<p className="text-zinc-500">Loading batches…</p>}>

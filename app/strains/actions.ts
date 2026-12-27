@@ -5,6 +5,7 @@ import { refresh } from "next/cache";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import type { Origin } from "@/db/origins";
+import { isPhenoSex } from "@/db/pheno-sex";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { batches, phenos, strains } from "@/db/schema";
 import { batchStatus } from "../batches/batch-status";
@@ -234,6 +235,9 @@ export async function addPhenos(
   const numbers = phenoNumbers(String(formData.get("numbers") ?? ""));
   if (typeof numbers === "string") return { error: numbers };
   const isCut = formData.get("isCut") === "on";
+  // Optional (T124). Nothing to archive yet: a new pheno has no batch.
+  const sent = formData.get("sex");
+  const sex = isPhenoSex(sent) ? sent : null;
   const acceptedWarning = String(formData.get("acceptedWarning") ?? "");
 
   let result: AddPhenosState;
@@ -273,6 +277,7 @@ export async function addPhenos(
             number,
             // On a strain from a cut they all are, so there's nothing to mark.
             isCut: isCut && !isFromCut,
+            sex,
           })),
         );
       const asCuts = isCut && !isFromCut ? (numbers.length === 1 ? " as a cut" : " as cuts") : "";

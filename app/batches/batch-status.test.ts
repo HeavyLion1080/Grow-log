@@ -4,6 +4,7 @@ import {
   archivedFixBlocker,
   archivedFixChoices,
   batchStatus,
+  carriedOver,
   dateFixBlocker,
   isArchivedBatch,
   isCurrent,
@@ -12,6 +13,21 @@ import {
 } from "./batch-status";
 
 const types = (...list: EventType[]) => list.map((type) => ({ type }));
+
+describe("herms (T124)", () => {
+  test("never change the stage, zone or plant count, and carry over a split", () => {
+    const event = (type: EventType) => ({ type, zoneId: type === "moved" ? "a1" : null, lossCount: null });
+    const own = [event("sown"), event("moved")];
+    expect(batchStatus(10, [...own, event("herm")])).toEqual(batchStatus(10, own));
+    expect(carriedOver([...own, event("herm")]).map((e) => e.type)).toContain("herm");
+  });
+
+  test("can be fixed after a split and on an archived batch, like a note", () => {
+    expect(voidBlocker("herm", types("sown", "moved", "herm", "split"))).toBeUndefined();
+    expect(archivedFixBlocker("herm", "Archived")).toBeUndefined();
+    expect(archivedFixChoices(types("herm", "moved")).map((e) => e.type)).toEqual(["herm"]);
+  });
+});
 
 describe("notes", () => {
   test("can be voided and get another date, also after a split", () => {
@@ -75,8 +91,8 @@ describe("fixes on an archived batch (T158, T162)", () => {
 
   test("nothing else, also not by Wrong weight", () => {
     for (const type of ["sown", "moved", "loss", "archived", "flipped"] as EventType[]) {
-      expect(archivedFixBlocker(type, "Archived")).toMatch(/only its notes and weights/);
-      expect(archivedFixBlocker(type, "Archived", "weight")).toMatch(/only its notes and weights/);
+      expect(archivedFixBlocker(type, "Archived")).toMatch(/only its notes, herms and weights/);
+      expect(archivedFixBlocker(type, "Archived", "weight")).toMatch(/only its notes, herms and weights/);
     }
   });
 

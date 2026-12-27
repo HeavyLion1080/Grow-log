@@ -17,4 +17,5 @@ export const EVENT_NAMES: Record<EventType, string> = {
   voided: "Voided",
   split: "Split",
   edited: "Edited",
+  herm: "Herm",
 };

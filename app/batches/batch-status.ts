@@ -29,6 +29,14 @@ export function isStart(type: EventType): type is "sown" | "cloned" {
   return type === "sown" || type === "cloned";
 }
 
+/**
+ * True for a note or a herm (T124): something seen on a day, that never changes the stage, zone or
+ * plant count. So both can be logged and fixed on an archived batch, and fixed on a split original.
+ */
+export function isObservation(type: EventType): boolean {
+  return type === "note" || type === "herm";
+}
+
 type VoidableEvent = { id: string; type: EventType; voidsEventId: string | null };
 
 /**
@@ -62,6 +70,7 @@ const FIXABLE_AFTER_SPLIT: EventType[] = [
   "harvested",
   "dry_done",
   "note",
+  "herm",
 ];
 
 /**
@@ -108,18 +117,18 @@ export function archivedFixBlocker(
   stage: Stage | undefined,
   fix?: "weight" | "text",
 ): string | undefined {
-  if (stage !== "Archived" || type === "note" || fix === "text") return undefined;
+  if (stage !== "Archived" || isObservation(type) || fix === "text") return undefined;
   if (type === "harvested" || type === "dry_done") {
     return fix === "weight"
       ? undefined
       : "This batch is archived, so only its weight can be fixed. Unarchive it first, with the Unarchive button on its page, to change anything else.";
   }
-  return "This batch is archived, so only its notes and weights can be fixed. Unarchive it first, with the Unarchive button on its page.";
+  return "This batch is archived, so only its notes, herms and weights can be fixed. Unarchive it first, with the Unarchive button on its page.";
 }
 
-/** What "Fix a mistake" lists on an archived batch: its notes, harvests and dry dones (T158, T162). */
+/** What "Fix a mistake" lists on an archived batch: its notes, herms, harvests and dry dones (T158, T162). */
 export function archivedFixChoices<T extends { type: EventType }>(choices: T[]): T[] {
-  return choices.filter((e) => e.type === "note" || e.type === "harvested" || e.type === "dry_done");
+  return choices.filter((e) => isObservation(e.type) || e.type === "harvested" || e.type === "dry_done");
 }
 
 /** Why an event can't get a new date, or undefined if it can. Same as voiding, except for the start. */

@@ -6,7 +6,8 @@ import { fixWeight, logEvent, voidEvent, type LogEventState } from "../batches/a
 import { EVENT_NAMES } from "../batches/event-names";
 import { StageDay } from "../batches/stage-day";
 import { deviceTimeZone, useToday } from "../batches/use-today";
-import { DEFAULT_WEIGHED_AS, WEIGHED_AS_NAMES, type WeighedAs } from "@/db/weighed-as";
+import { WEIGHED_AS_NAMES, type WeighedAs } from "@/db/weighed-as";
+import { useDefaultWeighedAs } from "../batches/weighed-as-default";
 import { tagClass } from "../batches/tag-class";
 import { MAX_NOTES_LENGTH } from "../batches/limits";
 import { OuncesHint, WeighedAsSelect } from "../batches/weight-input";
@@ -61,7 +62,10 @@ export function WeighScreen({
   const [pickedDate, setPickedDate] = useState<string>();
   const [pickedRoomId, setPickedRoomId] = useState<string>();
   // Set once for the whole harvest, so a normal one takes no extra taps.
-  const [weighedAs, setWeighedAs] = useState<WeighedAs>(DEFAULT_WEIGHED_AS);
+  // Starts on the grower's default (T80).
+  const usual = useDefaultWeighedAs();
+  const [pickedWeighedAs, setWeighedAs] = useState<WeighedAs>();
+  const weighedAs = pickedWeighedAs ?? usual;
   // Each row with a weight box hands in its save, so Save all can run them one after another.
   const savers = useRef(new Map<string, () => Promise<Saved>>());
   // The rows with a weight typed in, so Save all knows how many there are.

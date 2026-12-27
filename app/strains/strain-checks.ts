@@ -1,4 +1,5 @@
 import { isOrigin, type Origin } from "../../db/origins";
+import type { PhenoSex } from "../../db/pheno-sex";
 import { MAX_PHENOS_PER_ADD, phenoNumberError } from "./pheno-range";
 
 // The checks for a new strain and its phenos. Pure, so the server actions and the one-time import
@@ -58,7 +59,7 @@ export function checkStrainFields(typed: {
 }
 
 /** `isCut`: an outside cut on a strain that also has seeds (T216). */
-export type PhenoRow = { number: number; isKeeper: boolean; isCut?: boolean };
+export type PhenoRow = { number: number; isKeeper: boolean; isCut?: boolean; sex?: PhenoSex };
 
 /** Checks the pheno numbers typed for a new strain. Blank ones are left out. */
 export function checkPhenoRows(

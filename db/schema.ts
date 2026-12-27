@@ -17,6 +17,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { EVENT_TYPES } from "./event-types";
 import { ORIGINS } from "./origins";
+import { PHENO_SEXES } from "./pheno-sex";
 import { READING_KINDS, READING_SOURCES } from "./readings";
 import { ROOM_TYPES } from "./room-types";
 import { WEIGHED_AS } from "./weighed-as";
@@ -24,10 +25,17 @@ import { WEIGHED_AS } from "./weighed-as";
 // Seeded by migration drizzle/0001_default_user.sql. Use until logins exist.
 export const DEFAULT_USER_ID = "00000000-0000-4000-8000-000000000001";
 
+export { WEIGHED_AS, type WeighedAs } from "./weighed-as";
+export const weighedAs = pgEnum("weighed_as", WEIGHED_AS);
+
 export const users = pgTable("users", {
   // Normally supplied by the app/device; the DB default is a fallback.
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
+  // The Settings page (app/settings). How this grower usually weighs, for the forms to start on (T80).
+  weighedAs: weighedAs("weighed_as").notNull().default("whole_plant"),
+  // Marking a pheno male also archives its batches (T124).
+  archivesMales: boolean("archives_males").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -88,6 +96,8 @@ export type Zone = typeof zones.$inferSelect;
 export type NewZone = typeof zones.$inferInsert;
 
 export const strainOrigin = pgEnum("strain_origin", ORIGINS);
+export { PHENO_SEXES, type PhenoSex } from "./pheno-sex";
+export const phenoSex = pgEnum("pheno_sex", PHENO_SEXES);
 
 export const strains = pgTable(
   "strains",
@@ -128,6 +138,8 @@ export const phenos = pgTable(
     // going on after it (T216). Only the grower's mark: a sown batch on it always wins
     // (phenoNumbering in app/batches/pop-numbers.ts).
     isCut: boolean("is_cut").notNull().default(false),
+    // Null until the grower knows (T124). Its clones have the same genetics, so it's not per batch.
+    sex: phenoSex("sex"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -183,8 +195,6 @@ export type NewBatch = typeof batches.$inferInsert;
 
 export { EVENT_TYPES, type EventType } from "./event-types";
 export const eventType = pgEnum("event_type", EVENT_TYPES);
-export { WEIGHED_AS, type WeighedAs } from "./weighed-as";
-export const weighedAs = pgEnum("weighed_as", WEIGHED_AS);
 
 // Append-only: a trigger (drizzle/0007_events_append_only.sql) rejects updates and deletes.
 export const events = pgTable(

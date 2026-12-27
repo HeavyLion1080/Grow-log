@@ -19,6 +19,9 @@ import { phenoBlocker } from "./pheno-use";
 import { RemovePhenosForm } from "./remove-phenos-form";
 import { TestDatabaseProvider } from "../batches/test-database";
 import { AddPhenosForm } from "./add-phenos-form";
+import { loadSettings } from "../settings/load-settings";
+import { sexCounts } from "./pheno-sex";
+import { EditPhenoSex } from "./edit-pheno-sex-form";
 import { EditPhenoMarks } from "./edit-pheno-marks-form";
 import { EditStrain } from "./edit-strain-form";
 import { StrainForm } from "./strain-form";
@@ -29,12 +32,13 @@ async function StrainList() {
   await connection();
   await requirePageAccess();
 
-  const [allStrains, allPhenos, { batches: allBatches }, sownPhenos] = await Promise.all([
+  const [allStrains, allPhenos, { batches: allBatches }, sownPhenos, settings] = await Promise.all([
     db.select().from(strains).orderBy(asc(strains.name), asc(strains.breeder)),
     db.select().from(phenos).orderBy(asc(phenos.number)),
     // Like every page that shows batches, so the counts match (T99).
     loadBatches(),
     loadSownPhenos(),
+    loadSettings(),
   ]);
 
   if (allStrains.length === 0) {
@@ -94,6 +98,9 @@ async function StrainList() {
               ? strainPhenos.map((p) => `#${p.number}${phenoMarks({ ...p, isOutsideCut: isMarkedCut(p, sownPhenos.has(p.id)) })}`).join(", ")
               : "No phenos"}
           </p>
+          {strainPhenos.some((p) => p.sex) && (
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">{sexCounts(strainPhenos)}</p>
+          )}
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
             {growing > 0
               ? `${growing} ${growing === 1 ? "batch" : "batches"} growing or drying`
@@ -123,18 +130,28 @@ async function StrainList() {
           )}
           <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
             <EditStrain strain={strain} />
+            <EditPhenoMarks
+              strainId={strain.id}
+              origin={strain.origin}
+              phenos={strainPhenos.map(({ id, number, isKeeper, isCut }) => ({
+                id,
+                number,
+                isKeeper,
+                isCut,
+                isSown: sownPhenos.has(id),
+              }))}
+            />
+            <EditPhenoSex
+              strainId={strain.id}
+              phenos={strainPhenos.map(({ id, number, sex }) => ({
+                id,
+                number,
+                sex,
+                hasCurrentBatch: strainBatches.some((b) => b.phenoId === id && isCurrent(b)),
+              }))}
+              archivesMales={settings.archivesMales}
+            />
           </TestDatabaseProvider>
-          <EditPhenoMarks
-            strainId={strain.id}
-            origin={strain.origin}
-            phenos={strainPhenos.map(({ id, number, isKeeper, isCut }) => ({
-              id,
-              number,
-              isKeeper,
-              isCut,
-              isSown: sownPhenos.has(id),
-            }))}
-          />
           <AddPhenosForm
             strainId={strain.id}
             numbering={phenoNumbering(strain.origin, strainPhenos, sownPhenos)}

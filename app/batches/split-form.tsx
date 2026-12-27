@@ -1,7 +1,8 @@
 "use client";
 
 import { startTransition, useActionState, useState } from "react";
-import { DEFAULT_WEIGHED_AS, type WeighedAs } from "@/db/weighed-as";
+import type { WeighedAs } from "@/db/weighed-as";
+import { useDefaultWeighedAs } from "./weighed-as-default";
 import { splitBatch, type SplitInput, type SplitState } from "./actions";
 import { plantCountLabel } from "./batch-count";
 import type { RoomOption } from "./batch-form";
@@ -41,7 +42,8 @@ type Row = {
   /** The answer to "Harvest this batch?", for the zone that's picked. */
   harvest?: boolean;
   weight: string;
-  weighedAs: WeighedAs;
+  /** Only once picked: until then it follows the grower's default (T80). */
+  weighedAs?: WeighedAs;
 };
 
 /** The next free label, e.g. "Jan clones A", then "Jan clones B". Numbers after Z. */
@@ -81,6 +83,7 @@ function SplitForm({
   rooms,
   onClose,
 }: Props & { onClose: () => void }) {
+  const usual = useDefaultWeighedAs();
   const addRow = (rows: Row[]): Row[] => [
     ...rows,
     {
@@ -90,7 +93,6 @@ function SplitForm({
       isMother: false,
       zoneId,
       weight: "",
-      weighedAs: DEFAULT_WEIGHED_AS,
     },
   ];
   const [rows, setRows] = useState<Row[]>(() => addRow(addRow([])));
@@ -129,7 +131,7 @@ function SplitForm({
             isMother: r.isMother,
             zoneId: r.zoneId,
             ...(asksForHarvest(r) && { harvest: r.harvest }),
-            ...(asksForHarvest(r) && r.harvest && { weight: r.weight, weighedAs: r.weighedAs }),
+            ...(asksForHarvest(r) && r.harvest && { weight: r.weight, weighedAs: r.weighedAs ?? usual }),
           })),
         };
         startTransition(() => save(input));
@@ -219,7 +221,7 @@ function SplitForm({
                       />
                     </label>
                     <WeighedAsSelect
-                      value={row.weighedAs}
+                      value={row.weighedAs ?? usual}
                       onChange={(weighedAs) => change(row.key, { weighedAs })}
                     />
                   </div>

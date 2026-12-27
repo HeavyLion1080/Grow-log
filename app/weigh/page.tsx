@@ -8,6 +8,8 @@ import { isCurrent } from "../batches/batch-status";
 import { ForgetListView } from "../batches/list-link";
 import { isWeightType } from "../batches/weights";
 import { databaseBadge } from "../database-badge";
+import { WeighedAsProvider } from "../batches/weighed-as-default";
+import { loadSettings } from "../settings/load-settings";
 import { WeighScreen } from "./weigh-screen";
 import type { ZonePlace } from "./weigh-rows";
 
@@ -19,7 +21,7 @@ async function Weigh() {
   await connection();
   await requirePageAccess();
 
-  const { batches, roomOptions } = await loadBatches();
+  const [{ batches, roomOptions }, settings] = await Promise.all([loadBatches(), loadSettings()]);
   const places: [string, ZonePlace][] = roomOptions.flatMap((r) =>
     r.tables.flatMap((t) =>
       t.zones.map((z) => [
@@ -30,37 +32,39 @@ async function Weigh() {
   );
 
   return (
-    <WeighScreen
-      batches={batches.filter(isCurrent).map((b) => {
-        // The batch's own, so a weight can be added or undone on it. voidChoices are newest first.
-        const own = b.voidChoices
-          .filter((e) => isWeightType(e.type))
-          .toReversed()
-          .map(({ id, type, occurredAt, weightGrams, weighedAs }) => ({
-            id,
-            type,
-            occurredAt,
-            weightGrams,
-            weighedAs,
-          }));
-        return {
-          id: b.id,
-          name: `${b.strainName} #${b.phenoNumber}`,
-          label: b.label,
-          stage: b.stage,
-          zoneId: b.zoneId,
-          plantCount: b.plantCount,
-          stageStartedAt: b.stageStartedAt,
-          isStageStartEstimated: b.isStageStartEstimated,
-          harvests: own.filter((e) => e.type === "harvested"),
-          dryDones: own.filter((e) => e.type === "dry_done"),
-        };
-      })}
-      places={places}
-      roomOrder={roomOptions.map((r) => r.id)}
-      // Next to every Save, since the strip at the top scrolls away (T13c15).
-      isTestDatabase={databaseBadge(process.env) === "dev"}
-    />
+    <WeighedAsProvider value={settings.weighedAs}>
+      <WeighScreen
+        batches={batches.filter(isCurrent).map((b) => {
+          // The batch's own, so a weight can be added or undone on it. voidChoices are newest first.
+          const own = b.voidChoices
+            .filter((e) => isWeightType(e.type))
+            .toReversed()
+            .map(({ id, type, occurredAt, weightGrams, weighedAs }) => ({
+              id,
+              type,
+              occurredAt,
+              weightGrams,
+              weighedAs,
+            }));
+          return {
+            id: b.id,
+            name: `${b.strainName} #${b.phenoNumber}`,
+            label: b.label,
+            stage: b.stage,
+            zoneId: b.zoneId,
+            plantCount: b.plantCount,
+            stageStartedAt: b.stageStartedAt,
+            isStageStartEstimated: b.isStageStartEstimated,
+            harvests: own.filter((e) => e.type === "harvested"),
+            dryDones: own.filter((e) => e.type === "dry_done"),
+          };
+        })}
+        places={places}
+        roomOrder={roomOptions.map((r) => r.id)}
+        // Next to every Save, since the strip at the top scrolls away (T13c15).
+        isTestDatabase={databaseBadge(process.env) === "dev"}
+      />
+    </WeighedAsProvider>
   );
 }
 

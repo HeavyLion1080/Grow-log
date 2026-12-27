@@ -20,6 +20,7 @@ import { ageStart, currentStageStart, isStageStartEstimated, stageStartedAt } fr
 import { moveSavedWithHarvest } from "./existing-steps";
 import { isSharedStep, type MoveOption, type StageEventOption } from "./same-day";
 import { isMarkedCut } from "./pop-numbers";
+import type { Herm } from "./sex-tags";
 import type { PopStart } from "./seed-pop";
 import { loadSownPhenos } from "./sown-phenos";
 import { wasZoneFixed } from "./timeline";
@@ -62,6 +63,7 @@ export async function loadStrains() {
           id: p.id,
           number: p.number,
           isKeeper: p.isKeeper,
+          sex: p.sex,
           isOutsideCut: isMarkedCut(p, sownPhenos.has(p.id)),
         })),
     }))
@@ -86,6 +88,7 @@ export async function loadBatches() {
         seedPopId: batches.seedPopId,
         phenoNumber: phenos.number,
         isKeeper: phenos.isKeeper,
+        sex: phenos.sex,
         strainId: phenos.strainId,
         strainName: strains.name,
         breeder: strains.breeder,
@@ -183,6 +186,8 @@ export async function loadBatches() {
       sown: b.isAutoflower ? ageStart(history) : undefined,
       /** When each batch of its seed pop was sown, if it came from one. */
       pop: b.seedPopId ? popStarts.get(b.seedPopId) : undefined,
+      /** A herm that counts, on this batch or carried over from the one it was split from (T124). */
+      herm: hermOf(own, history),
       isClone: history.some((e) => e.type === "cloned"),
       /** Harvested or dried, so it can't be split: a weight belongs to one batch (splitBlocker). */
       isHarvested: !canBeSplit(history),
@@ -277,6 +282,11 @@ export async function loadBatches() {
     });
 
   return { batches: all, roomOptions, zoneNames, stageEvents, moveEvents };
+}
+
+function hermOf(own: { type: string }[], history: { type: string }[]): Herm | undefined {
+  if (own.some((e) => e.type === "herm")) return "own";
+  return history.some((e) => e.type === "herm") ? "before split" : undefined;
 }
 
 /** Each batch's events, in the order given. */

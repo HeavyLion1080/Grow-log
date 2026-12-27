@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useState, type ReactNode } from "react";
 import { addPhenos, type AddPhenosState } from "./actions";
+import { PHENO_SEXES, SEX_NAMES } from "@/db/pheno-sex";
 import { exampleRange, nextPhenoNumber, type PhenoNumbering } from "../batches/pop-numbers";
 import { numberList, phenoNumbers } from "./pheno-range";
 
@@ -28,12 +29,14 @@ export function AddPhenosForm({
 }) {
   const [typed, setTyped] = useState("");
   const [isCut, setIsCut] = useState(false);
+  const [sex, setSex] = useState("");
   const [state, save, pending] = useActionState(
     async (_prev: AddPhenosState, formData: FormData) => {
       const result = await addPhenos(_prev, formData);
       if (result.added) {
         setTyped("");
         setIsCut(false);
+        setSex("");
       }
       return result;
     },
@@ -92,6 +95,17 @@ export function AddPhenosForm({
             Outside cuts: bought or given to you, not from your own seeds
           </label>
         )}
+        <label className="flex flex-col gap-1 self-start">
+          <span>Male or female (optional)</span>
+          <select name="sex" value={sex} onChange={(e) => setSex(e.target.value)} className={inputClass}>
+            <option value="">Not known yet</option>
+            {PHENO_SEXES.map((s) => (
+              <option key={s} value={s}>
+                {SEX_NAMES[s]}
+              </option>
+            ))}
+          </select>
+        </label>
         {Array.isArray(numbers) && !warning && (
           <p className="text-zinc-600 dark:text-zinc-400">
             Adds {numberList(numbers)}.
