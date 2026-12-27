@@ -9,7 +9,10 @@ import { createBatch, type CreateBatchState } from "./actions";
 import { ExistingFields } from "./existing-fields";
 import { CURRENT_STAGES, originOfStage, type CurrentStage } from "./existing-steps";
 import { FormPick, phenoChoices, strainChoices } from "./form-pick";
+import { pollenAhead, pollenMarks } from "./pollen";
+import { PollenAheadNote } from "./pollen-ahead";
 import { MaleNote } from "./sex-tags";
+import { useZoneUse } from "./zone-use-provider";
 import { CutFromPick } from "./cut-from-pick";
 import { MAX_PLANT_COUNT } from "./limits";
 import { onlyMother, type MotherOption } from "./mothers";
@@ -130,6 +133,11 @@ export function BatchForm({
   const phenos = strain?.phenos ?? [];
   const day = pickedDate ?? today;
   const pheno = phenos.find((p) => p.id === phenoId);
+  const use = useZoneUse() ?? {};
+  // A male going in with flowering plants, or one already in flower going in with a male (T296).
+  const added = pheno && strain
+    ? [{ id: "new", strainName: strain.name, phenoNumber: pheno.number, label: "", ...pollenMarks({ sex: pheno.sex, stage: isExisting ? stage || undefined : undefined, plantCount: 1 }) }]
+    : [];
   // A new clone batch only: Pop seeds makes new phenos, and an existing one is asked about by its
   // stage and zone when it's saved (T183).
   const cutThatDay =
@@ -258,6 +266,9 @@ export function BatchForm({
         value={zoneId}
         onPick={setZoneId}
       />
+      <div role="status" className="empty:-mt-4">
+        <PollenAheadNote found={pollenAhead(use, rooms, zoneId, added)} />
+      </div>
 
       {isExisting ? (
         <ExistingFields
