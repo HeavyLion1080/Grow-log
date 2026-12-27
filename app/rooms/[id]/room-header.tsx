@@ -1,9 +1,11 @@
 import { eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import type { ComponentProps } from "react";
 import type { RoomOption } from "@/app/batches/batch-form";
-import type { Stage } from "@/app/batches/batch-status";
 import { harvestCheck } from "@/app/batches/harvest";
+import { pollenRisks } from "@/app/batches/pollen";
+import { PollenNote } from "@/app/batches/pollen-note";
 import { canWater } from "@/app/batches/watering";
 import { pickable } from "@/app/batches/zone-search";
 import { tapLinkClass } from "@/app/tap-size";
@@ -29,6 +31,8 @@ export async function findRoom(id: string) {
 export const zonesOf = (roomId: string, all: RoomOption[]): ReadonlySet<string> =>
   new Set(all.find((r) => r.id === roomId)?.tables.flatMap((t) => t.zones.map((z) => z.id)));
 
+type InRoom = ComponentProps<typeof PollenNote>["risks"][number] & Parameters<typeof pollenRisks>[0][number];
+
 /** The top of a room's two pages (T188): its name, the switch between them and the menu. */
 export function RoomHeader({
   room,
@@ -39,7 +43,7 @@ export function RoomHeader({
   room: Awaited<ReturnType<typeof findRoom>>;
   page: "environment" | "plants";
   /** The current batches in it. */
-  batches: { id: string; stage?: Stage; plantCount: number }[];
+  batches: InRoom[];
   rooms: RoomOption[];
 }) {
   const pages = [
@@ -55,6 +59,8 @@ export function RoomHeader({
         isHidden={room.hiddenAt !== null}
         toHarvest={batches.filter((b) => harvestCheck(b) === "harvest").map((b) => b.id)}
         toWater={batches.filter(canWater).map((b) => b.id)}
+        // Not dried ones: the list folds them away, so they would be ticked unseen.
+        toLog={batches.filter((b) => b.stage !== "Dried").map((b) => b.id)}
         hasDryingRoom={pickable(all).some((r) => r.type === "drying")}
       />
       <p className="text-zinc-500">
@@ -73,6 +79,7 @@ export function RoomHeader({
           ),
         )}
       </nav>
+      <PollenNote risks={pollenRisks(batches, all).flatMap((r) => r.risks)} />
     </div>
   );
 }

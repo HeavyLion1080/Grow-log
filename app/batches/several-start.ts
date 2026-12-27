@@ -1,4 +1,4 @@
-// Opening Move several, Harvest several or Log watering with one batch ticked (T187): from its card on the Batches
+// Opening Move several, Harvest several, Log watering or Log training with one batch ticked (T187): from its card on the Batches
 // page, from the batch's own page, or after a harvest. A room's page ticks everything in flower (T188).
 import { useRouter } from "next/navigation";
 import { createContext, useContext } from "react";
@@ -24,6 +24,8 @@ export type SeveralStart = {
     }
   /** Log watering (T117). */
   | { kind: "water" }
+  /** Log training, problem or rating (T293). */
+  | { kind: "see" }
 );
 
 /** Kept for the one trip from a batch's page to the Batches page. A reload forgets it. */

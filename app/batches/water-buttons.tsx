@@ -7,13 +7,13 @@ import { formatCalendarDay } from "./format-day";
 import { useSeveralStart } from "./several-start";
 import { deviceTimeZone, useToday } from "./use-today";
 
-/** Opens Log watering on the Batches page with these batches ticked (T117). */
-export function WaterButton({ batchIds, children, className }: { batchIds: string[]; children: string; className?: string }) {
+/** Opens Log watering (T117) or Log training (T293) on the Batches page with these batches ticked. */
+export function StartButton({ kind = "water", batchIds, children, className }: { kind?: "water" | "see"; batchIds: string[]; children: string; className?: string }) {
   const open = useSeveralStart();
   return (
     <button
       type="button"
-      onClick={() => open({ kind: "water", batchIds })}
+      onClick={() => open({ kind, batchIds })}
       className={className ?? "self-start rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700"}
     >
       {children}
