@@ -71,8 +71,13 @@ export function matchesNote(
     (!view.run || note.runId === view.run) &&
     (view.search ?? "")
       .split(/\s+/)
-      .every((word) => text.includes(searchable(word)) || matchesSearch(note, word))
+      .every((word) => isInText(text, searchable(word)) || matchesSearch(note, word))
   );
+}
+
+/** "#4" isn't in "#40", like on the Batches page. */
+function isInText(text: string, word: string): boolean {
+  return /^#\d+$/.test(word) ? new RegExp(`${word}(?!\\d)`).test(text) : text.includes(word);
 }
 
 /** The same note on one or more batches. */

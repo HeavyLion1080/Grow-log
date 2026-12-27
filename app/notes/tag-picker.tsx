@@ -95,6 +95,8 @@ export function TagPicker({ had = [] }: { had?: string[] }) {
             <span className="text-sm">New tag</span>
             <input
               type="text"
+              // A tag that's typed but not added would be left out of the note without a word.
+              ref={(box) => box?.setCustomValidity(name.trim() ? "Add this tag or cancel it first." : "")}
               autoFocus
               autoComplete="off"
               maxLength={MAX_TAG_NAME}

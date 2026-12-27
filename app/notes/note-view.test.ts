@@ -30,6 +30,10 @@ describe("matchesNote", () => {
     }
     for (const search of ["gnats", "thrips gnats", "#40"]) expect(matches({ search }), search).toBe(false);
   });
+  test("#4 in a note's text isn't #40", () => {
+    expect(matches({ search: "#7" }, { text: "Culled #70" })).toBe(false);
+    expect(matches({ search: "#7" }, { text: "Culled #7, stunted" })).toBe(true);
+  });
   test("every filter has to fit", () => {
     const more = { roomId: "veg", runId: "winter" };
     expect(matches({ tag: "pest", strain: "gelato", room: "veg", run: "winter" }, more)).toBe(true);

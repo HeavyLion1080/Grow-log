@@ -30,7 +30,8 @@ async function Notes() {
           batchId: b.id,
           occurredAt: e.occurredAt,
           isEstimated: e.isEstimated,
-          text: splitNotes(e).own ?? "",
+          // Some were saved with a form's own line breaks.
+          text: (splitNotes(e).own ?? "").replaceAll("\r\n", "\n"),
           tagIds: e.tagIds ?? [],
           roomId: places.get(zoneAt(b.history, e.id) ?? "")?.room.id,
           runId: b.runId ?? undefined,
