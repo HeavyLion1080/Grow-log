@@ -11,9 +11,10 @@ import {
   or,
 } from "drizzle-orm";
 import { db } from "@/db";
-import { readings, roomTargets } from "@/db/schema";
+import { readings, roomLights, roomTargets } from "@/db/schema";
 import { conditionsWindow, type HistoryEvent, type ZoneRoom } from "./conditions";
 import type { RoomReading } from "./readings";
+import type { LightChange } from "./lights";
 import type { Target } from "./targets";
 
 // Server-side only. Removed readings are left out everywhere.
@@ -56,6 +57,15 @@ export async function loadTargets(roomIds?: string[]): Promise<Target[]> {
     .from(roomTargets)
     .where(and(isNull(roomTargets.removedAt), roomIds && inArray(roomTargets.roomId, roomIds)))
     .orderBy(desc(roomTargets.fromDay));
+}
+
+/** A room's light changes that weren't removed (T16), the newest day first. */
+export async function loadLights(roomId: string): Promise<LightChange[]> {
+  return db
+    .select({ id: roomLights.id, roomId: roomLights.roomId, fromDay: roomLights.fromDay, hoursOn: roomLights.hoursOn })
+    .from(roomLights)
+    .where(and(isNull(roomLights.removedAt), eq(roomLights.roomId, roomId)))
+    .orderBy(desc(roomLights.fromDay));
 }
 
 /**

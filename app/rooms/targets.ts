@@ -40,12 +40,12 @@ export const MEASURE_NAMES: Record<Measure, string> = {
 
 /**
  * The target a room had on a day: the newest one from that day or before. So a new target never
- * changes how older days are judged.
+ * changes how older days are judged. Its light schedule (T16) goes the same way.
  */
-export function targetOn(targets: Target[], roomId: string, day: string): Target | undefined {
+export function targetOn<T extends { roomId: string; fromDay: string }>(targets: T[], roomId: string, day: string): T | undefined {
   return targets
     .filter((t) => t.roomId === roomId && t.fromDay <= day)
-    .reduce<Target | undefined>((a, b) => (a && a.fromDay > b.fromDay ? a : b), undefined);
+    .reduce<T | undefined>((a, b) => (a && a.fromDay > b.fromDay ? a : b), undefined);
 }
 
 /** A target's limits as they're shown and typed: °F, % and kPa. */

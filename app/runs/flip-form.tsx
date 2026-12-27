@@ -66,6 +66,8 @@ export function FlipForm({
           noPlants > 0 && `${batchCount(noPlants)} had no plants left.`,
           left > 0 && `${batchCount(left)} in this run ${left === 1 ? "isn't" : "aren't"} flipped yet.`,
           "If they go to another room, use Move several on the Batches page.",
+          // Asked, never done by itself: the lights may be another room's, or changed on another day (T16).
+          "If a room's lights changed, log it on that room's page.",
         ]
           .filter(Boolean)
           .join(" "),

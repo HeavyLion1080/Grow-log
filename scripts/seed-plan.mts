@@ -589,6 +589,14 @@ export const TARGETS: SampleTarget[] = [
   { room: "Drying room", ago: 25, tempF: [58, 62], humidity: [55, 62], dewPointF: [44, 50] },
 ];
 
+/** Light changes (T16). Flower room 2 has none, so its page asks or says nothing's logged. */
+export const LIGHTS: { room: string; ago: number; hoursOn: number }[] = [
+  { room: "Clone room", ago: 60, hoursOn: 24 },
+  { room: "Veg room", ago: 60, hoursOn: 18 },
+  { room: "Flower room 1", ago: 60, hoursOn: 18 },
+  { room: "Flower room 1", ago: 40, hoursOn: 12 },
+];
+
 /** The sample run (T15): batches in flower on different days, one flip a guess, one split since, and two still in veg. */
 export const RUN = {
   name: "Winter 1",
