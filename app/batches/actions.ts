@@ -26,6 +26,7 @@ import { countStart, tickOf } from "../today/due-tasks";
 import { checkTags, insertEventTags } from "../notes/save-tags";
 import { isId, readTagIds, sameTags } from "../notes/tag-checks";
 import { beforeStageError, flipCheck } from "../runs/run-checks";
+import { zoneError } from "../rooms/zone-check";
 import { zoneName } from "../rooms/zone-names";
 import {
   MALE_ARCHIVE_NOTE,
@@ -610,6 +611,8 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
       if (isAutoflower === undefined) return { error: "That pheno doesn't exist." };
       const first = readFirstEvents(formData, origin, isAutoflower);
       if (first.error !== undefined) return first;
+      const badZone = await zoneError(tx, [zoneId]);
+      if (badZone) return { error: badZone };
 
       await insertBatches(
         tx,
@@ -666,6 +669,8 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
       if (!strain) return { error: "That strain doesn't exist." };
       const firstSteps = readFirstEvents(formData, "seed", strain.isAutoflower);
       if (firstSteps.error !== undefined) return firstSteps;
+      const badZone = await zoneError(tx, [zoneId]);
+      if (badZone) return { error: badZone };
 
       // After the last number from seed, skipping cuts' numbers (T206): a number never goes to
       // another plant (T92).
@@ -896,6 +901,8 @@ export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
   let result: MoveBatchState;
   try {
     result = await db.transaction(async (tx): Promise<MoveBatchState> => {
+      const badZone = await zoneError(tx, [fields.zoneId]);
+      if (badZone) return { error: badZone };
       const move = await prepareMove(tx, batchId, fields);
       if (move.error !== undefined) return { error: move.error };
       if (move.isAlreadyThere) {
@@ -948,6 +955,8 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
   let result: MoveBatchesState;
   try {
     result = await db.transaction(async (tx): Promise<MoveBatchesState> => {
+      const badZone = await zoneError(tx, [fields.zoneId]);
+      if (badZone) return { error: badZone };
       const moves = [];
       const needStartFix: { id: string; name: string }[] = [];
       let skipped = 0;
@@ -2766,7 +2775,7 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
 /** A zone's full name, e.g. "Flower room 1 · Table 2 · A1", or undefined if it doesn't exist. */
 async function zoneNamed(tx: Transaction, zoneId: string): Promise<string | undefined> {
   const [zone] = await tx
-    .select({ label: zones.label, table: tables.name, room: rooms.name })
+    .select({ label: sql<string>`coalesce(${zones.ownLabel}, ${zones.label})`, table: tables.name, room: rooms.name })
     .from(zones)
     .innerJoin(tables, eq(zones.tableId, tables.id))
     .innerJoin(rooms, eq(tables.roomId, rooms.id))
@@ -2906,7 +2915,8 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
   try {
     result = await db.transaction(async (tx): Promise<FixZoneState> => {
       const zone = await zoneNamed(tx, zoneId);
-      if (!zone) return { error: "That zone doesn't exist." };
+      const badZone = await zoneError(tx, [zoneId]);
+      if (!zone || badZone) return { error: badZone ?? "That zone doesn't exist." };
       if (alsoEventIds.length > 0) {
         if (!timeZone) return { error: "Pick a valid date." };
         return fixZoneOnBatches(tx, {
@@ -3682,6 +3692,8 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
       // A new batch going into a drying room while in flower was probably cut the same day (T153). The
       // form asks for each one, so an answer that doesn't fit means it was open while the stage or
       // the room's type changed.
+      const badZone = await zoneError(tx, parts.map((p) => p.zoneId));
+      if (badZone) return { error: badZone };
       const types = await roomTypes(tx, parts.map((p) => p.zoneId));
       for (const p of parts) {
         const asks = splitAsksForHarvest(stage, types.get(p.zoneId));

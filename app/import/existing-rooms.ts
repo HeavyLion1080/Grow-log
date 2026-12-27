@@ -9,7 +9,8 @@ export type ExistingRoom = {
   id: string;
   name: string;
   type: RoomType;
-  tables: { id: string; name: string; zones: { id: string; label: string }[] }[];
+  isHidden?: boolean;
+  tables: { id: string; name: string; isHidden?: boolean; zones: { id: string; label: string }[] }[];
 };
 
 /** One room of the sheet: the app's own one if it has it, and which of its tables are new. */
@@ -36,12 +37,16 @@ export function matchRooms(
         `${room.name} is a ${room.type} room in the app, but the Rooms tab says ${planned.type}. Change one of them.`,
       );
     }
+    if (room?.isHidden) problems.push(`${room.name} is hidden in the app. Bring it back on the Rooms page first.`);
     return {
       planned,
       existing: room,
       tables: planned.tables.map((t) => {
         const table = room?.tables.find((x) => nameKey(x.name) === nameKey(t.name));
         if (!table) return { planned: t };
+        if (table.isHidden) {
+          problems.push(`${room!.name} · ${table.name} is hidden in the app. Bring it back on the Rooms page first.`);
+        }
         const grid = gridOf(table.zones.map((z) => z.label));
         const says = `the Rooms tab says ${t.grid.rows} by ${t.grid.columns}`;
         if (!grid) {

@@ -5,10 +5,12 @@ import { removeTable, type RoomState, updateTable } from "./actions";
 import { RemoveButton } from "./remove-button";
 import { tableValues } from "./room-values";
 import { inputClass, TableFields } from "./table-fields";
-import { gridOf } from "./zone-labels";
+import { HideButton } from "./hide-button";
+import { OwnLabels, type TypedLabels } from "./own-labels";
+import { gridOf, type SavedZone } from "./zone-labels";
 
 const initialState: RoomState = {};
-type Table = { id: string; name: string; zones: { label: string }[] };
+type Table = { id: string; name: string; zones: SavedZone[] };
 
 /** An Edit button that opens a form to fix a table's name, rows and columns, or remove it. */
 export function EditTable({ table }: { table: Table }) {
@@ -27,14 +29,15 @@ export function EditTable({ table }: { table: Table }) {
 function EditTableForm({ table, onClose }: { table: Table; onClose: () => void }) {
   // As it was when the form opened. The page can load a newer table while it's open.
   const [opened] = useState(table);
+  const [typed, setTyped] = useState<TypedLabels>({});
   const [state, save, pending] = useActionState(async (_prev: RoomState, formData: FormData) => {
     const result = await updateTable(formData);
     if (result.ok) onClose();
     return result;
   }, initialState);
-  const labels = opened.zones.map((z) => z.label);
-  const grid = gridOf(labels);
-  const values = tableValues({ name: opened.name, labels });
+  const spots = opened.zones.filter((z) => !z.isHidden).map((z) => z.spot);
+  const grid = gridOf(spots);
+  const values = tableValues(opened);
 
   return (
     <div className="my-2 flex flex-col gap-4 border-y border-zinc-200 py-3 dark:border-zinc-800">
@@ -50,19 +53,22 @@ function EditTableForm({ table, onClose }: { table: Table; onClose: () => void }
         className="flex flex-col gap-4"
       >
         {grid ? (
-          <TableFields startName={opened.name} saved={{ grid, labels }} />
+          <TableFields startName={opened.name} saved={{ grid, zones: opened.zones }} />
         ) : (
-          <label className="flex flex-col gap-1">
-            <span className="text-sm font-medium">Table name</span>
-            <input name="tableName" required defaultValue={opened.name} className={inputClass} />
-            <span className="text-xs text-zinc-500">
-              Its zones were labeled by hand, so only the name can be changed.
-            </span>
-          </label>
+          <>
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-medium">Table name</span>
+              <input name="tableName" required defaultValue={opened.name} className={inputClass} />
+              <span className="text-xs text-zinc-500">
+                Its zones aren&apos;t in rows and columns, so only names and labels can be changed.
+              </span>
+            </label>
+            <OwnLabels spots={spots} zones={opened.zones} typed={typed} onType={setTyped} />
+          </>
         )}
 
         <p className="text-xs text-zinc-500">
-          This fixes the table, so the new name shows on past entries too. For a different table,
+          This fixes the table, so new names show on past entries too. For a different table,
           add a new one.
         </p>
 
@@ -81,6 +87,8 @@ function EditTableForm({ table, onClose }: { table: Table; onClose: () => void }
           </button>
         </div>
       </form>
+
+      <HideButton kind="table" id={opened.id} name={opened.name} />
 
       <RemoveButton
         what="table"

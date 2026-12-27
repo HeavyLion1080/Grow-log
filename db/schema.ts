@@ -60,6 +60,8 @@ export const rooms = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
     type: roomType("type").notNull(),
+    // Set while it's hidden: in no form, but still named in every batch's history (T65).
+    hiddenAt: timestamp("hidden_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   // Name is unique, ignoring capitals, like a table's within its room.
@@ -76,6 +78,8 @@ export const tables = pgTable(
       .notNull()
       .references(() => rooms.id),
     name: text("name").notNull(),
+    // Set while it's hidden: in no form, but still named in every batch's history (T65).
+    hiddenAt: timestamp("hidden_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   // Name is unique within a room, ignoring capitals.
@@ -90,10 +94,20 @@ export const zones = pgTable(
     tableId: uuid("table_id")
       .notNull()
       .references(() => tables.id),
+    // Its spot in the table's rows and columns, e.g. A1. Never changes.
     label: text("label").notNull(),
+    // What the grower calls it instead, e.g. what's on its tag (T64). Shown everywhere.
+    ownLabel: text("own_label"),
+    // Set when its table got smaller, but a batch was in it once (T68). Growing the table brings it back.
+    hiddenAt: timestamp("hidden_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique("zones_table_id_label_unique").on(t.tableId, t.label)],
+  (t) => [
+    unique("zones_table_id_label_unique").on(t.tableId, t.label),
+    // The same limit as MAX_OWN_LABEL in app/rooms/zone-labels.ts. That no two zones on a table show
+    // the same label is a constraint Drizzle can't write: zones_shown_label_unique in drizzle/0036.
+    check("zones_own_label_length", sql`char_length(btrim(${t.ownLabel})) BETWEEN 1 AND 20`),
+  ],
 );
 
 export type Room = typeof rooms.$inferSelect;

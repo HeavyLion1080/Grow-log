@@ -26,7 +26,7 @@ async function Weigh() {
     r.tables.flatMap((t) =>
       t.zones.map((z) => [
         z.id,
-        { roomId: r.id, roomName: r.name, tableName: t.name, label: z.label },
+        { roomId: r.id, roomName: r.name, tableName: t.name, label: z.label, spot: z.spot },
       ] as [string, ZonePlace]),
     ),
   );

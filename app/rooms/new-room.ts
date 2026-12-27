@@ -2,7 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import type { RoomType } from "@/db/room-types";
 import { rooms, tables, zones } from "@/db/schema";
 import type { Transaction } from "@/app/batches/saved-events";
-import { roomClash } from "./new-tables";
+import { roomClash, tableNameKey } from "./new-tables";
 import { type Grid, zoneLabels } from "./zone-labels";
 
 // Server-side only. Saves new rooms and tables with their zones, shared by the forms' server actions
@@ -52,12 +52,16 @@ export async function addTablesToRoom(
 ): Promise<{ error?: string }> {
   const [room] = await tx.select({ id: rooms.id }).from(rooms).where(eq(rooms.id, roomId)).for("update");
   if (!room) return { error: "That room doesn't exist." };
-  const roomTables = await tx.select({ name: tables.name }).from(tables).where(eq(tables.roomId, roomId));
+  const roomTables = await tx.select({ name: tables.name, hiddenAt: tables.hiddenAt }).from(tables).where(eq(tables.roomId, roomId));
   const clash = roomClash(
     newTables.map((t) => t.name),
     roomTables.map((t) => t.name),
   );
-  if (clash) return { error: clash };
+  if (clash) {
+    const added = new Set(newTables.map((t) => tableNameKey(t.name)));
+    const hidden = roomTables.filter((t) => t.hiddenAt && added.has(tableNameKey(t.name)));
+    return { error: hidden.length > 0 ? `${clash} ${hidden.map((t) => `"${t.name}"`).join(", ")} is hidden: you can bring it back instead.` : clash };
+  }
   for (const table of newTables) await insertTable(tx, roomId, table);
   return {};
 }

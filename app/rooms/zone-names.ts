@@ -10,7 +10,10 @@ export function zoneName(room: string, table: string, label: string): string {
   return `${tableName(room, table)} · ${label}`;
 }
 
-/** Sorts zones the way a grower reads them, so A2 comes before A10. */
-export function byLabel(a: { label: string }, b: { label: string }): number {
-  return a.label.localeCompare(b.label, "en", { numeric: true });
+/**
+ * Sorts zones the way a grower reads them, so A2 comes before A10. One with its own label (T64) goes
+ * by its spot in the grid, so a table keeps its order whatever its zones are called.
+ */
+export function byLabel(a: { label: string; spot?: string }, b: { label: string; spot?: string }): number {
+  return (a.spot ?? a.label).localeCompare(b.spot ?? b.label, "en", { numeric: true });
 }

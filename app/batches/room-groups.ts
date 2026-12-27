@@ -1,5 +1,6 @@
 import type { RoomOption } from "./batch-form";
 import { placesOf } from "./batch-view";
+import { pickable } from "./zone-search";
 import { byDaysInStage, GROWING, type GroupBatch } from "./stage-groups";
 import { byLabel } from "../rooms/zone-names";
 
@@ -47,7 +48,7 @@ export function byStage(a: GroupBatch, b: GroupBatch): number {
   return order(a) - order(b);
 }
 
-/** A zone label's row, "A" for A12. A label typed by hand before T13 is its own row. */
+/** A zone's row in the grid, "A" for A12. A label typed by hand before T13 is its own row. */
 function rowOf(label: string): string {
   return /^([A-Za-z]+)\d+$/.exec(label)?.[1] ?? label;
 }
@@ -58,15 +59,15 @@ function rowOf(label: string): string {
  * front to back, and a zone with a dried batch breaks it.
  */
 export function zoneLines<T>(
-  zones: { id: string; label: string }[],
+  zones: { id: string; label: string; spot?: string }[],
   batchesIn: (zoneId: string) => T[],
   hasDried: (zoneId: string) => boolean,
 ): ZoneLine<T>[] {
   const lines: ZoneLine<T>[] = [];
-  let run: { id: string; label: string }[] = [];
+  let run: { id: string; label: string; row: string }[] = [];
   const endRun = () => {
     if (run.length === 1) {
-      lines.push({ kind: "zone", ...run[0], batches: [], hasDried: false });
+      lines.push({ kind: "zone", id: run[0].id, label: run[0].label, batches: [], hasDried: false });
     } else if (run.length > 1) {
       lines.push({
         kind: "empty",
@@ -81,8 +82,9 @@ export function zoneLines<T>(
     const batches = batchesIn(z.id);
     const dried = hasDried(z.id);
     if (batches.length === 0 && !dried) {
-      if (run.length > 0 && rowOf(run[0].label) !== rowOf(z.label)) endRun();
-      run.push({ id: z.id, label: z.label });
+      const row = rowOf(z.spot ?? z.label);
+      if (run.length > 0 && run[0].row !== row) endRun();
+      run.push({ id: z.id, label: z.label, row });
       continue;
     }
     endRun();
@@ -108,9 +110,11 @@ export function zoneLines<T>(
  */
 export function roomGroups<T extends RoomBatch>(
   onHome: T[],
-  rooms: RoomOption[],
+  allRooms: RoomOption[],
   dried: { zoneId?: string | null; plantCount: number }[] = [],
 ): { rooms: RoomGroup<T>[]; noZone: T[]; empty: (Named & { hasDried: boolean })[] } {
+  // A hidden zone isn't free space (T65), but a batch that's back in one, e.g. unarchived, still shows.
+  const rooms = pickable(allRooms, new Set([...onHome, ...dried].flatMap((b) => b.zoneId ?? [])));
   const places = placesOf(rooms);
   const usedZones = new Set(
     [...onHome, ...dried].flatMap((b) => (usesZone(b) ? [b.zoneId!] : [])),

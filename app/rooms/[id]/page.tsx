@@ -40,13 +40,19 @@ async function RoomDetail({ params, searchParams }: PageProps<"/rooms/[id]">) {
     <>
       <div>
         <h1 className="text-2xl font-semibold">{room.name}</h1>
-        <p className="text-zinc-500">{room.type} room</p>
+        <p className="text-zinc-500">
+          {room.type} room{room.hiddenAt && ", hidden. Bring it back on the Rooms page to use it again."}
+        </p>
       </div>
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-medium">Temp and humidity</h2>
         <NowTiles readings={newest} targets={targets} />
-        <AddReading roomId={room.id} />
-        <RoomTargets roomId={room.id} targets={targets} />
+        {!room.hiddenAt && (
+          <>
+            <AddReading roomId={room.id} />
+            <RoomTargets roomId={room.id} targets={targets} />
+          </>
+        )}
       </section>
       <ClimateHistory
         roomId={room.id}

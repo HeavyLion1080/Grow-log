@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gridOf, readGrid, resizeZones, zoneLabels } from "./zone-labels";
+import { gridOf, labelClash, readGrid, resizeZones, zoneLabels } from "./zone-labels";
 
 describe("zoneLabels", () => {
   it("labels a 4x8 table with 2x2 ft zones", () => {
@@ -79,5 +79,19 @@ describe("resizeZones", () => {
 
   it("changes nothing for the same grid", () => {
     expect(resizeZones(twoByFour, { rows: 2, columns: 4 })).toEqual({ add: [], cut: [] });
+  });
+});
+
+describe("labelClash", () => {
+  const zone = (spot: string, label = spot, more = {}) => ({ spot, label, isHidden: false, isNew: false, ...more });
+  it("refuses a new label another zone shows, ignoring capitals", () => {
+    expect(labelClash([zone("A1", "b1", { isNew: true }), zone("B1")])).toContain('"b1"');
+    expect(labelClash([zone("A1", "A2", { isNew: true }), zone("A2", "A1", { isNew: true })])).toBeUndefined();
+  });
+  it("says when a hidden zone has it", () => {
+    expect(labelClash([zone("A1", "Top", { isNew: true }), zone("C1", "Top", { isHidden: true })])).toContain("C1, a hidden zone");
+  });
+  it("leaves two that were alike before alone", () => {
+    expect(labelClash([zone("Left"), zone("left")])).toBeUndefined();
   });
 });

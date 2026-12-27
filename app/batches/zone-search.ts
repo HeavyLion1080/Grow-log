@@ -7,6 +7,20 @@ import { searchable } from "./batch-view";
 /** A zone with where it is and its full name, e.g. "Flower room 1 · Table 2 · A1". */
 export type ZonePlace = { id: string; label: string; name: string; roomId: string; tableId: string };
 
+/**
+ * The rooms, tables and zones that can be picked: no hidden ones (T65, T68), or tables and rooms with
+ * nothing left. `keep` are zones to leave in anyway, e.g. since a batch stands there.
+ */
+export function pickable(rooms: RoomOption[], keep?: ReadonlySet<string>): RoomOption[] {
+  return rooms.flatMap((room) => {
+    const tables = room.tables.flatMap((table) => {
+      const zones = table.zones.filter((z) => !z.isHidden || keep?.has(z.id));
+      return zones.length > 0 ? [{ ...table, zones }] : [];
+    });
+    return tables.length > 0 ? [{ ...room, tables }] : [];
+  });
+}
+
 /** Every zone of these rooms, in the order the rooms page lists them. */
 export function zonePlaces(rooms: RoomOption[]): ZonePlace[] {
   return rooms.flatMap((room) =>

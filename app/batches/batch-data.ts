@@ -28,22 +28,37 @@ import type { Herm } from "./sex-tags";
 import type { PopStart } from "./seed-pop";
 import { loadSownPhenos } from "./sown-phenos";
 import { wasZoneFixed } from "./timeline";
+import { pickable } from "./zone-search";
 import { loadDecisions } from "../phenos/decision-data";
 import { isLetGo, phenoStatus } from "../phenos/pheno-status";
 
 // Server-side only. Every page that shows batches loads them here, so their numbers always match.
 
-/**
- * Rooms with their tables and zones, in the order they were added, for the forms to pick from.
- * Skips tables with no zones and rooms with no tables.
- */
+/** Rooms with their tables and zones, in the order they were added, for the forms to pick from. */
 export async function getRoomOptions(): Promise<RoomOption[]> {
+  return pickable(await allRoomOptions());
+}
+
+/** Hidden ones too (T65, T68), so what's in the history keeps its name. Skips tables with no zones and rooms with no tables. */
+async function allRoomOptions(): Promise<RoomOption[]> {
   return (await loadRooms())
-    .map(({ id, name, type, tables }) => ({
-      id,
-      name,
-      type,
-      tables: tables.filter((t) => t.zones.length > 0),
+    .map((room) => ({
+      id: room.id,
+      name: room.name,
+      type: room.type,
+      tables: room.tables
+        .filter((t) => t.zones.length > 0)
+        .map((t) => ({
+          id: t.id,
+          name: t.name,
+          zones: t.zones.map((z) => ({
+            id: z.id,
+            label: z.label,
+            // Only what differs, since every form gets these.
+            ...(z.spot !== z.label && { spot: z.spot }),
+            ...((z.isHidden || t.isHidden || room.isHidden) && { isHidden: true as const }),
+          })),
+        })),
     }))
     .filter((r) => r.tables.length > 0);
 }
@@ -141,7 +156,7 @@ export async function loadBatches() {
       })
       .from(events)
       .orderBy(asc(events.occurredAt), asc(events.createdAt)),
-    getRoomOptions(),
+    allRoomOptions(),
     // Which tags each note has (T61).
     db.select().from(eventTags).orderBy(asc(eventTags.tagId)),
     loadDecisions(),

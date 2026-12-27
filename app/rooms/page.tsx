@@ -11,6 +11,7 @@ import { loadLatestReadings, loadTargets } from "./reading-data";
 import { LatestReading } from "./reading-list";
 import { loadRooms } from "./room-data";
 import { RoomForm } from "./room-form";
+import { HideButton } from "./hide-button";
 import { gridOf } from "./zone-labels";
 import { tapLinkClass } from "../tap-size";
 
@@ -18,13 +19,15 @@ async function RoomList() {
   await connection();
   await requirePageAccess();
 
-  const [rooms, latest, targets] = await Promise.all([loadRooms(), loadLatestReadings(), loadTargets()]);
+  const [all, latest, targets] = await Promise.all([loadRooms(), loadLatestReadings(), loadTargets()]);
 
-  if (rooms.length === 0) {
+  if (all.length === 0) {
     return <p className="text-zinc-500">No rooms yet.</p>;
   }
+  const rooms = all.filter((r) => !r.isHidden);
 
   return (
+    <>
     <ul className="flex flex-col gap-3">
       {rooms.map((room) => (
         <li key={room.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
@@ -36,21 +39,59 @@ async function RoomList() {
             <EditRoom room={room} />
           </div>
           <LatestReading readings={latest.get(room.id) ?? []} targets={targets.filter((t) => t.roomId === room.id)} isDrying={room.type === "drying"} />
-          {room.tables.length === 0 && <p className="text-sm text-zinc-500">No tables</p>}
-          {room.tables.map((table) => (
+          {!room.tables.some((t) => !t.isHidden) && <p className="text-sm text-zinc-500">No tables</p>}
+          {room.tables.filter((t) => !t.isHidden).map((table) => (
             <div key={table.id} className="text-sm text-zinc-600 dark:text-zinc-400">
-              {table.name}: {table.zones.map((z) => z.label).join(", ") || "No zones"}{" "}
+              {table.name}: {zonesLine(table.zones)}{" "}
               <EditTable table={table} />
             </div>
           ))}
           <AddTable
             roomId={room.id}
             roomTables={room.tables.map((t) => t.name)}
-            lastGrid={gridOf(room.tables.at(-1)?.zones.map((z) => z.label) ?? [])}
+            lastGrid={gridOf(
+              room.tables.findLast((t) => !t.isHidden)?.zones.filter((z) => !z.isHidden).map((z) => z.spot) ?? [],
+            )}
           />
+          <HiddenList kind="table" items={room.tables.filter((t) => t.isHidden)} />
         </li>
       ))}
     </ul>
+    <HiddenList kind="room" items={all.filter((r) => r.isHidden)} />
+    </>
+  );
+}
+
+/** "A1, A2", and how many zones are hidden since the table got smaller (T68). */
+function zonesLine(zones: { label: string; isHidden: boolean }[]): string {
+  const shown = zones.filter((z) => !z.isHidden).map((z) => z.label);
+  const hidden = zones.length - shown.length;
+  return `${shown.join(", ") || "No zones"}${hidden > 0 ? ` (${hidden} no longer used)` : ""}`;
+}
+
+/** Rooms or tables that aren't used any more (T65). */
+function HiddenList({ kind, items }: { kind: "room" | "table"; items: { id: string; name: string }[] }) {
+  if (items.length === 0) return null;
+  return (
+    <details>
+      <summary className="text-sm text-zinc-600 dark:text-zinc-400">
+        {items.length} hidden {items.length === 1 ? kind : `${kind}s`}
+      </summary>
+      <ul className="flex flex-col gap-2 pb-2">
+        {items.map((item) => (
+          <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {kind === "room" ? (
+              <Link href={`/rooms/${item.id}`} className={tapLinkClass}>
+                {item.name}
+              </Link>
+            ) : (
+              <span className="text-sm">{item.name}</span>
+            )}
+            <HideButton kind={kind} id={item.id} name={item.name} isHidden />
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

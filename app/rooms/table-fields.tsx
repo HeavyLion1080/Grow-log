@@ -1,15 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { type Grid, MAX_ROWS, MAX_ZONES, readGrid, resizeZones, zoneLabels } from "./zone-labels";
+import { OwnLabels, type TypedLabels } from "./own-labels";
+import { type Grid, MAX_ROWS, MAX_ZONES, readGrid, resizeZones, type SavedZone, zoneLabels } from "./zone-labels";
 
 export const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
 type Props = {
   startName: string;
-  /** For a saved table: its grid and the labels of its zones, to show what a change adds or removes. */
-  saved?: { grid: Grid; labels: string[] };
+  /** For a saved table: its grid and its zones, hidden ones too, to show what a change adds or removes. */
+  saved?: { grid: Grid; zones: SavedZone[] };
   /** For a new table: the rows and columns it starts with, as typed. Empty ones start at 2 by 2. */
   startGrid?: { rows: string; columns: string };
   /** Shown under the name, e.g. when another table in the form has the same one. */
@@ -27,10 +28,18 @@ export function TableFields({ startName, saved, startGrid, nameError }: Props) {
   const [columns, setColumns] = useState(
     saved ? String(saved.grid.columns) : startGrid?.columns || NEW_TABLE_GRID.columns,
   );
+  const [typed, setTyped] = useState<TypedLabels>({});
   const { grid, error } = readGrid(rows, columns);
   const labels = grid && zoneLabels(grid);
-  const change = saved && grid ? resizeZones(saved.labels, grid) : undefined;
+  const change = saved && grid ? resizeZones(saved.zones.filter((z) => !z.isHidden).map((z) => z.spot), grid) : undefined;
   const added = new Set(change?.add);
+  const savedLabels = new Map(saved?.zones.map((z) => [z.spot, z.label]));
+  const shownLabel = (spot: string) => (typed[spot] ?? savedLabels.get(spot))?.trim() || spot;
+  // Named like the server does if it refuses, with the spot where that differs.
+  const cut = (change?.cut ?? []).map((spot) => {
+    const label = savedLabels.get(spot) ?? spot;
+    return label === spot ? spot : `${label} (${spot})`;
+  });
 
   return (
     <>
@@ -83,7 +92,7 @@ export function TableFields({ startName, saved, startGrid, nameError }: Props) {
       {labels && (
         <div className="flex flex-col gap-2 text-sm">
           {saved ? (
-            <ZoneChanges add={change?.add ?? []} cut={change?.cut ?? []} />
+            <ZoneChanges add={change?.add ?? []} cut={cut} />
           ) : (
             <p>
               {labels.flat().length} {labels.flat().length === 1 ? "zone" : "zones"}. Pick one
@@ -100,7 +109,7 @@ export function TableFields({ startName, saved, startGrid, nameError }: Props) {
                         key={label}
                         className={`border border-zinc-300 px-3 py-2 text-center dark:border-zinc-700 ${added.has(label) ? "font-semibold text-green-700" : ""}`}
                       >
-                        {label}
+                        {shownLabel(label)}
                       </td>
                     ))}
                   </tr>
@@ -108,6 +117,7 @@ export function TableFields({ startName, saved, startGrid, nameError }: Props) {
               </tbody>
             </table>
           </div>
+          {saved && <OwnLabels spots={labels.flat()} zones={saved.zones} typed={typed} onType={setTyped} />}
         </div>
       )}
     </>
@@ -126,7 +136,8 @@ function ZoneChanges({ add, cut }: { add: string[]; cut: string[] }) {
       )}
       {cut.length > 0 && (
         <p className="text-amber-700 dark:text-amber-500">
-          Removes {cut.join(", ")}. Only zones that no batch has ever been in can be removed.
+          Takes away {cut.join(", ")}. A zone a batch was once in stays in that batch&apos;s history, and
+          comes back if you make the table bigger again. This doesn&apos;t save while a batch is in one now.
         </p>
       )}
     </>

@@ -211,3 +211,27 @@ describe("a table's zones (T182b)", () => {
     expect(lines(result)).toEqual(["Left x", "Right"]);
   });
 });
+
+describe("hidden zones and own labels (T64, T65, T68)", () => {
+  const hidden = (label: string) => ({ id: label, label, isHidden: true as const });
+  const room = (list: { id: string; label: string; spot?: string; isHidden?: true }[]) => [{ id: "r", name: "Room", tables: [{ id: "t", name: "T", zones: list }] }];
+
+  test("a hidden zone isn't free space, but a batch back in one still shows", () => {
+    const list = room([...zones("A1", "A2"), hidden("B1")]);
+    const without = roomGroups([batch("x", "Veg", "A1")], list).rooms[0].tables[0];
+    expect(without).toMatchObject({ zoneCount: 2, freeZones: 1 });
+    const back = roomGroups([batch("x", "Veg", "B1")], list).rooms[0].tables[0];
+    expect(back).toMatchObject({ zoneCount: 3, freeZones: 2 });
+    expect(roomGroups([batch("x", "Veg", "B1")], list).noZone).toEqual([]);
+    expect(roomGroups([], room([hidden("B1")])).empty).toEqual([]);
+  });
+
+  test("zones keep the grid's order and rows whatever they're called", () => {
+    const own = room([{ id: "1", label: "Z", spot: "A1" }, { id: "2", label: "Y", spot: "A2" }, { id: "3", label: "C", spot: "B1" }, { id: "4", label: "B2" }]);
+    expect(roomGroups([batch("x", "Veg", "4")], own).rooms[0].tables[0].zones).toMatchObject([
+      { kind: "empty", firstLabel: "Z", lastLabel: "Y", count: 2 },
+      { kind: "zone", label: "C" },
+      { kind: "zone", label: "B2" },
+    ]);
+  });
+});
