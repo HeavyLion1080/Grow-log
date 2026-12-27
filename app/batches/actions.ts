@@ -9,7 +9,8 @@ import { isUniqueViolation } from "@/db/errors";
 import { isOrigin, type Origin } from "@/db/origins";
 import type { RoomType } from "@/db/room-types";
 import type { WeighedAs } from "@/db/weighed-as";
-import { batches, DEFAULT_USER_ID, events, phenos, rooms, strains, tables, zones } from "@/db/schema";
+import { batches, DEFAULT_USER_ID, events, phenos, rooms, runs, strains, tables, zones } from "@/db/schema";
+import { beforeStageError, flipCheck } from "../runs/run-checks";
 import { zoneName } from "../rooms/zone-names";
 import {
   MALE_ARCHIVE_NOTE,
@@ -322,6 +323,8 @@ async function lockBatch(tx: Transaction, batchId: string, { allowSplit = false 
       phenoId: batches.phenoId,
       startingPlantCount: batches.startingPlantCount,
       splitEventId: batches.splitEventId,
+      runId: batches.runId,
+      joinedRunAt: batches.joinedRunAt,
     })
     .from(batches)
     .where(eq(batches.id, batchId))
@@ -338,6 +341,8 @@ async function lockBatch(tx: Transaction, batchId: string, { allowSplit = false 
   return {
     phenoId: batch.phenoId,
     startingPlantCount: batch.startingPlantCount,
+    runId: batch.runId,
+    joinedRunAt: batch.joinedRunAt,
     splitAt: inherited.splitAt,
     own,
     logged: [...inherited.history, ...own],
@@ -430,6 +435,8 @@ async function placeEvent(
   return {
     phenoId: batch.phenoId,
     startingPlantCount: batch.startingPlantCount,
+    runId: batch.runId,
+    joinedRunAt: batch.joinedRunAt,
     logged: batch.logged,
     ...placed,
   };
@@ -952,6 +959,162 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
   }
 
   if (result.saved || result.isStale) refresh();
+  return result;
+}
+
+export type FlipBatchesState = {
+  error?: string;
+  /** Not saved: the order looks wrong. Send this back as acceptedWarning to save anyway. */
+  warning?: string;
+  saved?: { flipped: number; plants: number; alreadyFlipped: number; noPlants: number };
+};
+
+/**
+ * Flips the ticked batches of a run on one day (T15): one "flipped" event each, all or nothing.
+ * Batches in flower already are skipped, so two phones can't flip one twice, and so are those with
+ * no plants left. Asks first if one never went to veg.
+ */
+export async function flipBatches(formData: FormData): Promise<FlipBatchesState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const runId = String(formData.get("runId") ?? "").toLowerCase();
+  // Always locked in ID order, like moveBatches, so two bulk saves can't wait on each other.
+  const batchIds = [
+    ...new Set(formData.getAll("batchId").map((id) => String(id).toLowerCase())),
+  ].sort();
+  const day = String(formData.get("date") ?? "");
+  const timeZone = String(formData.get("timeZone") ?? "");
+  const notes = String(formData.get("notes") ?? "").trim();
+  const acceptedWarning = String(formData.get("acceptedWarning") ?? "");
+  const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
+
+  if (!runId) return { error: "Pick a run." };
+  if (batchIds.length === 0) return { error: "Tick at least one batch." };
+  if (dateError !== undefined) return { error: dateError };
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `Notes can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  // Set if a batch isn't how the page showed it, so the page is loaded again.
+  let isStale = false;
+  let result: FlipBatchesState;
+  try {
+    result = await db.transaction(async (tx): Promise<FlipBatchesState> => {
+      // The strains first, then the run, then the batches. A strain can't become an autoflower halfway.
+      const kinds = await tx
+        .select({ phenoId: phenos.id, isAutoflower: strains.isAutoflower })
+        .from(phenos)
+        .innerJoin(strains, eq(phenos.strainId, strains.id))
+        .where(
+          inArray(
+            phenos.id,
+            tx.select({ id: batches.phenoId }).from(batches).where(inArray(batches.id, batchIds)),
+          ),
+        )
+        .orderBy(asc(strains.id))
+        .for("share", { of: strains });
+      const isAutoflower = new Map(kinds.map((k) => [k.phenoId, k.isAutoflower]));
+      const [run] = await tx.select().from(runs).where(eq(runs.id, runId)).for("no key update");
+      if (!run) return { error: "That run doesn't exist any more. Nothing was flipped." };
+
+      const names = await batchNames(tx, batchIds);
+      const refuse = (batchId: string, reason: string) => ({
+        error: `Nothing was flipped. ${names.get(batchId) ?? "One of the batches"}: ${reason}`,
+      });
+      const flips: { batchId: string; occurredAt: Date; plantCount: number }[] = [];
+      const warnings: { name: string; warning: string }[] = [];
+      let alreadyFlipped = 0;
+      let noPlants = 0;
+
+      for (const batchId of batchIds) {
+        const batch = await lockBatch(tx, batchId);
+        if (batch.error !== undefined) {
+          isStale = true;
+          return refuse(batchId, batch.error);
+        }
+        if (batch.runId !== runId) {
+          isStale = true;
+          return refuse(batchId, "it isn't in this run any more. The page is up to date again, so check the ticks before you save.");
+        }
+        const isAuto = isAutoflower.get(batch.phenoId);
+        if (isAuto === undefined) {
+          isStale = true;
+          return refuse(batchId, "it was changed to another strain just now. Please try again.");
+        }
+        const status = batchStatus(batch.startingPlantCount, batch.logged);
+        const check = flipCheck({ ...status, isAutoflower: isAuto });
+        if (check !== "flip") isStale = true;
+        if (check === "autoflower") {
+          return refuse(batchId, "it's an autoflower, so it isn't flipped. It gets Started flowering by itself.");
+        }
+        if (check === "archived") return refuse(batchId, "it's archived now.");
+        if (check === "already flipped") {
+          alreadyFlipped++;
+          continue;
+        }
+        if (check === "no plants") {
+          noPlants++;
+          continue;
+        }
+
+        const placed = placeAmong(batch.logged, batch.splitAt, { day, timeZone, pickedAt, what: "flip" });
+        if (placed.error !== undefined) return refuse(batchId, `${placed.error} Untick it, or pick another date.`);
+        // The stage it's in now started later: another stage event comes after the flip, or a guessed
+        // start would have to move back for it.
+        if (placed.movedStart.length > 0 || placed.after.some((e) => changesStage(e.type))) {
+          const stageStart = batch.logged.findLast((e) => changesStage(e.type) || isStart(e.type))!;
+          return refuse(
+            batchId,
+            beforeStageError(
+              status.stage,
+              formatCalendarDay(dayIn(timeZone, stageStart.occurredAt)),
+              stageStart.isEstimated,
+            ),
+          );
+        }
+        const warning = orderWarning(
+          "flipped",
+          stepsFor(false),
+          batch.logged.map((e) => e.type),
+          placed.before.map((e) => e.type),
+        );
+        if (warning) warnings.push({ name: names.get(batchId) ?? "", warning });
+        flips.push({ batchId, occurredAt: placed.occurredAt, plantCount: status.plantCount });
+      }
+
+      if (flips.length === 0) {
+        return {
+          error:
+            noPlants === 0
+              ? "Every ticked batch is in flower already. Nothing was saved."
+              : "Every ticked batch is in flower already or has no plants left. Nothing was saved.",
+        };
+      }
+      const warning = groupedWarning(warnings);
+      if (warning && warning !== acceptedWarning) return { warning };
+
+      await tx.insert(events).values(
+        flips.map(({ batchId, occurredAt }) => ({
+          id: crypto.randomUUID(),
+          type: "flipped" as const,
+          occurredAt,
+          batchId,
+          userId: DEFAULT_USER_ID,
+          notes: notes || null,
+          // The real clock, not now(), which is from before any wait for the locks above.
+          createdAt: sql`clock_timestamp()`,
+        })),
+      );
+      return { saved: { flipped: flips.length, plants: plantTotal(flips), alreadyFlipped, noPlants } };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("flipBatches failed", err);
+    return { error: "Couldn't save the flip. Nothing was flipped. Please try again." };
+  }
+
+  if (result.saved || isStale) refresh();
   return result;
 }
 
@@ -2670,7 +2833,7 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
     result = await db.transaction(async (tx): Promise<SplitState> => {
       const placed = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what: "split" });
       if (placed.error !== undefined) return { error: placed.error };
-      const { phenoId, startingPlantCount, occurredAt, movedStart, logged, after } = placed;
+      const { phenoId, startingPlantCount, runId, joinedRunAt, occurredAt, movedStart, logged, after } = placed;
 
       // The new batches carry on from all of the original's events, so it must come last.
       // A guessed start that had to move back was later than the split too.
@@ -2741,6 +2904,9 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
           startingPlantCount: b.plantCount,
           isMother: b.isMother,
           splitEventId,
+          // The same plants, so they stay in its run (T15).
+          runId,
+          joinedRunAt,
         })),
       );
       // On the new batch only, never the original. At the same time as its move but saved before it,

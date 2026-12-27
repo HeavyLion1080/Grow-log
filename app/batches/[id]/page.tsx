@@ -2,6 +2,8 @@ import { requirePageAccess } from "@/app/access/require-access";
 import { databaseBadge } from "@/app/database-badge";
 import { HomeAndBack } from "@/app/home-link";
 import { ReloadOnReturn } from "@/app/reload-on-return";
+import { tapLinkClass } from "@/app/tap-size";
+import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -123,6 +125,14 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                   {(batch.zoneId && zoneNames.get(batch.zoneId)) ?? "No zone yet"}
                 </p>
               </>
+            )}
+            {batch.runId && (
+              <p className="text-sm text-zinc-500">
+                Run:{" "}
+                <Link href={`/runs/${batch.runId}`} className={tapLinkClass}>
+                  {batch.runName}
+                </Link>
+              </p>
             )}
             {batch.splitFrom && (
               <p className="text-sm text-zinc-500">
