@@ -17,6 +17,7 @@ import {
   zoneFixBlocker,
 } from "./batch-status";
 import { ageStart, currentStageStart, isStageStartEstimated, stageStartedAt } from "./day-counter";
+import { popSprouts } from "./growth";
 import { moveSavedWithHarvest } from "./existing-steps";
 import { isSharedStep, type MoveOption, type StageEventOption } from "./same-day";
 import { isMarkedCut } from "./pop-numbers";
@@ -113,6 +114,7 @@ export async function loadBatches() {
         lossCount: events.lossCount,
         weightGrams: events.weightGrams,
         weighedAs: events.weighedAs,
+        heightCm: events.heightCm,
         scheduleTaskId: events.scheduleTaskId,
         taskName: events.taskName,
         taskSkipped: events.taskSkipped,
@@ -176,6 +178,30 @@ export async function loadBatches() {
     popStarts.set(b.seedPopId, pop);
   }
 
+  // How many seeds of each pop came up, and which of its batches could still get a sprout date (T50).
+  // One list per pop, like popStarts.
+  const popSprouting = new Map(
+    [...Map.groupBy(rows.filter((b) => b.seedPopId), (b) => b.seedPopId!)].map(([popId, pop]) => {
+      const seeds = pop.map((b) => {
+        const own = activeByBatch.get(b.id) ?? [];
+        return { row: b, events: own, ...batchStatus(b.startingPlantCount, own) };
+      });
+      const isOneStrain = pop.every((b) => b.strainId === pop[0].strainId);
+      const unsprouted = seeds
+        .filter(
+          (s) =>
+            s.stage !== "Archived" &&
+            s.plantCount > 0 &&
+            !s.events.some((e) => e.type === "sprouted" || e.type === "split"),
+        )
+        .map(({ row }) => ({
+          batchId: row.id,
+          name: isOneStrain ? `#${row.phenoNumber}` : `${row.strainName} #${row.phenoNumber}`,
+        }));
+      return [popId, { sprouts: popSprouts(seeds), unsprouted }] as const;
+    }),
+  );
+
   const counted = rows.filter((b) => !isSplitUndone(b));
   const all = rows.map((b) => {
     const own = activeByBatch.get(b.id) ?? [];
@@ -200,6 +226,13 @@ export async function loadBatches() {
       sown: b.isAutoflower ? ageStart(history) : undefined,
       /** When each batch of its seed pop was sown, if it came from one. */
       pop: b.seedPopId ? popStarts.get(b.seedPopId) : undefined,
+      popSprouts: b.seedPopId ? popSprouting.get(b.seedPopId)?.sprouts : undefined,
+      /** The batches of its seed pop with no sprout date yet, itself too. */
+      popUnsprouted: b.seedPopId ? popSprouting.get(b.seedPopId)?.unsprouted : undefined,
+      /** What only some batches can log, for the Log event choices (T25b, T50). */
+      canSprout:
+        history.some((e) => e.type === "sown") && !history.some((e) => e.type === "sprouted"),
+      canShowPistils: !b.isAutoflower && history.some((e) => e.type === "flipped"),
       /** A herm that counts, on this batch or carried over from the one it was split from (T124). */
       herm: hermOf(own, history),
       isClone: history.some((e) => e.type === "cloned"),
@@ -221,6 +254,8 @@ export async function loadBatches() {
           lossCount: e.lossCount,
           weightGrams: e.weightGrams,
           weighedAs: e.weighedAs,
+          /** Heights only (T25). */
+          heightCm: e.heightCm,
           notes: e.notes,
           /** Tasks only (T18). */
           taskName: e.taskName ?? undefined,

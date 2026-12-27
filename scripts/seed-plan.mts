@@ -48,6 +48,8 @@ type Later = {
   loss?: number;
   grams?: number;
   weighedAs?: WeighedAs;
+  /** Heights only (T25). */
+  inches?: number;
   notes?: string;
   /** Notes only (T61): names from READY_TAGS. */
   tags?: (typeof READY_TAGS)[number]["name"][];
@@ -212,9 +214,10 @@ export const BATCHES: SampleBatch[] = [
     expect: { kind: "current", stage: "Veg", day: 196, plants: 1, zone: veg2("B4") },
   },
 
-  // The second pop, seedlings now.
+  // The second pop, seedlings now. The first four came up, the last two have no sprout date (T50).
   ...["A1", "A2", "A3", "B1", "B2", "B3"].map((zone, i): SampleBatch => ({
     label: `Hunt ${5 + i}`, strain: HUNT, pheno: 5 + i, plants: 1, origin: "seed", pop: "second", zone: seedTray(zone), start: { new: 8 },
+    then: i < 4 ? [{ type: "sprouted", ago: i < 3 ? 5 : 3 }] : [],
     expect: { kind: "current", stage: "Seedling", day: 9, plants: 1, zone: seedTray(zone) },
   })),
 
@@ -344,7 +347,12 @@ export const BATCHES: SampleBatch[] = [
       { type: "moved", ago: 80, zone: veg1("A3") },
       { type: "flipped", ago: 49 },
       { type: "moved", ago: 49, zone: flower1("B1") },
+      // A stretch of 1.75, and pistils 9 days after the flip (T25, T25b).
+      { type: "height", ago: 49, inches: 20 },
+      { type: "first_pistils", ago: 40 },
+      { type: "height", ago: 35, inches: 31 },
       { type: "note", ago: 28, notes: "Defoliated.", tags: ["Training"] },
+      { type: "height", ago: 26, inches: 35 },
       { type: "moved", ago: 27, zone: flower1("B2"), undone: "Moved a different batch." },
       { type: "note", ago: 3, notes: "Thrips on the lower leaves, on most plants.", tags: ["Pest"] },
     ],
@@ -356,7 +364,10 @@ export const BATCHES: SampleBatch[] = [
     label: "Auto 1", strain: AUTO, pheno: 1, plants: 1, origin: "seed", zone: veg2("A3"), start: { new: 54 },
     then: [
       { type: "to_veg", ago: 40 },
+      { type: "sprouted", ago: 50 },
       { type: "flowering", ago: 19 },
+      { type: "height", ago: 18, inches: 14 },
+      { type: "height", ago: 3, inches: 21 },
     ],
     expect: { kind: "current", stage: "Flower", day: 20, plants: 1, zone: veg2("A3") },
   },
@@ -543,6 +554,7 @@ export type SeedEvent = {
   lossCount: number | null;
   weightGrams: number | null;
   weighedAs: WeighedAs | null;
+  heightCm: number | null;
   notes: string | null;
   /** Notes only (T61). */
   tagIds: string[];
@@ -575,7 +587,7 @@ export function dayAgo({ today }: Clock, ago: number): string {
 function newEvent(type: EventType, occurredAt: Date, rest: Partial<SeedEvent> = {}): SeedEvent {
   return {
     id: crypto.randomUUID(), type, occurredAt, isEstimated: false, zone: null, lossCount: null,
-    weightGrams: null, weighedAs: null, notes: null, tagIds: [], voidsEventId: null, replacesEventId: null, ...rest,
+    weightGrams: null, weighedAs: null, heightCm: null, notes: null, tagIds: [], voidsEventId: null, replacesEventId: null, ...rest,
   };
 }
 
@@ -600,6 +612,7 @@ function addLater(events: SeedEvent[], step: Later, clock: Clock) {
     lossCount: step.loss ?? null,
     weightGrams: step.grams ?? null,
     weighedAs: step.weighedAs ?? null,
+    heightCm: step.inches === undefined ? null : Math.round(step.inches * 254) / 100,
     notes: step.notes ?? null,
     tagIds: READY_TAGS.filter((t) => step.tags?.includes(t.name)).map((t) => t.id),
   };

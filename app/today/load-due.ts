@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { runs, scheduleTasks, taskChecks } from "@/db/schema";
 import type { loadBatches } from "../batches/batch-data";
 import type { RowBatch } from "../batches/batch-checklist";
+import { isObservation } from "../batches/batch-status";
 import { countsInRun } from "../runs/run-summary";
 import type { DueBatch, DueRun } from "./due-tasks";
 
@@ -61,7 +62,7 @@ export async function loadDueRuns(
             joinedRunAt: b.joinedRunAt ?? run.scheduleSince!,
             // Only what the due days come from.
             history: b.history
-              .filter((e) => e.type !== "moved" && e.type !== "loss" && e.type !== "note" && e.type !== "herm")
+              .filter((e) => e.type === "task" || !(e.type === "moved" || e.type === "loss" || isObservation(e.type)))
               .map(({ id, type, occurredAt, isEstimated, notes, scheduleTaskId, taskSkipped }) => ({
                 id, type, occurredAt, isEstimated, notes, scheduleTaskId, taskSkipped,
               })),

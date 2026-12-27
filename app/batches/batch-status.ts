@@ -30,11 +30,30 @@ export function isStart(type: EventType): type is "sown" | "cloned" {
 }
 
 /**
- * True for a note, a herm (T124) or a task of a schedule (T18): something seen or done on a day, that never changes the stage, zone or
- * plant count. So both can be logged and fixed on an archived batch, and fixed on a split original.
+ * What an event that was only seen or done on a day is called in messages, e.g. "The height can't be
+ * before …": a note, a herm (T124), a task of a schedule (T18), a height (T25), first pistils (T25b)
+ * or a sprout date (T50).
+ */
+const OBSERVATIONS: Partial<Record<EventType, string>> = {
+  note: "note",
+  herm: "herm",
+  task: "task",
+  height: "height",
+  first_pistils: "first pistils",
+  sprouted: "sprout date",
+};
+
+/**
+ * True for an event that never changes the stage, zone or plant count. So it can be logged and fixed
+ * on an archived batch, and fixed on a split original.
  */
 export function isObservation(type: EventType): boolean {
-  return type === "note" || type === "herm" || type === "task";
+  return type in OBSERVATIONS;
+}
+
+/** What to call an event in a message, e.g. "sprout date", or "event" for a stage event, move or loss. */
+export function observationName(type: EventType): string {
+  return OBSERVATIONS[type] ?? "event";
 }
 
 type VoidableEvent = { id: string; type: EventType; voidsEventId: string | null };
@@ -62,6 +81,7 @@ export function carriedOver<T extends { type: EventType }>(active: T[]): T[] {
 // What can still be fixed on a batch after it was split. Moves and losses can't be voided or
 // re-dated, since that would change where the plants were or how many there were to split. A
 // move's zone is the exception (T51, zoneFixBlocker), and any event's notes (T163).
+// Observations always can.
 const FIXABLE_AFTER_SPLIT: EventType[] = [
   "rooted",
   "to_veg",
@@ -69,9 +89,6 @@ const FIXABLE_AFTER_SPLIT: EventType[] = [
   "flowering",
   "harvested",
   "dry_done",
-  "note",
-  "herm",
-  "task",
 ];
 
 /**
@@ -81,7 +98,7 @@ const FIXABLE_AFTER_SPLIT: EventType[] = [
 export function voidBlocker(type: EventType, active: { type: EventType }[]): string | undefined {
   if (isStart(type)) return "A batch's first event can't be voided, but its date can be fixed.";
   if (type === "split") return "Use Undo split instead.";
-  if (active.some((e) => e.type === "split") && !FIXABLE_AFTER_SPLIT.includes(type)) {
+  if (active.some((e) => e.type === "split") && !FIXABLE_AFTER_SPLIT.includes(type) && !isObservation(type)) {
     return "This can't be voided after a split. Only stage events and notes can.";
   }
   if (type === "moved" && active.filter((e) => e.type === "moved").length <= 1) {
@@ -124,10 +141,10 @@ export function archivedFixBlocker(
       ? undefined
       : "This batch is archived, so only its weight can be fixed. Unarchive it first, with the Unarchive button on its page, to change anything else.";
   }
-  return "This batch is archived, so only its notes, herms and weights can be fixed. Unarchive it first, with the Unarchive button on its page.";
+  return "This batch is archived, so only its notes, weights and what was noticed or measured can be fixed. Unarchive it first, with the Unarchive button on its page.";
 }
 
-/** What "Fix a mistake" lists on an archived batch: its notes, herms, harvests and dry dones (T158, T162). */
+/** What "Fix a mistake" lists on an archived batch: its observations, harvests and dry dones (T158, T162). */
 export function archivedFixChoices<T extends { type: EventType }>(choices: T[]): T[] {
   return choices.filter((e) => isObservation(e.type) || e.type === "harvested" || e.type === "dry_done");
 }

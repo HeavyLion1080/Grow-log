@@ -206,6 +206,10 @@ async function BatchList() {
           isClone={b.isClone}
           isAutoflower={b.isAutoflower}
           plantCount={b.plantCount}
+          canSprout={b.canSprout}
+          canShowPistils={b.canShowPistils}
+          popUnsprouted={b.popUnsprouted}
+          stage={b.stage}
         />
         {b.plantCount >= 2 && !b.isHarvested && (
           <SplitBatch

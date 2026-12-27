@@ -1,6 +1,7 @@
 import { WEIGHED_AS_NAMES } from "../../db/weighed-as";
 import { EVENT_NAMES } from "./event-names";
 import { formatDay } from "./format-day";
+import { formatHeight } from "./growth";
 import type { TimelineItem } from "./timeline";
 import { formatGrams } from "./weights";
 
@@ -33,6 +34,9 @@ export function fixLabel({ type, occurredAt, isEstimated, voided }: TimelineItem
     // A comma, since the weight already has its ounces in brackets (T83).
     const how = to.weighedAs ? `, ${WEIGHED_AS_NAMES[to.weighedAs].toLowerCase()}` : "";
     return { text: `Weight changed to ${formatGrams(to.weightGrams)}${how}` };
+  }
+  if (fix === "height" && to.heightCm != null) {
+    return { text: `Height changed to ${formatHeight(to.heightCm)}` };
   }
   const day = formatDay(to.occurredAt);
   if (day !== formatDay(occurredAt)) {

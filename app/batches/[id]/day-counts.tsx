@@ -6,6 +6,7 @@ import { stageDayLabel } from "../day-counter";
 import { EstimatedTag } from "../estimated-tag";
 import { countedFrom } from "../guess-preview";
 import { formatDay } from "../format-day";
+import { daysToSprout, pistilDays, type PopSprouts } from "../growth";
 import { rooting, stageLengths, totalDays, type Rooting } from "../stage-lengths";
 import { deviceTimeZone, useToday } from "../use-today";
 
@@ -38,7 +39,16 @@ function rootingText({ status, days }: Rooting): string {
  * Every day count of a batch: each stage it has been in, days to root, and the total. `events` are
  * the ones that count, with the history from before a split, oldest first.
  */
-export function DayCounts({ events, isAutoflower }: { events: Events; isAutoflower: boolean }) {
+export function DayCounts({
+  events,
+  isAutoflower,
+  popSprouts,
+}: {
+  events: Events;
+  isAutoflower: boolean;
+  /** How many seeds of its pop came up, once one has a sprout date (T50). */
+  popSprouts?: PopSprouts;
+}) {
   // Empty on the server, which doesn't know the device's day or time zone.
   const today = useToday();
   if (!today) return <p className="text-zinc-500">Counting days…</p>;
@@ -47,6 +57,9 @@ export function DayCounts({ events, isAutoflower }: { events: Events; isAutoflow
   const total = totalDays(events, clock);
   const roots = rooting(events, clock.timeZone);
   const lengths = stageLengths(events, clock);
+  const sprouting = daysToSprout(events, clock.timeZone);
+  // An autoflower's are its start of flowering. A strain marked as one later can still have some.
+  const pistils = isAutoflower ? [] : pistilDays(events, clock.timeZone);
   const hasNoHarvest = lengths.some(({ stages }) => stages.slice(1).includes("Drying"));
 
   return (
@@ -80,6 +93,42 @@ export function DayCounts({ events, isAutoflower }: { events: Events; isAutoflow
           isEstimated={roots.days !== undefined && roots.isEstimated}
         />
       )}
+
+      {sprouting && (
+        <Row
+          name="Days to sprout"
+          value={sprouting.days === undefined ? "Unknown" : daysText(sprouting.days)}
+          isEstimated={sprouting.days !== undefined && sprouting.isEstimated}
+        />
+      )}
+
+      {popSprouts && (
+        <Row
+          name="Seeds of this pop"
+          value={`${popSprouts.up} of ${popSprouts.total} came up`}
+          isEstimated={false}
+        >
+          {[
+            popSprouts.lost > 0 && `${popSprouts.lost} lost with no sprout date`,
+            popSprouts.unlogged > 0 && `${popSprouts.unlogged} with no sprout date`,
+          ]
+            .filter(Boolean)
+            .join(", ")}
+        </Row>
+      )}
+
+      {pistils.map(({ occurredAt, flippedAt, days, isEstimated }) => (
+        <Row
+          key={occurredAt.getTime()}
+          name="Flip to first pistils"
+          value={days === undefined ? "Unknown" : daysText(days)}
+          isEstimated={days !== undefined && isEstimated}
+        >
+          {flippedAt
+            ? `${formatDay(flippedAt)} to ${formatDay(occurredAt)}`
+            : `First pistils on ${formatDay(occurredAt)}, but it wasn't in flower from a flip that day. Check the dates.`}
+        </Row>
+      ))}
 
       {total && (
         <Row
