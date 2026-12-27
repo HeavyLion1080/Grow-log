@@ -12,7 +12,7 @@ import {
   isAppReason,
 } from "./app-reasons";
 import { activeEvents, batchStatus, carriedOver } from "./batch-status";
-import { fixCount, timelineOf, type TimelineBatch } from "./timeline";
+import { fixCount, timelineOf, wasZoneFixed, type TimelineBatch } from "./timeline";
 
 const event = (id: string, type: EventType, day: number, more = {}) => ({
   id,
@@ -510,5 +510,24 @@ describe("notes added to (T172)", () => {
         event("n2", "note", 5, { notes: "Gnats\nSprayed" }),
       )?.isAddedTo,
     ).toBe(true);
+  });
+});
+
+describe("wasZoneFixed (T198)", () => {
+  const byId = (logged: TimelineBatch["logged"]) => new Map(logged.map((e) => [e.id, e]));
+  const wrong = event("m1", "moved", 5, { zoneId: "wrong" });
+  const right = event("m2", "moved", 5, { zoneId: "right", replacesEventId: "m1" });
+
+  test("is true after a zone fix, also if the date was fixed since", () => {
+    const redated = event("m3", "moved", 6, { zoneId: "right", replacesEventId: "m2" });
+    const logged = byId([wrong, right, redated]);
+    expect(wasZoneFixed(right, logged)).toBe(true);
+    expect(wasZoneFixed(redated, logged)).toBe(true);
+    expect(wasZoneFixed(wrong, logged)).toBe(false);
+  });
+
+  test("is false when only the date was fixed", () => {
+    const redated = event("m2", "moved", 6, { zoneId: "wrong", replacesEventId: "m1" });
+    expect(wasZoneFixed(redated, byId([wrong, redated]))).toBe(false);
   });
 });

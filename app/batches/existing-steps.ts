@@ -311,6 +311,62 @@ export function keepsMoveOrder<T extends DatedEvent>(own: T[], move: T, newTime:
   );
 }
 
+type PlacedMove = { id: string; type: string; zoneId: string | null; occurredAt: Date };
+
+/**
+ * What a move's new date does to the order of the batch's moves (T199), or undefined if it was in
+ * the same zones in the same order. `logged` is every event as it is now, with the move, and `before`
+ * and `after` the others around its new time, with a guessed start's first move already moved back,
+ * so that one doesn't count as passed. All oldest first.
+ */
+export function moveOrderChange<T extends PlacedMove>(
+  logged: T[],
+  move: T,
+  before: T[],
+  after: T[],
+): { passed: T[]; oldLatest: T; newLatest: T } | undefined {
+  const isMove = (e: T) => e.type === "moved";
+  const old = logged.filter(isMove);
+  const wasBefore = new Set(old.slice(0, old.indexOf(move)).map((e) => e.id));
+  const nowBefore = before.filter(isMove);
+  const nowAfter = after.filter(isMove);
+  const now = [...nowBefore, move, ...nowAfter];
+  if (old.every((e, i) => e.zoneId === now[i].zoneId)) return undefined;
+  return {
+    passed: [
+      ...nowBefore.filter((e) => !wasBefore.has(e.id)),
+      ...nowAfter.filter((e) => wasBefore.has(e.id)),
+    ],
+    oldLatest: old[old.length - 1],
+    newLatest: now[now.length - 1],
+  };
+}
+
+/**
+ * The question before saving that (T199). It starts with where the batch would be now, if that
+ * changes. `newDay` is the picked day, so another day always asks again. `isDried` is whether it was harvested, since a dry's conditions follow its rooms.
+ */
+export function moveOrderWarning<T extends PlacedMove>(
+  { passed, oldLatest, newLatest }: { passed: T[]; oldLatest: T; newLatest: T },
+  move: T,
+  zoneName: (move: T) => string,
+  dayName: (move: T) => string,
+  newDay: string,
+  isDried: boolean,
+): string {
+  const to = (e: T) => `the one to ${zoneName(e)} on ${dayName(e)}`;
+  const dry = isDried ? " Its dry's room conditions can change too." : "";
+  if (oldLatest.zoneId !== newLatest.zoneId) {
+    const why =
+      newLatest.id === move.id
+        ? `this move would come after ${to(oldLatest)}`
+        : `its latest move would be ${to(newLatest)}`;
+    return `With this move on ${newDay}, the batch would now be in ${zoneName(newLatest)}, not ${zoneName(oldLatest)}, since ${why}.${dry}`;
+  }
+  const others = passed.length === 1 ? to(passed[0]) : `${passed.length} other moves`;
+  return `On ${newDay}, this move would pass ${others}, so where the batch was on past days would change.${dry}`;
+}
+
 type PlacedStep = Omit<ExistingEvent, "occurredAt"> & { day: string };
 
 // Far enough apart that "Wrong date", which goes 1 ms before the next step, always fits in between.

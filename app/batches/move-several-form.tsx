@@ -9,18 +9,20 @@ import type { RoomOption } from "./batch-form";
 import { BatchNames } from "./batch-names";
 import type { FilterBatch, PhenoRef } from "./batch-view";
 import { FormBar, KeepInView } from "./form-bar";
+import { askedBatchIds, pageHarvestSeveral } from "./harvest";
 import {
   addHarvestAnswer,
+  AskedWeight,
   HarvestAnswers,
   HarvestQuestionText,
   isHarvestWeightChange,
   keepEnterFromAnswering,
 } from "./harvest-question";
 import { HiddenTicks, useListFilter } from "./list-filter";
-import { MoveFields } from "./move-form";
+import { MoveFields, roomTypeOf } from "./move-form";
 import { formatDay } from "./format-day";
 import { TestDatabaseNote } from "./test-database";
-import { deviceTimeZone } from "./use-today";
+import { deviceTimeZone, useToday } from "./use-today";
 import { tapLinkClass } from "../tap-size";
 
 /** What was saved, and how many ticked batches the filter hid. */
@@ -124,8 +126,27 @@ function MoveSeveralForm({
   const tickedKey = ticked.map((b) => b.id).join(" ");
   const [changedAfter, setChangedAfter] = useState<FormState>();
   const [askedFor, setAskedFor] = useState("");
-  const question =
+  const serverQuestion =
     changedAfter === state || askedFor !== tickedKey ? undefined : state.askHarvest;
+  // The page's own question, as soon as a drying zone is picked (T214). It follows the ticks, the
+  // filter, the zone and the date. The server's comes first until something changes, like in Move.
+  const today = useToday();
+  const [zoneId, setZoneId] = useState("");
+  const [pickedDay, setPickedDay] = useState<string>();
+  const { question: pageQuestion, guessedLater } = pageHarvestSeveral(
+    ticked,
+    zoneId,
+    roomTypeOf(rooms, zoneId),
+    pickedDay ?? today,
+    deviceTimeZone(),
+  );
+  const question = serverQuestion ?? pageQuestion;
+  const nameOf = (id: string) => {
+    const b = batches.find((other) => other.id === id);
+    return b && `${b.strainName} #${b.phenoNumber} ${b.label}`;
+  };
+  // Named, so a typed weight goes on the right batch.
+  const weighedName = question?.batches === 1 ? nameOf(askedBatchIds(question)[0]) : undefined;
 
   if (state.saved) {
     const { harvested, isWeighed, moved, plants, skipped, withLaterMove, withMovedStart, startMovedTo } = state.saved;
@@ -203,7 +224,7 @@ function MoveSeveralForm({
         )}
 
         <p className="text-sm font-medium">Move to</p>
-        <MoveFields rooms={rooms} />
+        <MoveFields rooms={rooms} onZoneChange={setZoneId} onDateChange={setPickedDay} />
 
         <p className="text-sm font-medium">Which batches?</p>
 
@@ -240,6 +261,18 @@ function MoveSeveralForm({
           onTick={tick}
         />
 
+        {/* Which ones the bar's line is about. Too long for the bar itself. */}
+        {guessedLater.length > 0 && (
+          <p className="text-sm text-amber-700 dark:text-amber-500">
+            The harvest can&apos;t be logged with this move on{" "}
+            <BatchNames batches={guessedLater.map((b) => ({ id: b.id, name: nameOf(b.id) ?? b.label }))} />
+            . The flower date is later than the move, but it&apos;s only a guess. If they were in
+            flower by then, fix that date first with &quot;Fix a mistake&quot;.
+          </p>
+        )}
+
+        {question && weighedName && <AskedWeight question={question} name={weighedName} />}
+
         <FormBar
           buttons={
             <>
@@ -269,7 +302,20 @@ function MoveSeveralForm({
               {state.error}
             </p>
           )}
-          {question && <HarvestQuestionText question={question} />}
+          {/* First, so it's never scrolled out of sight under the question. */}
+          {guessedLater.length > 0 && (
+            <p role="status" className="text-sm font-medium text-amber-700 dark:text-amber-500">
+              No harvest for {batchAndPlantCount(guessedLater.length, plantTotal(guessedLater))}: the
+              flower date is a guess. See under the list.
+            </p>
+          )}
+          {question && (
+            <HarvestQuestionText
+              question={question}
+              batchName={nameOf}
+              isLive={serverQuestion === undefined}
+            />
+          )}
           <MotherNote mothers={ticked.filter((b) => b.isMother)} />
           <TestDatabaseNote />
           <HiddenTicks count={hiddenCount} verb="moved" />

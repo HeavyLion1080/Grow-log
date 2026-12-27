@@ -10,6 +10,8 @@ import {
   knownDate,
   moveFollowsStart,
   moveAlong,
+  moveOrderChange,
+  moveOrderWarning,
   moveSavedOnStage,
   harvestSavedWithMove,
   moveSavedWithHarvest,
@@ -510,4 +512,81 @@ test("an addition to notes with Windows line breaks is still an addition (T172)"
   expect(
     notesAdded({ isEstimated: false, notes: "a\r\nb" }, { isEstimated: false, notes: "a\nb\nc" }),
   ).toBe(true);
+});
+
+describe("moveOrderChange and moveOrderWarning (T199)", () => {
+  type Ev = { id: string; type: string; zoneId: string | null; occurredAt: Date };
+  const at = (day: number) => new Date(Date.UTC(2026, 11, day, 12));
+  const mv = (id: string, zoneId: string, day: number): Ev => ({ id, type: "moved", zoneId, occurredAt: at(day) });
+  const flip: Ev = { id: "flip", type: "flipped", zoneId: null, occurredAt: at(4) };
+  /** The move on another day, after everything else that day, like a saved date fix. */
+  const change = (logged: Ev[], move: Ev, day: number) => {
+    const others = logged.filter((x) => x !== move);
+    return moveOrderChange(
+      logged,
+      move,
+      others.filter((x) => x.occurredAt <= at(day)),
+      others.filter((x) => x.occurredAt > at(day)),
+    );
+  };
+  const text = (logged: Ev[], move: Ev, day: number, isDried = false) => {
+    const changed = change(logged, move, day);
+    return (
+      changed &&
+      moveOrderWarning(changed, move, (x) => x.zoneId!, (x) => `Dec ${x.occurredAt.getUTCDate()}`, `Dec ${day}`, isDried)
+    );
+  };
+  const a = mv("a", "A", 1);
+  const b = mv("b", "B", 5);
+  const c = mv("c", "C", 9);
+
+  test("says nothing while it stays between the same moves", () => {
+    expect(text([a, flip, b, c], b, 8)).toBeUndefined();
+    expect(text([a, flip, b, c], b, 2)).toBeUndefined();
+    expect(text([a, flip, b, c], c, 20)).toBeUndefined();
+  });
+
+  test("names the zone it would end up in when it passes the latest move", () => {
+    expect(text([a, flip, b, c], b, 10)).toBe(
+      "With this move on Dec 10, the batch would now be in B, not C, since this move would come after the one to C on Dec 9.",
+    );
+  });
+
+  test("and when the latest move itself goes back", () => {
+    expect(text([a, flip, b, c], c, 3, true)).toBe(
+      "With this move on Dec 3, the batch would now be in B, not C, since its latest move would be the one to B on Dec 5. Its dry's room conditions can change too.",
+    );
+  });
+
+  test("a day another move is on goes after that move", () => {
+    expect(change([a, b, c], b, 9)?.newLatest).toBe(b);
+  });
+
+  test("warns when only the past changes, and counts several", () => {
+    const d = mv("d", "D", 15);
+    expect(text([a, b, c, d], b, 10)).toBe(
+      "On Dec 10, this move would pass the one to C on Dec 9, so where the batch was on past days would change.",
+    );
+    expect(text([a, b, c, d], a, 10)).toBe(
+      "On Dec 10, this move would pass 2 other moves, so where the batch was on past days would change.",
+    );
+  });
+
+  test("the zone it's in now can stay the same while the past changes", () => {
+    const back = mv("back", "A", 9);
+    expect(text([a, b, back], back, 3)).toMatch(/^With this move on Dec 3, the batch would now be in B, not A/);
+    const [x, y, z] = [mv("x", "B", 1), mv("y", "A", 5), mv("z", "B", 9)];
+    expect(text([x, y, z], x, 7)).toMatch(/^On Dec 7, this move would pass the one to A on Dec 5/);
+  });
+
+  test("says nothing when it passes a move to the same zone", () => {
+    const again = mv("again", "B", 9);
+    expect(change([a, b, again], b, 12)).toBeUndefined();
+  });
+
+  test("a first move that goes back with a guessed start isn't passed", () => {
+    // The start and first move were on Dec 1; the picked move went to Nov 28, so they moved before it.
+    const first = { ...a, occurredAt: new Date("2026-11-28T11:59:59Z") };
+    expect(moveOrderChange([a, b], b, [first], [])).toBeUndefined();
+  });
 });

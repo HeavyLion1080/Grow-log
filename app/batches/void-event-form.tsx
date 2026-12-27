@@ -86,6 +86,8 @@ export type VoidChoice = {
   /** Weighed harvests only. */
   weighedAs: WeighedAs | null;
   notes: string | null;
+  /** Moves only: its zone was fixed at some point (T198). */
+  isZoneFixed?: boolean;
   /** Why this event can't be voided, if it can't. */
   voidBlocker?: string;
   /** Why this event can't get a new date, if it can't. */
@@ -111,6 +113,7 @@ type AlsoItem = Pick<
   | "isEstimated"
   | "harvestMoveId"
   | "isHarvestMoveOnly"
+  | "isHarvestMoveZoneFixed"
 > & {
   /** A move saved at another time than the picked one, so it starts unticked. */
   isApart?: boolean;
@@ -251,12 +254,22 @@ function VoidForm({
       : undefined;
   const othersWithMove = picked?.type === "harvested" ? alsoTicked.filter((e) => e.harvestMoveId) : [];
   const offersHarvestMove = harvestMove !== undefined || othersWithMove.length > 0;
-  const [isHarvestMoveTicked, setIsHarvestMoveTicked] = useState(true);
   // Undoing a batch's only move isn't possible, so then only its harvest is undone.
   const harvestMoveBlocker = fix === "void" ? harvestMove?.voidBlocker : undefined;
   const keepsOnlyMove = (e: AlsoItem) => fix === "void" && e.isHarvestMoveOnly === true;
   const othersMovable = othersWithMove.filter((e) => !keepsOnlyMove(e));
-  const canTakeMoves = (harvestMove !== undefined && !harvestMoveBlocker) || othersMovable.length > 0;
+  // It starts ticked, but not if undoing would drop a zone the grower fixed (T198). It's one tick for
+  // every batch, remembered per event and fix.
+  const movableCount = (harvestMove && !harvestMoveBlocker ? 1 : 0) + othersMovable.length;
+  const fixedZones =
+    fix === "void"
+      ? (harvestMove?.isZoneFixed && !harvestMoveBlocker ? 1 : 0) +
+        othersMovable.filter((e) => e.isHarvestMoveZoneFixed).length
+      : 0;
+  const [harvestMoveTick, setHarvestMoveTick] = useState<{ key: string; isTicked: boolean }>();
+  const isHarvestMoveTicked =
+    harvestMoveTick?.key === alsoKey ? harvestMoveTick.isTicked : fixedZones === 0;
+  const canTakeMoves = movableCount > 0;
   const takesHarvestMoves = offersHarvestMove && isHarvestMoveTicked && canTakeMoves;
   const onlyMoves = (harvestMoveBlocker ? 1 : 0) + othersWithMove.length - othersMovable.length;
   // The harvest saved with a picked move, to change or undo along with it (T174). It starts ticked,
@@ -341,7 +354,7 @@ function VoidForm({
           <p className="text-amber-700 dark:text-amber-500">
             The harvest logged with this move still counts. If the batch wasn&apos;t cut, undo the
             harvest with &quot;Didn&apos;t happen&quot;
-            {state.harvest === "harvestKept" && ", and untick the move so the new zone stays"}.
+            {state.harvest === "harvestKept" && ", and leave the move unticked so the new zone stays"}.
           </p>
         )}
         <button type="button" onClick={onClose} className="self-start underline">
@@ -418,8 +431,8 @@ function VoidForm({
             {state.harvestsKept === 1
               ? "1 of them has a harvest logged with this move, and it still counts. If it wasn't cut"
               : `${state.harvestsKept} of them have a harvest logged with this move, and it still counts. If they weren't cut`}
-            , undo the harvest with &quot;Didn&apos;t happen&quot;, and untick the move so the new
-            zone stays.
+            , undo the harvest with &quot;Didn&apos;t happen&quot;, and leave the move unticked so
+            the new zone stays.
           </p>
         )}
         {fix === "zone" && leftOut > 0 && (
@@ -505,7 +518,7 @@ function VoidForm({
         weighedTicked > 0
           ? ` ${weighedTicked === 1 ? "1 ticked batch has a weight, which" : `${weighedTicked} ticked batches have a weight, which`} no longer counts either.`
           : "";
-      return `The events stay saved but no longer count, and each batch goes back to how it was before.${weights} Moves stay as they are. This can't be undone, but you can log the event again. If it doesn't work for one batch, none change.`;
+      return `The events stay saved but no longer count, and each batch goes back to how it was before.${weights}${takesHarvestMoves ? " So do the moves saved with the harvest." : " Moves stay as they are."} This can't be undone, but you can log the event again. If it doesn't work for one batch, none change.`;
     }
     if (fix === "void" && picked?.weightGrams != null) {
       return `The event and its weight, ${formatGrams(picked.weightGrams)}, stay saved but no longer count. This can't be undone, but you can log the event again.`;
@@ -908,7 +921,7 @@ function VoidForm({
               type="checkbox"
               checked={isHarvestMoveTicked && canTakeMoves}
               disabled={!canTakeMoves}
-              onChange={(e) => setIsHarvestMoveTicked(e.target.checked)}
+              onChange={(e) => setHarvestMoveTick({ key: alsoKey, isTicked: e.target.checked })}
             />
             <span>
               {fix === "void" ? "Also undo" : "Also give the new date to"}{" "}
@@ -919,6 +932,13 @@ function VoidForm({
                 `${harvestMove ? ", and on" : " on"} ${othersWithMove.length === 1 ? "1 other batch that has one" : `${othersWithMove.length} other batches that have one`}`}
             </span>
           </label>
+          {fixedZones > 0 && (
+            <p className="text-amber-700 dark:text-amber-500">
+              {movableCount === 1
+                ? "This move's zone was fixed, so check before undoing it too: that drops the right zone."
+                : `${fixedZones} of these ${movableCount} moves had ${fixedZones === 1 ? "its zone" : "their zones"} fixed, so check before undoing the moves too: that drops the right zones.`}
+            </p>
+          )}
           {onlyMoves > 0 && (
             <p className="text-zinc-600 dark:text-zinc-400">
               {onlyMoves === 1

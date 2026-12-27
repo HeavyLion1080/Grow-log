@@ -3,9 +3,10 @@
 import { startTransition, useActionState, useState } from "react";
 import { moveBatch, type MoveBatchState } from "./actions";
 import type { RoomOption } from "./batch-form";
-import { pageHarvestQuestion, type Harvestable } from "./harvest";
+import { guessedFlowerLater, pageHarvestQuestion, type Harvestable } from "./harvest";
 import {
   addHarvestAnswer,
+  GuessedFlowerNote,
   HarvestAnswers,
   HarvestQuestionText,
   isHarvestWeightChange,
@@ -87,14 +88,10 @@ function MoveForm({
   const today = useToday();
   const [zoneId, setZoneId] = useState("");
   const [pickedDay, setPickedDay] = useState<string>();
-  const roomType = rooms.find((r) => r.tables.some((t) => t.zones.some((z) => z.id === zoneId)))?.type;
-  const pageQuestion = pageHarvestQuestion(
-    batchId,
-    harvestable,
-    roomType,
-    pickedDay ?? today,
-    deviceTimeZone(),
-  );
+  const roomType = roomTypeOf(rooms, zoneId);
+  const day = pickedDay ?? today;
+  const pageQuestion = pageHarvestQuestion(batchId, harvestable, roomType, day, deviceTimeZone());
+  const guessedLater = guessedFlowerLater(harvestable, roomType, day, deviceTimeZone());
   // One question at a time: the server's, until the form changes, since it knows more.
   const question = serverQuestion ?? pageQuestion;
 
@@ -136,6 +133,7 @@ function MoveForm({
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
 
       {question && <HarvestQuestionText question={question} />}
+      {guessedLater && <GuessedFlowerNote startedAt={guessedLater} />}
 
       <TestDatabaseNote />
       <div className="flex flex-wrap gap-2">
@@ -156,6 +154,11 @@ function MoveForm({
       </div>
     </form>
   );
+}
+
+/** The type of the room a zone is in, or undefined while none is picked. */
+export function roomTypeOf(rooms: RoomOption[], zoneId: string): RoomOption["type"] | undefined {
+  return rooms.find((r) => r.tables.some((t) => t.zones.some((z) => z.id === zoneId)))?.type;
 }
 
 /** Zone, date and notes. Also used by the form that moves several batches. */

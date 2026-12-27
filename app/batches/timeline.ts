@@ -108,12 +108,25 @@ function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixK
  * whose guessed date was confirmed, wasn't. `byId` is every event logged on its batch.
  */
 function wasTextFixed(note: LoggedEvent, byId: Map<string, LoggedEvent>): boolean {
+  return wasFixed("text", note, byId);
+}
+
+/**
+ * True if a move's zone was fixed at some point, also if its date was fixed since (T198). Undoing
+ * it along with its harvest would drop the right zone, so the form doesn't start with that ticked.
+ */
+export function wasZoneFixed(move: LoggedEvent, byId: Map<string, LoggedEvent>): boolean {
+  return wasFixed("zone", move, byId);
+}
+
+/** True if one of the fixes an event went through, back along its links, was of this kind. */
+function wasFixed(kind: FixKind, event: LoggedEvent, byId: Map<string, LoggedEvent>): boolean {
   // Each event replaces at most one, on the same batch, so this ends. The count guards a bad row.
-  let newer = note;
+  let newer = event;
   for (let steps = 0; newer.replacesEventId && steps < byId.size; steps++) {
     const older = byId.get(newer.replacesEventId);
     if (!older) return false;
-    if (fixKind(older, newer) === "text") return true;
+    if (fixKind(older, newer) === kind) return true;
     newer = older;
   }
   return false;

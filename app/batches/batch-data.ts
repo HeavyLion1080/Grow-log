@@ -20,6 +20,7 @@ import { ageStart, currentStageStart, isStageStartEstimated, stageStartedAt } fr
 import { moveSavedWithHarvest } from "./existing-steps";
 import { isSharedStep, type MoveOption, type StageEventOption } from "./same-day";
 import type { PopStart } from "./seed-pop";
+import { wasZoneFixed } from "./timeline";
 
 // Server-side only. Every page that shows batches loads them here, so their numbers always match.
 
@@ -119,6 +120,7 @@ export async function loadBatches() {
   // Everything logged on each batch, and only what still counts.
   const loggedByBatch = groupByBatch(allEvents);
   const activeByBatch = groupByBatch(activeEvents(allEvents));
+  const eventsById = new Map(allEvents.map((e) => [e.id, e]));
   // The batch each split was logged on, also if it was undone.
   const splitBatchIds = new Map(
     allEvents.filter((e) => e.type === "split").map((e) => [e.id, e.batchId]),
@@ -191,6 +193,8 @@ export async function loadBatches() {
           weightGrams: e.weightGrams,
           weighedAs: e.weighedAs,
           notes: e.notes,
+          /** Moves only (T198). */
+          isZoneFixed: (e.type === "moved" && wasZoneFixed(e, eventsById)) || undefined,
           // What the server refuses on an archived batch, so the form shows it too (T162).
           voidBlocker: archivedFixBlocker(e.type, status.stage) ?? voidBlocker(e.type, own),
           dateFixBlocker: archivedFixBlocker(e.type, status.stage) ?? dateFixBlocker(e.type, own),
@@ -208,8 +212,9 @@ export async function loadBatches() {
   const stageEvents: StageEventOption[] = all
     .filter((b) => !b.isSplitUndone)
     .flatMap((b) =>
-      (activeByBatch.get(b.id) ?? []).flatMap((e) =>
-        isSharedStep(e.type) && !dateFixBlocker(e.type, activeByBatch.get(b.id) ?? [])
+      (activeByBatch.get(b.id) ?? []).flatMap((e) => {
+        const harvestMove = moveSavedWithHarvest(activeByBatch.get(b.id) ?? [], e);
+        return isSharedStep(e.type) && !dateFixBlocker(e.type, activeByBatch.get(b.id) ?? [])
           ? [
               {
                 eventId: e.id,
@@ -223,13 +228,15 @@ export async function loadBatches() {
                 zoneId: b.zoneId,
                 splitInto: b.splitInto?.length,
                 isArchived: b.stage === "Archived",
-                harvestMoveId: moveSavedWithHarvest(activeByBatch.get(b.id) ?? [], e)?.id,
+                harvestMoveId: harvestMove?.id,
+                isHarvestMoveZoneFixed:
+                  (harvestMove && wasZoneFixed(harvestMove, eventsById)) || undefined,
                 isHarvestMoveOnly:
                   (activeByBatch.get(b.id) ?? []).filter((m) => m.type === "moved").length <= 1,
               },
             ]
-          : [],
-      ),
+          : [];
+      }),
     );
 
   // Every move that can get another zone along with another batch's (T41b). A batch's own only:

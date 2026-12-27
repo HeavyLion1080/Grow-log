@@ -45,6 +45,8 @@ export type StageEventOption = {
   harvestMoveId?: string;
   /** That move is the batch's only one, so it can't be undone with the harvest. */
   isHarvestMoveOnly?: boolean;
+  /** That move's zone was fixed, so undoing it along isn't ticked by itself (T198). */
+  isHarvestMoveZoneFixed?: boolean;
 };
 
 type Picked = Pick<StageEventOption, "eventId" | "batchId" | "type" | "occurredAt" | "isEstimated">;

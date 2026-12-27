@@ -1,13 +1,16 @@
 import { describe, expect, it, test } from "vitest";
 import type { EventType } from "@/db/event-types";
 import {
+  askedBatchIds,
   asksForHarvest,
   beforeFlowerError,
   harvestCheck,
   harvestableNow,
   harvestKey,
   isWetWeightDay,
+  guessedFlowerLater,
   pageHarvestQuestion,
+  pageHarvestSeveral,
   splitAsksForHarvest,
   strainsOf,
   unaskedHarvestError,
@@ -176,6 +179,7 @@ describe("pageHarvestQuestion", () => {
       batches: 1,
       plants: 4,
       moving: 1,
+      movingPlants: 4,
     });
   });
   it("asks on the day flower started", () => {
@@ -209,8 +213,8 @@ describe("pageHarvestQuestion", () => {
 describe("unaskedHarvestError", () => {
   it("refuses a harvest the server didn't ask about", () => {
     expect(unaskedHarvestError("yes", "move")).toMatch(/tap Only move it\.$/);
-    // Move several's own question goes with the error, so it points to its Move button.
-    expect(unaskedHarvestError("yes", "moveSeveral")).toMatch(/tap Move to move them without the harvest\.$/);
+    // Move several can show its question or its Move button, so it names neither.
+    expect(unaskedHarvestError("yes", "moveSeveral")).toMatch(/or move them without the harvest\.$/);
   });
   test.each(["no", null, undefined])("lets %s through", (answer) => {
     expect(unaskedHarvestError(answer, "move")).toBeUndefined();
@@ -226,5 +230,78 @@ describe("isWetWeightDay (T207)", () => {
     ["2026-12-25", "", true],
   ])("%s when today is %j: %s", (day, today, expected) => {
     expect(isWetWeightDay(day, today)).toBe(expected);
+  });
+});
+
+describe("pageHarvestSeveral (T214, T198)", () => {
+  const ny = "America/New_York";
+  const batch = (id: string, over: object = {}) => ({
+    id,
+    stage: "Flower" as const,
+    plantCount: 4,
+    zoneId: "bench",
+    stageStartedAt: new Date("2026-10-30T12:00:00Z"),
+    isStageStartEstimated: false,
+    ...over,
+  });
+  const ask = (ticked: Parameters<typeof pageHarvestSeveral>[0], day = "2026-12-26") =>
+    pageHarvestSeveral(ticked, "rack", "drying", day, ny);
+
+  it("counts the ones in flower out of all that move, with the server's key", () => {
+    const { question } = ask([
+      batch("b2"),
+      batch("b1"),
+      batch("veg", { stage: "Veg", plantCount: 5 }),
+      batch("empty", { plantCount: 0 }),
+      batch("cut", { stage: "Drying", plantCount: 2 }),
+    ]);
+    expect(question).toEqual({
+      key: harvestKey("2026-12-26", ["b1", "b2"]),
+      day: "2026-12-26",
+      batches: 2,
+      plants: 8,
+      moving: 5,
+      movingPlants: 15,
+    });
+  });
+  it("leaves out a batch already in that zone, which the server skips", () => {
+    const { question } = ask([batch("b1"), batch("there", { zoneId: "rack" })]);
+    expect(question).toMatchObject({ batches: 1, moving: 1 });
+    expect(askedBatchIds(question!)).toEqual(["b1"]);
+  });
+  it("asks nothing with nothing ticked, no date, or another kind of room", () => {
+    expect(ask([])).toEqual({ guessedLater: [] });
+    expect(ask([batch("b1")], "")).toEqual({ guessedLater: [] });
+    for (const room of ["flower", "veg", undefined] as const) {
+      expect(pageHarvestSeveral([batch("b1")], "z", room, "2026-12-26", ny)).toEqual({ guessedLater: [] });
+    }
+  });
+  it("lists a guessed flower date after the move, and stays quiet about an exact one", () => {
+    const guess = batch("guess", { isStageStartEstimated: true });
+    const { question, guessedLater } = ask([guess, batch("exact")], "2026-10-29");
+    expect(question).toBeUndefined();
+    expect(guessedLater).toEqual([guess]);
+    // On the day itself it's in flower, so it's asked about instead.
+    const onTheDay = ask([guess], "2026-10-30");
+    expect(onTheDay.guessedLater).toEqual([]);
+    expect(onTheDay.question?.batches).toBe(1);
+  });
+});
+
+describe("guessedFlowerLater (T198)", () => {
+  // 11 pm on Oct 30 in New York.
+  const startedAt = new Date("2026-10-31T03:00:00Z");
+  const guess = { plants: 4, flowerStartedAt: startedAt, isFlowerStartEstimated: true };
+  const later = (h: Parameters<typeof guessedFlowerLater>[0], room: "drying" | "veg", day: string) =>
+    guessedFlowerLater(h, room, day, "America/New_York");
+
+  it("is the guessed date when the move is before it, on the device's calendar", () => {
+    expect(later(guess, "drying", "2026-10-29")).toBe(startedAt);
+    expect(later(guess, "drying", "2026-10-30")).toBeUndefined();
+  });
+  it("is nothing for an exact date, another room or a batch not in flower", () => {
+    expect(later({ ...guess, isFlowerStartEstimated: false }, "drying", "2026-10-29")).toBeUndefined();
+    expect(later(guess, "veg", "2026-10-29")).toBeUndefined();
+    expect(later(undefined, "drying", "2026-10-29")).toBeUndefined();
   });
 });

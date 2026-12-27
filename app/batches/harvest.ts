@@ -1,4 +1,5 @@
 import type { RoomType } from "@/db/room-types";
+import { plantTotal } from "./batch-count";
 import { batchStatus, changesStage, type Stage, type StatusEvent } from "./batch-status";
 import { dayIn } from "./event-time";
 import { moveSavedWithHarvest } from "./existing-steps";
@@ -96,7 +97,9 @@ export type HarvestQuestion = {
   day: string;
   batches: number;
   plants: number;
+  /** Every batch that would move, also those not in flower, and the plants left in them. */
   moving: number;
+  movingPlants: number;
 };
 
 /** The question's key, the same for the same batches in any order. */
@@ -104,15 +107,37 @@ export function harvestKey(day: string, batchIds: string[]): string {
   return [day, ...batchIds.toSorted()].join(" ");
 }
 
+/** Which batches a question is about, from its key, the same for the page's and the server's. */
+export function askedBatchIds(question: Pick<HarvestQuestion, "key">): string[] {
+  return question.key.split(" ").slice(1);
+}
+
 /**
  * What Move needs to ask about the harvest before Save (T210): the batch is in flower now with
  * plants left, and when its current flower stage started. Undefined if it can't be harvested.
  */
-export type Harvestable = { plants: number; flowerStartedAt?: Date };
+export type Harvestable = {
+  plants: number;
+  flowerStartedAt?: Date;
+  /** That date is only a guess (T198). */
+  isFlowerStartEstimated?: boolean;
+};
 
-export function harvestableNow(batch: Standing & { stageStartedAt?: Date }): Harvestable | undefined {
+export function harvestableNow(
+  batch: Standing & { stageStartedAt?: Date; isStageStartEstimated?: boolean },
+): Harvestable | undefined {
   if (harvestCheck(batch) !== "harvest") return undefined;
-  return { plants: batch.plantCount, flowerStartedAt: batch.stageStartedAt };
+  return {
+    plants: batch.plantCount,
+    flowerStartedAt: batch.stageStartedAt,
+    isFlowerStartEstimated: batch.isStageStartEstimated,
+  };
+}
+
+/** Whether the picked day is before the day the batch's flower stage started, on the device's calendar. */
+function isBeforeFlower({ flowerStartedAt }: Harvestable, day: string, timeZone: string): boolean {
+  // With no start date the server's rule still asks, so this does too.
+  return flowerStartedAt !== undefined && day < dayIn(timeZone, flowerStartedAt);
 }
 
 /**
@@ -129,10 +154,68 @@ export function pageHarvestQuestion(
   timeZone: string,
 ): HarvestQuestion | undefined {
   if (!harvestable || roomType !== "drying" || !day) return undefined;
-  const { plants, flowerStartedAt } = harvestable;
-  // With no start date the server's rule still asks, so this does too.
-  if (flowerStartedAt && day < dayIn(timeZone, flowerStartedAt)) return undefined;
-  return { key: harvestKey(day, [batchId]), day, batches: 1, plants, moving: 1 };
+  if (isBeforeFlower(harvestable, day, timeZone)) return undefined;
+  const { plants } = harvestable;
+  return { key: harvestKey(day, [batchId]), day, batches: 1, plants, moving: 1, movingPlants: plants };
+}
+
+type MovingBatch = Standing & {
+  id: string;
+  zoneId?: string;
+  stageStartedAt?: Date;
+  isStageStartEstimated?: boolean;
+};
+
+/**
+ * What Move several shows before Save, from the ticked batches that are listed: the harvest
+ * question (T214), the same rule as Move's, and the batches whose harvest can't be logged because
+ * their flower date is a guess and later than the move (T198). A batch in the picked zone now is
+ * left out, since the server skips it. For a backdated move that can differ from where it was that
+ * day; then the server asks again on Save.
+ */
+export function pageHarvestSeveral<T extends MovingBatch>(
+  ticked: T[],
+  zoneId: string,
+  roomType: RoomType | undefined,
+  day: string,
+  timeZone: string,
+): { question?: HarvestQuestion; guessedLater: T[] } {
+  if (roomType !== "drying" || !day) return { guessedLater: [] };
+  const moving = ticked.filter((b) => b.zoneId !== zoneId);
+  const inFlower = moving.filter((b) => {
+    const harvestable = harvestableNow(b);
+    return harvestable !== undefined && !isBeforeFlower(harvestable, day, timeZone);
+  });
+  const guessedLater = moving.filter((b) =>
+    guessedFlowerLater(harvestableNow(b), roomType, day, timeZone),
+  );
+  if (inFlower.length === 0) return { guessedLater };
+  return {
+    question: {
+      key: harvestKey(day, inFlower.map((b) => b.id)),
+      day,
+      batches: inFlower.length,
+      plants: plantTotal(inFlower),
+      moving: moving.length,
+      movingPlants: plantTotal(moving),
+    },
+    guessedLater,
+  };
+}
+
+/**
+ * The guessed flower date that keeps a move into a drying room from asking about the harvest
+ * (T198): by that guess, the batch wasn't in flower yet on the day of the move. Undefined if the
+ * date is exact, or doesn't stand in the way.
+ */
+export function guessedFlowerLater(
+  harvestable: Harvestable | undefined,
+  roomType: RoomType | undefined,
+  day: string,
+  timeZone: string,
+): Date | undefined {
+  if (!harvestable?.isFlowerStartEstimated || roomType !== "drying" || !day) return undefined;
+  return isBeforeFlower(harvestable, day, timeZone) ? harvestable.flowerStartedAt : undefined;
 }
 
 /**
@@ -145,11 +228,10 @@ export function unaskedHarvestError(
   form: "move" | "moveSeveral",
 ): string | undefined {
   if (harvestToo !== "yes") return undefined;
-  // Move still shows its own question and its answers. Move several only had the server's, which
-  // goes with this error, so its Move button is back.
+  // Both can still show the page's own question, or their Move button if the page is up to date.
   return form === "move"
     ? "This batch can't be harvested on that day any more, e.g. it was harvested on another phone, so nothing was saved. Pick another date, or tap Only move it."
-    : "None of the ticked batches can be harvested on that day any more, e.g. they were harvested on another phone, so nothing was saved. Pick another date, or tap Move to move them without the harvest.";
+    : "None of the ticked batches can be harvested on that day any more, e.g. they were harvested on another phone, so nothing was saved. Pick another date, or move them without the harvest.";
 }
 
 /** Why a batch can't be harvested on the picked day: its flower stage only started after it. */
