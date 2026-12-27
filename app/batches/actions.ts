@@ -51,6 +51,8 @@ import {
   knownDate,
   moveFollowsStart,
   moveAlong,
+  moveOrderChange,
+  moveOrderWarning,
   moveSavedWithHarvest,
   moveWithStart,
   readStepDate,
@@ -1552,10 +1554,26 @@ async function planDateFix(
     placed = place();
     if (placed.error !== undefined) return { error: placed.error };
   }
-  const { others, before, occurredAt, movedStart } = placed;
+  const { others, before, after, occurredAt, movedStart } = placed;
 
   let warning: string | undefined;
   if (type === "note") warning = noteWarning(day, movedStart);
+  if (type === "moved") {
+    const change = moveOrderChange(batch.logged, event, before, after);
+    if (change) {
+      const zoneIds = [change.oldLatest, change.newLatest, ...change.passed].map((e) => e.zoneId!);
+      const names = new Map<string, string>();
+      for (const id of new Set(zoneIds)) names.set(id, (await zoneNamed(tx, id)) ?? "another zone");
+      warning = moveOrderWarning(
+        change,
+        event,
+        (e) => names.get(e.zoneId!)!,
+        (e) => formatCalendarDay(dayIn(timeZone, e.occurredAt)),
+        formatCalendarDay(day),
+        batch.logged.some((e) => e.type === "harvested"),
+      );
+    }
+  }
   if (isStep(type)) {
     const isAutoflower = (await readIsAutoflower(tx, batch.phenoId)) ?? false;
     warning = orderWarning(
