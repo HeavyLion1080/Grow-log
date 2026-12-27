@@ -1,0 +1,19 @@
+---
+paths:
+  - "db/**"
+  - "drizzle/**"
+  - "drizzle.config.ts"
+  - "scripts/**"
+---
+
+# Migrations, the sample grow and backups
+
+- The sample grow is in `scripts/seed-plan.mts`, with dates counted back from the day it's run, so the day counts are always the same. Each batch says what the app should show for it. A ticket that adds a stage, event type or table also adds a sample of it there. Both computers and Vercel previews share the one `dev` branch, so a reset and seed changes it for all of them.
+- Migrations: change `db/schema.ts`, run `npx drizzle-kit generate`, then `npx drizzle-kit migrate` on `dev` while building. Live migrates itself when the pull request is merged into `main`: Vercel's production build runs `scripts/migrate.mts` after `next build`. If the build fails, live isn't touched. If a migration fails, the deploy fails and the old version stays live. Two builds at once take turns: `scripts/migrate.mts` holds a Postgres advisory lock while it migrates (T13c7), on the direct URL, since Neon's pooler drops session locks, and fails after 10 minutes of waiting. It also fails, before migrating, if a migration is older than the newest one live has but wasn't applied (T157, `skippedMigrations`), since drizzle would skip it silently: generate it again so it's the newest.
+- Drizzle runs all pending migrations in one transaction, so a migration must work inside one: no `CREATE INDEX CONCURRENTLY`, and a new enum value can't be used in the same migration that adds it. Preview builds skip migrating, so a preview only shows that the new code works on dev's schema, not that live's migrate step works. After merging, check that the production build log's "Applied" line names each new file in `drizzle/` (T13c16; "No new migrations" if there are none), and that live has the change (T13c4).
+- **Backups:** two kinds, since a branch lives in the same Neon project as live and a dump file doesn't.
+  - **Backup branch:** in the Neon console, make a branch from `main` named `backup-<date>-<ticket>`, e.g. `backup-2026-12-17-t14`. The first backup after the real grow is imported is `backup-<date>-t14-data`, and the ones made every 3 days during T14's week are `backup-<date>-routine`. Keep both T14 backups for good. Of the others, keep the last 3 and delete older ones: the free plan has 10 branches. Abdul deletes them in the Neon console.
+  - **Dump file:** `npm run db:backup`. It runs `pg_dump` in Docker's `postgres:18` image (the same Postgres version as Neon) and saves `backups/live-<date>-<time>.dump` with a `.counts.txt` of row counts next to it. A failed dump leaves no file. `backups/` only syncs off the computer where it's in OneDrive; on the other one it doesn't, so copy each new dump and its `.counts.txt`, and the entry sheet, to a second place by hand (e.g. an encrypted USB drive). Dumps hold the real grow: never commit them (`backups/` is gitignored). Keep the monthly ones for good.
+  - **When:** before entering real data in T14, before merging every pull request with a new file in `drizzle/`, before harvest and dry days, before a big split, and once a month. Make a branch and a dump each time.
+  - **Check a dump:** in the Neon console, make a throwaway branch from `main` (e.g. `restore-check`; from `dev` it would have dev-only tables), run `npm run db:restore-check` on the dump, then delete the branch. The restore is one transaction, so a failed one changes nothing.
+  - **Restoring live:** a mistake in the last 6 hours: restore `main` to a point in time in the Neon console (the free plan's history window). Older: make a new branch from the backup branch, or restore the dump into a new branch with `db:restore-check`. Then set Vercel Production's `DATABASE_URL` and `DATABASE_URL_UNPOOLED` to that branch and redeploy, since Vercel only reads them on a new deploy. Restoring `main` in place makes Neon keep a `main_old_...` branch, which counts towards the 10.
