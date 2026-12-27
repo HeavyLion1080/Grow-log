@@ -11,7 +11,7 @@ import { Pool } from "@neondatabase/serverless";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import * as schema from "../db/schema.ts";
-import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, readings, rooms, roomTargets, runs, schedules, scheduleTasks, users } from "../db/schema.ts";
+import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, phenoDecisions, readings, rooms, roomTargets, runs, schedules, scheduleTasks, users } from "../db/schema.ts";
 import { dayIn } from "../app/batches/event-time.ts";
 import type { Transaction } from "../app/batches/saved-events.ts";
 import { insertRoom, insertTable } from "../app/rooms/new-room.ts";
@@ -24,6 +24,7 @@ import { describeDatabase, devRefusal, refusal } from "./reset-target.mts";
 import {
   buildSeed,
   dayAgo,
+  DECIDED,
   notEmptyProblems,
   readOptions,
   READINGS, TARGETS,
@@ -196,6 +197,19 @@ try {
     for (const { phenos, ...fields } of STRAINS) {
       phenoIds.set(fields.name, await insertStrain(tx, { id: crypto.randomUUID(), ...fields }, phenos));
     }
+    await tx.insert(phenoDecisions).values(
+      DECIDED.map(({ strain, pheno, ago, decision, reason, notes }) => ({
+        id: crypto.randomUUID(),
+        phenoId: phenoIds.get(strain)!.get(pheno)!,
+        decision,
+        // Its last decision before this one.
+        wasKeeper: DECIDED.filter((d) => d.strain === strain && d.pheno === pheno && d.ago > ago).at(-1)?.decision === "keeper",
+        reason,
+        notes,
+        userId: DEFAULT_USER_ID,
+        createdAt: new Date(`${dayAgo(clock, ago)}T12:00:00Z`),
+      })),
+    );
     await saveBatches(tx, plan.originals, phenoIds, zoneIds);
     await saveBatches(tx, plan.parts, phenoIds, zoneIds);
     await saveTags(tx, [...plan.originals, ...plan.parts]);

@@ -68,7 +68,7 @@ Always, even without them open:
 
 ## Data model
 - **Hierarchy:** room → table → zone → batch. A zone has no link to its room: that's its table's room. Load them with `loadRooms` in `app/rooms/room-data.ts`.
-- **Strain** → **pheno** → **batch**. A batch has a yes/no `is_mother` flag.
+- **Strain** → **pheno** → **batch**. A batch has a yes/no `is_mother` flag. Whether a pheno is kept, and why, is in `pheno_decisions`, rows that are only added.
 - **Readings:** one table for all sensor data. Each row points to a room or a reservoir and has a time, a source (`manual`, `ac_infinity`), and optional values: temp, humidity, CO2, EC, pH, water temp, runoff EC/pH. Daily highs and lows are just readings.
 - **Calculated, never stored:** VPD, dew point, DLI, stretch ratio (height at end of stretch ÷ height at flip, or at the start of flowering for autoflowers).
 - A batch picks up environment data from whatever room it was in on those days, based on its move events.

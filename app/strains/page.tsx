@@ -14,6 +14,8 @@ import { phenoMarks } from "../batches/form-pick-labels";
 import { isMarkedCut, phenoNumbering } from "../batches/pop-numbers";
 import { loadSownPhenos } from "../batches/sown-phenos";
 import { hasMotherOf, lastHarvestOf } from "./strain-facts";
+import { loadDecisions } from "../phenos/decision-data";
+import { phenoStatus } from "../phenos/pheno-status";
 import { LastHarvest } from "./last-harvest";
 import { phenoBlocker } from "./pheno-use";
 import { RemovePhenosForm } from "./remove-phenos-form";
@@ -32,19 +34,21 @@ async function StrainList() {
   await connection();
   await requirePageAccess();
 
-  const [allStrains, allPhenos, { batches: allBatches }, sownPhenos, settings] = await Promise.all([
+  const [allStrains, allPhenos, { batches: allBatches }, sownPhenos, settings, decided] = await Promise.all([
     db.select().from(strains).orderBy(asc(strains.name), asc(strains.breeder)),
     db.select().from(phenos).orderBy(asc(phenos.number)),
     // Like every page that shows batches, so the counts match (T99).
     loadBatches(),
     loadSownPhenos(),
     loadSettings(),
+    loadDecisions(),
   ]);
 
   if (allStrains.length === 0) {
     return <p className="text-zinc-500">No strains yet.</p>;
   }
 
+  const statusOf = (p: { id: string; isKeeper: boolean }) => phenoStatus(p.isKeeper, decided.get(p.id)?.latest);
   const rows = allStrains.map((strain) => {
     const strainPhenos = allPhenos.filter((p) => p.strainId === strain.id);
     const strainBatches = allBatches.filter((b) => b.strainId === strain.id);
@@ -56,7 +60,7 @@ async function StrainList() {
     // Phenos that can be removed (T159). Any batch counts here, also from an undone split.
     const emptyPhenos = strainPhenos.map((p) => ({
       pheno: p,
-      blocker: phenoBlocker({ ...p, hasBatch: strainBatches.some((b) => b.phenoId === p.id) }),
+      blocker: phenoBlocker({ ...p, isCandidate: statusOf(p) === "candidate", hasBatch: strainBatches.some((b) => b.phenoId === p.id) }),
     }));
     const hasMother = hasMotherOf(strainBatches);
     const lastHarvest = lastHarvestOf(strainBatches);
@@ -93,11 +97,23 @@ async function StrainList() {
               Also called {strain.nicknames.join(", ")}
             </p>
           )}
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            {strainPhenos.length > 0
-              ? strainPhenos.map((p) => `#${p.number}${phenoMarks({ ...p, isOutsideCut: isMarkedCut(p, sownPhenos.has(p.id)) })}`).join(", ")
-              : "No phenos"}
+          {strainPhenos.length === 0 && <p className="text-sm text-zinc-600 dark:text-zinc-400">No phenos</p>}
+          {/* Each one's page has what it does, over all its runs (T30). */}
+          <p className="flex flex-wrap gap-x-4 text-sm">
+            {strainPhenos.map((p) => (
+              <Link key={p.id} href={`/phenos/${p.id}`} className={`${tapLinkClass} min-w-11`}>
+                #{p.number}
+                {phenoMarks({ ...p, status: statusOf(p), isOutsideCut: isMarkedCut(p, sownPhenos.has(p.id)) })}
+              </Link>
+            ))}
           </p>
+          {strainPhenos.filter((p) => strainBatches.some((b) => b.phenoId === p.id)).length > 1 && (
+            <p className="text-sm">
+              <Link href={`/phenos/compare?strain=${strain.id}`} className={tapLinkClass}>
+                Compare phenos
+              </Link>
+            </p>
+          )}
           {strainPhenos.some((p) => p.sex) && (
             <p className="text-sm text-zinc-600 dark:text-zinc-400">{sexCounts(strainPhenos)}</p>
           )}
@@ -133,12 +149,12 @@ async function StrainList() {
             <EditPhenoMarks
               strainId={strain.id}
               origin={strain.origin}
-              phenos={strainPhenos.map(({ id, number, isKeeper, isCut }) => ({
-                id,
-                number,
-                isKeeper,
-                isCut,
-                isSown: sownPhenos.has(id),
+              phenos={strainPhenos.map((p) => ({
+                id: p.id,
+                number: p.number,
+                status: statusOf(p),
+                isCut: p.isCut,
+                isSown: sownPhenos.has(p.id),
               }))}
             />
             <EditPhenoSex
@@ -163,7 +179,7 @@ async function StrainList() {
               phenos={emptyPhenos
                 .filter((e) => !e.blocker)
                 .map(({ pheno }) => ({ id: pheno.id, number: pheno.number }))}
-              keepers={emptyPhenos.filter((e) => e.blocker === "keeper").map((e) => e.pheno.number)}
+              keepers={emptyPhenos.filter((e) => e.blocker === "keeper" || e.blocker === "candidate").map((e) => e.pheno.number)}
             />
           </AddPhenosForm>
         </>

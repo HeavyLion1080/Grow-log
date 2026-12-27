@@ -15,7 +15,9 @@ import {
   hasFilter,
   keptShown,
   leavesOutOthers,
+  KEEPER_FILTERS,
   MOTHER_FILTERS,
+  type KeeperFilter,
   type MotherFilter,
   matchesPheno,
   nicknameNote,
@@ -225,9 +227,9 @@ export function BatchViewList({ batches, split, archived, rooms }: Props) {
           <Pick
             label="Keepers"
             all="All phenos"
-            value={view.keepers ? "only" : undefined}
-            choices={[{ value: "only", label: "Only keepers" }]}
-            onPick={(keepers) => pick({ keepers: keepers === "only" || undefined })}
+            value={view.keepers}
+            choices={Object.entries(KEEPER_FILTERS).map(([value, label]) => ({ value, label }))}
+            onPick={(keepers) => pick({ keepers: keepers as KeeperFilter | undefined })}
           />
           <Pick
             label="Group by"

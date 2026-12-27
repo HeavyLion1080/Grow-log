@@ -471,17 +471,24 @@ describe("mothers and keepers (T98)", () => {
   });
 
   it("shows only the keepers' batches", () => {
-    expect(ids(batches, view({ keepers: true }))).toEqual(["keeper"]);
-    expect(matchesPheno({ ...gelato, label: "x", phenoNumber: 1, isKeeper: true }, view({ keepers: true }))).toBe(true);
-    expect(matchesPheno({ ...gelato, label: "x", phenoNumber: 1 }, view({ keepers: true }))).toBe(false);
+    expect(ids(batches, view({ keepers: "1" }))).toEqual(["keeper"]);
+    expect(matchesPheno({ ...gelato, label: "x", phenoNumber: 1, isKeeper: true }, view({ keepers: "1" }))).toBe(true);
+    expect(matchesPheno({ ...gelato, label: "x", phenoNumber: 1 }, view({ keepers: "1" }))).toBe(false);
+  });
+
+  it("shows candidates too, or only the phenos the grower let go of (T72, T73)", () => {
+    const more = [...batches, batch("candidate", { ...gelato, phenoStatus: "candidate" }), batch("dropped", { ...gelato, isLetGo: true })];
+    expect(ids(more, view({ keepers: "candidates" }))).toEqual(["keeper", "candidate"]);
+    expect(ids(more, view({ keepers: "dropped" }))).toEqual(["dropped"]);
+    expect(viewQuery(read("mothers=only&keepers=dropped"))).toBe("?mothers=only&keepers=dropped");
   });
 
   it("keeps both in the link, and counts them as filters", () => {
     expect(viewQuery(read("mothers=none&keepers=1"))).toBe("?mothers=none&keepers=1");
     expect(viewQuery(read("mothers=maybe&keepers=yes"))).toBe("");
-    expect(hasFilter(view({ keepers: true }))).toBe(true);
+    expect(hasFilter(view({ keepers: "1" }))).toBe(true);
     expect(leavesOutOthers(view({ mothers: "only" }))).toBe(true);
-    expect(leavesOutOthers(view({ keepers: true }))).toBe(false);
+    expect(leavesOutOthers(view({ keepers: "1" }))).toBe(false);
   });
 });
 

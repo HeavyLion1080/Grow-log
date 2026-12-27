@@ -36,7 +36,8 @@ describe("a pheno whose batch was edited to another one (T159)", () => {
 describe("removing phenos (T159)", () => {
   it("refuses one with a batch or a keeper tick", () => {
     const blocker = (hasBatch: boolean, isKeeper: boolean) =>
-      phenoBlocker({ hasBatch, isKeeper });
+      phenoBlocker({ hasBatch, isKeeper, isCandidate: false });
+    expect(phenoBlocker({ hasBatch: false, isKeeper: false, isCandidate: true })).toBe("candidate");
     expect([blocker(false, false), blocker(true, true), blocker(false, true)]).toEqual([undefined, "batch", "keeper"]);
   });
 

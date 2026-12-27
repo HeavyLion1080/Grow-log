@@ -56,11 +56,11 @@ describe("finished weights", () => {
   it("adds up a trim over days, and shares only once it's finished", () => {
     const first = on("trimmed", 11, { weightGrams: 50.1, trimGrams: 10, aspect: "more" });
     expect(finishedWeights([...dried, first], 2).trimmed).toEqual({
-      grams: 50.1, isDone: false, sessions: 1, trim: 10, larf: undefined, ofDry: undefined, perPlant: undefined,
+      grams: 50.1, isDone: false, isComplete: false, sessions: 1, trim: 10, larf: undefined, ofDry: undefined, perPlant: undefined,
     });
     const last = on("trimmed", 12, { weightGrams: 40.2, larfGrams: 5 });
     expect(finishedWeights([...dried, first, last], 2).trimmed).toEqual({
-      grams: 90.3, isDone: true, sessions: 2, trim: 10, larf: 5, ofDry: 75, perPlant: 45.2,
+      grams: 90.3, isDone: true, isComplete: true, sessions: 2, trim: 10, larf: 5, ofDry: 75, perPlant: 45.2,
     });
   });
 

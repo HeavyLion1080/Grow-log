@@ -2,14 +2,19 @@
 
 import { startTransition, useActionState, useState } from "react";
 import type { Origin } from "@/db/origins";
+import { DROP_REASONS, type Decision } from "@/db/pheno-decisions";
+import { DetailPick } from "../batches/see-inputs";
+import { tickedDecision } from "../phenos/pheno-status";
 import { nextPhenoNumber, phenoNumbering } from "../batches/pop-numbers";
 import { updatePhenoMarks, type UpdatePhenoMarksState } from "./actions";
 import { markDiff } from "./pheno-marks";
+import { numberList } from "./pheno-range";
 
 type Pheno = {
   id: string;
   number: number;
-  isKeeper: boolean;
+  /** Keeper, candidate, dropped or undecided (T72). */
+  status: Decision;
   isCut: boolean;
   /** A batch on it was sown here, so it can't be a cut. */
   isSown: boolean;
@@ -22,7 +27,7 @@ const initialState: UpdatePhenoMarksState = {};
 const canBeCuts = (origin: Origin | null, phenos: Pheno[]) =>
   origin === "clone" ? [] : phenos.filter((p) => !p.isSown);
 
-/** A button that opens a checkbox per pheno, for marking keepers, and cuts that pops skip. */
+/** A button that opens checkboxes per pheno, for keepers, candidates (T72) and cuts that pops skip. */
 export function EditPhenoMarks(props: Props) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -34,7 +39,7 @@ export function EditPhenoMarks(props: Props) {
         onClick={() => setIsOpen(true)}
         className="mt-2 ml-2 rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700"
       >
-        {canBeCuts(props.origin, props.phenos).length > 0 ? "Keepers and cuts" : "Keepers"}
+        {canBeCuts(props.origin, props.phenos).length > 0 ? "Keepers, candidates and cuts" : "Keepers and candidates"}
       </button>
     );
   }
@@ -48,6 +53,15 @@ function EditPhenoMarksForm({ strainId, origin, phenos, onClose }: Props & { onC
   const [cuts, setCuts] = useState<ReadonlySet<string>>(
     () => new Set(listed.filter((p) => p.isCut).map((p) => p.id)),
   );
+  const withStatus = (status: Decision) => () => new Set(opened.filter((p) => p.status === status).map((p) => p.id));
+  const [keepers, setKeepers] = useState<ReadonlySet<string>>(withStatus("keeper"));
+  const [candidates, setCandidates] = useState<ReadonlySet<string>>(withStatus("candidate"));
+  const [unticked, setUnticked] = useState<"dropped" | "undecided">("dropped");
+  const changes = opened.flatMap((p) => {
+    const now = tickedDecision(p.status, keepers.has(p.id), candidates.has(p.id), unticked);
+    return now ? [{ ...p, now }] : [];
+  });
+  const letGo = changes.filter((p) => p.now === "dropped" || p.now === "undecided");
   const [state, save, pending] = useActionState(
     async (_prev: UpdatePhenoMarksState, formData: FormData) => {
       const result = await updatePhenoMarks(formData);
@@ -74,24 +88,21 @@ function EditPhenoMarksForm({ strainId, origin, phenos, onClose }: Props & { onC
       // Not action={save}: React clears the form after an action, even a failed one.
       onSubmit={(e) => {
         e.preventDefault();
-        const ticked = new Set(new FormData(e.currentTarget).getAll("keeper").map(String));
-        const keepers = markDiff(
-          opened.map((p) => ({ id: p.id, isTicked: p.isKeeper })),
-          ticked,
-        );
         const cut = markDiff(
           listed.map((p) => ({ id: p.id, isTicked: p.isCut })),
           cuts,
         );
+        const typed = new FormData(e.currentTarget);
         const formData = new FormData();
-        for (const id of keepers.mark) formData.append("mark", id);
-        for (const id of keepers.unmark) formData.append("unmark", id);
+        // With what each was when the form opened, so one changed on another device since is refused.
+        for (const p of changes) formData.append("decide", `${p.id}:${p.status}:${p.now}`);
         for (const id of cut.mark) formData.append("markCut", id);
         for (const id of cut.unmark) formData.append("unmarkCut", id);
         if ([...formData.keys()].length === 0) {
           onClose();
           return;
         }
+        for (const name of ["detail", "detailText"]) formData.set(name, String(typed.get(name) ?? ""));
         formData.set("strainId", strainId);
         formData.set("acceptedWarning", warning ?? "");
         setIsWarningOld(false);
@@ -104,15 +115,50 @@ function EditPhenoMarksForm({ strainId, origin, phenos, onClose }: Props & { onC
       }}
       className="mt-3 flex flex-col gap-3 border-t border-zinc-200 pt-3 text-sm dark:border-zinc-800"
     >
-      <fieldset className="flex flex-wrap gap-x-4 gap-y-2">
-        <legend className="mb-1 text-zinc-600 dark:text-zinc-400">Keepers</legend>
-        {opened.map((p) => (
-          <label key={p.id} className="flex items-center gap-1">
-            <input type="checkbox" name="keeper" value={p.id} defaultChecked={p.isKeeper} />#
-            {p.number}
-          </label>
-        ))}
-      </fieldset>
+      {(
+        [
+          ["Keepers", keepers, setKeepers],
+          ["Candidates: maybe a keeper, not sure yet", candidates, setCandidates],
+        ] as const
+      ).map(([name, ticked, setTicked]) => (
+        <fieldset key={name} className="flex flex-wrap gap-x-4 gap-y-2">
+          <legend className="mb-1 text-zinc-600 dark:text-zinc-400">{name}</legend>
+          {opened.map((p) => (
+            <label key={p.id} className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={ticked.has(p.id)}
+                onChange={(e) => {
+                  const next = new Set(ticked);
+                  if (e.target.checked) next.add(p.id);
+                  else next.delete(p.id);
+                  setTicked(next);
+                }}
+              />
+              #{p.number}
+            </label>
+          ))}
+        </fieldset>
+      ))}
+      {letGo.length > 0 && (
+        <fieldset className="flex flex-col">
+          <legend>{numberList(letGo.map((p) => p.number))}, unticked:</legend>
+          {(
+            [
+              ["dropped", "Dropped, not worth keeping"],
+              ["undecided", "Undecided, or it was ticked by mistake"],
+            ] as const
+          ).map(([value, name]) => (
+            <label key={value} className="flex min-h-11 items-center gap-2">
+              <input type="radio" name="unticked" checked={unticked === value} onChange={() => setUnticked(value)} />
+              {name}
+            </label>
+          ))}
+          {unticked === "dropped" && (
+            <DetailPick label="Why? (optional)" empty="No reason" choices={DROP_REASONS} required={false} />
+          )}
+        </fieldset>
+      )}
 
       {listed.length > 0 && (
         <fieldset className="flex flex-wrap gap-x-4 gap-y-2">

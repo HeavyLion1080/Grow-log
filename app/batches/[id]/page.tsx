@@ -62,6 +62,11 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
         {batch.strainName} #{batch.phenoNumber}
       </h1>
       <p className="text-zinc-500">{batch.label}</p>
+      <p className="text-sm">
+        <Link href={`/phenos/${batch.phenoId}`} className={tapLinkClass}>
+          Everything on this pheno
+        </Link>
+      </p>
     </div>
   );
 

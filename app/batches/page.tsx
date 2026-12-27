@@ -135,8 +135,12 @@ const phenoRef = ({
   phenoId,
   phenoNumber,
   isKeeper,
+  phenoStatus,
+  isLetGo,
 }: LoadedBatch) => ({
   isKeeper,
+  phenoStatus,
+  isLetGo,
   label,
   strainId,
   strainName,

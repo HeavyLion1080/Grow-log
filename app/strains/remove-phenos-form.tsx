@@ -120,7 +120,7 @@ export function RemovePhenosForm({
       {keepers.length > 0 && (
         <p className="mt-2 text-zinc-600 dark:text-zinc-400">
           To remove {numberList(keepers)}, untick{" "}
-          {keepers.length === 1 ? "it as a keeper" : "them as keepers"} first.
+          {keepers.length === 1 ? "it as a keeper or candidate" : "them as keepers or candidates"} first.
         </p>
       )}
       {state.error && !pending && <p className="mt-1 text-red-600">{state.error}</p>}

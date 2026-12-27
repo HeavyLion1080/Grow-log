@@ -28,6 +28,8 @@ import type { Herm } from "./sex-tags";
 import type { PopStart } from "./seed-pop";
 import { loadSownPhenos } from "./sown-phenos";
 import { wasZoneFixed } from "./timeline";
+import { loadDecisions } from "../phenos/decision-data";
+import { isLetGo, phenoStatus } from "../phenos/pheno-status";
 
 // Server-side only. Every page that shows batches loads them here, so their numbers always match.
 
@@ -48,10 +50,11 @@ export async function getRoomOptions(): Promise<RoomOption[]> {
 
 /** Every strain and pheno, and `options` for the forms to pick from: strains with a pheno. */
 export async function loadStrains() {
-  const [allStrains, allPhenos, sownPhenos] = await Promise.all([
+  const [allStrains, allPhenos, sownPhenos, decided] = await Promise.all([
     db.select().from(strains).orderBy(asc(strains.name), asc(strains.breeder)),
     db.select().from(phenos).orderBy(asc(phenos.number)),
     loadSownPhenos(),
+    loadDecisions(),
   ]);
   // Only pass what the forms show.
   const options: StrainOption[] = allStrains
@@ -66,13 +69,13 @@ export async function loadStrains() {
         .map((p) => ({
           id: p.id,
           number: p.number,
-          isKeeper: p.isKeeper,
+          status: phenoStatus(p.isKeeper, decided.get(p.id)?.latest),
           sex: p.sex,
           isOutsideCut: isMarkedCut(p, sownPhenos.has(p.id)),
         })),
     }))
     .filter((s) => s.phenos.length > 0);
-  return { allStrains, allPhenos, sownPhenos, options };
+  return { allStrains, allPhenos, sownPhenos, decided, options };
 }
 
 /**
@@ -80,7 +83,7 @@ export async function loadStrains() {
  * that was undone (`isSplitUndone`), which don't count and have no history.
  */
 export async function loadBatches() {
-  const [rows, savedEvents, roomOptions, savedTags] = await Promise.all([
+  const [rows, savedEvents, roomOptions, savedTags, decided] = await Promise.all([
     db
       .select({
         id: batches.id,
@@ -139,6 +142,7 @@ export async function loadBatches() {
     getRoomOptions(),
     // Which tags each note has (T61).
     db.select().from(eventTags).orderBy(asc(eventTags.tagId)),
+    loadDecisions(),
   ]);
   const tagsByEvent = Map.groupBy(savedTags, (t) => t.eventId);
   const allEvents = savedEvents.map((e) => ({
@@ -228,10 +232,14 @@ export async function loadBatches() {
     const split = own.find((e) => e.type === "split");
     const original = originalOf(b);
     const status = batchStatus(b.startingPlantCount, history);
+    const phenoStatusNow = phenoStatus(b.isKeeper, decided.get(b.phenoId)?.latest);
     const rooted = status.isRooted ? history.find((e) => e.type === "rooted") : undefined;
     return {
       ...b,
       ...status,
+      /** Keeper, candidate or dropped (T72), and if a mother of it may be there by mistake (T73). */
+      phenoStatus: phenoStatusNow,
+      isLetGo: isLetGo(phenoStatusNow, decided.get(b.phenoId)),
       /** When it rooted, only while it's still a clone. The first time, like daysToRoot. */
       rooted: rooted && { occurredAt: rooted.occurredAt, isEstimated: rooted.isEstimated },
       isSplitUndone: isSplitUndone(b),
