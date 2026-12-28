@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import type { Origin } from "@/db/origins";
+import { Added, CancelAdd, useAddForm } from "../add-menu";
 import { createStrain, type CreateStrainState } from "./actions";
 import { StrainFields } from "./strain-fields";
 import { tapLinkClass } from "../tap-size";
@@ -14,7 +15,17 @@ const inputClass =
 /** `isSetup` leaves out the links to the Batches page: setup adds the plants itself (T13d). */
 export function StrainForm({ isSetup = false }: { isSetup?: boolean }) {
   const formRef = useRef<HTMLFormElement>(null);
-  const [state, save, pending] = useActionState(createStrain, initialState);
+  // From the Strains page's menu (T303), what it says after a save takes the form's place.
+  const add = useAddForm();
+  const [isAdded, setIsAdded] = useState(false);
+  const [state, save, pending] = useActionState(async (prev: CreateStrainState, formData: FormData) => {
+    const result = await createStrain(prev, formData);
+    if (result.ok && add) {
+      add.saved();
+      setIsAdded(true);
+    }
+    return result;
+  }, initialState);
   // Seed or Clone (T180): the pheno number is only for a cut.
   const [origin, setOrigin] = useState<Origin>();
   // A browser that restores the form on Back can tick a radio without telling React.
@@ -33,6 +44,36 @@ export function StrainForm({ isSetup = false }: { isSetup?: boolean }) {
       setOrigin(undefined);
       setFormKey((n) => n + 1);
     }
+  }
+
+  const message = (
+    <p className="text-sm text-green-700">
+      Strain added.
+      {!isSetup && state.added?.origin === "seed" && (
+        <>
+          {" "}
+          <Link href={`/batches?pop=${state.added.id}`} className={tapLinkClass}>
+            Make batches from this strain
+          </Link>{" "}
+          with Pop seeds.
+        </>
+      )}
+      {!isSetup && state.added?.cutPhenoId && (
+        <>
+          {" "}
+          <Link href={`/batches?cut=${state.added.cutPhenoId}`} className={tapLinkClass}>
+            Log its clones
+          </Link>
+        </>
+      )}
+    </p>
+  );
+  if (isAdded && !pending) {
+    return (
+      <Added again="Add another strain" onAgain={() => setIsAdded(false)}>
+        {message}
+      </Added>
+    );
   }
 
   return (
@@ -91,36 +132,18 @@ export function StrainForm({ isSetup = false }: { isSetup?: boolean }) {
       </fieldset>
 
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
-      {state.ok && !pending && (
-        <p className="text-sm text-green-700">
-          Strain added.
-          {!isSetup && state.added?.origin === "seed" && (
-            <>
-              {" "}
-              <Link href={`/batches?pop=${state.added.id}`} className={tapLinkClass}>
-                Make batches from this strain
-              </Link>{" "}
-              with Pop seeds.
-            </>
-          )}
-          {!isSetup && state.added?.cutPhenoId && (
-            <>
-              {" "}
-              <Link href={`/batches?cut=${state.added.cutPhenoId}`} className={tapLinkClass}>
-                Log its clones
-              </Link>
-            </>
-          )}
-        </p>
-      )}
+      {!add && state.ok && !pending && message}
 
-      <button
-        type="submit"
-        disabled={pending}
-        className="self-start rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-      >
-        {pending ? "Adding…" : "Add strain"}
-      </button>
+      <div className="flex gap-2">
+        <button
+          type="submit"
+          disabled={pending}
+          className="self-start rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+        >
+          {pending ? "Adding…" : "Add strain"}
+        </button>
+        <CancelAdd pending={pending} />
+      </div>
     </form>
   );
 }

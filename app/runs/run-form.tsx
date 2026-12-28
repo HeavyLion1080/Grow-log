@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useState } from "react";
+import { CancelAdd, useAddForm } from "../add-menu";
 import { createRun, removeRun, renameRun, type RunState } from "./actions";
 import { MAX_RUN_NAME } from "./run-checks";
 
@@ -14,12 +15,12 @@ const quietClass = "rounded border border-zinc-300 px-3 py-1 text-sm dark:border
 /** Adds a run, then opens it, since batches are added on its page. */
 export function RunForm() {
   const router = useRouter();
-  // Goes up after a save, for an empty form: Next keeps this page, so Back would show the old name.
-  const [savedCount, setSavedCount] = useState(0);
+  const add = useAddForm();
   const [state, save, pending] = useActionState(async (_prev: RunState, formData: FormData) => {
     const result = await createRun(formData);
     if (result.id) {
-      setSavedCount((n) => n + 1);
+      // Next keeps this page, so Back would show the form with the old name.
+      add?.close();
       router.push(`/runs/${result.id}`);
     }
     return result;
@@ -27,7 +28,6 @@ export function RunForm() {
 
   return (
     <form
-      key={savedCount}
       // Not action={save}: React clears the form after an action, even a failed one.
       onSubmit={(e) => {
         e.preventDefault();
@@ -45,9 +45,12 @@ export function RunForm() {
           {state.error}
         </p>
       )}
-      <button type="submit" disabled={pending} className={saveClass}>
-        {pending ? "Adding…" : "Add run"}
-      </button>
+      <div className="flex gap-2">
+        <button type="submit" disabled={pending} className={saveClass}>
+          {pending ? "Adding…" : "Add run"}
+        </button>
+        <CancelAdd pending={pending} />
+      </div>
     </form>
   );
 }

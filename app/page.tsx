@@ -7,7 +7,6 @@ import { ForgetListView } from "./batches/list-link";
 import { JumpLinks } from "./jump-links";
 import { ReloadOnReturn } from "./reload-on-return";
 import { viewQuery } from "./batches/batch-view";
-import { PollenLines } from "./batches/pollen-note";
 import { pollenRisks } from "./batches/pollen";
 import { roomGroups } from "./batches/room-groups";
 import { freeText } from "./batches/zone-use";
@@ -22,6 +21,7 @@ import {
   type HomeView,
 } from "./batches/home-tree";
 import { HomeSpot } from "./home-spot";
+import { HomeWarnings } from "./home-warnings";
 import { RememberHomeView } from "./home-view-memory";
 import { db } from "@/db";
 import { readTaken } from "./import/save-import";
@@ -33,7 +33,6 @@ import { loadTablePrograms } from "./programs/load-table-programs";
 import { DueLine } from "./today/due-line";
 import { isCurrent } from "./batches/batch-status";
 import { waitingOf } from "./today/waiting";
-import { WaitingLine } from "./today/waiting-line";
 import { loadDueRuns } from "./today/load-due";
 import { tapLinkClass } from "./tap-size";
 import { TestDatabaseProvider } from "./batches/test-database";
@@ -43,18 +42,6 @@ import { TagsProvider } from "./notes/tags-provider";
 import { BatchList, BatchRow, counted, FreeZones, StageRanges, TableView, totals, type HomeBatch, type ZoneNames } from "./home-rows";
 
 const sectionId = (name: GroupName) => name.toLowerCase().replaceAll(" ", "-");
-
-/** Mothers of phenos the grower dropped or unmarked, so they aren't kept by mistake (T73). */
-function LetGoMothers({ count }: { count: number }) {
-  if (count === 0) return null;
-  return (
-    <p>
-      <Link href="/batches?mothers=only&keepers=dropped" className={`${tapLinkClass} text-amber-700 dark:text-amber-500`}>
-        {count} {count === 1 ? "mother" : "mothers"} of a pheno you no longer keep
-      </Link>
-    </p>
-  );
-}
 
 type HomeParams = { by?: string | string[]; then?: string | string[] };
 
@@ -85,19 +72,26 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
     <HomeSpot href={homeHref(view)}>
       {/* So Home from another page comes back to this view (T182a). */}
       <RememberHomeView href={homeHref(view)} />
-      <DueLine
-        programs={programs.map(({ next, batches: here }) => ({ next: { ...next, recipe: undefined }, batches: here }))}
-        // Only what the count needs, not each batch's name and place.
-        runs={dueRuns.map((run) => ({
-          ...run,
-          batches: run.batches.map(({ id, stage, isMother, isAutoflower, plantCount, joinedRunAt, history }) => ({
-            id, stage, isMother, isAutoflower, plantCount, joinedRunAt, history,
-          })),
-        }))}
-      />
-      <WaitingLine items={waitingOf(batches)} />
-      <LetGoMothers count={batches.filter((b) => isCurrent(b) && b.isMother && b.isLetGo).length} />
-      <PollenLines rooms={pollenRisks(batches.filter(isCurrent), roomOptions)} />
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 empty:hidden">
+        <DueLine
+          programs={programs.map(({ next, batches: here }) => ({ next: { ...next, recipe: undefined }, batches: here }))}
+          // Only what the count needs, not each batch's name and place.
+          runs={dueRuns.map((run) => ({
+            ...run,
+            batches: run.batches.map(({ id, stage, isMother, isAutoflower, plantCount, joinedRunAt, history }) => ({
+              id, stage, isMother, isAutoflower, plantCount, joinedRunAt, history,
+            })),
+          }))}
+        />
+        <HomeWarnings
+          waiting={waitingOf(batches)}
+          letGoCount={batches.filter((b) => isCurrent(b) && b.isMother && b.isLetGo).length}
+          pollen={pollenRisks(batches.filter(isCurrent), roomOptions).map(({ id, name, risks }) => {
+            const males = risks.filter((b) => b.sex === "male").length;
+            return { id, name, males, herms: risks.length - males };
+          })}
+        />
+      </div>
       {groups.length > 0 && <ViewSwitch view={view} />}
       {batches.length === 0 ? (
         // First launch (T13d): nothing about it is stored, it's only that there's no batch yet.

@@ -3,6 +3,7 @@ import { HomeLink } from "@/app/home-link";
 import { ReloadOnReturn } from "@/app/reload-on-return";
 import { Suspense } from "react";
 import { connection } from "next/server";
+import { AddButton, AddMenu } from "../add-menu";
 import { AddTable } from "./add-table-form";
 import { EditRoom } from "./edit-room-form";
 import { EditTable } from "./edit-table-form";
@@ -11,6 +12,7 @@ import { loadLatestReadings, loadTargets } from "./reading-data";
 import { LatestReading } from "./reading-list";
 import { loadRooms } from "./room-data";
 import { RoomForm } from "./room-form";
+import { RoomSearchList } from "./room-search-list";
 import { HideButton } from "./hide-button";
 import { gridOf } from "./zone-labels";
 import { tapLinkClass } from "../tap-size";
@@ -35,7 +37,12 @@ async function RoomList() {
   ]);
 
   if (all.length === 0) {
-    return <p className="text-zinc-500">No rooms yet.</p>;
+    return (
+      <>
+        <p className="text-zinc-500">No rooms yet.</p>
+        <AddButton>Add room</AddButton>
+      </>
+    );
   }
   const rooms = all.filter((r) => !r.isHidden);
   const inRooms = roomGroups(
@@ -47,43 +54,48 @@ async function RoomList() {
 
   return (
     <>
-    <ul className="flex flex-col gap-3">
-      {rooms.map((room) => (
-        <li key={room.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
-          <div className="flex flex-wrap items-baseline gap-2">
-            <Link href={`/rooms/${room.id}`} className={`${tapLinkClass} font-medium`}>
-              {room.name}
-            </Link>
-            <span className="text-sm text-zinc-500">{room.type}</span>
-            <EditRoom room={room} />
-          </div>
-          {tablesOf(room.id) && (
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              <FreeZones tables={tablesOf(room.id)!} isRoom />
-            </p>
-          )}
-          <LatestReading readings={latest.get(room.id) ?? []} targets={targets.filter((t) => t.roomId === room.id)} isDrying={room.type === "drying"} />
-          {!room.tables.some((t) => !t.isHidden) && <p className="text-sm text-zinc-500">No tables</p>}
-          {room.tables.filter((t) => !t.isHidden).map((table) => (
-            <div key={table.id} className="text-sm text-zinc-600 dark:text-zinc-400">
-              {table.name}: {zonesLine(table.zones)}{" "}
-              <EditTable
-                table={table}
-                rooms={rooms.filter((r) => r.id !== room.id).map(({ id, name, type }) => ({ id, name, type }))}
-              />
+    <RoomSearchList
+      rooms={rooms.map((room) => ({
+        id: room.id,
+        // What the search looks through. Only the tables that show.
+        text: [room.name, room.type, ...room.tables.filter((t) => !t.isHidden).map((t) => t.name)].join(" "),
+        card: (
+          <>
+            <div className="flex flex-wrap items-baseline gap-2">
+              <Link href={`/rooms/${room.id}`} className={`${tapLinkClass} font-medium`}>
+                {room.name}
+              </Link>
+              <span className="text-sm text-zinc-500">{room.type}</span>
+              <EditRoom room={room} />
             </div>
-          ))}
-          <AddTable
-            roomId={room.id}
-            roomTables={room.tables.map((t) => t.name)}
-            lastGrid={gridOf(
-              room.tables.findLast((t) => !t.isHidden)?.zones.filter((z) => !z.isHidden).map((z) => z.spot) ?? [],
+            {tablesOf(room.id) && (
+              <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                <FreeZones tables={tablesOf(room.id)!} isRoom />
+              </p>
             )}
-          />
-          <HiddenList kind="table" items={room.tables.filter((t) => t.isHidden)} />
-        </li>
-      ))}
-    </ul>
+            <LatestReading readings={latest.get(room.id) ?? []} targets={targets.filter((t) => t.roomId === room.id)} isDrying={room.type === "drying"} />
+            {!room.tables.some((t) => !t.isHidden) && <p className="text-sm text-zinc-500">No tables</p>}
+            {room.tables.filter((t) => !t.isHidden).map((table) => (
+              <div key={table.id} className="text-sm text-zinc-600 dark:text-zinc-400">
+                {table.name}: {zonesLine(table.zones)}{" "}
+                <EditTable
+                  table={table}
+                  rooms={rooms.filter((r) => r.id !== room.id).map(({ id, name, type }) => ({ id, name, type }))}
+                />
+              </div>
+            ))}
+            <AddTable
+              roomId={room.id}
+              roomTables={room.tables.map((t) => t.name)}
+              lastGrid={gridOf(
+                room.tables.findLast((t) => !t.isHidden)?.zones.filter((z) => !z.isHidden).map((z) => z.spot) ?? [],
+              )}
+            />
+            <HiddenList kind="table" items={room.tables.filter((t) => t.isHidden)} />
+          </>
+        ),
+      }))}
+    />
     <HiddenList kind="room" items={all.filter((r) => r.isHidden)} />
     </>
   );
@@ -169,11 +181,11 @@ export default function RoomsPage() {
     <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
       <HomeLink />
       <ReloadOnReturn />
-      <h1 className="text-2xl font-semibold">Rooms</h1>
-      <RoomForm />
-      <Suspense fallback={<p className="text-zinc-500">Loading rooms…</p>}>
-        <RoomList />
-      </Suspense>
+      <AddMenu title="Rooms" add="Add room" form={<RoomForm />}>
+        <Suspense fallback={<p className="text-zinc-500">Loading rooms…</p>}>
+          <RoomList />
+        </Suspense>
+      </AddMenu>
       <section className="flex flex-col gap-3">
         <h2 className="text-xl font-semibold">Reservoirs</h2>
         <Suspense fallback={<p className="text-zinc-500">Loading reservoirs…</p>}>

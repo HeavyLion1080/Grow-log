@@ -4,9 +4,18 @@ import { ReloadOnReturn } from "@/app/reload-on-return";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { AddButton, AddMenu } from "../add-menu";
 import { tapLinkClass } from "../tap-size";
 import { loadSchedules } from "./schedule-data";
 import { ScheduleForm } from "./schedule-form";
+
+/** The add form, with the schedules one can start as a copy of. */
+async function NewSchedule() {
+  await connection();
+  await requirePageAccess();
+  const schedules = await loadSchedules();
+  return <ScheduleForm schedules={schedules.filter((s) => s.tasks.length > 0).map(({ id, name }) => ({ id, name }))} />;
+}
 
 async function ScheduleList() {
   await connection();
@@ -15,9 +24,12 @@ async function ScheduleList() {
   return (
     <>
       {schedules.length === 0 ? (
-        <p className="text-zinc-500">
-          No schedules yet. A schedule is your list of tasks by day, e.g. &quot;Flower day 21: defoliate&quot; or &quot;Every day: check pH&quot;. Make it once and use it on every run.
-        </p>
+        <>
+          <p className="text-zinc-500">
+            No schedules yet. A schedule is your list of tasks by day, e.g. &quot;Flower day 21: defoliate&quot; or &quot;Every day: check pH&quot;. Make it once and use it on every run.
+          </p>
+          <AddButton>Add schedule</AddButton>
+        </>
       ) : (
         <ul className="flex flex-col gap-3">
           {schedules.map((s) => (
@@ -33,7 +45,6 @@ async function ScheduleList() {
           ))}
         </ul>
       )}
-      <ScheduleForm schedules={schedules.filter((s) => s.tasks.length > 0).map(({ id, name }) => ({ id, name }))} />
     </>
   );
 }
@@ -43,10 +54,19 @@ export default function SchedulesPage() {
     <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
       <HomeAndBack href="/runs">Runs</HomeAndBack>
       <ReloadOnReturn />
-      <h1 className="text-2xl font-semibold">Schedules</h1>
-      <Suspense fallback={<p className="text-zinc-500">Loading schedules…</p>}>
-        <ScheduleList />
-      </Suspense>
+      <AddMenu
+        title="Schedules"
+        add="Add schedule"
+        form={
+          <Suspense fallback={<p className="text-zinc-500">Loading…</p>}>
+            <NewSchedule />
+          </Suspense>
+        }
+      >
+        <Suspense fallback={<p className="text-zinc-500">Loading schedules…</p>}>
+          <ScheduleList />
+        </Suspense>
+      </AddMenu>
     </main>
   );
 }

@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useState } from "react";
 import { ROOM_TYPES } from "@/db/room-types";
+import { Added, CancelAdd, useAddForm } from "../add-menu";
 import { createRoom, type RoomState } from "./actions";
 import { NewTableList } from "./new-table-list";
 import { inputClass } from "./table-fields";
@@ -14,12 +15,35 @@ export function RoomForm() {
   // Goes up after every saved room, to start over with an empty form.
   const [savedCount, setSavedCount] = useState(0);
 
+  // From the Rooms page's menu (T303), what it says after a save takes the form's place.
+  const add = useAddForm();
+  const [isAdded, setIsAdded] = useState(false);
+
   const [state, save, pending] = useActionState(async (_prev: SavedState, formData: FormData): Promise<SavedState> => {
     const result = await createRoom(formData);
     if (!result.ok) return result;
     setSavedCount((n) => n + 1);
+    if (add) {
+      add.saved();
+      setIsAdded(true);
+    }
     return { ...result, tableCount: formData.getAll("tableName").length };
   }, initialState);
+
+  const message = (
+    <p className="text-sm text-green-700">
+      {state.tableCount && state.tableCount > 1
+        ? `Room added with ${state.tableCount} tables.`
+        : "Room added."}
+    </p>
+  );
+  if (isAdded && !pending) {
+    return (
+      <Added again="Add another room" onAgain={() => setIsAdded(false)}>
+        {message}
+      </Added>
+    );
+  }
 
   return (
     <form
@@ -55,21 +79,18 @@ export function RoomForm() {
       />
 
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
-      {state.ok && !pending && (
-        <p className="text-sm text-green-700">
-          {state.tableCount && state.tableCount > 1
-            ? `Room added with ${state.tableCount} tables.`
-            : "Room added."}
-        </p>
-      )}
+      {!add && state.ok && !pending && message}
 
-      <button
-        type="submit"
-        disabled={pending}
-        className="self-start rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-      >
-        {pending ? "Adding…" : "Add room"}
-      </button>
+      <div className="flex gap-2">
+        <button
+          type="submit"
+          disabled={pending}
+          className="self-start rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+        >
+          {pending ? "Adding…" : "Add room"}
+        </button>
+        <CancelAdd pending={pending} />
+      </div>
     </form>
   );
 }

@@ -84,11 +84,14 @@ export function RememberListView({ children }: { children: ReactNode }) {
   );
 }
 
+/** Also for the menu of pages (T303), which leaves the list for good. */
+export function forgetListView() {
+  save("");
+  save("", RETURN_KEY);
+}
+
 /** On a page that also links to batches: from there, "Back to Batches" goes to the whole list. */
 export function ForgetListView() {
-  useEffect(() => {
-    save("");
-    save("", RETURN_KEY);
-  }, []);
+  useEffect(forgetListView, []);
   return null;
 }

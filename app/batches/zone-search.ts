@@ -51,6 +51,12 @@ function has(text: string, words: string): boolean {
   return new RegExp(`${start}${words}${end}`, "u").test(text);
 }
 
+/** True if every word typed is in the text, in any order. Nothing typed is in every text. */
+export function hasWords(text: string, typed: string): boolean {
+  const all = plain(text);
+  return plain(typed).split(" ").every((word) => has(all, word));
+}
+
 type Named = { name: string; /** The end of the name, if it's a zone's label. */ label?: string };
 
 /**

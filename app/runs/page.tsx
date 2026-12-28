@@ -7,6 +7,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { db } from "@/db";
 import { runs } from "@/db/schema";
+import { AddButton, AddMenu } from "../add-menu";
 import { loadBatches } from "../batches/batch-data";
 import { tapLinkClass } from "../tap-size";
 import { isFinished } from "./run-checks";
@@ -22,9 +23,12 @@ async function RunList() {
   ]);
   if (allRuns.length === 0) {
     return (
-      <p className="text-zinc-500">
-        No runs yet. A run is everything that goes into flower together, so you can flip it all at once.
-      </p>
+      <>
+        <p className="text-zinc-500">
+          No runs yet. A run is everything that goes into flower together, so you can flip it all at once.
+        </p>
+        <AddButton>Add run</AddButton>
+      </>
     );
   }
   // Newest first, since that's the one being worked on.
@@ -63,11 +67,11 @@ export default function RunsPage() {
     <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
       <HomeLink />
       <ReloadOnReturn />
-      <h1 className="text-2xl font-semibold">Runs</h1>
-      <Suspense fallback={<p className="text-zinc-500">Loading runs…</p>}>
-        <RunList />
-      </Suspense>
-      <RunForm />
+      <AddMenu title="Runs" add="Add run" form={<RunForm />}>
+        <Suspense fallback={<p className="text-zinc-500">Loading runs…</p>}>
+          <RunList />
+        </Suspense>
+      </AddMenu>
       <p>
         <Link href="/schedules" className={tapLinkClass}>
           Schedules

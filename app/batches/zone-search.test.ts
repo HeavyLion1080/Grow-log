@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoomOption } from "./batch-form";
-import { enterTakes, findPlaces, findZones, pickable, zonePlaces } from "./zone-search";
+import { enterTakes, findPlaces, findZones, hasWords, pickable, zonePlaces } from "./zone-search";
 
 const table = (room: string, name: string, labels: string[]) => ({
   id: `${room}-${name}`,
@@ -124,4 +124,16 @@ it("only offers what isn't hidden, unless a batch stands there (T65, T68)", () =
   expect(ids(pickable(all))).toEqual(["r/a1"]);
   expect(pickable(all)[0].tables).toHaveLength(1);
   expect(ids(pickable(all, new Set(["c1"])))).toEqual(["r/a1", "r/c1"]);
+});
+
+describe("hasWords, the Rooms page's search (T303)", () => {
+  const room = "Flower room 1 flower Bench 12 Tent A";
+  it("finds a room by its name, type or tables, in any order", () => {
+    for (const typed of ["", " ", "flower", "1 ROOM", "tent", "bench 12", "tent flower"]) {
+      expect(hasWords(room, typed), typed).toBe(true);
+    }
+  });
+  it("never cuts a number in half, and needs every word", () => {
+    for (const typed of ["bench 2", "room 11", "flower veg"]) expect(hasWords(room, typed), typed).toBe(false);
+  });
 });

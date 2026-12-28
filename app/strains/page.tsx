@@ -9,6 +9,7 @@ import { asc } from "drizzle-orm";
 import { db } from "@/db";
 import { ORIGIN_LABELS } from "@/db/origins";
 import { phenos, strains } from "@/db/schema";
+import { AddButton, AddMenu } from "../add-menu";
 import { loadBatches } from "../batches/batch-data";
 import { isCurrent } from "../batches/batch-status";
 import { phenoMarks } from "../batches/form-pick-labels";
@@ -47,7 +48,12 @@ async function StrainList() {
   ]);
 
   if (allStrains.length === 0) {
-    return <p className="text-zinc-500">No strains yet.</p>;
+    return (
+      <>
+        <p className="text-zinc-500">No strains yet.</p>
+        <AddButton>Add strain</AddButton>
+      </>
+    );
   }
 
   const statusOf = (p: { id: string; isKeeper: boolean }) => phenoStatus(p.isKeeper, decided.get(p.id)?.latest);
@@ -202,11 +208,11 @@ export default function StrainsPage() {
       <HomeLink />
       {/* E.g. a strain added on another phone (T201). */}
       <ReloadOnReturn />
-      <h1 className="text-2xl font-semibold">Strains</h1>
-      <StrainForm />
-      <Suspense fallback={<p className="text-zinc-500">Loading strains…</p>}>
-        <StrainList />
-      </Suspense>
+      <AddMenu title="Strains" add="Add strain" form={<StrainForm />}>
+        <Suspense fallback={<p className="text-zinc-500">Loading strains…</p>}>
+          <StrainList />
+        </Suspense>
+      </AddMenu>
     </main>
   );
 }

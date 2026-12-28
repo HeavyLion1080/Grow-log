@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useState } from "react";
+import { CancelAdd, useAddForm } from "../add-menu";
 import { createSchedule, removeSchedule, renameSchedule, type ScheduleState } from "./actions";
 import { MAX_SCHEDULE_NAME } from "./task-checks";
 
@@ -13,19 +14,18 @@ const quietClass = "rounded border border-zinc-300 px-3 py-1 text-sm dark:border
 /** Adds a schedule, empty or as a copy, then opens it, since tasks are added on its page. */
 export function ScheduleForm({ schedules }: { schedules: { id: string; name: string }[] }) {
   const router = useRouter();
-  // Goes up after a save, for an empty form: Next keeps this page, so Back would show the old name.
-  const [savedCount, setSavedCount] = useState(0);
+  const add = useAddForm();
   const [state, save, pending] = useActionState(async (_prev: ScheduleState, formData: FormData) => {
     const result = await createSchedule(formData);
     if (result.id) {
-      setSavedCount((n) => n + 1);
+      // Next keeps this page, so Back would show the form with the old name.
+      add?.close();
       router.push(`/schedules/${result.id}`);
     }
     return result;
   }, {});
   return (
     <form
-      key={savedCount}
       // Not action={save}: React clears the form after an action, even a failed one.
       onSubmit={(e) => {
         e.preventDefault();
@@ -52,9 +52,12 @@ export function ScheduleForm({ schedules }: { schedules: { id: string; name: str
         </label>
       )}
       <ErrorText state={state} pending={pending} />
-      <button type="submit" disabled={pending} className={saveClass}>
-        {pending ? "Adding…" : "Add schedule"}
-      </button>
+      <div className="flex gap-2">
+        <button type="submit" disabled={pending} className={saveClass}>
+          {pending ? "Adding…" : "Add schedule"}
+        </button>
+        <CancelAdd pending={pending} />
+      </div>
     </form>
   );
 }
