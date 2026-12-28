@@ -17,7 +17,7 @@ import { readings, roomLights, roomTargets } from "@/db/schema";
 import { conditionsWindow, type HistoryEvent, type ZoneRoom } from "./conditions";
 import type { RoomReading } from "./readings";
 import type { LightChange } from "./lights";
-import type { Target } from "./targets";
+import { hasNight, type Target } from "./targets";
 
 // Server-side only. Removed readings are left out everywhere.
 
@@ -40,10 +40,10 @@ export async function loadRoomReadings(roomId: string, from?: Date): Promise<Roo
     .orderBy(desc(readings.takenAt), desc(readings.createdAt));
 }
 
-/** Every room's targets that weren't removed (T86), the newest day first. */
+/** Every room's targets that weren't removed (T86), the newest day first, with the room's lights if night has its own (T245). */
 export async function loadTargets(roomIds?: string[]): Promise<Target[]> {
   if (roomIds?.length === 0) return [];
-  return db
+  const targets = db
     .select({
       id: roomTargets.id,
       roomId: roomTargets.roomId,
@@ -56,18 +56,24 @@ export async function loadTargets(roomIds?: string[]): Promise<Target[]> {
       vpdHigh: roomTargets.vpdHigh,
       dewPointLowC: roomTargets.dewPointLowC,
       dewPointHighC: roomTargets.dewPointHighC,
+      nightTempLowC: roomTargets.nightTempLowC,
+      nightTempHighC: roomTargets.nightTempHighC,
+      nightHumidityLow: roomTargets.nightHumidityLow,
+      nightHumidityHigh: roomTargets.nightHumidityHigh,
     })
     .from(roomTargets)
     .where(and(isNull(roomTargets.removedAt), roomIds && inArray(roomTargets.roomId, roomIds)))
     .orderBy(desc(roomTargets.fromDay));
+  const [found, lights] = await Promise.all([targets, loadLights(roomIds)]);
+  return found.map((t) => (hasNight(t) ? { ...t, lights: lights.filter((l) => l.roomId === t.roomId) } : t));
 }
 
-/** A room's light changes that weren't removed (T16), the newest day first. */
-export async function loadLights(roomId: string): Promise<LightChange[]> {
+/** Every room's light changes that weren't removed (T16), or of some rooms, the newest day first. */
+export async function loadLights(roomIds?: string[]): Promise<LightChange[]> {
   return db
-    .select({ id: roomLights.id, roomId: roomLights.roomId, fromDay: roomLights.fromDay, hoursOn: roomLights.hoursOn })
+    .select({ id: roomLights.id, roomId: roomLights.roomId, fromDay: roomLights.fromDay, hoursOn: roomLights.hoursOn, onAt: roomLights.onAt })
     .from(roomLights)
-    .where(and(isNull(roomLights.removedAt), eq(roomLights.roomId, roomId)))
+    .where(and(isNull(roomLights.removedAt), roomIds && inArray(roomLights.roomId, roomIds)))
     .orderBy(desc(roomLights.fromDay));
 }
 

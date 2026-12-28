@@ -6,10 +6,15 @@ import { formatCalendarDay } from "../batches/format-day";
 import { deviceTimeZone, useToday } from "../batches/use-today";
 import { RemoveButton } from "./remove-button";
 import { removeTarget, saveTarget, type TargetState } from "./target-actions";
-import { limitField, limitsOf, MEASURE_NAMES, MEASURES, targetOn, targetsKey, targetText, type Target } from "./targets";
+import { hasNight, limitField, limitsOf, NIGHT_MEASURES, nightLimits, MEASURE_NAMES, MEASURES, isLit, targetOn, targetsKey, targetText, type Target } from "./targets";
 
 const UNITS = { temp: "°F", humidity: "%", vpd: "kPa", dewPoint: "°F" };
 const inputClass = "rounded border border-zinc-300 px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900";
+
+const isLightTimeMissing = (target: Target, today: string) => {
+  const lights = targetOn(target.lights ?? [], target.roomId, today);
+  return !lights || isLit(lights, "00:00") === undefined;
+};
 
 /** What the room should be kept at, and the form to change it (T86). `targets` are newest first. */
 export function RoomTargets({ roomId, targets }: { roomId: string; targets: Target[] }) {
@@ -25,6 +30,12 @@ export function RoomTargets({ roomId, targets }: { roomId: string; targets: Targ
       <p className="text-sm">
         <span className="font-medium">Target:</span> {current ? targetText(current) : "none set"}
       </p>
+      {current && hasNight(current) && isLightTimeMissing(current, today) && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          Say when the lights come on, under Lights above, so night readings are held against the lights-off target. Until then a reading is fine if
+          it fits either one.
+        </p>
+      )}
       {isOpen ? (
         <TargetForm
           roomId={roomId}
@@ -114,7 +125,7 @@ function TargetForm({
         className="flex flex-col gap-4"
       >
         <p className="text-sm text-zinc-500">
-          Goes for day and night, so make it wide enough for both. Leave out what you don&apos;t steer by.
+          Leave out what you don&apos;t steer by. For a cooler night, fill in the lights-off boxes too.
         </p>
         {MEASURES.map((measure) => {
           const { low, high } = limitsOf(opened.current, measure);
@@ -147,6 +158,35 @@ function TargetForm({
             </fieldset>
           );
         })}
+        <fieldset className="flex flex-col gap-2">
+          <legend className="text-sm font-medium">With the lights off (optional)</legend>
+          {NIGHT_MEASURES.map((measure) => {
+            const limits = nightLimits(opened.current, measure);
+            return (
+              <div key={measure} className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="w-20">{MEASURE_NAMES[measure]}</span>
+                {(["low", "high"] as const).map((side) => (
+                  <label key={side} className="flex items-center gap-2">
+                    {side === "low" ? "Low" : "High"}
+                    <input
+                      name={limitField(measure, side, true)}
+                      aria-label={`${side === "low" ? "Low" : "High"} ${MEASURE_NAMES[measure].toLowerCase()} with lights off`}
+                      inputMode="decimal"
+                      autoComplete="off"
+                      defaultValue={limits[side] ?? ""}
+                      className={`${inputClass} w-20`}
+                    />
+                  </label>
+                ))}
+                {UNITS[measure]}
+              </div>
+            );
+          })}
+          <p className="text-xs text-zinc-500">
+            Left empty, the target above goes for both. Once you fill one in, VPD is only checked with the lights on. A day&apos;s low and high
+            are fine if they fit either one.
+          </p>
+        </fieldset>
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium">From</span>
           <input name="fromDay" type="date" required max={today} defaultValue={today} className={`${inputClass} self-start`} />

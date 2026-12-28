@@ -7,9 +7,9 @@ import { daysBetween } from "../batches/day-counter";
 import { formatCalendarDay } from "../batches/format-day";
 import { deviceTimeZone, useToday } from "../batches/use-today";
 import { removeLights, saveLights, type LightState } from "./light-actions";
-import { flipQuestion, LIGHT_HOURS, lightsNow, lightText, type LightChange, type RoomBatch } from "./lights";
+import { flipQuestion, LIGHT_HOURS, lightsNow, lightText, lightTimes, type LightChange, type RoomBatch } from "./lights";
 import { RemoveButton } from "./remove-button";
-import { targetsKey } from "./targets";
+import { targetOn, targetsKey } from "./targets";
 
 const inputClass = "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 const buttonClass = "self-start rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700";
@@ -50,7 +50,7 @@ export function RoomLights({ roomId, lights, batches, canChange }: Props) {
           <>
             <span className="text-xl font-semibold">{lightText(now.hoursOn)}</span>{" "}
             <span className="text-sm text-zinc-600 dark:text-zinc-400">
-              since {formatCalendarDay(now.since)} (day {daysBetween(now.since, today) + 1})
+              {lightTimes(now) && `${lightTimes(now)}, `}since {formatCalendarDay(now.since)} (day {daysBetween(now.since, today) + 1})
             </span>
           </>
         ) : (
@@ -114,6 +114,7 @@ function LightForm({
 }) {
   // As they were when the form opened. The page can load newer ones while it's open.
   const [opened] = useState(() => targetsKey(lights));
+  const [onAt] = useState(() => targetOn(lights, roomId, today)?.onAt?.slice(0, 5) ?? "");
   // Kept until it saves, so sending it again after a lost connection saves it once. Something
   // changed after an error gets a new ID, so it's never taken as saved.
   const [id, setId] = useState(() => crypto.randomUUID());
@@ -182,6 +183,13 @@ function LightForm({
             </label>
           )}
         </fieldset>
+        {picked !== "" && picked !== "24" && picked !== "0" && (
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium">Lights come on at (optional)</span>
+            <input name="onAt" type="time" defaultValue={onAt} className={`${inputClass} self-start`} />
+            <span className="text-xs text-zinc-500">So a night reading is held against the room&apos;s lights-off target.</span>
+          </label>
+        )}
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium">From</span>
           <input name="fromDay" type="date" required max={today} defaultValue={start.day} className={`${inputClass} self-start`} />
@@ -215,6 +223,7 @@ function LightForm({
               <li key={l.id} className="py-2">
                 <p>
                   <span className="font-medium">{lightText(l.hoursOn)}</span> from {formatCalendarDay(l.fromDay)}
+                  {lightTimes(l) && `, ${lightTimes(l)}`}
                 </p>
                 <RemoveButton
                   what="light change"

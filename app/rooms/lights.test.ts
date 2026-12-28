@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrivedIn, flipQuestion, lightsNow, lightText, readHoursOn, type LightChange, type RoomBatch } from "./lights";
+import { arrivedIn, flipQuestion, lightsNow, lightText, lightTimes, readHoursOn, readOnAt, type LightChange, type RoomBatch } from "./lights";
 
 const change = (fromDay: string, hoursOn: number, roomId = "r1"): LightChange => ({ id: `${roomId}${fromDay}`, roomId, fromDay, hoursOn });
 const at = (day: string) => new Date(`${day}T12:00:00Z`);
@@ -52,4 +52,18 @@ it("a stay starts at the first of the last moves in this room", () => {
   const zones = new Set(["a", "b"]);
   expect(arrivedIn([move("2026-12-01", "a"), move("2026-12-05", "x"), move("2026-12-10", "a"), move("2026-12-12", "b")], zones)).toEqual(at("2026-12-10"));
   expect(arrivedIn([move("2026-12-01", "a"), move("2026-12-05", "x")], zones)).toBeUndefined();
+});
+
+describe("when they come on (T245)", () => {
+  it("says from when to when, over midnight too", () => {
+    expect(lightTimes({ hoursOn: 18, onAt: "10:30:00" })).toBe("on 10:30 AM to 4:30 AM");
+    expect(lightTimes({ hoursOn: 12, onAt: "00:00" })).toBe("on 12:00 AM to 12:00 PM");
+    expect(lightTimes({ hoursOn: 12, onAt: null })).toBeUndefined();
+  });
+  it("is optional, and dropped for lights always on or off", () => {
+    expect(readOnAt("06:00", 12).value).toBe("06:00");
+    expect(readOnAt("", 12).value).toBeNull();
+    expect(readOnAt("06:00", 24).value).toBeNull();
+    expect(readOnAt("6 am", 12).error).toBeTruthy();
+  });
 });

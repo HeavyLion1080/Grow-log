@@ -244,7 +244,7 @@ async function saveReservoirs(tx: Transaction, roomIds: Map<string, string>) {
 
 async function saveTargets(tx: Transaction, roomIds: Map<string, string>) {
   await tx.insert(roomTargets).values(
-    TARGETS.map(({ room, ago, tempF, humidity, vpd, dewPointF }) => ({
+    TARGETS.map(({ room, ago, tempF, humidity, vpd, dewPointF, nightTempF }) => ({
       id: crypto.randomUUID(),
       roomId: roomIds.get(room)!,
       userId: DEFAULT_USER_ID,
@@ -257,6 +257,8 @@ async function saveTargets(tx: Transaction, roomIds: Map<string, string>) {
       vpdHigh: vpd?.[1],
       dewPointLowC: dewPointF && fToC(dewPointF[0]),
       dewPointHighC: dewPointF && fToC(dewPointF[1]),
+      nightTempLowC: nightTempF && fToC(nightTempF[0]),
+      nightTempHighC: nightTempF && fToC(nightTempF[1]),
     })),
   );
 }
@@ -301,11 +303,12 @@ try {
     await saveTargets(tx, roomIds);
     await saveReservoirs(tx, roomIds);
     await tx.insert(roomLights).values(
-      LIGHTS.map(({ room, ago, hoursOn }) => ({
+      LIGHTS.map(({ room, ago, hoursOn, onAt }) => ({
         id: crypto.randomUUID(),
         roomId: roomIds.get(room)!,
         userId: DEFAULT_USER_ID,
         fromDay: dayAgo(clock, ago),
+        onAt,
         hoursOn,
       })),
     );

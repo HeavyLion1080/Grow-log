@@ -616,19 +616,21 @@ export const READINGS: SampleReading[] = [
 
 /** What a room is kept at from a day on (T86). The flower room's changed, and the veg room has none. */
 type SampleTarget = {
-  room: string; ago: number; tempF: [number, number]; humidity: [number | null, number]; vpd?: [number, number]; dewPointF?: [number, number];
+  room: string; ago: number; tempF: [number, number]; humidity: [number | null, number]; vpd?: [number, number]; dewPointF?: [number, number]; nightTempF?: [number, number];
 };
 
 export const TARGETS: SampleTarget[] = [
   { room: "Flower room 1", ago: 20, tempF: [72, 84], humidity: [50, 60], vpd: [1, 1.5] },
   { room: "Flower room 1", ago: 7, tempF: [70, 82], humidity: [null, 55], vpd: [1.1, 1.7] },
   { room: "Drying room", ago: 25, tempF: [58, 62], humidity: [55, 62], dewPointF: [44, 50] },
+  // Cooler with the lights off (T245).
+  { room: "Veg room", ago: 30, tempF: [74, 82], humidity: [55, 65], vpd: [0.8, 1.2], nightTempF: [66, 74] },
 ];
 
 /** Light changes (T16). Flower room 2 has none, so its page asks or says nothing's logged. */
-export const LIGHTS: { room: string; ago: number; hoursOn: number }[] = [
+export const LIGHTS: { room: string; ago: number; hoursOn: number; onAt?: string }[] = [
   { room: "Clone room", ago: 60, hoursOn: 24 },
-  { room: "Veg room", ago: 60, hoursOn: 18 },
+  { room: "Veg room", ago: 60, hoursOn: 18, onAt: "06:00" },
   { room: "Flower room 1", ago: 60, hoursOn: 18 },
   { room: "Flower room 1", ago: 40, hoursOn: 12 },
 ];

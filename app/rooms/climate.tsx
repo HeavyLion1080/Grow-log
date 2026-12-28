@@ -6,15 +6,15 @@ import { ClimateGraph } from "./climate-graph";
 import { noReadings, RangeLinks } from "./range-links";
 import { latestWhen, ReadingList } from "./reading-list";
 import type { RoomReading } from "./readings";
-import { limitsOf, limitsText, MEASURE_NAMES, MEASURES, partsOf, targetOn, type Target } from "./targets";
+import { limitsOf, limitsText, MEASURE_NAMES, MEASURES, NIGHT_MEASURES, partsOf, targetAt, type Target } from "./targets";
 
 /** The room's newest reading as big numbers, each against its target (T21, T86). */
 export function NowTiles({ readings, targets }: { readings: RoomReading[]; targets: Target[] }) {
   const today = useToday();
   const [newest] = readings;
   if (!newest || !today) return null;
-  const { day, when, age } = latestWhen(newest, today);
-  const target = targetOn(targets, newest.roomId, day);
+  const { when, age } = latestWhen(newest, today);
+  const target = targetAt(targets, newest, deviceTimeZone());
   const parts = partsOf(readings.map((reading) => ({ reading, target })), MEASURES);
   return (
     <div className="flex flex-col gap-2">
@@ -33,7 +33,7 @@ export function NowTiles({ readings, targets }: { readings: RoomReading[]; targe
                   {off.toReversed().join(" and ")} target
                 </dd>
               )}
-              {limits && <dd className="text-xs text-zinc-500">Target {limits}</dd>}
+              {limits && <dd className="text-xs text-zinc-500">Target {limits}{target?.isNight && NIGHT_MEASURES.some((m) => m === measure) && " (lights off)"}</dd>}
             </div>
           );
         })}

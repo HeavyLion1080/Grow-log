@@ -6,25 +6,26 @@ import { removeReading } from "./reading-actions";
 import { ReadingParts } from "./reading-parts";
 import { readingAgeText, readingDay, type RoomReading } from "./readings";
 import { RemoveButton } from "./remove-button";
-import { measuresFor, partsOf, targetOn, type Part, type Target } from "./targets";
+import { measuresFor, partsOf, targetAt, targetOn, type Part, type Target } from "./targets";
 
 /** One line per spot reading, and one for a day's low and high. */
 type Line = { id: string; label: string; parts: Part[]; sortKey: number };
 
 /** The lines of one day, the newest first and the day's low and high on top. */
-function linesOf(list: RoomReading[], target: Target | undefined, isDrying: boolean): Line[] {
-  const measures = measuresFor(isDrying, [target]);
+function linesOf(list: RoomReading[], targets: Target[], day: string, isDrying: boolean): Line[] {
+  const measures = measuresFor(isDrying, [targetOn(targets, list[0].roomId, day)]);
+  const timeZone = deviceTimeZone();
   const lines: Line[] = list
     .filter((r) => r.kind === "spot")
     .map((r) => ({
       id: r.id,
       label: formatTime(r.takenAt),
-      parts: partsOf([{ reading: r, target }], measures),
+      parts: partsOf([{ reading: r, target: targetAt(targets, r, timeZone) }], measures),
       sortKey: r.takenAt.getTime(),
     }));
   const range = list.filter((r) => r.kind !== "spot");
   if (range.length > 0) {
-    const parts = partsOf(range.map((reading) => ({ reading, target })), measures);
+    const parts = partsOf(range.map((reading) => ({ reading, target: targetAt(targets, reading, timeZone) })), measures);
     lines.push({ id: range[0].id, label: "Low and high", parts, sortKey: Infinity });
   }
   return lines.sort((a, b) => b.sortKey - a.sortKey);
@@ -48,7 +49,7 @@ export function ReadingList({ readings, targets, isDrying }: Judged) {
         <li key={day} className="flex flex-col gap-1">
           <h3 className="font-medium">{formatCalendarDay(day)}</h3>
           <ul className="flex flex-col gap-1">
-            {linesOf(byDay.get(day)!, targetOn(targets, readings[0].roomId, day), isDrying).map((line) => (
+            {linesOf(byDay.get(day)!, targets, day, isDrying).map((line) => (
                 <li
                   key={line.id}
                   className="flex flex-wrap items-center justify-between gap-x-2 text-sm"
@@ -92,8 +93,10 @@ export function LatestReading({ readings, targets, isDrying }: Judged) {
   const [newest] = readings;
   if (!newest || !today) return null;
   const { day, when, age } = latestWhen(newest, today);
-  const target = targetOn(targets, newest.roomId, day);
-  const parts = partsOf(readings.map((reading) => ({ reading, target })), measuresFor(isDrying, [target]));
+  const parts = partsOf(
+    readings.map((reading) => ({ reading, target: targetAt(targets, reading, deviceTimeZone()) })),
+    measuresFor(isDrying, [targetOn(targets, newest.roomId, day)]),
+  );
   return (
     <p
       className={`text-sm ${age ? "text-zinc-400 dark:text-zinc-500" : "text-zinc-600 dark:text-zinc-400"}`}

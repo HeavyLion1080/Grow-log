@@ -8,7 +8,7 @@ import type { Transaction } from "@/app/batches/saved-events";
 import { db } from "@/db";
 import { DEFAULT_USER_ID, rooms, roomLights } from "@/db/schema";
 import { dayRangeTime } from "./readings";
-import { readHoursOn } from "./lights";
+import { readHoursOn, readOnAt } from "./lights";
 import { targetsKey } from "./targets";
 
 // A room's light schedule (T16), saved like its targets (target-actions.ts): rows are only added and
@@ -54,6 +54,8 @@ export async function saveLights(formData: FormData): Promise<LightState> {
   if (fromDay > today) return { error: "The date can't be in the future." };
   const read = readHoursOn(field(formData, "hoursOn"));
   if (read.error !== undefined) return { error: read.error };
+  const onAt = readOnAt(field(formData, "onAt"), read.value);
+  if (onAt.error !== undefined) return { error: onAt.error };
 
   let result: LightState;
   try {
@@ -66,7 +68,7 @@ export async function saveLights(formData: FormData): Promise<LightState> {
       if (targetsKey(saved) !== field(formData, "opened")) return { error: STALE };
       const sameDay = saved.find((t) => t.fromDay === fromDay);
       if (sameDay) await hide(tx, sameDay.id);
-      await tx.insert(roomLights).values({ id, roomId, fromDay, hoursOn: read.value, userId: DEFAULT_USER_ID });
+      await tx.insert(roomLights).values({ id, roomId, fromDay, hoursOn: read.value, onAt: onAt.value, userId: DEFAULT_USER_ID });
       return { ok: true, until };
     });
   } catch (err) {

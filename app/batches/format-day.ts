@@ -19,6 +19,11 @@ export function formatTime(at: Date): string {
   return at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 }
 
+/** A moment's 24-hour clock time in a time zone, e.g. "18:40", to compare with, not to show. */
+export function clockIn(timeZone: string, at: Date): string {
+  return at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
+}
+
 /** A day and time on the grower's device, e.g. "Dec 22, 2026, 6:40 PM". */
 export function formatDayTime(at: Date): string {
   return `${formatDay(at)}, ${formatTime(at)}`;

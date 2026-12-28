@@ -5,7 +5,7 @@ import { deviceTimeZone } from "../batches/use-today";
 import { bandsOf, seriesOf, ticksFor, valuesOf } from "./climate-chart";
 import { ReadingParts } from "./reading-parts";
 import { measureText, readingDay, type RoomReading } from "./readings";
-import { limitsOf, limitsText, MEASURE_NAMES, measuresFor, partsOf, targetOn, type Target } from "./targets";
+import { limitsOf, limitsText, MEASURE_NAMES, measuresFor, partsOf, targetAt, targetOn, wholeDay, type Target } from "./targets";
 import { midnight, Plot, TimeGraphs } from "./time-graph";
 
 /** A day's low and high go in the middle of their day, a second off so they never meet a noon reading. */
@@ -30,6 +30,7 @@ export function ClimateGraph({
   today: string;
 }) {
   const measures = measuresFor(isDrying, targets);
+  const bands24 = targets.map(wholeDay);
   const current = targetOn(targets, readings[0].roomId, today);
   return (
     <TimeGraphs
@@ -39,14 +40,13 @@ export function ClimateGraph({
       describe={(at) => {
         const shown = readings.filter((r) => atOf(r) === at);
         const day = readingDay(shown[0], deviceTimeZone());
-        const target = targetOn(targets, shown[0].roomId, day);
         return (
           <>
             <span className="font-medium">
               {shown[0].kind === "spot" ? formatDayTime(shown[0].takenAt) : `${formatCalendarDay(day)}, low and high`}
             </span>
             {": "}
-            <ReadingParts parts={partsOf(shown.map((reading) => ({ reading, target: target || undefined })), measures)} />
+            <ReadingParts parts={partsOf(shown.map((reading) => ({ reading, target: targetAt(targets, reading, deviceTimeZone()) })), measures)} />
           </>
         );
       }}
@@ -56,9 +56,9 @@ export function ClimateGraph({
           const series = seriesOf(readings, measure, atOf);
           // VPD and dew point need a reading with both temp and humidity.
           if (series.lines.length + series.bars.length === 0) return null;
-          const bands = bandsOf(targets, measure, frame.span, midnight);
+          const bands = bandsOf(bands24, measure, frame.span, midnight);
           const ticks = ticksFor(valuesOf(series, bands));
-          const targetNow = limitsText(measure, limitsOf(current, measure));
+          const targetNow = limitsText(measure, limitsOf(current && wholeDay(current), measure));
           return (
             <Plot
               key={measure}

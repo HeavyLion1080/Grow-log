@@ -14,6 +14,7 @@ import {
   primaryKey,
   smallint,
   text,
+  time,
   timestamp,
   unique,
   uniqueIndex,
@@ -1095,6 +1096,11 @@ export const roomTargets = pgTable(
     vpdHigh: numeric("vpd_high", { precision: 4, scale: 2, mode: "number" }),
     dewPointLowC: numeric("dew_point_low_c", { precision: 5, scale: 2, mode: "number" }),
     dewPointHighC: numeric("dew_point_high_c", { precision: 5, scale: 2, mode: "number" }),
+    // With the lights off (T245). All empty: the same as with them on.
+    nightTempLowC: numeric("night_temp_low_c", { precision: 5, scale: 2, mode: "number" }),
+    nightTempHighC: numeric("night_temp_high_c", { precision: 5, scale: 2, mode: "number" }),
+    nightHumidityLow: numeric("night_humidity_low", { precision: 4, scale: 1, mode: "number" }),
+    nightHumidityHigh: numeric("night_humidity_high", { precision: 4, scale: 1, mode: "number" }),
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id),
@@ -1112,6 +1118,10 @@ export const roomTargets = pgTable(
     check(
       "room_targets_in_range",
       sql`${t.tempLowC} >= -20 AND ${t.tempHighC} >= -20 AND ${t.tempLowC} <= 60 AND ${t.tempHighC} <= 60 AND ${t.humidityLow} >= 0 AND ${t.humidityHigh} >= 0 AND ${t.humidityLow} <= 100 AND ${t.humidityHigh} <= 100 AND ${t.vpdLow} >= 0 AND ${t.vpdHigh} >= 0 AND ${t.vpdLow} <= 10 AND ${t.vpdHigh} <= 10 AND ${t.dewPointLowC} >= -20 AND ${t.dewPointHighC} >= -20 AND ${t.dewPointLowC} <= 60 AND ${t.dewPointHighC} <= 60`,
+    ),
+    check(
+      "room_targets_night",
+      sql`${t.nightTempLowC} <= ${t.nightTempHighC} AND ${t.nightHumidityLow} <= ${t.nightHumidityHigh} AND ${t.nightTempLowC} BETWEEN -20 AND 60 AND ${t.nightTempHighC} BETWEEN -20 AND 60 AND ${t.nightHumidityLow} BETWEEN 0 AND 100 AND ${t.nightHumidityHigh} BETWEEN 0 AND 100`,
     ),
     check("room_targets_removed_by_whom", sql`(${t.removedAt} IS NULL) = (${t.removedBy} IS NULL)`),
   ],
@@ -1298,6 +1308,8 @@ export const roomLights = pgTable(
     fromDay: date("from_day", { mode: "string" }).notNull(),
     // Hours on out of 24, halves allowed: 12 is 12/12.
     hoursOn: numeric("hours_on", { precision: 3, scale: 1, mode: "number" }).notNull(),
+    // The clock time in the room they come on (T245). Empty if not said, or for always on or off.
+    onAt: time("on_at"),
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id),
@@ -1311,6 +1323,7 @@ export const roomLights = pgTable(
       .on(t.roomId, t.fromDay)
       .where(sql`${t.removedAt} IS NULL`),
     check("room_lights_hours", sql`${t.hoursOn} >= 0 AND ${t.hoursOn} <= 24 AND ${t.hoursOn} * 2 = trunc(${t.hoursOn} * 2)`),
+    check("room_lights_on_at", sql`${t.onAt} IS NULL OR (${t.hoursOn} > 0 AND ${t.hoursOn} < 24)`),
     check("room_lights_removed_by_whom", sql`(${t.removedAt} IS NULL) = (${t.removedBy} IS NULL)`),
   ],
 );

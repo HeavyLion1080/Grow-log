@@ -1,9 +1,12 @@
 import { MAX_HUMIDITY, MAX_TEMP_C, MAX_VPD, MIN_TEMP_C } from "../../db/readings";
+import { clockIn } from "../batches/format-day";
+import type { LightChange } from "./lights";
 import {
   cToF,
   dewPointC,
   fToC,
   measureText,
+  readingDay,
   readNumber,
   vpdKpa,
   type Measure,
@@ -26,9 +29,16 @@ export type Target = {
   vpdHigh: number | null;
   dewPointLowC: number | null;
   dewPointHighC: number | null;
+  /** With the lights off (T245). A measure with neither keeps the limits above. */
+  nightTempLowC: number | null;
+  nightTempHighC: number | null;
+  nightHumidityLow: number | null;
+  nightHumidityHigh: number | null;
+  /** The room's light changes, to tell whether a reading was with the lights on. */
+  lights?: LightChange[];
 };
 export type Limits = { low?: number; high?: number };
-type TargetValues = Omit<Target, "id" | "roomId" | "fromDay">;
+type TargetValues = Omit<Target, "id" | "roomId" | "fromDay" | "lights">;
 
 export const MEASURES: Measure[] = ["temp", "humidity", "vpd", "dewPoint"];
 export const MEASURE_NAMES: Record<Measure, string> = {
@@ -46,6 +56,55 @@ export function targetOn<T extends { roomId: string; fromDay: string }>(targets:
   return targets
     .filter((t) => t.roomId === roomId && t.fromDay <= day)
     .reduce<T | undefined>((a, b) => (a && a.fromDay > b.fromDay ? a : b), undefined);
+}
+
+const NIGHT = { temp: ["nightTempLowC", "nightTempHighC", "tempLowC", "tempHighC"], humidity: ["nightHumidityLow", "nightHumidityHigh", "humidityLow", "humidityHigh"] } as const;
+export const NIGHT_MEASURES = ["temp", "humidity"] as const;
+
+export const hasNight = (t: Target) => NIGHT_MEASURES.some((m) => t[NIGHT[m][0]] !== null || t[NIGHT[m][1]] !== null);
+
+/** A target with its lights-off limits in place of the others (T245), or both together: fine in either. */
+function atNight(target: Target, isBoth: boolean): Target {
+  const out = { ...target };
+  for (const m of NIGHT_MEASURES) {
+    const [nightLow, nightHigh, dayLow, dayHigh] = NIGHT[m];
+    const night = [target[nightLow], target[nightHigh]];
+    if (night[0] === null && night[1] === null) continue;
+    const day = [target[dayLow], target[dayHigh]];
+    // Not null on either side, or that side has no limit.
+    const widest = (i: 0 | 1, pick: (a: number, b: number) => number) =>
+      night[i] === null || day[i] === null ? null : pick(night[i], day[i]);
+    out[dayLow] = isBoth ? widest(0, Math.min) : night[0];
+    out[dayHigh] = isBoth ? widest(1, Math.max) : night[1];
+  }
+  return out;
+}
+
+/** What's fine at some time of the day: for a graph, where one band is drawn for each day. */
+export const wholeDay = (target: Target): Target => (hasNight(target) ? atNight(target, true) : target);
+
+/** Whether the lights were on at a clock time ("14:05"). Undefined if nobody said when they come on. */
+export function isLit({ hoursOn, onAt }: Pick<LightChange, "hoursOn" | "onAt">, clock: string): boolean | undefined {
+  if (hoursOn === 24 || hoursOn === 0) return hoursOn === 24;
+  if (!onAt) return undefined;
+  const minutes = (text: string) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5));
+  return (minutes(clock) - minutes(onAt) + 1440) % 1440 < hoursOn * 60;
+}
+
+/**
+ * The target a reading is judged by (T245): the one of its day, with the lights-off limits if they
+ * were off. For a day's low and high, or when nobody said when the lights come on, a number is fine
+ * if it's fine with the lights on or off. The VPD target is for lights on: the same air is meant to
+ * be cooler at night, so then VPD isn't judged.
+ */
+export function targetAt(targets: Target[], reading: Pick<RoomReading, "kind" | "takenAt" | "roomId">, timeZone: string): (Target & { isNight?: boolean }) | undefined {
+  const day = readingDay(reading, timeZone);
+  const target = targetOn(targets, reading.roomId, day);
+  if (!target || !hasNight(target)) return target;
+  const lights = reading.kind === "spot" ? targetOn(target.lights ?? [], reading.roomId, day) : undefined;
+  const lit = lights && isLit(lights, clockIn(timeZone, reading.takenAt));
+  if (lit) return target;
+  return { ...atNight(target, lit === undefined), vpdLow: null, vpdHigh: null, isNight: lit === false };
 }
 
 /** A target's limits as they're shown and typed: °F, % and kPa. */
@@ -75,7 +134,13 @@ export function limitsText(measure: Measure, { low, high }: Limits): string {
 /** "Temp 72–82°F · Humidity up to 60%", or "No target". */
 export function targetText(target: Target): string {
   const parts = MEASURES.map((m) => [m, limitsText(m, limitsOf(target, m))] as const).filter(([, text]) => text);
-  return parts.map(([m, text]) => `${MEASURE_NAMES[m]} ${text}`).join(" · ") || "No target";
+  const night = NIGHT_MEASURES.flatMap((m) => {
+    const [low, high] = NIGHT[m];
+    return target[low] === null && target[high] === null ? [] : [`${MEASURE_NAMES[m].toLowerCase()} ${limitsText(m, limitsOf(atNight(target, false), m))}`];
+  });
+  return (
+    [...parts.map(([m, text]) => `${MEASURE_NAMES[m]} ${text}`), ...(night.length > 0 ? [`Lights off: ${night.join(", ")}`] : [])].join(" · ") || "No target"
+  );
 }
 
 /** A reading's numbers as they're shown. VPD and dew point only from a spot reading with both. */
@@ -147,8 +212,13 @@ export function targetsKey(targets: { id: string }[]): string {
   return JSON.stringify(targets.map((t) => t.id).sort());
 }
 
-/** The form's 8 boxes, e.g. "tempLow". */
-export const limitField = (measure: Measure, side: "low" | "high") => `${measure}${side === "low" ? "Low" : "High"}`;
+/** The form's boxes, e.g. "tempLow", or "nightTempLow" for lights off. */
+export const limitField = (measure: Measure, side: "low" | "high", isNight = false) =>
+  `${isNight ? `night${measure[0].toUpperCase()}${measure.slice(1)}` : measure}${side === "low" ? "Low" : "High"}`;
+
+/** What the lights-off boxes start with, as shown. */
+export const nightLimits = (target: Target | undefined, measure: (typeof NIGHT_MEASURES)[number]): Limits =>
+  target && (target[NIGHT[measure][0]] !== null || target[NIGHT[measure][1]] !== null) ? limitsOf(atNight(target, false), measure) : {};
 
 const LIMITS: Record<Measure, { min: number; max: number; unit: string; decimals: 1 | 2 }> = {
   temp: { min: cToF(MIN_TEMP_C), max: cToF(MAX_TEMP_C), unit: "°F", decimals: 1 },
@@ -161,18 +231,18 @@ const LIMITS: Record<Measure, { min: number; max: number; unit: string; decimals
 export function readTarget(
   get: (name: string) => string,
 ): { values: TargetValues; error?: undefined } | { values?: undefined; error: string } {
-  const typed = {} as Record<Measure, [number | null, number | null]>;
-  for (const measure of MEASURES) {
+  const typed = {} as Record<Measure | "nightTemp" | "nightHumidity", [number | null, number | null]>;
+  for (const [measure, isNight] of [...MEASURES.map((m) => [m, false] as const), ...NIGHT_MEASURES.map((m) => [m, true] as const)]) {
     const { min, max, unit, decimals } = LIMITS[measure];
-    const name = measure === "vpd" ? "VPD" : MEASURE_NAMES[measure].toLowerCase();
-    const low = readNumber(get(limitField(measure, "low")), `Low ${name}`, min, max, unit, decimals);
+    const name = `${measure === "vpd" ? "VPD" : MEASURE_NAMES[measure].toLowerCase()}${isNight ? " with lights off" : ""}`;
+    const low = readNumber(get(limitField(measure, "low", isNight)), `Low ${name}`, min, max, unit, decimals);
     if (low.error !== undefined) return { error: low.error };
-    const high = readNumber(get(limitField(measure, "high")), `High ${name}`, min, max, unit, decimals);
+    const high = readNumber(get(limitField(measure, "high", isNight)), `High ${name}`, min, max, unit, decimals);
     if (high.error !== undefined) return { error: high.error };
     if (low.value !== null && high.value !== null && low.value > high.value) {
       return { error: `The low ${name} can't be above the high.` };
     }
-    typed[measure] = [low.value, high.value];
+    typed[!isNight ? measure : measure === "temp" ? "nightTemp" : "nightHumidity"] = [low.value, high.value];
   }
   const c = (f: number | null) => (f === null ? null : fToC(f));
   return {
@@ -185,6 +255,10 @@ export function readTarget(
       vpdHigh: typed.vpd[1],
       dewPointLowC: c(typed.dewPoint[0]),
       dewPointHighC: c(typed.dewPoint[1]),
+      nightTempLowC: c(typed.nightTemp[0]),
+      nightTempHighC: c(typed.nightTemp[1]),
+      nightHumidityLow: typed.nightHumidity[0],
+      nightHumidityHigh: typed.nightHumidity[1],
     },
   };
 }

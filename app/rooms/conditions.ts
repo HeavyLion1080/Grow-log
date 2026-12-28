@@ -3,7 +3,7 @@ import type { Clock, NotedEvent } from "../batches/day-counter";
 import { dayIn } from "../batches/event-time";
 import { stageLengths } from "../batches/stage-lengths";
 import { readingDay, type RoomReading } from "./readings";
-import { measuresFor, partsOf, targetOn, type Part, type Target } from "./targets";
+import { measuresFor, partsOf, targetAt, type Part, type Target } from "./targets";
 
 // The air a batch was in, stage by stage (T22), from the rooms its moves put it in. Worked out in
 // the browser, since days follow the device's calendar.
@@ -108,16 +108,14 @@ export function stageConditions(
       days.push({ day, rooms: roomDays });
     }
 
-    const judged = (day: string, room: Omit<RoomDay, "parts">) => {
-      if (room.readings.length === 0) return [];
-      const target = targetOn(targets, room.roomId, day);
-      return room.readings.map((reading) => ({ reading, target }));
+    const judged = (room: Omit<RoomDay, "parts">) => {
+      return room.readings.map((reading) => ({ reading, target: targetAt(targets, reading, timeZone) }));
     };
-    const everything = days.flatMap((d) => d.rooms.flatMap((r) => judged(d.day, r)));
+    const everything = days.flatMap((d) => d.rooms.flatMap((r) => judged(r)));
     const measures = measuresFor(stages[0] === "Drying", [...new Set(everything.map((r) => r.target))]);
     const daysWithParts = days.map((d) => ({
       day: d.day,
-      rooms: d.rooms.map((r) => ({ ...r, parts: partsOf(judged(d.day, r), measures) })),
+      rooms: d.rooms.map((r) => ({ ...r, parts: partsOf(judged(r), measures) })),
     }));
     return {
       stages,

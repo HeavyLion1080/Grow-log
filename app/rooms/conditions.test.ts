@@ -334,7 +334,7 @@ describe("every stage (T22)", () => {
   it("judges each day by the target the room had then, in a tent used for flower and drying", () => {
     const tent = [event("sown", "2026-12-01T16:00:00Z"), move("2026-12-01T16:00:01Z", "z-flower"), event("flowering", "2026-12-05T16:00:00Z"), event("harvested", "2026-12-20T16:00:00Z")];
     const readings = ["2026-12-10", "2026-12-25"].map((d) => reading("flower", `${d}T17:00:00Z`, 26, 60));
-    const target = (id: string, fromDay: string, tempHighC: number): Target => ({ id, roomId: "flower", fromDay, tempHighC, tempLowC: null, humidityLow: null, humidityHigh: null, vpdLow: null, vpdHigh: null, dewPointLowC: null, dewPointHighC: null });
+    const target = (id: string, fromDay: string, tempHighC: number): Target => ({ id, roomId: "flower", fromDay, tempHighC, tempLowC: null, humidityLow: null, humidityHigh: null, vpdLow: null, vpdHigh: null, dewPointLowC: null, dewPointHighC: null, nightTempLowC: null, nightTempHighC: null, nightHumidityLow: null, nightHumidityHigh: null });
     const [, flower, dry] = stageConditions(tent, zoneRooms, readings, clock, [target("a", "2026-12-01", 28), target("b", "2026-12-20", 17)]);
     expect(flower.daysOff).toBe(0);
     expect(dry.daysOff).toBe(1);

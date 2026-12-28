@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoomReading } from "./readings";
-import { limitsOf, limitsText, measuresFor, partsOf, readTarget, targetOn, targetText, type Target } from "./targets";
+import { isLit, limitsOf, limitsText, measuresFor, partsOf, readTarget, targetAt, targetOn, targetText, wholeDay, type Target } from "./targets";
 
 const typed = (values: Record<string, string>) => readTarget((name) => values[name] ?? "");
 const target = (fromDay: string, values: Record<string, string> = {}, roomId = "r1"): Target => ({
@@ -74,4 +74,38 @@ it("shows VPD for growing and dew point for drying, and the other one if it has 
   expect(measuresFor(false, [undefined])).toEqual(["temp", "humidity", "vpd"]);
   expect(measuresFor(true, [undefined])).toEqual(["temp", "humidity", "dewPoint"]);
   expect(measuresFor(false, [target("2026-12-01", { dewPointHigh: "55" })])).toEqual(["temp", "humidity", "vpd", "dewPoint"]);
+});
+
+describe("lights off (T245)", () => {
+  const lights = [{ id: "l", roomId: "r1", fromDay: "2026-12-01", hoursOn: 18, onAt: "10:00:00" }];
+  const t = { ...target("2026-12-01", { tempLow: "72", tempHigh: "82", nightTempLow: "62", nightTempHigh: "70", vpdLow: "1" }), lights };
+  const at = (hour: string, tempC: number, own: Target = t, kind: RoomReading["kind"] = "spot") => {
+    const reading = { kind, takenAt: new Date(`2026-12-20T${hour}:00Z`), roomId: "r1", tempC, humidity: 60 };
+    const judged = targetAt([own], reading, "UTC");
+    return partsOf([{ reading, target: judged }], ["temp", "vpd"]).flatMap((p) => p.off.map((o) => `${p.measure} ${o}`)).join();
+  };
+  it("knows when the lights are on, over midnight too", () => {
+    const on = (clock: string) => isLit(lights[0], clock);
+    expect([on("10:00"), on("23:00"), on("03:59"), on("04:00"), on("09:59")]).toEqual([true, true, true, false, false]);
+    expect(isLit({ hoursOn: 24 }, "03:00")).toBe(true);
+    expect(isLit({ hoursOn: 0 }, "03:00")).toBe(false);
+    expect(isLit({ hoursOn: 12, onAt: null }, "03:00")).toBeUndefined();
+  });
+  it("judges a night reading by the lights-off limits, and leaves VPD alone", () => {
+    expect(at("05:00", 18)).toBe(""); // 64.4°F
+    expect(at("12:00", 18)).toBe("temp below,vpd below");
+    expect(at("05:00", 25)).toBe("temp above"); // 77°F
+    expect(at("12:00", 25)).toBe("");
+  });
+  it("takes either when nobody said when they come on, and for a day's low and high", () => {
+    const unknown = { ...t, lights: [] };
+    expect(at("12:00", 18, unknown)).toBe("");
+    expect(at("12:00", 10, unknown)).toBe("temp below");
+    expect(at("12:00", 18, t, "day_low")).toBe("");
+    expect(limitsOf(wholeDay(t), "temp")).toEqual({ low: 62, high: 82 });
+  });
+  it("says both, and checks the night boxes", () => {
+    expect(targetText(t)).toBe("Temp 72–82°F · VPD at least 1 kPa · Lights off: temp 62–70°F");
+    expect(typed({ nightTempLow: "80", nightTempHigh: "70" }).error).toBe("The low temp with lights off can't be above the high.");
+  });
 });

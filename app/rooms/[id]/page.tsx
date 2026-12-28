@@ -26,7 +26,7 @@ async function RoomDetail({ params, searchParams }: PageProps<"/rooms/[id]">) {
     // Also when it's from before the days shown.
     loadLatestReadings(room.id),
     loadTargets([room.id]),
-    loadLights(room.id),
+    loadLights([room.id]),
     // For the question after a flip (T16).
     loadBatches(),
   ]);

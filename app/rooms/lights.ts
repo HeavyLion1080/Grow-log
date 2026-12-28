@@ -5,7 +5,7 @@ import { targetOn } from "./targets";
 // A room's light schedule (T16). Plain functions, safe for client components.
 
 /** The hours on out of 24 a room's lights run from a day on. */
-export type LightChange = { id: string; roomId: string; fromDay: string; hoursOn: number };
+export type LightChange = { id: string; roomId: string; fromDay: string; hoursOn: number; /** "06:00:00", if it was said. */ onAt?: string | null };
 
 /** The ready-made ones. Any other, in half hours, can be typed. */
 export const LIGHT_HOURS = [18, 12, 20, 24, 0];
@@ -13,11 +13,25 @@ export const LIGHT_HOURS = [18, 12, 20, 24, 0];
 /** "12/12", hours on over hours off. */
 export const lightText = (hoursOn: number) => `${hoursOn}/${24 - hoursOn}`;
 
+/** "6:00 AM", from a clock time like "06:00". */
+export function clockText(time: string): string {
+  const hours = Number(time.slice(0, 2));
+  return `${hours % 12 || 12}:${time.slice(3, 5)} ${hours < 12 ? "AM" : "PM"}`;
+}
+
+/** "on 6:00 AM to 6:00 PM", or undefined if nobody said when they come on (T245). */
+export function lightTimes({ hoursOn, onAt }: Pick<LightChange, "hoursOn" | "onAt">): string | undefined {
+  if (!onAt) return undefined;
+  const off = (Number(onAt.slice(0, 2)) * 60 + Number(onAt.slice(3, 5)) + hoursOn * 60) % 1440;
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `on ${clockText(onAt)} to ${clockText(`${two(Math.floor(off / 60))}:${two(off % 60)}`)}`;
+}
+
 /**
  * The schedule a room is on, and since when. Logging the same hours again doesn't start it over:
  * it counts from the first of the changes in a row with those hours.
  */
-export function lightsNow(lights: LightChange[], roomId: string, today: string): { hoursOn: number; since: string } | undefined {
+export function lightsNow(lights: LightChange[], roomId: string, today: string): { hoursOn: number; since: string; onAt?: string | null } | undefined {
   const now = targetOn(lights, roomId, today);
   if (!now) return undefined;
   let since = now.fromDay;
@@ -28,7 +42,7 @@ export function lightsNow(lights: LightChange[], roomId: string, today: string):
     if (l.hoursOn !== now.hoursOn) break;
     since = l.fromDay;
   }
-  return { hoursOn: now.hoursOn, since };
+  return { hoursOn: now.hoursOn, since, onAt: now.onAt };
 }
 
 /** The typed hours on, or why they can't be saved. */
@@ -38,6 +52,12 @@ export function readHoursOn(text: string): { value: number; error?: undefined } 
   if (value < 0 || value > 24) return { error: "Hours on can only be 0 to 24." };
   if (!Number.isInteger(value * 2)) return { error: "Use whole or half hours, e.g. 12 or 12.5." };
   return { value };
+}
+
+/** When the lights come on, "06:00", or null if it's left empty or they're always on or off. */
+export function readOnAt(text: string, hoursOn: number): { value: string | null; error?: undefined } | { value?: undefined; error: string } {
+  if (!text || hoursOn === 0 || hoursOn === 24) return { value: null };
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(text) ? { value: text } : { error: "Pick a valid time for when the lights come on." };
 }
 
 /** A batch in the room now, for the question after a flip. */
