@@ -7,10 +7,12 @@ import { ORIGIN_LABELS, ORIGINS, type Origin } from "@/db/origins";
 import type { RoomType } from "@/db/room-types";
 import { createBatch, type CreateBatchState } from "./actions";
 import { ExistingFields } from "./existing-fields";
-import { CURRENT_STAGES, type CurrentStage } from "./existing-steps";
+import { CURRENT_STAGES, originOfStage, type CurrentStage } from "./existing-steps";
 import { FormPick, phenoChoices, strainChoices } from "./form-pick";
 import { startingCut, withoutParam } from "./form-start";
+import { CutFromPick } from "./cut-from-pick";
 import { MAX_PLANT_COUNT } from "./limits";
+import { onlyMother, type MotherOption } from "./mothers";
 import { sameDayCuts, type Cut } from "./same-day-cuts";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
@@ -53,12 +55,15 @@ export function BatchForm({
   rooms,
   existing,
   cuts = [],
+  mothers,
 }: {
   strains: StrainOption[];
   rooms: RoomOption[];
   existing?: { onClose?: (added: boolean) => void };
   /** Current clone batches, for the line about ones cut the same day (T181). */
   cuts?: Cut[];
+  /** What clones can have been cut from (T63). */
+  mothers: MotherOption[];
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [strainId, setStrainId] = useState("");
@@ -66,6 +71,8 @@ export function BatchForm({
   const [pickedDate, setPickedDate] = useState<string>();
   const [phenoId, setPhenoId] = useState("");
   const [zoneId, setZoneId] = useState("");
+  // What the clones were cut from, once the grower picked something for this pheno (T63).
+  const [pickedMother, setPickedMother] = useState<{ phenoId: string; id: string }>();
   // Only for an existing batch.
   const [stage, setStage] = useState<CurrentStage>();
   // Goes up after each save, so its stage and dates start over too: they keep their own picks.
@@ -87,6 +94,7 @@ export function BatchForm({
         setPickedDate(undefined);
         setPhenoId("");
         setZoneId("");
+        setPickedMother(undefined);
         setStage(undefined);
         setSavedCount((n) => n + 1);
       }
@@ -132,6 +140,10 @@ export function BatchForm({
     !existing && origin === "clone" && pheno && day
       ? sameDayCuts(cuts, pheno.id, day, deviceTimeZone())
       : [];
+  // A new cut starts on the only mother there is. One that's been growing may be older than her.
+  const isCut = (existing && stage ? (originOfStage(stage) ?? origin) : origin) === "clone";
+  const motherId =
+    pickedMother?.phenoId === phenoId ? pickedMother.id : existing ? "" : onlyMother(mothers, phenoId);
   const sendsFor = [phenoId, zoneId, day, origin, stage].join(" ");
   const warning = state.warning && sentFor === sendsFor ? state.warning : undefined;
 
@@ -206,6 +218,18 @@ export function BatchForm({
         </fieldset>
       )}
 
+      {isCut && phenoId && (
+        <>
+          <CutFromPick
+            mothers={mothers}
+            phenoId={phenoId}
+            value={motherId}
+            onPick={(id) => setPickedMother({ phenoId, id })}
+          />
+          <input type="hidden" name="motherBatchId" value={motherId} />
+        </>
+      )}
+
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Label</span>
         <input name="label" required placeholder="Jan clones" className={inputClass} />
@@ -244,6 +268,7 @@ export function BatchForm({
           stages={CURRENT_STAGES}
           isAutoflower={strain?.isAutoflower ?? false}
           onStageChange={setStage}
+          onOriginChange={setOrigin}
         />
       ) : (
         <label className="flex flex-col gap-1">

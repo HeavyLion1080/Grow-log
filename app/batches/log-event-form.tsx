@@ -27,7 +27,7 @@ const actionButtonClass =
 const submitClass =
   "rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900";
 
-type Choice = Step | "sample_weight" | "trimmed" | "cured" | "smoke_review" | "rating" | "problem" | "training" | "sprouted" | "first_pistils" | "height" | "loss" | "herm" | "note";
+type Choice = Step | "sample_weight" | "trimmed" | "cured" | "smoke_review" | "rating" | "problem" | "training" | "sprouted" | "first_pistils" | "height" | "loss" | "herm" | "mother_start" | "note";
 const LABELS: Record<Choice, string> = {
   rooted: "Rooted",
   to_veg: "To veg",
@@ -41,6 +41,7 @@ const LABELS: Record<Choice, string> = {
   height: "Height",
   loss: "Loss",
   herm: "Herm",
+  mother_start: "Became a mother",
   rating: "Rate it",
   problem: "Pest or problem",
   training: "Training",
@@ -54,6 +55,8 @@ const LABELS: Record<Choice, string> = {
 type BatchProps = {
   batchId: string;
   isClone: boolean;
+  /** Tagged as a mother, so the day it became one can be logged (T63). */
+  isMother: boolean;
   isAutoflower: boolean;
   plantCount: number;
   /** Grown from seed, with no sprout date yet (T50). */
@@ -71,6 +74,7 @@ type BatchProps = {
 export function LogEvent({
   batchId,
   isClone,
+  isMother,
   isAutoflower,
   plantCount,
   canSprout,
@@ -126,6 +130,7 @@ export function LogEvent({
     "height",
     "loss",
     "herm",
+    ...(isMother ? (["mother_start"] as const) : []),
     "note",
     ...(canSprout && stage !== "Seedling" ? (["sprouted"] as const) : []),
   ];
@@ -152,6 +157,17 @@ export function LogWeight({ batchId }: { batchId: string }) {
       {LABELS[c]}
     </button>
   ));
+}
+
+/** A button that opens the form for the day it became a mother (T63), for a batch's own page. */
+export function MotherStart({ batchId }: { batchId: string }) {
+  const [isOpen, setIsOpen] = useState(false);
+  if (isOpen) return <LogEventForm batchId={batchId} type="mother_start" onClose={() => setIsOpen(false)} />;
+  return (
+    <button type="button" onClick={() => setIsOpen(true)} className={actionButtonClass}>
+      Set the day
+    </button>
+  );
 }
 
 /** A button that opens the smoke review form right away (T29), for a batch's own page. */
@@ -285,6 +301,11 @@ function LogEventForm({
         </p>
       )}
 
+      {type === "mother_start" && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          The day you started keeping it as a mother. It can be in the past.
+        </p>
+      )}
       {type === "sprouted" && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           The day {plantCount === 1 ? "it" : "most of them"} came up. Day counts still go from when it

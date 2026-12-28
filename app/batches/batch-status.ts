@@ -50,6 +50,7 @@ const OBSERVATIONS: Partial<Record<EventType, string>> = {
   trimmed: "trimmed weight",
   cured: "cured weight",
   smoke_review: "smoke review",
+  mother_start: "day it became a mother",
 };
 
 /**
@@ -214,7 +215,7 @@ export function batchStatus(startingPlantCount: number, events: StatusEvent[]): 
   };
 }
 
-type ListedBatch = { isSplitUndone: boolean; splitInto?: unknown; stage?: Stage };
+export type ListedBatch = { isSplitUndone: boolean; splitInto?: unknown; stage?: Stage };
 
 /**
  * Still growing or drying, so events can be logged on it, it can move and it can be split. Not a

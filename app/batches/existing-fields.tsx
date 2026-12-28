@@ -120,6 +120,7 @@ export function ExistingFields({
   origin: fixedOrigin,
   isAutoflower,
   onStageChange,
+  onOriginChange,
 }: {
   stages: readonly CurrentStage[];
   /** How the plants started, if the form already knows. */
@@ -128,6 +129,8 @@ export function ExistingFields({
   isAutoflower: boolean;
   /** Told the stage that's picked, if the form needs it. */
   onStageChange?: (stage: CurrentStage) => void;
+  /** Told what it started from, once that's picked for a stage that doesn't say it. */
+  onOriginChange?: (origin: Origin) => void;
 }) {
   const [stage, setStage] = useState<CurrentStage>();
   const [pickedOrigin, setPickedOrigin] = useState<Origin>();
@@ -173,7 +176,10 @@ export function ExistingFields({
                   value={o}
                   required
                   checked={origin === o}
-                  onChange={() => setPickedOrigin(o)}
+                  onChange={() => {
+                    setPickedOrigin(o);
+                    onOriginChange?.(o);
+                  }}
                 />
                 {ORIGIN_LABELS[o]}
               </label>

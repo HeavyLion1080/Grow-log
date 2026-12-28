@@ -7,6 +7,7 @@ import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { batches, DEFAULT_USER_ID, events, phenos, strains } from "@/db/schema";
 import { BATCH_NO_LONGER_AUTOFLOWER, BATCH_NOW_AUTOFLOWER } from "./app-reasons";
+import { clonesOf, motherError, readMother } from "./mother-check";
 import { batchValues, editText, editWarning, originalCounts, phenoNames } from "./batch-edit";
 import { batchStatus } from "./batch-status";
 import { changeFlowerEvents, flowerWarning } from "./flower-event";
@@ -37,7 +38,7 @@ export type UpdateBatchState = {
 
 type Member = Pick<
   typeof batches.$inferSelect,
-  "id" | "phenoId" | "label" | "startingPlantCount" | "isMother" | "splitEventId"
+  "id" | "phenoId" | "label" | "startingPlantCount" | "isMother" | "splitEventId" | "motherBatchId"
 > & {
   originalId?: string;
   /** Its own events that still count, oldest first. */
@@ -80,6 +81,7 @@ async function readFamily(tx: Transaction, batchId: string): Promise<Member[] | 
         startingPlantCount: batches.startingPlantCount,
         isMother: batches.isMother,
         splitEventId: batches.splitEventId,
+        motherBatchId: batches.motherBatchId,
       })
       .from(batches)
       .where(
@@ -107,16 +109,21 @@ async function readFamily(tx: Transaction, batchId: string): Promise<Member[] | 
 
 /**
  * Locks a batch and every other one from the same split, in ID order like the other actions. Looks
- * again until there are none new, since a split it waited for can have made more.
+ * again until there are none new, since a split it waited for can have made more. `alsoId` is locked
+ * along with them, so it keeps to the order.
  */
-async function lockFamily(tx: Transaction, batchId: string): Promise<Member[] | undefined> {
+async function lockFamily(
+  tx: Transaction,
+  batchId: string,
+  alsoId?: string | null,
+): Promise<Member[] | undefined> {
   let family = await readFamily(tx, batchId);
   while (family) {
     const locked = family.map((b) => b.id);
     await tx
       .select({ id: batches.id })
       .from(batches)
-      .where(inArray(batches.id, locked))
+      .where(inArray(batches.id, alsoId ? [...locked, alsoId] : locked))
       .orderBy(asc(batches.id))
       .for("update");
     // Read again after the locks, so a save this one waited for is counted.
@@ -160,8 +167,11 @@ export async function updateBatch(formData: FormData): Promise<UpdateBatchState>
   const opened = String(formData.get("opened") ?? "");
   const reason = String(formData.get("notes") ?? "").trim() || null;
   const acceptedWarning = String(formData.get("acceptedWarning") ?? "");
+  // The batch it was cut from (T63), or empty if that isn't known.
+  const pickedMotherId = String(formData.get("motherBatchId") ?? "").toLowerCase() || null;
 
   if (!UUID.test(batchId)) return { error: "Unknown batch." };
+  if (pickedMotherId && !UUID.test(pickedMotherId)) return { error: "The batch you picked under Cut from doesn't exist." };
   if (!UUID.test(phenoId)) return { error: "Pick a strain and pheno." };
   if (!label) return { error: "Label is required." };
   if (reason && reason.length > MAX_NOTES_LENGTH) {
@@ -183,12 +193,17 @@ export async function updateBatch(formData: FormData): Promise<UpdateBatchState>
       const newPheno = found.find((p) => p.id === phenoId);
       if (!oldPheno || !newPheno) return { error: "That pheno doesn't exist." };
 
-      const family = await lockFamily(tx, batchId);
+      const family = await lockFamily(tx, batchId, pickedMotherId);
       const batch = family?.find((b) => b.id === batchId);
       if (!family || !batch) return { error: "The split that made that batch was undone." };
       const isSplit = batch.own.some((e) => e.type === "split");
       // Otherwise fixing a typo in an old form would put its other old values back too.
-      if (batch.phenoId !== unlocked.phenoId || batchValues({ ...batch, isSplit }) !== opened) {
+      // Kept on the first batch only, so everything split from it says the same (T63).
+      const { id: firstId, motherBatchId: oldMotherId } = family[0];
+      if (
+        batch.phenoId !== unlocked.phenoId ||
+        batchValues({ ...batch, isSplit, motherBatchId: oldMotherId }) !== opened
+      ) {
         return {
           error:
             "This batch was changed or split after you opened this form. Nothing was saved. Cancel, then edit it again.",
@@ -227,7 +242,25 @@ export async function updateBatch(formData: FormData): Promise<UpdateBatchState>
       }
 
       const isNewPheno = phenoId !== batch.phenoId;
+      const familyIds = family.map((b) => b.id);
+      // Another pheno has other mothers, so it's picked in an edit of its own.
+      const motherBatchId = isNewPheno ? oldMotherId : pickedMotherId;
+      const isNewMother = motherBatchId !== oldMotherId;
+      if (isNewMother && motherBatchId) {
+        if (!family[0].own.some((e) => e.type === "cloned")) {
+          return { error: "Only a batch that started as clones was cut from another one." };
+        }
+        const badMother = await motherError(tx, { motherId: motherBatchId, phenoId, ownIds: familyIds });
+        if (badMother) return { error: badMother };
+      }
+      const oldMother = await readMother(tx, oldMotherId);
+      // Not shown while the phenos differ, so then it's as if none was picked.
+      const oldMotherLabel = oldMother?.phenoId === batch.phenoId ? oldMother.label : undefined;
+      const clones = isNewPheno
+        ? (await clonesOf(tx, familyIds, batch.phenoId)).filter((c) => !familyIds.includes(c.id))
+        : [];
       const others = isNewPheno ? family.filter((b) => b !== batch) : [];
+      const cutAlong = isNewMother ? family.filter((b) => b !== batch) : [];
       if (isNewPheno) {
         const existing = await tx
           .select({ label: batches.label })
@@ -267,7 +300,8 @@ export async function updateBatch(formData: FormData): Promise<UpdateBatchState>
       // Returning saves whatever was written, so this has to come before any change.
       const warning = editWarning({
         pheno: isNewPheno ? names.to : undefined,
-        alsoChanged: others.map((b) => b.label),
+        alsoChanged: (isNewPheno ? others : cutAlong).map((b) => b.label),
+        isCutFromNew: isNewMother,
         flower: {
           isAutoflower: newPheno.isAutoflower,
           count: flowerChanges.length,
@@ -276,10 +310,13 @@ export async function updateBatch(formData: FormData): Promise<UpdateBatchState>
           split: flowerChanges.filter((c) => c.batch.own.some((e) => e.type === "split")).length,
         },
         counts,
+        unlinked: isNewPheno ? [...(oldMotherLabel ? [oldMotherLabel] : []), ...clones.map((c) => c.label)] : [],
       });
       if (warning && warning !== acceptedWarning) return { warning };
 
       const pheno = isNewPheno ? names : undefined;
+      const newMother = isNewMother ? await readMother(tx, motherBatchId) : undefined;
+      const cutFrom = isNewMother ? { from: oldMotherLabel, to: newMother?.label } : undefined;
       const texts = family.map((b) => {
         if (b === batch) {
           const text = editText(
@@ -291,13 +328,14 @@ export async function updateBatch(formData: FormData): Promise<UpdateBatchState>
                   ? { from: b.startingPlantCount, to: startingPlantCount }
                   : undefined,
               isMother: isMother !== b.isMother ? isMother : undefined,
+              cutFrom,
             },
             { reason },
           );
           return { batchId: b.id, text };
         }
         const count = counts.find((c) => c.id === b.id);
-        return { batchId: b.id, text: editText({ pheno, count }, { along: label }) };
+        return { batchId: b.id, text: editText({ pheno, count, cutFrom }, { along: label }) };
       });
       const edited = texts.filter((t) => t.text);
       if (edited.length === 0) {
@@ -312,6 +350,7 @@ export async function updateBatch(formData: FormData): Promise<UpdateBatchState>
         .update(batches)
         .set({ phenoId, label, startingPlantCount, isMother })
         .where(eq(batches.id, batchId));
+      if (isNewMother) await tx.update(batches).set({ motherBatchId }).where(eq(batches.id, firstId));
       if (others.length > 0) {
         await tx
           .update(batches)

@@ -5,7 +5,9 @@ import { batchValues } from "./batch-edit";
 import type { StrainOption } from "./batch-form";
 import { updateBatch, type UpdateBatchState } from "./edit-actions";
 import { FormPick, phenoChoices, strainChoices } from "./form-pick";
+import { CutFromPick } from "./cut-from-pick";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
+import type { MotherOption } from "./mothers";
 import { TestDatabaseNote } from "./test-database";
 
 const initialState: UpdateBatchState = {};
@@ -22,10 +24,15 @@ type Props = {
     isMother: boolean;
     /** It was split, so it has no plants of its own left. */
     isSplit: boolean;
+    /** Started as clones, so it was cut from something (T63). */
+    isClone: boolean;
+    motherBatchId: string | null;
     /** Plants lost on this batch. */
     lost: number;
   };
   strains: StrainOption[];
+  /** The other batches of its pheno. */
+  mothers: MotherOption[];
 };
 
 /** An Edit button that opens a form with everything about a saved batch that isn't an event. */
@@ -46,7 +53,7 @@ export function EditBatch(props: Props) {
   return <EditBatchForm {...props} onClose={() => setIsOpen(false)} />;
 }
 
-function EditBatchForm({ batch, strains, onClose }: Props & { onClose: () => void }) {
+function EditBatchForm({ batch, strains, mothers, onClose }: Props & { onClose: () => void }) {
   // As it was when the form opened. The page can load a newer batch while it's open.
   const [opened] = useState(batch);
   const [strainId, setStrainId] = useState(opened.strainId);
@@ -54,6 +61,7 @@ function EditBatchForm({ batch, strains, onClose }: Props & { onClose: () => voi
   // Text while typing, so the box can be empty.
   const [plantCount, setPlantCount] = useState(String(opened.startingPlantCount));
   const [isMother, setIsMother] = useState(opened.isMother);
+  const [motherId, setMotherId] = useState(opened.motherBatchId ?? "");
   // An error or warning is only about the form as it was then.
   const [isResultOld, setIsResultOld] = useState(false);
   const [latest, save, pending] = useActionState(
@@ -169,6 +177,21 @@ function EditBatchForm({ batch, strains, onClose }: Props & { onClose: () => voi
             </div>
           </>
         )}
+
+        {opened.isClone && phenoId === opened.phenoId && (
+          <CutFromPick
+            mothers={mothers}
+            phenoId={phenoId}
+            value={motherId}
+            onPick={(id) => {
+              setMotherId(id);
+              // The long list isn't one of the form's own fields, so it fires no change.
+              setIsResultOld(true);
+            }}
+          />
+        )}
+        {/* Always sent, also while the box isn't shown, so it's only changed on purpose. */}
+        <input type="hidden" name="motherBatchId" value={motherId} />
 
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium">Why? (optional)</span>

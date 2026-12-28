@@ -53,6 +53,8 @@ export type NewBatch = {
   label: string;
   startingPlantCount: number;
   isMother?: boolean;
+  /** The batch it was cut from (T63). */
+  motherBatchId?: string | null;
   /** Set on every batch from one "Pop seeds", so their sown date can be fixed in one go (T40). */
   seedPopId?: string;
 };

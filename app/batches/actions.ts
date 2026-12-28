@@ -122,6 +122,7 @@ import {
   lockStrainsOf,
   findSplit,
 } from "./saved-events";
+import { clonesOf, motherError } from "./mother-check";
 import { insertBatches } from "./new-batches";
 import { phenoNumbering, popAdded, popNumbers, popPreview } from "./pop-numbers";
 import { loadSownPhenos } from "./sown-phenos";
@@ -579,8 +580,11 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
   const startingPlantCount = Number(formData.get("plantCount"));
   const isMother = formData.get("isMother") === "on";
   const zoneId = String(formData.get("zoneId") ?? "");
+  // Only clones are cut from something (T63).
+  const motherBatchId = (origin === "clone" && String(formData.get("motherBatchId") ?? "")) || null;
 
   if (!phenoId) return { error: "Pick a strain and pheno." };
+  if (motherBatchId && !isId(motherBatchId)) return { error: "The batch you picked under Cut from doesn't exist." };
   if (!isOrigin(origin)) return { error: "Pick seed or clone." };
   if (!label) return { error: "Label is required." };
   if (
@@ -620,10 +624,13 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
       if (first.error !== undefined) return first;
       const badZone = await zoneError(tx, [zoneId]);
       if (badZone) return { error: badZone };
+      const badMother =
+        motherBatchId && (await motherError(tx, { motherId: motherBatchId, phenoId, ownIds: [batchId] }));
+      if (badMother) return { error: badMother };
 
       await insertBatches(
         tx,
-        [{ id: batchId, phenoId, label, startingPlantCount, isMother }],
+        [{ id: batchId, phenoId, label, startingPlantCount, isMother, motherBatchId }],
         zoneId,
         first.events,
       );
@@ -1651,7 +1658,7 @@ function noteWarning(day: string, movedStart: Replacement[], what: string): stri
 }
 
 /** What logEvent takes, next to the stage events. */
-const LOGGED_HERE = ["loss", "note", "herm", "height", "first_pistils", "sprouted", "rating", "problem", "training", "smoke_review", ...DRY_WEIGHTS] as const;
+const LOGGED_HERE = ["loss", "note", "herm", "height", "first_pistils", "sprouted", "rating", "problem", "training", "smoke_review", "mother_start", ...DRY_WEIGHTS] as const;
 const isLoggedHere = (type: unknown): type is (typeof LOGGED_HERE)[number] =>
   LOGGED_HERE.some((t) => t === type);
 
@@ -1809,7 +1816,8 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         timeZone,
         pickedAt,
         what,
-        allowArchived: isObservation(type),
+        // An archived batch stopped being a mother, so it can't become one.
+        allowArchived: isObservation(type) && type !== "mother_start",
       });
       if (placed.error !== undefined) return { error: placed.error };
       const { phenoId, startingPlantCount, occurredAt, movedStart, own, logged, before, after } = placed;
@@ -1841,6 +1849,15 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
           .filter(Boolean)
           .join(" ");
         if (warning && warning !== acceptedWarning) return { warning };
+      }
+
+      if (type === "mother_start") {
+        // Read after the lock on the batch. The tag alone decides if it's a mother (T63).
+        const [batch] = await tx.select({ isMother: batches.isMother }).from(batches).where(eq(batches.id, batchId));
+        if (!batch.isMother) return { error: "This batch isn't tagged as a mother. Tick Mother with Edit first." };
+        if (logged.some((e) => e.type === type && dayIn(timeZone, e.occurredAt) === day)) {
+          return { error: "That day is logged already." };
+        }
       }
 
       if (type === "first_pistils") {
@@ -4136,6 +4153,15 @@ export async function undoSplit(batchId: string): Promise<VoidState> {
             error: `"${label}" has had something logged since the split, so it can't be undone.`,
           };
         }
+      }
+
+      // Clones cut from a part would point at a batch that no longer counts (T63).
+      const partIds = locked.map((b) => b.id).filter((id) => id !== batchId);
+      const clones = await clonesOf(tx, partIds, batch.phenoId);
+      if (clones.length > 0) {
+        return {
+          error: `Clones were cut from one of the new batches: ${clones.map((c) => `"${c.label}"`).join(", ")}. To undo the split, first change Cut from on those, with Edit on each one's page.`,
+        };
       }
 
       await insertVoids(tx, [{ ...split, reason: null }]);

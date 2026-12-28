@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { BatchForm, type RoomOption, type StrainOption } from "../batches/batch-form";
 import { PopSeedsForm, type PopStrainOption } from "../batches/pop-seeds-form";
 import type { Cut } from "../batches/same-day-cuts";
+import type { MotherOption } from "../batches/mothers";
 import type { Garden } from "./steps";
 
 /**
@@ -17,6 +18,7 @@ export function PlantsStep({
   strains,
   rooms,
   cuts,
+  mothers,
   phenoForms,
 }: {
   garden: Garden;
@@ -24,6 +26,7 @@ export function PlantsStep({
   strains: StrainOption[];
   rooms: RoomOption[];
   cuts: Cut[];
+  mothers: MotherOption[];
   phenoForms: ReactNode;
 }) {
   const [from, setFrom] = useState<"seed" | "clone">();
@@ -57,7 +60,7 @@ export function PlantsStep({
       </div>
       <div hidden={from !== "clone"} className="flex flex-col gap-3">
         {strains.length > 0 ? (
-          <BatchForm strains={strains} rooms={rooms} cuts={cuts} existing={isGrowing ? {} : undefined} />
+          <BatchForm strains={strains} rooms={rooms} cuts={cuts} mothers={mothers} existing={isGrowing ? {} : undefined} />
         ) : (
           <p>None of your strains has a pheno number yet. Add the plant&apos;s number first:</p>
         )}

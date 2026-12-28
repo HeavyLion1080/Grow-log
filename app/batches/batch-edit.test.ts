@@ -94,8 +94,18 @@ describe("editWarning", () => {
   });
 });
 
+test("what clones were cut from (T63)", () => {
+  expect(editText({ cutFrom: { to: "Mom A" } })).toBe('Cut from set to "Mom A".');
+  expect(editText({ cutFrom: { from: "Mom A", to: "Mom B" } })).toBe('Cut from changed from "Mom A" to "Mom B".');
+  expect(editText({ cutFrom: { from: "Mom A" } })).toBe("Cut from taken off.");
+  expect(editText({ cutFrom: { to: "Mom A" } }, { along: "Jan" })).toBe('Cut from set to "Mom A", along with "Jan".');
+  const noFlower = { isAutoflower: false, count: 0, archived: 0, split: 0 };
+  expect(editWarning({ pheno: "Gelato #5", alsoChanged: [], flower: noFlower, counts: [], unlinked: ["Mom A", "Jan"] })).toContain('between this batch and "Mom A" and "Jan"');
+  expect(editWarning({ alsoChanged: ["c", "c2"], flower: noFlower, counts: [], isCutFromNew: true })).toContain('changes on "c" and "c2" too');
+});
+
 test("a split makes an open form out of date", () => {
-  const batch = { phenoId: "p", label: "Jan", startingPlantCount: 12, isMother: false };
+  const batch = { phenoId: "p", label: "Jan", startingPlantCount: 12, isMother: false, motherBatchId: null };
   expect(batchValues({ ...batch, isSplit: true })).not.toBe(
     batchValues({ ...batch, isSplit: false }),
   );

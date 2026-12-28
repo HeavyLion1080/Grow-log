@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { BatchForm, type RoomOption, type StrainOption } from "./batch-form";
+import type { MotherOption } from "./mothers";
 
 /** An Add existing batch button that opens the form. Closing the form clears it. */
-export function AddExistingBatch(props: { strains: StrainOption[]; rooms: RoomOption[] }) {
+export function AddExistingBatch(props: { strains: StrainOption[]; rooms: RoomOption[]; mothers: MotherOption[] }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isAdded, setIsAdded] = useState(false);
 
