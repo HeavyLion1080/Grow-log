@@ -127,7 +127,12 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
               ? `Ready on ${timeText(strainTime)}, like the strain.`
               : "Not set, so its batches don't show an expected harvest date. Set it here, or for the whole strain with Edit on the Strains page."}
         </p>
-        <PhenoTime phenoId={pheno.id} isAutoflower={pheno.isAutoflower} own={ownTime} />
+        <PhenoTime
+          phenoId={pheno.id}
+          isAutoflower={pheno.isAutoflower}
+          own={ownTime}
+          histories={own.map((b) => b.history.filter((e) => ["sown", "flipped", "harvested"].includes(e.type)).map(({ type, occurredAt, isEstimated, notes }) => ({ type, occurredAt, isEstimated, notes })))}
+        />
       </section>
 
       {scoredCount(chart) > 0 && (

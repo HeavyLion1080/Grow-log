@@ -8,7 +8,7 @@ import { dryTitle, isDryWeight, judgedText } from "./dry";
 import { sameReview } from "./smoke";
 import type { SmokeScores } from "@/db/smoke-review";
 import { eventTitle } from "./follow-ups";
-import type { Aspect } from "@/db/see-and-do";
+import type { Aspect, PlantPart } from "@/db/see-and-do";
 import type { WateringInfo } from "./watering";
 
 type LoggedEvent = {
@@ -33,6 +33,7 @@ type LoggedEvent = {
   score?: number | null;
   /** Trichomes only (T306). */
   cloudyPercent?: number | null;
+  plantPart?: PlantPart | null;
   followsEventId?: string | null;
   /** Smoke reviews only (T29). */
   review?: SmokeScores | null;
@@ -141,6 +142,7 @@ function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixK
     (event.detail ?? null) !== (replacement.detail ?? null) ||
     (event.score ?? null) !== (replacement.score ?? null) ||
     (event.cloudyPercent ?? null) !== (replacement.cloudyPercent ?? null) ||
+    (event.plantPart ?? null) !== (replacement.plantPart ?? null) ||
     // What a watering was (T283): its own row, so only a changed one has another ID.
     event.watering?.id !== replacement.watering?.id ||
     !sameReview(event, replacement) ||

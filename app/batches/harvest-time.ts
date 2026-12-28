@@ -1,7 +1,7 @@
 import { addDays } from "../today/due-tasks";
-import type { FlowerTime } from "../strains/flower-time";
+import { MAX_FLOWER_DAYS, MIN_FLOWER_DAYS, type FlowerTime } from "../strains/flower-time";
 import type { Stage } from "./batch-status";
-import { daysBetween, type Clock } from "./day-counter";
+import { daysBetween, isUnknownStart, type Clock, type NotedEvent } from "./day-counter";
 import { dayIn } from "./event-time";
 import { formatCalendarDay } from "./format-day";
 
@@ -19,9 +19,13 @@ export type HarvestBatch = {
   flowerTime?: FlowerTime;
 };
 
-/** The calendar days it's ready from and to, or undefined if it isn't in flower or something isn't known. */
+/**
+ * The calendar days it's ready from and to, or undefined if something isn't known. Only from the flip on,
+ * but an autoflower's counts from the day it was sown, so that one is known in veg too (T276).
+ */
 export function expectedHarvest(b: HarvestBatch, timeZone: string) {
-  if (b.stage !== "Flower" || b.plantCount === 0 || !b.flowerTime) return undefined;
+  if (b.plantCount === 0 || !b.flowerTime) return undefined;
+  if (b.stage !== "Flower" && !(b.flowerTime.isFromSeed && (b.stage === "Seedling" || b.stage === "Veg"))) return undefined;
   const start = b.flowerTime.isFromSeed ? b.sown?.occurredAt : b.stageStartedAt;
   if (!start) return undefined;
   const day = dayIn(timeZone, start);
@@ -31,6 +35,19 @@ export function expectedHarvest(b: HarvestBatch, timeZone: string) {
     to: addDays(day, b.flowerTime.max - 1),
     isEstimated: (b.flowerTime.isFromSeed ? b.sown?.isEstimated : b.isStageStartEstimated) ?? false,
   };
+}
+
+/** The flower days, or days since sown for an autoflower, a pheno's batches were harvested on, lowest first. Without the ones that count from a guess. */
+export function pastHarvestDays(histories: NotedEvent[][], isAutoflower: boolean, timeZone: string): number[] {
+  return histories
+    .flatMap((history) => {
+      const cut = history.findIndex((e) => e.type === "harvested");
+      const start = history.slice(0, Math.max(cut, 0)).findLast((e) => (isAutoflower ? e.type === "sown" : e.type === "flipped"));
+      if (!start || start.isEstimated || history[cut].isEstimated || isUnknownStart(start)) return [];
+      return [daysBetween(dayIn(timeZone, start.occurredAt), dayIn(timeZone, history[cut].occurredAt)) + 1];
+    })
+    .filter((n) => n >= MIN_FLOWER_DAYS && n <= MAX_FLOWER_DAYS)
+    .sort((a, b) => a - b);
 }
 
 const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;

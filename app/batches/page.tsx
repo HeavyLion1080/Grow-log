@@ -316,6 +316,7 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
                       plantCount: b.plantCount,
                       age: ageOf(b.history),
                       rootedAt: b.rooted?.occurredAt,
+                      harvest: b.flowerTime && toHarvestBatch(b),
                       showsAge: b.sown !== undefined,
                       card: currentCard(b),
                     }))}

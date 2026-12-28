@@ -8,7 +8,10 @@ import {
   PROBLEM_CHOICES,
   type SCORE_WORDS,
   TRAINING_CHOICES,
+  type PlantPart,
   type ProblemAspect,
+  PLANT_PARTS,
+  SEVERITY,
   type RatingAspect,
 } from "@/db/see-and-do";
 import { isDryWeight, type DryFields } from "./dry";
@@ -260,7 +263,7 @@ export function ProblemInput() {
   return (
     <>
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        It shows on Home until you mark it as cleared up, or the batch is harvested.
+        It shows on Home until you mark it as cleared up, or the batch is harvested. Seen it again? Log it again: it joins the one that&apos;s open.
       </p>
       <fieldset className="flex flex-wrap gap-x-6">
         <legend className="text-sm font-medium">What kind?</legend>
@@ -272,7 +275,38 @@ export function ProblemInput() {
         ))}
       </fieldset>
       {aspect && problemPick(aspect)}
+      <HowBad />
     </>
+  );
+}
+
+/** How bad a problem is and where (T252). The same one again joins the open one, so it shows if it got worse. */
+function HowBad({ score, plantPart }: { score?: number | null; plantPart?: PlantPart | null }) {
+  return (
+    <div className="flex flex-wrap gap-3">
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">How bad? (optional)</span>
+        <select name="howBad" defaultValue={score ?? ""} className={inputClass}>
+          <option value="">Not said</option>
+          {Object.entries(SEVERITY).map(([value, text]) => (
+            <option key={value} value={value}>
+              {text}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Where? (optional)</span>
+        <select name="plantPart" defaultValue={plantPart ?? ""} className={inputClass}>
+          <option value="">Not said</option>
+          {Object.entries(PLANT_PARTS).map(([value, text]) => (
+            <option key={value} value={value}>
+              {text}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
   );
 }
 
@@ -293,11 +327,18 @@ export function ResponseInput({ defaultValue }: { defaultValue?: string }) {
 
 /** What "Wrong choice or number" shows for the event that's picked. */
 export function DetailsInput({ event }: {
-  event: { type: string; score?: number | null; cloudyPercent?: number | null; weightGrams?: number | null } & Omit<DryFields, "weightGrams"> & { review?: SmokeFields["review"] | null; reviewer?: string | null };
+  event: { type: string; score?: number | null; cloudyPercent?: number | null; plantPart?: PlantPart | null; weightGrams?: number | null } & Omit<DryFields, "weightGrams"> & { review?: SmokeFields["review"] | null; reviewer?: string | null };
 }) {
   const { type, aspect, detail, score } = event;
   if (type === "rating") return <RatingInput aspect={aspect as RatingAspect} isFix score={score} smell={detail} cloudy={event.cloudyPercent} />;
-  if (type === "problem") return problemPick(aspect as ProblemAspect, detail);
+  if (type === "problem") {
+    return (
+      <>
+        {problemPick(aspect as ProblemAspect, detail)}
+        <HowBad score={score} plantPart={event.plantPart} />
+      </>
+    );
+  }
   if (type === "smoke_review") return <SmokeInput event={{ review: event.review ?? {}, reviewer: event.reviewer, detail }} />;
   if (type === "dry_done") return <JudgedInput event={event} />;
   if (type === "jar") return <JarFixInput event={event as Partial<JarFields>} />;

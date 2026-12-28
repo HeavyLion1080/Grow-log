@@ -2,19 +2,31 @@
 
 import { startTransition, useState } from "react";
 import { useSaveAction } from "@/app/save-form";
+import type { NotedEvent } from "../batches/day-counter";
+import { pastHarvestDays } from "../batches/harvest-time";
+import { deviceTimeZone, useToday } from "../batches/use-today";
 import { TestDatabaseNote } from "../batches/test-database";
 import type { FlowerTime } from "../strains/flower-time";
 import { FlowerTimeInput } from "../strains/flower-time-input";
 import { savePhenoTime, type PhenoTimeState } from "./actions";
 import { phenoTimeKey } from "./pheno-time";
 
-type Props = { phenoId: string; isAutoflower: boolean; own?: FlowerTime };
+type Props = { phenoId: string; isAutoflower: boolean; own?: FlowerTime; /** The events of its batches, for when it was harvested before (T276). */ histories: NotedEvent[][] };
 
 /** Gives a pheno its own flowering time (T47), which wins over the strain's. */
 export function PhenoTime(props: Props) {
   const [isOpen, setIsOpen] = useState(false);
-  if (isOpen) return <TimeForm {...props} onClose={() => setIsOpen(false)} />;
+  // Empty on the server, which doesn't know the device's time zone.
+  const today = useToday();
+  const past = today ? pastHarvestDays(props.histories, props.isAutoflower, deviceTimeZone()) : [];
+  if (isOpen) return <TimeForm {...props} past={past} onClose={() => setIsOpen(false)} />;
   return (
+    <>
+    {past.length > 0 && (
+      <p className="text-sm">
+        Harvested before on {props.isAutoflower ? "day" : "flower day"} {[...new Set(past)].join(", ")}{props.isAutoflower && " since sown"}.
+      </p>
+    )}
     <button
       type="button"
       onClick={() => setIsOpen(true)}
@@ -22,10 +34,11 @@ export function PhenoTime(props: Props) {
     >
       {props.own ? "Change its own time" : "Set its own time"}
     </button>
+    </>
   );
 }
 
-function TimeForm({ phenoId, isAutoflower, own, onClose }: Props & { onClose: () => void }) {
+function TimeForm({ phenoId, isAutoflower, own, past, onClose }: Props & { past: number[]; onClose: () => void }) {
   // As it was when the form opened, so a change on another device since isn't overwritten.
   const [opened] = useState({ isAutoflower, own });
   const [state, save, pending] = useSaveAction(async (_prev: PhenoTimeState, formData: FormData) => {
@@ -45,7 +58,12 @@ function TimeForm({ phenoId, isAutoflower, own, onClose }: Props & { onClose: ()
       }}
       className="flex w-full flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
     >
-      <FlowerTimeInput isAutoflower={opened.isAutoflower} saved={opened.own} />
+      {/* Filled in from its past harvests until it has a time. Only saved with Save. */}
+      <FlowerTimeInput
+        isAutoflower={opened.isAutoflower}
+        saved={opened.own ?? (past.length > 0 ? { min: past[0], max: past.at(-1)!, isFromSeed: opened.isAutoflower } : undefined)}
+      />
+      {!opened.own && past.length > 0 && <p className="text-sm">Filled in from when it was harvested before. Change it if you cut early or late.</p>}
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
         For this pheno only, instead of the strain&apos;s. Leave it empty to go by the strain&apos;s again.
         {!opened.isAutoflower && (

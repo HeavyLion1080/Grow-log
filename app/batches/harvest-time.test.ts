@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expectedHarvest, harvestText, type HarvestBatch } from "./harvest-time";
+import { expectedHarvest, harvestText, pastHarvestDays, type HarvestBatch } from "./harvest-time";
 
 const TZ = "America/New_York";
 const noon = (day: string) => new Date(`${day}T12:00:00Z`);
@@ -21,6 +21,11 @@ describe("expectedHarvest", () => {
     expect(expectedHarvest(auto, TZ)).toEqual({ from: "2026-12-14", to: "2026-12-14", isEstimated: true });
     expect(expectedHarvest({ ...auto, sown: undefined }, TZ)).toBeUndefined();
   });
+  it("is known for an autoflower before it flowers, not for a photoperiod (T276)", () => {
+    const auto = batch({ stage: "Veg", flowerTime: { min: 75, max: 75, isFromSeed: true }, sown: { occurredAt: noon("2026-10-01"), isEstimated: false } });
+    expect(expectedHarvest(auto, TZ)?.from).toBe("2026-12-14");
+    expect(expectedHarvest({ ...auto, stage: "Dried" }, TZ)).toBeUndefined();
+  });
   it("is nothing without a time, plants, a known flip or flowers", () => {
     for (const more of [{ flowerTime: undefined }, { plantCount: 0 }, { stageStartedAt: undefined }, { stage: "Veg" as const }]) {
       expect(expectedHarvest(batch(more), TZ)).toBeUndefined();
@@ -32,6 +37,14 @@ describe("expectedHarvest", () => {
     const local = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(flip);
     expect(expectedHarvest(batch({ stageStartedAt: flip, flowerTime: { min: 1, max: 1, isFromSeed: false } }), tz)?.from).toBe(local);
   });
+});
+
+it("knows on which flower days it was cut before (T276)", () => {
+  const event = (type: "flipped" | "sown" | "harvested", day: string, isEstimated = false) => ({ type, occurredAt: noon(day), isEstimated, notes: null });
+  const run = (flip: string, cut: string, more = false) => [event("sown", "2026-01-01"), event("flipped", flip, more), event("harvested", cut)];
+  const runs = [run("2026-03-01", "2026-05-03"), run("2026-03-01", "2026-05-01"), run("2026-03-01", "2026-05-20", true), [event("flipped", "2026-03-01")]];
+  expect(pastHarvestDays(runs, false, TZ)).toEqual([62, 64]);
+  expect(pastHarvestDays([run("2026-03-01", "2026-05-01")], true, TZ)).toEqual([121]);
 });
 
 describe("harvestText", () => {

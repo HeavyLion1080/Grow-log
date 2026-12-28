@@ -29,6 +29,13 @@ export type OwnScoreWords = Partial<Record<ScoreAspect, Partial<Record<(typeof S
 export const SCORE_ASPECTS = Object.keys(SCORE_WORDS) as ScoreAspect[];
 export const withOwnWords = (own: OwnScoreWords) =>
   Object.fromEntries(SCORE_ASPECTS.map((a) => [a, { ...SCORE_WORDS[a], ...own[a] }])) as typeof SCORE_WORDS;
+/** How bad a problem is (T252), saved as its score. */
+export const SEVERITY = { 1: "a little", 2: "some", 3: "a lot" } as const;
+/** Where on the plant a problem is. */
+export const PLANT_PARTS = {
+  whole: "whole plant", top: "top leaves", lower: "lower leaves", under: "under the leaves", buds: "buds", stem: "stem or branches", roots: "roots or medium",
+} as const;
+export type PlantPart = keyof typeof PLANT_PARTS;
 export type ProblemAspect = (typeof PROBLEM_ASPECTS)[number];
 /** How a dry done was judged (T89), and "more" on a trimmed weight with more to come (T81). */
 export type JudgedBy = "stem_snap" | "feel" | "water_activity" | "moisture_meter";

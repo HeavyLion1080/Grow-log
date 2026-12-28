@@ -32,6 +32,19 @@ describe("openItems", () => {
     expect(openItems([herm, done, { ...herm, id: "h2" }], new Map([["h", "old"]]))).toMatchObject([{ eventId: "h2" }]);
     expect(eventTitle(done, herm)).toBe("Herm dealt with");
   });
+  test("the same problem seen again joins the open one, and one answer clears it (T252)", () => {
+    const thrips = (id: string, score: number | null, more = {}) => ({ ...at, id, type: "problem", aspect: "pest", detail: "Thrips", score, ...more }) as const;
+    const done = (target: string) => ({ ...at, id: `done ${target}`, type: "follow_up", followsEventId: target }) as const;
+    const first = { ...thrips("a", 1), occurredAt: new Date("2026-12-01T12:00:00Z") };
+    expect(openItems([first, thrips("b", 3)], new Map())).toMatchObject([{ eventId: "b", how: "a lot, was a little", occurredAt: first.occurredAt }]);
+    expect(openItems([first, thrips("b", null)], new Map())).toMatchObject([{ eventId: "b", how: "a little" }]);
+    expect(openItems([thrips("a", null)], new Map())[0].how).toBeUndefined();
+    expect(openItems([first, thrips("b", 3), done("b")], new Map())).toEqual([]);
+    // Back again after it was cleared: a new one, that never says what the old one was.
+    expect(openItems([first, done("a"), thrips("b", 2)], new Map())).toMatchObject([{ eventId: "b", how: "some" }]);
+    // Another plant, or another pest, is its own.
+    expect(openItems([first, thrips("b", 1, { plantCode: 7 }), thrips("c", 1, { detail: "Mites" })], new Map())).toHaveLength(3);
+  });
   test("a ticked task only waits if it was a training, and other events never do", () => {
     const task = { ...at, id: "a", type: "task" } as const;
     const note = { ...at, id: "b", type: "note" } as const;
@@ -92,7 +105,7 @@ describe("reading the forms", () => {
 
   test("something typed by hand reads the same as what's on the list", () => {
     expect(readSeen("problem", get({ aspect: "pest", detail: "else", detailText: " spider  MITES " })).value).toEqual([
-      { aspect: "pest", detail: "Spider mites", score: null },
+      { aspect: "pest", detail: "Spider mites", score: null, plantPart: null },
     ]);
     expect(readSeen("problem", get({ aspect: "herm", detail: "x" })).error).toBeTruthy();
     expect(readSeen("training", get({ detail: "else" })).error).toBeTruthy();
@@ -106,4 +119,12 @@ describe("reading the forms", () => {
     expect(readFixedDetails({ type: "follow_up" }, "problem", get({ response: "7" })).error).toBeTruthy();
     expect(readFixedDetails({ type: "herm" }, undefined, get({})).error).toBeTruthy();
   });
+});
+
+test("a problem says how bad it is and where (T252)", () => {
+  expect(eventTitle({ type: "problem", aspect: "pest", detail: "Thrips", score: 3, plantPart: "under" })).toBe("Pest: Thrips, a lot, under the leaves");
+  const form = { aspect: "pest", detail: "Thrips", howBad: "2", plantPart: "buds" };
+  expect(readSeen("problem", get(form)).value).toEqual([{ aspect: "pest", detail: "Thrips", score: 2, plantPart: "buds" }]);
+  expect(readSeen("problem", get({ ...form, howBad: "", plantPart: "" })).value).toEqual([{ aspect: "pest", detail: "Thrips", score: null, plantPart: null }]);
+  expect(readFixedDetails({ type: "problem", aspect: "pest", detail: "Thrips", score: 1 }, undefined, get({ detail: "Thrips", howBad: "3" })).value).toMatchObject({ score: 3, plantPart: null });
 });

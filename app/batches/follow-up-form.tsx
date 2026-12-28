@@ -27,6 +27,8 @@ type Item = OpenItem & { batchId: string; zoneId?: string; plantCount?: number; 
  */
 export function FollowUp({ items, rooms = [] }: { items: Item[]; rooms?: RoomOption[] }) {
   const [isOpen, setIsOpen] = useState(false);
+  // Only if it's as bad on each of them.
+  const how = new Set(items.map((i) => i.how)).size === 1 ? items[0].how : undefined;
   const [{ kind, name, aspect, isHerm, occurredAt, isEstimated }] = items;
   return (
     <>
@@ -34,6 +36,7 @@ export function FollowUp({ items, rooms = [] }: { items: Item[]; rooms?: RoomOpt
         <span className="font-medium wrap-anywhere">{name}</span>
         {aspect && <span className={tagClass}>{ASPECT_NAMES[aspect]}</span>}
         <span className="text-sm text-zinc-600 dark:text-zinc-400">
+          {how && `${how} · `}
           {formatDay(occurredAt)}
           {items.length > 1 && `, ${batchCount(items.length)}`}
           {isEstimated && <EstimatedTag />}

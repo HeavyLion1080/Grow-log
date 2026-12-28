@@ -154,6 +154,7 @@ export async function loadBatches() {
         detail: events.detail,
         score: events.score,
         cloudyPercent: events.cloudyPercent,
+        plantPart: events.plantPart,
         followsEventId: events.followsEventId,
         review: events.review,
         reviewer: events.reviewer,
@@ -380,6 +381,7 @@ export async function loadBatches() {
           detail: e.detail,
           score: e.score,
           cloudyPercent: e.cloudyPercent,
+          plantPart: e.plantPart,
           /** Trimmed weights and dry dones only (T81, T89). */
           trimGrams: e.trimGrams,
           larfGrams: e.larfGrams,

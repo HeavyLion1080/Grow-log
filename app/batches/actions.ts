@@ -3901,10 +3901,10 @@ export async function fixDetails(formData: FormData): Promise<VoidState> {
         : [];
       const read = readFixedDetails(event, target && followable(target), get);
       if (read.error !== undefined) return { error: read.error };
-      const { detail, score, cloudyPercent = null } = read.value;
-      if (detail === event.detail && score === event.score && cloudyPercent === event.cloudyPercent) return { error: "That's what it says already." };
+      const { detail, score, cloudyPercent = null, plantPart = null } = read.value;
+      if (detail === event.detail && score === event.score && cloudyPercent === event.cloudyPercent && plantPart === event.plantPart) return { error: "That's what it says already." };
       await replaceEvents(tx, batchId, [
-        { ...event, detail, score, cloudyPercent, reason: notes || null, keepsCreatedAt: true },
+        { ...event, detail, score, cloudyPercent, plantPart, reason: notes || null, keepsCreatedAt: true },
       ]);
       return { ok: true };
     });

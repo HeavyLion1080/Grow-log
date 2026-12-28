@@ -29,7 +29,7 @@ import { FILL_KINDS, RECIPE_UNITS } from "./recipe-units";
 import { ROOM_TYPES } from "./room-types";
 import { CHECK_INS, COUNTS_FROM } from "./schedule-types";
 import type { SmokeScores } from "./smoke-review";
-import type { Aspect, OwnScoreWords } from "./see-and-do";
+import type { Aspect, OwnScoreWords, PlantPart } from "./see-and-do";
 import { PROGRAM_KINDS } from "./program-kinds";
 import { WATER_UNITS, WATERED_AS } from "./watering";
 import { WEIGHED_AS } from "./weighed-as";
@@ -614,6 +614,8 @@ export const events = pgTable(
     // Trichomes only (T306): the cloudy percent, next to the amber one in score. Clear is the rest, so it
     // isn't stored. Empty on one from before it, which only says amber.
     cloudyPercent: smallint("cloudy_percent"),
+    // Problems only (T252): where on the plant, from PLANT_PARTS. How bad it is, 1 to 3, is in score.
+    plantPart: text("plant_part").$type<PlantPart>(),
     // Follow-ups only: the training or problem it answers. That one can be fixed since, so compare them
     // with rootId in app/batches/follow-ups.ts. A trigger (drizzle/0032_see_and_do.sql) checks it.
     followsEventId: uuid("follows_event_id").references((): AnyPgColumn => events.id),
@@ -684,6 +686,10 @@ export const events = pgTable(
       "events_detail_fits_type",
       sql`CASE WHEN ${t.type}::text IN ('problem', 'training') THEN ${t.detail} IS NOT NULL WHEN ${t.type}::text = 'rating' THEN ${t.detail} IS NULL OR ${t.aspect} IS NOT DISTINCT FROM 'terps' WHEN ${t.type}::text = 'task' THEN ${t.detail} IS NULL OR ${t.taskSkipped} IS FALSE WHEN ${t.type}::text IN ('sample_weight', 'smoke_review', 'jar') THEN TRUE ELSE ${t.detail} IS NULL END`,
     ),
+    check(
+      "events_plant_part_fits_type",
+      sql`${t.plantPart} IS NULL OR (${t.type}::text = 'problem' AND ${t.plantPart} IN ('whole', 'top', 'lower', 'under', 'buds', 'stem', 'roots'))`,
+    ),
     // Jars (T314): one with no name is every jar, and only filling one has a weight.
     check(
       "events_jar_fits",
@@ -707,7 +713,7 @@ export const events = pgTable(
     check("events_detail_length", sql`char_length(btrim(${t.detail})) BETWEEN 1 AND 60`),
     check(
       "events_score_fits_type",
-      sql`CASE WHEN ${t.type}::text = 'rating' AND ${t.aspect} IS NOT DISTINCT FROM 'amber' THEN ${t.score} IS NOT NULL AND ${t.score} BETWEEN 0 AND 100 WHEN ${t.type}::text = 'rating' THEN ${t.score} IS NOT NULL AND ${t.score} BETWEEN 1 AND 10 WHEN ${t.type}::text = 'follow_up' THEN ${t.score} IS NULL OR ${t.score} BETWEEN 1 AND 10 ELSE ${t.score} IS NULL END`,
+      sql`CASE WHEN ${t.type}::text = 'rating' AND ${t.aspect} IS NOT DISTINCT FROM 'amber' THEN ${t.score} IS NOT NULL AND ${t.score} BETWEEN 0 AND 100 WHEN ${t.type}::text = 'rating' THEN ${t.score} IS NOT NULL AND ${t.score} BETWEEN 1 AND 10 WHEN ${t.type}::text = 'follow_up' THEN ${t.score} IS NULL OR ${t.score} BETWEEN 1 AND 10 WHEN ${t.type}::text = 'problem' THEN ${t.score} IS NULL OR ${t.score} BETWEEN 1 AND 3 ELSE ${t.score} IS NULL END`,
     ),
     check(
       "events_cloudy_only_on_trichomes",

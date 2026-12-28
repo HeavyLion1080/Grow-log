@@ -8,6 +8,7 @@ import type { RoomOption } from "./batch-form";
 import type { Stage } from "./batch-status";
 import { dayNumber, daysBetween, weekNumber, type Clock } from "./day-counter";
 import { dayIn } from "./event-time";
+import { expectedHarvest, type HarvestBatch } from "./harvest-time";
 import type { Herm } from "./sex-tags";
 import { byDaysInStage } from "./stage-groups";
 
@@ -34,6 +35,7 @@ export type GroupBy = keyof typeof GROUPS;
 export const SORTS = {
   newest: "Newest added",
   days: "Most days in stage",
+  harvest: "Next to harvest",
   age: "Oldest first",
   rooted: "Rooted longest ago",
   label: "Label",
@@ -127,6 +129,8 @@ export type ViewBatch = FilterBatch & {
   age?: BatchAge;
   /** When it rooted, only while it's still a clone (T55). */
   rootedAt?: Date;
+  /** For its expected harvest (T276), only if its flowering time is known. */
+  harvest?: HarvestBatch;
 };
 
 type Named = { id: string; name: string };
@@ -419,6 +423,12 @@ function byAge(clock: Clock | undefined) {
   };
 }
 
+/** Ready first on top (T276), then the ones without a date, by most days in stage. */
+function byHarvest(clock: Clock | undefined) {
+  const readyOn = (b: ViewBatch) => (clock && b.harvest && expectedHarvest(b.harvest, clock.timeZone)?.from) ?? "9999";
+  return (a: ViewBatch, b: ViewBatch): number => compareText(readyOn(a), readyOn(b)) || byDaysInStage(a, b);
+}
+
 /**
  * Clones that rooted first on top, to see which are ready to transplant or go to veg (T152). Then
  * clones that haven't rooted yet, longest cut first, then mothers, which stay rooted, and then the
@@ -441,6 +451,8 @@ function sorter(sort: SortBy, clock: Clock | undefined): (a: ViewBatch, b: ViewB
       return () => 0; // The order they're loaded in.
     case "days":
       return byDaysInStage;
+    case "harvest":
+      return byHarvest(clock);
     case "age":
       return byAge(clock);
     case "rooted":

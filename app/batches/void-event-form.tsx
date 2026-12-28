@@ -3,7 +3,7 @@
 import { startTransition, useState } from "react";
 import { orNoAnswer, useSaveAction } from "@/app/save-form";
 import type { EventType } from "@/db/event-types";
-import type { Aspect } from "@/db/see-and-do";
+import type { Aspect, PlantPart } from "@/db/see-and-do";
 import { WEIGHED_AS_NAMES, type WeighedAs } from "@/db/weighed-as";
 import { TagPicker } from "../notes/tag-picker";
 import { sameTags, tagNames } from "../notes/tag-checks";
@@ -120,6 +120,8 @@ export type VoidChoice = {
   score?: number | null;
   /** Trichomes only (T306). */
   cloudyPercent?: number | null;
+  /** Problems only (T252). */
+  plantPart?: PlantPart | null;
   /** Trimmed weights and dry dones only (T81, T89). */
   trimGrams?: number | null;
   larfGrams?: number | null;

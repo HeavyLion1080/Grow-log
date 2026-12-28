@@ -4,10 +4,13 @@ import {
   ASPECT_NAMES,
   MAX_DETAIL,
   PROBLEM_ASPECTS,
+  PLANT_PARTS,
   PROBLEM_CHOICES,
   RATING_ASPECTS,
+  SEVERITY,
   TRAINING_CHOICES,
   type Aspect,
+  type PlantPart,
   type RatingAspect,
 } from "../../db/see-and-do";
 import type { Stage } from "./batch-status";
@@ -29,6 +32,8 @@ export type SeenEvent = {
   score?: number | null;
   /** Trichomes only (T306): empty on one that only says amber. */
   cloudyPercent?: number | null;
+  /** Problems only (T252). */
+  plantPart?: PlantPart | null;
   followsEventId?: string | null;
   /** Weights after the harvest only (T88, T81). */
   weightGrams?: number | null;
@@ -82,7 +87,7 @@ export function eventTitle(
       if (e.aspect === "amber") return `${ASPECT_NAMES.amber} ${e.score}%`;
       return `${e.aspect ? ASPECT_NAMES[e.aspect] : "Rating"} ${e.score} of 10${e.detail ? `, smells like ${e.detail}` : ""}`;
     case "problem":
-      return `${e.aspect ? ASPECT_NAMES[e.aspect] : "Problem"}: ${e.detail}`;
+      return [`${e.aspect ? ASPECT_NAMES[e.aspect] : "Problem"}: ${e.detail}`, severityOf(e.score), e.plantPart && PLANT_PARTS[e.plantPart]].filter(Boolean).join(", ");
     case "training":
       return `Training: ${e.detail}`;
     case "follow_up":
@@ -98,6 +103,9 @@ export function eventTitle(
   }
 }
 
+/** How bad a problem is, e.g. "a lot", or undefined if it wasn't said. */
+const severityOf = (score: number | null | undefined) => SEVERITY[score as keyof typeof SEVERITY] as string | undefined;
+
 export type OpenItem = {
   eventId: string;
   kind: "training" | "problem";
@@ -105,6 +113,9 @@ export type OpenItem = {
   name: string;
   aspect?: Aspect;
   isHerm: boolean;
+  /** How bad a problem is now, and what it was before (T252), e.g. "a lot, was a little". */
+  how?: string;
+  /** When it was first seen. */
   occurredAt: Date;
   isEstimated: boolean;
 };
@@ -112,15 +123,25 @@ export type OpenItem = {
 /**
  * Trainings with no response yet, and problems not dealt with, oldest first. `history` is what counts
  * on the batch, with the events from before a split: each new batch answers for itself.
+ * The same problem seen again joins the one that's open (T252): one item, that one answer clears.
  */
 export function openItems(
   history: (SeenEvent & { occurredAt: Date; isEstimated: boolean; plantCode?: number })[],
   replaces: ReadonlyMap<string, string | null>,
 ): OpenItem[] {
   const answered = new Set(history.flatMap((e) => (e.followsEventId ? [rootId(e.followsEventId, replaces)] : [])));
-  return history.flatMap((e) => {
-    const kind = followable(e);
-    if (!kind || answered.has(rootId(e.id, replaces))) return [];
+  // The same pest on the same plant is the same problem. A herm is one of its own each time.
+  const keyOf = (e: (typeof history)[number]) =>
+    e.type === "problem" ? JSON.stringify([e.aspect, e.detail?.toLowerCase(), e.plantCode ?? null]) : rootId(e.id, replaces);
+  const keys = new Map(history.map((e) => [rootId(e.id, replaces), keyOf(e)]));
+  // Up to where in the history each one was answered last: what was seen before that is gone too.
+  const answeredUpTo = new Map(history.flatMap((e, i) => (e.followsEventId ? [[keys.get(rootId(e.followsEventId, replaces)), i] as const] : [])));
+  const open = history.filter((e, i) => followable(e) && !answered.has(rootId(e.id, replaces)) && i > (answeredUpTo.get(keyOf(e)) ?? -1));
+  return [...Map.groupBy(open, keyOf).values()].flatMap((seen) => {
+    const [first, e] = [seen[0], seen.at(-1)!];
+    const kind = followable(e)!;
+    const severities = seen.flatMap((s) => (e.type === "problem" ? (severityOf(s.score) ?? []) : []));
+    const before = severities.findLast((s) => s !== severities.at(-1));
     return [
       {
         eventId: e.id,
@@ -128,9 +149,10 @@ export function openItems(
         // Which plant to walk to, if it was logged on one (T332).
         name: `${targetName(e, "Problem")}${e.plantCode ? ` on ${plantName(e.plantCode).toLowerCase()}` : ""}`,
         isHerm: e.type === "herm",
+        how: severities.length > 0 ? `${severities.at(-1)}${before ? `, was ${before}` : ""}` : undefined,
         aspect: e.aspect ?? undefined,
-        occurredAt: e.occurredAt,
-        isEstimated: e.isEstimated,
+        occurredAt: first.occurredAt,
+        isEstimated: first.isEstimated,
       },
     ];
   });
@@ -158,7 +180,7 @@ export function isDue(item: Pick<OpenItem, "kind" | "occurredAt">, today: string
 // ---- Reading the forms ----
 
 type Get = (name: string) => string;
-export type SeenFields = { aspect: Aspect | null; detail: string | null; score: number | null; cloudyPercent?: number | null };
+export type SeenFields = { aspect: Aspect | null; detail: string | null; score: number | null; cloudyPercent?: number | null; plantPart?: PlantPart | null };
 type Read<T> = { value: T; error?: undefined } | { value?: undefined; error: string };
 
 /** The value of a pick list whose text box is used instead. */
@@ -214,6 +236,12 @@ function readRating(get: Get, aspect: RatingAspect, isAmberAloneFine = false): R
   return { value: { aspect, score: score.value, detail: smell || null } };
 }
 
+/** How bad a problem is and where on the plant (T252), both optional. */
+function readHowBad(get: Get): { score: number | null; plantPart: PlantPart | null } {
+  const plantPart = get("plantPart");
+  return { score: readWhole(get("howBad"), 1, 3) ?? null, plantPart: Object.hasOwn(PLANT_PARTS, plantPart) ? (plantPart as PlantPart) : null };
+}
+
 /** What a new rating, problem or training says. A rating form can hold several: one event for each. */
 export function readSeen(type: unknown, get: Get): Read<SeenFields[]> {
   if (type === "rating") {
@@ -233,7 +261,7 @@ export function readSeen(type: unknown, get: Get): Read<SeenFields[]> {
     if (!aspect) return { error: "Pick what kind of problem it is." };
     const detail = readDetail(get, PROBLEM_CHOICES[aspect], "Pick which one it is.");
     if (detail.error !== undefined) return { error: detail.error };
-    return { value: [{ aspect, detail: detail.value, score: null }] };
+    return { value: [{ aspect, detail: detail.value, ...readHowBad(get) }] };
   }
   if (type === "training") {
     const detail = readTraining(get);
@@ -269,5 +297,5 @@ export function readFixedDetails(
     e.type === "problem"
       ? readDetail(get, PROBLEM_CHOICES[e.aspect as keyof typeof PROBLEM_CHOICES], "Pick which one it is.")
       : readTraining(get);
-  return detail.error !== undefined ? { error: detail.error } : { value: { ...same, detail: detail.value } };
+  return detail.error !== undefined ? { error: detail.error } : { value: { ...same, detail: detail.value, ...(e.type === "problem" && readHowBad(get)) } };
 }
