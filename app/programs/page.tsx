@@ -8,14 +8,24 @@ import { HideButton } from "@/app/rooms/hide-button";
 import { tapLinkClass } from "@/app/tap-size";
 import { loadRecipes } from "../recipes/recipe-data";
 import { loadPrograms } from "./program-data";
+import { newestRecipe } from "./programs";
+import { loadSprayLabels } from "./spray-data";
+import { SprayLabels } from "./spray-views";
+import { labelKey } from "./sprays";
 import { AddProgram, ProgramCard } from "./program-forms";
 
 async function ProgramList() {
   await connection();
   await requirePageAccess();
-  const [all, recipes] = await Promise.all([loadPrograms(), loadRecipes()]);
+  const [all, recipes, labels] = await Promise.all([loadPrograms(), loadRecipes(), loadSprayLabels()]);
   const shown = all.filter((p) => !p.isHidden);
   const hidden = all.filter((p) => p.isHidden);
+  // Every product in an IPM program in use, and those with a label already.
+  const names = new Map(labels.map((l) => [labelKey(l.name), l]));
+  for (const step of shown.filter((p) => p.kind === "pest").flatMap((p) => p.steps)) {
+    const inIt = step.recipeId ? (newestRecipe(recipes, step.recipeId)?.products.map((p) => p.product) ?? []) : [step.name!];
+    for (const name of inIt) if (!names.has(labelKey(name))) names.set(labelKey(name), { name, reentryHours: null, harvestDays: null });
+  }
   return (
     <>
       <AddProgram recipes={recipes} />
@@ -40,6 +50,7 @@ async function ProgramList() {
           </ul>
         </details>
       )}
+      <SprayLabels labels={[...names.values()].sort((a, b) => a.name.localeCompare(b.name))} />
     </>
   );
 }

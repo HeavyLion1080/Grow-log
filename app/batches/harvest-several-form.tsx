@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { TaggedQuestion } from "../plants/tagged-question";
+import { SprayWarning } from "../programs/spray-views";
 import { startTransition, useState } from "react";
 import { orNoAnswer, useSaveAction } from "@/app/save-form";
 import { harvestBatches, type HarvestBatchesState } from "./actions";
@@ -270,6 +271,7 @@ export function HarvestSeveralForm({
               ticked={ticked}
               onTick={tick}
             />
+            <SprayWarning batchIds={[...ticked]} day={pickedDate} />
             <TaggedQuestion batchIds={[...ticked]} day={pickedDate} />
           </fieldset>
         )}

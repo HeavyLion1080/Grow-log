@@ -984,6 +984,8 @@ export const programChecks = pgTable(
     programStepId: uuid("program_step_id")
       .notNull()
       .references(() => programSteps.id),
+    // The recipe's version that was mixed (T288). Empty for a typed step, and for a tick from before T288.
+    recipeId: uuid("recipe_id").references(() => recipes.id),
     // What the step was then, so it still reads right after an edit.
     stepName: text("step_name").notNull(),
     // The day it was really done, on the grower's device. The next turn counts from it.
@@ -1004,6 +1006,24 @@ export const programChecks = pgTable(
     check("program_checks_turn_from_1", sql`${t.turn} >= 1`),
     check("program_checks_skipped_logs_nothing", sql`(cardinality(${t.eventIds}) = 0) = ${t.isSkipped}`),
     check("program_checks_removed_by_whom", sql`(${t.removedAt} IS NULL) = (${t.removedBy} IS NULL)`),
+  ],
+);
+
+/** What a spray's label says (T288), for a product in a recipe or a typed step, by its name. */
+export const sprayLabels = pgTable(
+  "spray_labels",
+  {
+    name: text("name").primaryKey(),
+    // How long to stay out of the room after spraying it.
+    reentryHours: smallint("reentry_hours"),
+    // How many days before a harvest it may last be sprayed.
+    harvestDays: smallint("harvest_days"),
+  },
+  (t) => [
+    uniqueIndex("spray_labels_name_unique").on(sql`lower(${t.name})`),
+    // The same limits as readLabels in app/programs/sprays.ts.
+    check("spray_labels_reentry_in_range", sql`${t.reentryHours} BETWEEN 0 AND 168`),
+    check("spray_labels_harvest_in_range", sql`${t.harvestDays} BETWEEN 0 AND 120`),
   ],
 );
 

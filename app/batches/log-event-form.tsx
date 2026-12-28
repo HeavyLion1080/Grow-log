@@ -1,6 +1,7 @@
 "use client";
 
 import { TaggedQuestion } from "../plants/tagged-question";
+import { SprayWarning } from "../programs/spray-views";
 import { FLOWER_ASPECTS, RATING_ASPECTS } from "@/db/see-and-do";
 import { startTransition, useEffect, useState, type MouseEvent } from "react";
 import Link from "next/link";
@@ -383,6 +384,7 @@ function LogEventForm({
           }}
         />
       )}
+      {type === "harvested" && <SprayWarning batchIds={[batchId]} day={pickedDate} />}
       {type === "harvested" && <TaggedQuestion batchIds={[batchId]} day={pickedDate} />}
       {type === "flowering" && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">

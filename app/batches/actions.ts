@@ -2581,7 +2581,7 @@ export async function tickProgram(formData: FormData): Promise<TickProgramState>
     },
     before: async (tx) => {
       await tx.insert(programChecks).values({
-        id, tableProgramId, turn, programStepId: stepId, stepName, day: get("date"), eventIds: pairs.map(([, eventId]) => eventId), userId: DEFAULT_USER_ID,
+        id, tableProgramId, turn, programStepId: stepId, recipeId: recipeId || null, stepName, day: get("date"), eventIds: pairs.map(([, eventId]) => eventId), userId: DEFAULT_USER_ID,
       });
       if (!isFeeding) return;
       await tx.insert(waterings).values({ id: wateringId, amount, unit, measuredAs, recipeId: recipeId || null, ec, ph, runoffEc, runoffPh, runoffPercent, userId: DEFAULT_USER_ID });

@@ -62,6 +62,8 @@ import { loadPastRun, pastBatch } from "../../today/load-past";
 import { AddPhotos } from "../../photos/add-photos";
 import { loadBatchPhotos } from "../../photos/photo-data";
 import { hasPhotos } from "../../photos/storage";
+import { loadSprays } from "../../programs/spray-data";
+import { SprayList, SprayProvider } from "../../programs/spray-views";
 import { TaggedProvider, TaggedQuestion } from "../../plants/tagged-question";
 import { taggedBatches } from "../../plants/tagged-batches";
 import { PlantList } from "../../plants/plant-list";
@@ -85,6 +87,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   const batchesById = new Map(batches.map((b) => [b.id, b]));
   const batch = batchesById.get(id.toLowerCase());
   if (!batch) notFound();
+  const sprayed = await loadSprays([batch], batches);
   const inHunts = hunts.filter((h) => h.batchIds.has(batch.id));
 
   const title = (
@@ -185,6 +188,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
         <WeighedAsProvider value={settings.weighedAs}>
         <ScoreWordsProvider own={settings.scoreWords}>
           <ZoneUseProvider value={zoneUse(batches)}>
+          <SprayProvider sprayed={sprayed}>
           <TaggedProvider batches={taggedBatches([batch])}>
             <section className="flex flex-col gap-1">
               {title}
@@ -419,6 +423,8 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               isAutoflower={batch.isAutoflower}
             />
 
+            <SprayList sprays={sprayed.get(batch.id)?.sprays ?? []} isGrowing={isCurrent(batch) && !batch.isHarvested} />
+
             <RunoffGraph events={batch.history.flatMap(({ id, occurredAt, watering }) => (watering ? [{ id, occurredAt, watering }] : []))} />
 
             <WeightList events={batch.history} startingPlantCount={batch.yieldPlants} />
@@ -471,6 +477,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               )}
             </section>
           </TaggedProvider>
+          </SprayProvider>
           </ZoneUseProvider>
         </ScoreWordsProvider>
         </WeighedAsProvider>

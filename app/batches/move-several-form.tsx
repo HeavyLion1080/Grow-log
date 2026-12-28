@@ -11,6 +11,7 @@ import { BatchNames } from "./batch-names";
 import type { FilterBatch, PhenoRef } from "./batch-view";
 import { FormBar, KeepInView } from "./form-bar";
 import { TaggedQuestion } from "../plants/tagged-question";
+import { SprayWarning } from "../programs/spray-views";
 import { askedBatchIds, harvestCheck, pageHarvestSeveral } from "./harvest";
 import {
   addHarvestAnswer,
@@ -272,6 +273,7 @@ export function MoveSeveralForm({
         )}
 
         {question && weighedName && <AskedWeight question={question} name={weighedName} />}
+        {question && <SprayWarning batchIds={askedBatchIds(question)} day={question.day} />}
         {question && <TaggedQuestion batchIds={askedBatchIds(question)} day={question.day} />}
 
         <FormBar

@@ -39,6 +39,8 @@ import { TagsProvider } from "../notes/tags-provider";
 import { tapLinkClass } from "../tap-size";
 import { harvestableNow } from "./harvest";
 import { taggedBatches } from "../plants/tagged-batches";
+import { loadSprays } from "../programs/spray-data";
+import { SprayProvider } from "../programs/spray-views";
 import { TaggedProvider } from "../plants/tagged-question";
 import { pollenMarks } from "./pollen";
 import { HarvestExpected } from "./harvest-expected";
@@ -97,6 +99,7 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
   // Batches made by a split that was undone don't count.
   const split = batches.filter((b) => !b.isSplitUndone && b.splitInto);
   const current = batches.filter(isCurrent);
+  const sprayed = await loadSprays(current, batches);
   const archived = batches.filter(isArchivedBatch);
 
   const popStrains = allStrains.map(({ id, name, breeder, nicknames, isAutoflower, origin }) => ({
@@ -279,6 +282,7 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
         <WeighedAsProvider value={settings.weighedAs}>
         <ScoreWordsProvider own={settings.scoreWords}>
           <ZoneUseProvider value={zoneUse(batches)}>
+          <SprayProvider sprayed={sprayed}>
           <TaggedProvider batches={taggedBatches(current)}>
             <RememberListView>
               <BatchForms
@@ -323,6 +327,7 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
               </BatchForms>
             </RememberListView>
           </TaggedProvider>
+          </SprayProvider>
           </ZoneUseProvider>
         </ScoreWordsProvider>
         </WeighedAsProvider>

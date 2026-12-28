@@ -2,12 +2,13 @@
 
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
-import { DEFAULT_USER_ID, programs, programSteps, recipes, rooms, tablePrograms, tables } from "@/db/schema";
+import { DEFAULT_USER_ID, programs, programSteps, recipes, rooms, sprayLabels, tablePrograms, tables } from "@/db/schema";
 import { readAmountFields } from "../batches/watering";
 import { readProgram, stepValues } from "./programs";
+import { readLabels } from "./sprays";
 
 export type ProgramState = { error?: string; ok?: boolean };
 
@@ -176,6 +177,28 @@ async function changeTableProgram(id: string, values: Partial<typeof tableProgra
   } catch (err) {
     console.error("changeTableProgram failed", err);
     return { error: "Couldn't save it. Nothing was changed. Please try again." };
+  }
+  refresh();
+  return { ok: true };
+}
+
+/** Saves what the labels of the products in the IPM programs say (T288), all at once. */
+export async function saveSprayLabels(formData: FormData): Promise<ProgramState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const all = (name: string) => formData.getAll(name).map(String);
+  const read = readLabels({ names: all("product"), hours: all("reentryHours"), days: all("harvestDays") });
+  if (read.error !== undefined) return { error: read.error };
+  if (read.labels.length === 0) return { error: "Reload the page and try again." };
+  try {
+    await db
+      .insert(sprayLabels)
+      .values(read.labels)
+      .onConflictDoUpdate({ target: sprayLabels.name, set: { reentryHours: sql`excluded.reentry_hours`, harvestDays: sql`excluded.harvest_days` } });
+  } catch (err) {
+    console.error("saveSprayLabels failed", err);
+    return { error: "Couldn't save the labels. Nothing was changed. Please try again." };
   }
   refresh();
   return { ok: true };

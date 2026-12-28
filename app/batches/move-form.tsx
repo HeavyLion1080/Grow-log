@@ -1,6 +1,7 @@
 "use client";
 
 import { TaggedQuestion } from "../plants/tagged-question";
+import { SprayWarning } from "../programs/spray-views";
 import { startTransition, useState } from "react";
 import { useSaveAction } from "@/app/save-form";
 import { moveBatch, type MoveBatchState } from "./actions";
@@ -180,6 +181,7 @@ function MoveForm({
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
 
       {question && <HarvestQuestionText question={question} />}
+      {question && <SprayWarning batchIds={[batchId]} day={pickedDay} />}
       {question && <TaggedQuestion batchIds={[batchId]} day={pickedDay} />}
       {guessedLater && <GuessedFlowerNote startedAt={guessedLater} />}
 
