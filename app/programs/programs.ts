@@ -70,6 +70,11 @@ export function nextTurn(steps: Step[], startsOn: string, last?: Turn): { turn: 
   return { turn: last.turn + 1, step: step ?? steps[0], due: addDays(last.day, steps[at]?.days ?? last.days) };
 }
 
+/** Turns that are the same mix (T287): the same step, from the same recipe, with the same amount. In the order they came. */
+export const sameMix = <D extends { p: Pick<TableProgram, "amount"> & { next: Pick<TableProgram["next"], "stepId"> } }>(dues: D[]): D[][] => [
+  ...Map.groupBy(dues, ({ p }) => JSON.stringify([p.next.stepId, p.amount && [p.amount.amount, p.amount.unit, p.amount.measuredAs]])).values(),
+];
+
 /** Late, today, or coming up: "3 days late" is 3. */
 export const daysLate = (due: string, today: string) => Math.max(0, daysBetween(due, today));
 

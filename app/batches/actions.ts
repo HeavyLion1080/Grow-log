@@ -2593,6 +2593,17 @@ export async function tickProgram(formData: FormData): Promise<TickProgramState>
   return wasTicked ? { wasTicked } : result;
 }
 
+export type TickProgramsState = { error?: string; results?: TickProgramState[] };
+
+/** Ticks the same mix on several tables (T287), each by itself like tickProgram, so one that changed doesn't hold up the others. */
+export async function tickPrograms(forms: FormData[]): Promise<TickProgramsState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  const results: TickProgramState[] = [];
+  for (const formData of forms) results.push(await tickProgram(formData));
+  return { results };
+}
+
 /** A tick is for everything growing on the table, since that's what the mix was worked out for. */
 async function onTableError(tx: Transaction, tableId: string, batchIds: string[]): Promise<string | undefined> {
   const own = await tx.select({ id: zones.id }).from(zones).where(eq(zones.tableId, tableId));

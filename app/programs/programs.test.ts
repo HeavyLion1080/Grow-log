@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrivedOn, dueOn, mixFor, newestRecipe, nextTurn, readProgram, type Step } from "./programs";
+import { arrivedOn, dueOn, mixFor, newestRecipe, nextTurn, readProgram, sameMix, type Step } from "./programs";
 
 const step = (position: number, days: number): Step => ({ id: `s${position}`, position, days, recipeId: null, name: `Step ${position}` });
 const last = (turn: number, position: number, days: number, day: string) => ({ turn, stepId: `s${position}`, position, days, day });
@@ -66,6 +66,12 @@ describe("mixFor", () => {
     expect(mixFor({ amount: 20, unit: "gal", measuredAs: "total" }, batches)).toBe(20);
     expect(mixFor(undefined, batches)).toBeUndefined();
   });
+});
+
+it("puts tables with the same step and amount together (T287)", () => {
+  const due = (id: string, stepId: string, amount?: number) => ({ p: { id, next: { stepId }, amount: amount && { amount, unit: "gal", measuredAs: "per_plant" } } }) as never;
+  const ids = (dues: never[]) => sameMix(dues).map((g) => g.map((d) => (d as { p: { id: string } }).p.id));
+  expect(ids([due("a", "s1", 1), due("b", "s2", 1), due("c", "s1", 1), due("d", "s1", 0.5), due("e", "s3"), due("f", "s3")])).toEqual([["a", "c"], ["b"], ["d"], ["e", "f"]]);
 });
 
 describe("readProgram", () => {
