@@ -139,6 +139,7 @@ function GroupFix({ entries, row, runId }: { entries: PastEntry[]; row: PastRow;
   return (
     <div className="flex flex-col gap-2 rounded border border-zinc-300 p-3 text-sm dark:border-zinc-700">
       <p className="font-medium">{what}</p>
+      {status !== "missed" && <p className="text-zinc-600 dark:text-zinc-400">A tick from before a split also goes from the other batches of that split.</p>}
       {status === "missed" && (
         <label className="flex flex-col gap-1">
           <span>Day it was done</span>

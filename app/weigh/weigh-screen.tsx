@@ -198,6 +198,7 @@ export function WeighScreen({
         </label>
       )}
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        {step === "trimmed" && "Dried over 60 days ago isn't listed: log that on the batch's own page. "}
         {step === "height"
           ? "How tall most of the batch is, from the pot to the top."
           : "Weighing in a bin? Zero the scale with the empty bin on it first."}
@@ -232,7 +233,8 @@ export function WeighScreen({
       {room && (
         <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
           {room.rows.map((row) => (
-            <li key={`${row.batch.id} ${row.status} ${"event" in row ? row.event.id : ""}`} className="py-3">
+            // The step too: a number typed for one is never another one's.
+            <li key={`${step} ${row.batch.id} ${row.status} ${"event" in row ? row.event.id : ""}`} className="py-3">
               <RowItem
                 row={row}
                 step={step}

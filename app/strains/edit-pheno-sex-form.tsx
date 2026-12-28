@@ -24,7 +24,8 @@ export function EditPhenoSex(props: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const [done, setDone] = useState<string>();
 
-  if (props.phenos.length === 0) return null;
+  // The last one of a room was just marked: say so.
+  if (props.phenos.length === 0) return done ? <p role="status" className="text-sm text-green-700">{done}</p> : null;
   if (!isOpen) {
     return (
       <>
@@ -124,7 +125,7 @@ function EditPhenoSexForm({
     >
       <fieldset className="flex flex-wrap gap-x-4">
         <legend className="font-medium">
-          {isOne ? `Mark #${phenos[0].number} as` : "Mark as"}
+          {isOne ? `Mark ${phenos[0].strainName ? `${phenos[0].strainName} ` : ""}#${phenos[0].number} as` : "Mark as"}
         </legend>
         {([...PHENO_SEXES, "unknown"] as const).map((s) => (
           <label key={s} className="flex items-center gap-2">

@@ -1,5 +1,6 @@
 import type { WeighedAs } from "@/db/weighed-as";
 import type { Stage } from "../batches/batch-status";
+import { daysBetween } from "../batches/day-counter";
 import { dayIn } from "../batches/event-time";
 import { byLabel } from "../rooms/zone-names";
 import { isWeightType, type WeightType } from "../batches/weights";
@@ -19,6 +20,9 @@ export type WeighedEvent = {
 
 /** What the screen can go through: weights at the harvest and after the dry, trimmed weights (T253) and heights (T249). */
 export type WeighStep = WeightType | "trimmed" | "height";
+
+/** How long a dried batch waits for its trimmed weight. */
+const LISTED_DAYS = 60;
 
 export type WeighBatch = {
   id: string;
@@ -69,6 +73,9 @@ function rowFor<B extends WeighBatch>(
     if (!isListed) return undefined;
     const event = events.findLast((e) => dayIn(timeZone, e.occurredAt) === day);
     if (event) return { batch, status: "done", event };
+    // An old one nobody weighed after trimming would stay on the list for good.
+    const driedAt = batch.dryDones.at(-1)?.occurredAt;
+    if (step === "trimmed" && events.length === 0 && driedAt && daysBetween(dayIn(timeZone, driedAt), day) > LISTED_DAYS) return undefined;
     // Trimmed on another day, and that was all of it.
     if (step === "trimmed" && events.length > 0 && !events.at(-1)!.isMore) return undefined;
     return { batch, status: "to weigh" };

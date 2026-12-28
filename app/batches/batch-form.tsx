@@ -89,6 +89,7 @@ export function BatchForm({
   const [isExisting, setIsExisting] = useState(startsGrowing);
   // "Save and add another" was pressed (T232). A question asked in between keeps it.
   const isAnother = useRef(false);
+  const [startedHunt, setStartedHunt] = useState<string>();
   // Only for an existing batch.
   const [stage, setStage] = useState<CurrentStage>();
   // Goes up after each save, so its stage and dates start over too: they keep their own picks.
@@ -112,7 +113,11 @@ export function BatchForm({
           const box = formRef.current?.elements.namedItem(name);
           if (box instanceof HTMLInputElement) box.value = "";
         }
+        const mother = formRef.current?.elements.namedItem("isMother");
+        if (mother instanceof HTMLInputElement) mother.checked = false;
         setZoneId("");
+        const hunt = formData.get("huntName");
+        if (hunt) setStartedHunt(String(hunt).trim());
         const label = formRef.current?.elements.namedItem("label");
         if (label instanceof HTMLInputElement) label.focus();
       } else if (result.ok && onClose) {
@@ -343,7 +348,7 @@ export function BatchForm({
         </label>
       )}
 
-      {hunts && <HuntPick key={`hunt ${savedCount}`} hunts={hunts} onChange={() => setSentFor("")} />}
+      {hunts && <HuntPick key={`hunt ${savedCount}`} hunts={hunts} startedName={startedHunt} onChange={() => setSentFor("")} />}
 
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
       {state.ok && !pending && !isFromLink && <p className="text-sm text-green-700">Batch added.</p>}

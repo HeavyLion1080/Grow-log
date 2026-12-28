@@ -122,7 +122,13 @@ export async function updatePhoto(formData: FormData): Promise<PhotoState> {
     result = await db.transaction(async (tx): Promise<PhotoState> => {
       const [photo] = await tx.select().from(photos).where(eq(photos.id, id)).for("update");
       if (!photo || photo.removedAt) return { error: "This photo was removed, maybe on another device." };
-      const isSameDay = dayIn(get("timeZone"), photo.takenAt) === get("date");
+      const now = dayIn(get("timeZone"), photo.takenAt);
+      const isSameDay = now === get("date");
+      const isChanged = now !== get("openedDate") || (photo.caption ?? "") !== get("openedCaption").replaceAll("\r\n", "\n");
+      // Sent again after a lost answer, it says the same as what's saved.
+      if (isChanged && !(isSameDay && (photo.caption ?? "") === caption)) {
+        return { error: "This photo was changed since you opened it, maybe on another device. Close it and open it again." };
+      }
       const dayError = isSameDay ? undefined : await photoDayError(tx, photo.batchId, get("date"), get("timeZone"));
       if (dayError) return { error: dayError };
       await tx.update(photos).set({ caption: caption || null, ...(!isSameDay && { takenAt }) }).where(eq(photos.id, id));

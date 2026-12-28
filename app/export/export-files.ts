@@ -6,10 +6,13 @@ import { WEIGHED_AS_NAMES } from "@/db/weighed-as";
 import { loadBatches } from "../batches/batch-data";
 import { EVENT_NAMES } from "../batches/event-names";
 import { dayIn } from "../batches/event-time";
-import { eventTitle } from "../batches/follow-ups";
+import { judgedText } from "../batches/dry";
+import { eventTitle, rootId } from "../batches/follow-ups";
 import { clockIn } from "../batches/format-day";
 import { toInches } from "../batches/growth";
+import { picksText } from "../batches/smoke";
 import { batchWeights } from "../batches/weights";
+import { loadTags } from "../notes/tag-data";
 import { cToF } from "../rooms/readings";
 import { type Cell, toCsv } from "./csv";
 
@@ -23,16 +26,19 @@ async function batchesFile(at: At): Promise<string> {
   const { batches, zoneNames } = await loadBatches();
   const named = new Map(batches.map((b) => [b.id, `${b.strainName} #${b.phenoNumber} ${b.label}`]));
   return toCsv(
-    ["Strain", "Breeder", "Pheno", "Label", "Stage", "Stage since", "Plants now", "Plants at the start", "Zone", "Run", "Mother", "Cut from", "Split from", "Pheno is", "Sex", "Wet weight (g)", "Dry weight (g)", "Dry weight per plant (g)", "Split undone", "Batch ID"],
+    ["Strain", "Breeder", "Pheno", "Label", "Stage", "Stage since", "Plants now", "Plants at the start", "Zone", "Run", "Mother", "Cut from", "Split from", "Pheno is", "Sex", "Wet weight (g)", "Harvests weighed", "Dry weight (g)", "Dry dones weighed", "Dry weight per plant (g)", "Split undone", "Batch ID"],
     batches.map((b): Cell[] => {
       const { wet, dry } = batchWeights(b.history, b.yieldPlants);
+      // A part never looks like the whole.
+      const weighed = (w: typeof wet) => w && `${w.weighed} of ${w.events}`;
+      const perPlant = dry && dry.weighed === dry.events && dry.plants > 0 ? round(dry.grams / dry.plants) : null;
       return [
         b.strainName, b.breeder, b.phenoNumber, b.label,
         b.stage, at(b.stageStartedAt), b.plantCount, b.startingPlantCount,
         b.zoneId && zoneNames.get(b.zoneId), b.runName, b.isMother,
         b.motherBatchId && named.get(b.motherBatchId), b.splitFrom && named.get(b.splitFrom.id),
         b.phenoStatus && DECISION_NAMES[b.phenoStatus], b.sex,
-        wet?.weighed ? wet.grams : null, dry?.weighed ? dry.grams : null, dry?.perPlant,
+        wet?.weighed ? wet.grams : null, weighed(wet), dry?.weighed ? dry.grams : null, weighed(dry), perPlant,
         b.isSplitUndone, b.id,
       ];
     }),
@@ -40,19 +46,24 @@ async function batchesFile(at: At): Promise<string> {
 }
 
 async function eventsFile(at: At): Promise<string> {
-  const { batches, zoneNames } = await loadBatches();
+  const [{ batches, zoneNames }, tags] = await Promise.all([loadBatches(), loadTags()]);
+  const all = batches.flatMap((b) => b.logged);
+  // What a follow-up answers, as it is now: it can be on the batch it was split from, or fixed since.
+  const replaces = new Map(all.map((e) => [e.id, e.replacesEventId]));
+  const replaced = new Set(replaces.values());
+  const newest = new Map(all.filter((e) => e.type !== "voided" && !replaced.has(e.id)).map((e) => [rootId(e.id, replaces), e]));
   const rows = batches.flatMap((b) => {
     const voids = new Map(b.logged.flatMap((e) => (e.voidsEventId ? [[e.voidsEventId, e] as const] : [])));
-    const byId = new Map(b.logged.map((e) => [e.id, e]));
     return b.logged.flatMap((e) => {
       // Said on the event it takes back, and why.
       if (e.type === "voided") return [];
       const row: Cell[] = [
         at(e.occurredAt), e.isEstimated, b.strainName, b.phenoNumber, b.label,
-        EVENT_NAMES[e.type], eventTitle(e, byId.get(e.followsEventId ?? "")) ?? (e.taskName && `${e.taskName}${e.taskSkipped ? " (skipped)" : ""}`),
+        EVENT_NAMES[e.type], eventTitle(e, e.followsEventId ? newest.get(rootId(e.followsEventId, replaces)) : undefined) ?? (e.taskName && `${e.taskName}${e.taskSkipped ? " (skipped)" : ""}`),
         e.zoneId && zoneNames.get(e.zoneId), e.lossCount, e.score, e.weightGrams,
         e.weighedAs && WEIGHED_AS_NAMES[e.weighedAs], e.trimGrams, e.larfGrams,
         e.heightCm === null ? null : round(toInches(e.heightCm)),
+        judgedText(e), picksText(e.review), e.tagIds?.map((id) => tags.find((t) => t.id === id)?.name).join(", "),
         e.plantCode, e.notes, voids.has(e.id), voids.get(e.id)?.notes, at(e.createdAt), b.id, e.id,
       ];
       return [{ occurredAt: e.occurredAt, createdAt: e.createdAt, row }];
@@ -60,7 +71,7 @@ async function eventsFile(at: At): Promise<string> {
   });
   rows.sort((a, b) => +a.occurredAt - +b.occurredAt || +a.createdAt - +b.createdAt);
   return toCsv(
-    ["When", "Date is a guess", "Strain", "Pheno", "Label", "What", "Details", "Moved to", "Plants lost", "Score", "Weight (g)", "Weighed as", "Trim (g)", "Larf (g)", "Height (in)", "Plant", "Notes", "Taken back", "Why it was taken back", "Logged at", "Batch ID", "Event ID"],
+    ["When", "Date is a guess", "Strain", "Pheno", "Label", "What", "Details", "Moved to", "Plants lost", "Score", "Weight (g)", "Weighed as", "Trim (g)", "Larf (g)", "Height (in)", "Dry judged by", "More on the smoke", "Tags", "Plant", "Notes", "Taken back", "Why it was taken back", "Logged at", "Batch ID", "Event ID"],
     rows.map((r) => r.row),
   );
 }

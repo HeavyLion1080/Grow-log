@@ -41,6 +41,18 @@ function said({ review, detail }: Pick<SmokeEvent, "review" | "detail">, item: S
 }
 const ITEMS = SMOKE_PARTS.flatMap((p) => [...p.quick, ...p.more]);
 
+/** Everything picked in a review, e.g. "Off smells: Hay; When: First smoke of the day". */
+export function picksText(review: SmokeScores | null | undefined): string {
+  const like = review?.more?.aftertaste_like;
+  return [
+    ...(Object.keys(SMOKE_PICKS) as SmokePick[]).flatMap((key) => {
+      const text = pickText(review, key);
+      return text ? [`${SMOKE_PICKS[key].name}: ${text}`] : [];
+    }),
+    ...(like ? [`Aftertaste like ${like}`] : []),
+  ].join("; ");
+}
+
 /** True if two say the same, in whatever order the database keeps it. */
 export function sameReview(a: Omit<SmokeEvent, "type">, b: Omit<SmokeEvent, "type">): boolean {
   return ITEMS.every((item) => said(a, item) === said(b, item)) && (a.reviewer ?? null) === (b.reviewer ?? null);

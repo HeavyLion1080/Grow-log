@@ -710,6 +710,7 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
   if (!label) return { error: "Label is required." };
   if (zoneIds.length === 0) return { error: "Pick a zone." };
   if (zoneIds.length > 1 && zoneIds.length !== count) return { error: "Pick as many zones as there are plants." };
+  if (new Set(zoneIds).size !== zoneIds.length) return { error: "Each plant needs a zone of its own." };
   const huntPick = readHuntPick(formData);
   if (huntPick.error !== undefined) return { error: huntPick.error };
 
@@ -1504,9 +1505,10 @@ export async function tickTask(formData: FormData): Promise<TickTaskState> {
           .innerJoin(strains, eq(phenos.strainId, strains.id))
           .where(eq(batches.id, batchId));
         const status = batchStatus(batch.startingPlantCount, batch.logged);
-        const start = countStart(task.countsFrom, { ...status, ...kind, history: batch.logged });
-        // Missed, and ticked after that stage (T257): the picked day has to be in it.
-        const past = isLate && !start
+        // Missed, and ticked later (T257): the picked day decides which veg or flower it was for, also
+        // for a plant that's in its second flower now.
+        const start = isLate ? undefined : countStart(task.countsFrom, { ...status, ...kind, history: batch.logged });
+        const past = isLate
           ? periodsOf(task.countsFrom, { ...kind, startingPlantCount: batch.startingPlantCount, history: batch.logged }, timeZone)
           : undefined;
         const period = past?.find((p) => day >= p.dayOne && (!p.endDay || day < p.endDay));
@@ -1515,7 +1517,7 @@ export async function tickTask(formData: FormData): Promise<TickTaskState> {
           return refuse(
             batchId,
             last?.endDay
-              ? `this task is for ${formatCalendarDay(last.dayOne)} until ${formatCalendarDay(last.endDay)}. Pick a day in between.`
+              ? `this task was for ${formatCalendarDay(last.dayOne)} until ${formatCalendarDay(last.endDay)}. Pick a day in between.`
               : "this task isn't for it any more, e.g. it's in another stage now.",
           );
         }

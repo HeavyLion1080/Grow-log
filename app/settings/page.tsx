@@ -49,8 +49,8 @@ export default function SettingsPage() {
         <h2 className="font-medium">Download your records</h2>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           Files that open in Excel or Google Sheets, to read and keep. Mistakes you took back are in them,
-          marked. Not in them: photos, recipes, schedules, targets and what&apos;s different about one
-          plant. They can&apos;t be loaded back in, so they aren&apos;t a backup.
+          marked. Not in them: photos, hunts, recipes, reservoir fills, schedules, chores, targets, light
+          changes and what&apos;s different about one plant. They can&apos;t be loaded back in, so they aren&apos;t a backup.
         </p>
         <ExportLinks />
       </section>

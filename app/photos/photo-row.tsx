@@ -102,6 +102,8 @@ const inputClass = "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-70
 function FixPhoto({ photo, onClose }: { photo: ShownPhoto; onClose: () => void }) {
   const today = useToday();
   const { error, pending, submit } = useSave(updatePhoto, onClose);
+  // As the form opened, so an old one never writes over a newer change.
+  const [opened] = useState(() => ({ date: dayIn(deviceTimeZone(), photo.takenAt), caption: photo.caption ?? "" }));
   return (
     <form
       onSubmit={(e) => {
@@ -109,6 +111,8 @@ function FixPhoto({ photo, onClose }: { photo: ShownPhoto; onClose: () => void }
         const data = new FormData(e.currentTarget);
         data.set("id", photo.id);
         data.set("timeZone", deviceTimeZone());
+        data.set("openedDate", opened.date);
+        data.set("openedCaption", opened.caption);
         submit(data);
       }}
       className="flex flex-col gap-3"
