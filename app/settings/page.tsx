@@ -1,5 +1,6 @@
 import { requirePageAccess } from "@/app/access/require-access";
 import { HomeLink } from "@/app/home-link";
+import { ExportLinks } from "@/app/export/export-links";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -43,6 +44,15 @@ export default function SettingsPage() {
             Import a sheet
           </Link>
         </p>
+      </section>
+      <section className="flex flex-col gap-1">
+        <h2 className="font-medium">Download your records</h2>
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          Files that open in Excel or Google Sheets, to read and keep. Mistakes you took back are in them,
+          marked. Not in them: photos, recipes, schedules, targets and what&apos;s different about one
+          plant. They can&apos;t be loaded back in, so they aren&apos;t a backup.
+        </p>
+        <ExportLinks />
       </section>
       <section className="flex flex-col gap-1">
         <h2 className="font-medium">Codes to scan</h2>
