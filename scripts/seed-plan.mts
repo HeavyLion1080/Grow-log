@@ -684,6 +684,13 @@ export const PAST_RUN = {
   renamed: { task: "Check pH and EC", was: "Check pH", ago: 60 },
 } as const;
 
+/** The sample hunt (T305): three strains, a control, and Auto 1 in flower with no backup. */
+export const SAMPLE_HUNT = {
+  name: "Winter hunt",
+  batches: ["Fixed flip", "Guessed flip", "Late flower", "Auto 1"],
+  controls: ["Late flower"],
+};
+
 // ---- Turning it into rows ----
 
 export type SeedEvent = {

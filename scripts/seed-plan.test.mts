@@ -13,6 +13,7 @@ import {
   READINGS,
   ROOMS,
   RUN,
+  SAMPLE_HUNT,
   type SeedBatch,
   type SeedPlan,
   seedProblems,
@@ -228,6 +229,8 @@ describe("the app's own rules", () => {
   it("only puts batches it has in the sample run", () => {
     const current = all(midday().plan).filter((b) => b.expect.kind === "current").map((b) => b.label);
     expect(current).toEqual(expect.arrayContaining(RUN.batches));
+    expect(current).toEqual(expect.arrayContaining(SAMPLE_HUNT.batches));
+    expect(SAMPLE_HUNT.batches).toEqual(expect.arrayContaining(SAMPLE_HUNT.controls));
   });
 
   it("pops one plant and one pheno per seed", () => {

@@ -11,7 +11,7 @@ import { Pool } from "@neondatabase/serverless";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import * as schema from "../db/schema.ts";
-import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, phenoDecisions, readings, recipeProducts, recipes, reservoirFills, reservoirs, roomLights, rooms, roomTargets, tableReservoirs, tables, tablePrograms, programs, programSteps, programChecks, waterings, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users, zones } from "../db/schema.ts";
+import { batches, DEFAULT_USER_ID, events, eventTags, huntBatches, hunts, type NewReading, phenoDecisions, readings, recipeProducts, recipes, reservoirFills, reservoirs, roomLights, rooms, roomTargets, tableReservoirs, tables, tablePrograms, programs, programSteps, programChecks, waterings, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users, zones } from "../db/schema.ts";
 import { dayIn } from "../app/batches/event-time.ts";
 import type { Transaction } from "../app/batches/saved-events.ts";
 import { insertRoom, insertTable } from "../app/rooms/new-room.ts";
@@ -32,6 +32,7 @@ import {
   LIGHTS, WATERING, PROGRAMS, READINGS, RECIPES, RESERVOIRS, TARGETS,
   ROOMS,
   RUN,
+  SAMPLE_HUNT,
   SCHEDULE,
   type SeedBatch,
   seedProblems,
@@ -337,6 +338,14 @@ try {
           })),
       );
     }
+
+    const huntId = crypto.randomUUID();
+    await tx.insert(hunts).values({ id: huntId, name: SAMPLE_HUNT.name });
+    await tx.insert(huntBatches).values(
+      [...plan.originals, ...plan.parts]
+        .filter((b) => SAMPLE_HUNT.batches.includes(b.label))
+        .map((b) => ({ huntId, batchId: b.id, isControl: SAMPLE_HUNT.controls.includes(b.label) })),
+    );
 
     // Everything that's in Veg room now, watered together by hand (T117).
     const vegZones = new Set([...zoneIds].flatMap(([name, id]) => (name.startsWith("Veg room ") ? [id] : [])));
