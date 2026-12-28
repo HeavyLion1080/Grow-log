@@ -2,11 +2,13 @@
 // server. No server-only imports.
 import type { Decision } from "@/db/pheno-decisions";
 import type { EventType } from "@/db/event-types";
+import { SEX_NAMES, type PhenoSex } from "../../db/pheno-sex";
 import { tableName, zoneName } from "../rooms/zone-names";
 import type { RoomOption } from "./batch-form";
 import type { Stage } from "./batch-status";
 import { dayNumber, daysBetween, weekNumber, type Clock } from "./day-counter";
 import { dayIn } from "./event-time";
+import type { Herm } from "./sex-tags";
 import { byDaysInStage } from "./stage-groups";
 
 /** The stages a batch on the list can be in, in grow order. */
@@ -60,6 +62,8 @@ export type BatchView = {
   mothers?: MotherFilter;
   /** Only the batches of phenos marked as keepers (T98), or by what was decided on them (T72, T73). */
   keepers?: KeeperFilter;
+  /** Only the batches of male or female phenos, of ones not sexed yet, or that hermed (T228). */
+  sex?: SexFilter;
   group?: GroupBy;
   sort: SortBy;
 };
@@ -74,6 +78,9 @@ export const KEEPER_FILTERS = {
   dropped: "No longer kept",
 } as const;
 export type KeeperFilter = keyof typeof KEEPER_FILTERS;
+
+export const SEX_FILTERS = { ...SEX_NAMES, unknown: "Not known", herm: "Herm" } as const;
+export type SexFilter = keyof typeof SEX_FILTERS;
 
 /** What the archived and split lists are searched and filtered by too. */
 export type PhenoRef = {
@@ -90,6 +97,9 @@ export type PhenoRef = {
   phenoStatus?: Decision;
   /** Dropped, or kept once and undecided now (T73). */
   isLetGo?: boolean;
+  sex?: PhenoSex | null;
+  /** The batch hermed, or the one it was split from did. */
+  herm?: Herm;
 };
 
 /** When a batch was sown or cloned, and what its days count up to. */
@@ -153,6 +163,7 @@ export function readView(
   const sort = params.get("sort") ?? "";
   const mothers = params.get("mothers") ?? "";
   const keepers = params.get("keepers") ?? "";
+  const sex = params.get("sex") ?? "";
   return {
     search: params.get("search")?.trim().slice(0, MAX_SEARCH) || undefined,
     strain,
@@ -163,6 +174,7 @@ export function readView(
     zone: zone?.id,
     mothers: Object.hasOwn(MOTHER_FILTERS, mothers) ? (mothers as MotherFilter) : undefined,
     keepers: Object.hasOwn(KEEPER_FILTERS, keepers) ? (keepers as KeeperFilter) : undefined,
+    sex: Object.hasOwn(SEX_FILTERS, sex) ? (sex as SexFilter) : undefined,
     group: Object.hasOwn(GROUPS, group) ? (group as GroupBy) : undefined,
     sort: Object.hasOwn(SORTS, sort) ? (sort as SortBy) : "newest",
   };
@@ -171,7 +183,7 @@ export function readView(
 /** The view as the page's link has it, e.g. "?stage=Flower&sort=days". Empty for the plain list. */
 export function viewQuery(view: BatchView): string {
   const params = new URLSearchParams();
-  for (const key of ["search", "strain", "pheno", "stage", "room", "table", "zone", "mothers", "keepers", "group"] as const) {
+  for (const key of ["search", "strain", "pheno", "stage", "room", "table", "zone", "mothers", "keepers", "sex", "group"] as const) {
     const value = view[key];
     if (value) params.set(key, value);
   }
@@ -196,7 +208,7 @@ export function withoutFilters({ group, sort }: BatchView): BatchView {
 /** True if any batch can be left out by the view. */
 export function hasFilter(view: BatchView): boolean {
   return Boolean(
-    view.search || view.strain || view.stage || view.room || view.mothers || view.keepers,
+    view.search || view.strain || view.stage || view.room || view.mothers || view.keepers || view.sex,
   );
 }
 
@@ -262,13 +274,14 @@ export function findChoices(choices: Choice[], typed: string): Choice[] {
 }
 
 /** True if the batch matches the search, and is the picked strain and pheno. */
-export function matchesPheno(b: PhenoRef, { search, strain, pheno, keepers }: BatchView): boolean {
+export function matchesPheno(b: PhenoRef, { search, strain, pheno, keepers, sex }: BatchView): boolean {
   return (
     matchesSearch(b, search) &&
     (!strain || b.strainId === strain) &&
     (!pheno || b.phenoId === pheno) &&
     (!keepers ||
-      (keepers === "dropped" ? b.isLetGo : b.isKeeper || (keepers === "candidates" && b.phenoStatus === "candidate")) === true)
+      (keepers === "dropped" ? b.isLetGo : b.isKeeper || (keepers === "candidates" && b.phenoStatus === "candidate")) === true) &&
+    (!sex || (sex === "herm" ? Boolean(b.herm) : sex === "unknown" ? !b.sex : b.sex === sex))
   );
 }
 
@@ -611,5 +624,6 @@ export function filterNames(view: BatchView, choices: FilterChoices): string[] {
     label(choices.zones, view.zone),
     view.mothers && MOTHER_FILTERS[view.mothers],
     view.keepers && KEEPER_FILTERS[view.keepers],
+    view.sex && { ...SEX_FILTERS, unknown: "Sex not known" }[view.sex],
   ].filter((name): name is string => Boolean(name));
 }

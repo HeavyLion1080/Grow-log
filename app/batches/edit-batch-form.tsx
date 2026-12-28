@@ -5,6 +5,7 @@ import { batchValues } from "./batch-edit";
 import type { StrainOption } from "./batch-form";
 import { updateBatch, type UpdateBatchState } from "./edit-actions";
 import { FormPick, phenoChoices, strainChoices } from "./form-pick";
+import { MaleNote } from "./sex-tags";
 import { CutFromPick } from "./cut-from-pick";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
 import type { MotherOption } from "./mothers";
@@ -122,6 +123,8 @@ function EditBatchForm({ batch, strains, mothers, onClose }: Props & { onClose: 
             disabled={pending}
             onPick={setPhenoId}
           />
+          {/* The batch's own pheno already has its tag on the page. */}
+          {phenoId !== opened.phenoId && <MaleNote sex={phenos.find((p) => p.id === phenoId)?.sex} />}
           <span className="text-sm text-zinc-600 dark:text-zinc-400">
             Not in the list? Add it on the Strains page first.
           </span>

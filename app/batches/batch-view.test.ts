@@ -458,6 +458,36 @@ describe("age", () => {
   });
 });
 
+describe("sex and herm (T228)", () => {
+  const batches = [
+    batch("male", { sex: "male" }),
+    batch("elsewhere", { sex: "male", zoneId: "va1" }),
+    batch("female", { sex: "female" }),
+    batch("hermed", { sex: "female", herm: "own" }),
+    batch("unknown", { sex: null, herm: "before split" }),
+  ];
+
+  it("shows only the males of one room", () => {
+    expect(ids(batches, view({ sex: "male" }))).toEqual(["male", "elsewhere"]);
+    expect(ids(batches, view({ sex: "male", room: rooms[0].id }))).toEqual(["male"]);
+  });
+
+  it("shows females, ones not sexed yet, and herms, also from before a split", () => {
+    expect(ids(batches, view({ sex: "female" }))).toEqual(["female", "hermed"]);
+    expect(ids(batches, view({ sex: "unknown" }))).toEqual(["unknown"]);
+    expect(ids(batches, view({ sex: "herm" }))).toEqual(["hermed", "unknown"]);
+  });
+
+  it("is in the link and counts as a filter, and archived batches follow it", () => {
+    for (const sex of ["male", "unknown", "herm"]) expect(viewQuery(read(`sex=${sex}`))).toBe(`?sex=${sex}`);
+    expect(matchesPheno({ ...gelato, label: "x", phenoNumber: 1, sex: "male" }, view({ sex: "male" }))).toBe(true);
+    expect(matchesPheno({ ...gelato, label: "x", phenoNumber: 1 }, view({ sex: "male" }))).toBe(false);
+    expect(read("sex=toString").sex).toBeUndefined();
+    expect(hasFilter(view({ sex: "male" }))).toBe(true);
+    expect(leavesOutOthers(view({ sex: "male" }))).toBe(false);
+  });
+});
+
 describe("mothers and keepers (T98)", () => {
   const batches = [
     batch("mother", { stage: "Veg", isMother: true }),

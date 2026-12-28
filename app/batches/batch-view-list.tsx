@@ -16,8 +16,10 @@ import {
   keptShown,
   leavesOutOthers,
   KEEPER_FILTERS,
+  SEX_FILTERS,
   MOTHER_FILTERS,
   type KeeperFilter,
+  type SexFilter,
   type MotherFilter,
   matchesPheno,
   nicknameNote,
@@ -230,6 +232,13 @@ export function BatchViewList({ batches, split, archived, rooms }: Props) {
             value={view.keepers}
             choices={Object.entries(KEEPER_FILTERS).map(([value, label]) => ({ value, label }))}
             onPick={(keepers) => pick({ keepers: keepers as KeeperFilter | undefined })}
+          />
+          <Pick
+            label="Sex"
+            all="Any sex"
+            value={view.sex}
+            choices={Object.entries(SEX_FILTERS).map(([value, label]) => ({ value, label }))}
+            onPick={(sex) => pick({ sex: sex as SexFilter | undefined })}
           />
           <Pick
             label="Group by"

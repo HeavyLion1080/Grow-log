@@ -9,6 +9,7 @@ import { createBatch, type CreateBatchState } from "./actions";
 import { ExistingFields } from "./existing-fields";
 import { CURRENT_STAGES, originOfStage, type CurrentStage } from "./existing-steps";
 import { FormPick, phenoChoices, strainChoices } from "./form-pick";
+import { MaleNote } from "./sex-tags";
 import { CutFromPick } from "./cut-from-pick";
 import { MAX_PLANT_COUNT } from "./limits";
 import { onlyMother, type MotherOption } from "./mothers";
@@ -181,6 +182,7 @@ export function BatchForm({
         disabled={!strainId}
         onPick={setPhenoId}
       />
+      <MaleNote sex={pheno?.sex} />
       {pheno && strain && cutThatDay.length > 0 && (
         // A note, never a block: one pheno can run in several rooms (T181).
         <p className="text-sm text-amber-700 dark:text-amber-500">

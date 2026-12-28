@@ -53,10 +53,14 @@ const phenoRef = ({
   isKeeper,
   phenoStatus,
   isLetGo,
+  sex,
+  herm,
 }: LoadedBatch) => ({
   isKeeper,
   phenoStatus,
   isLetGo,
+  sex,
+  herm,
   label,
   strainId,
   strainName,
@@ -212,6 +216,7 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
           {b.strainName} #{b.phenoNumber}
         </Link>
         <span className="text-sm text-zinc-500">{b.label}</span>
+        <SexTags sex={b.sex} herm={b.herm} />
       </div>
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
         Split into{" "}
