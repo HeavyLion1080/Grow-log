@@ -41,7 +41,7 @@ describe("pollenRisks (T292)", () => {
 });
 
 describe("pollenAhead (T294)", () => {
-  const b = (id: string, more: Partial<ZoneBatch> = {}): ZoneBatch => ({ id, strainName: "Gelato", phenoNumber: 1, label: id, ...more });
+  const b = (id: string, more: Partial<ZoneBatch> = {}): ZoneBatch => ({ id, strainName: "Gelato", phenoNumber: 1, label: id, plantCount: 1, ...more });
   const he = b("he", { pollen: "male" });
   const girl = b("girl", { canBeSeeded: true });
   const other = { ...room("dry"), type: "drying" as const };
@@ -78,7 +78,7 @@ describe("pollenAhead (T294)", () => {
 });
 
 describe("splitPollenAhead (T301)", () => {
-  const b = (id: string, more: Partial<ZoneBatch> = {}): ZoneBatch => ({ id, strainName: "Gelato", phenoNumber: 1, label: id, ...more });
+  const b = (id: string, more: Partial<ZoneBatch> = {}): ZoneBatch => ({ id, strainName: "Gelato", phenoNumber: 1, label: id, plantCount: 1, ...more });
   const he = b("he", { pollen: "male" });
   const girl = b("girl", { canBeSeeded: true });
   // A flower room with a free zone next to the two that are used.

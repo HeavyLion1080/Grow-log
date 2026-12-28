@@ -17,7 +17,7 @@ import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { OuncesHint, WeighedAsSelect } from "./weight-input";
 import { ZonePick } from "./zone-pick";
-import type { ZoneBatch } from "./zone-use";
+import type { MovingBatch } from "./zone-use";
 import { useZoneUse } from "./zone-use-provider";
 
 const initialState: SplitState = {};
@@ -27,7 +27,7 @@ const inputClass =
 type Props = {
   batchId: string;
   /** Its name and `pollenMarks`, to say what a male would be put next to (T296). */
-  batch: Omit<ZoneBatch, "id">;
+  batch: Omit<MovingBatch, "id">;
   label: string;
   /** Plants the batch has left, which the new batches must add up to. */
   plantCount: number;
@@ -96,6 +96,12 @@ function SplitForm({
   const use = useZoneUse() ?? {};
   // Not from a hidden zone (T65): the picker can't show it, so the grower picks one.
   const zoneId = zonePlaces(pickable(rooms)).some((z) => z.id === zoneNow) ? zoneNow : "";
+  /** The zones the other new batches go to. Not the one it's in: they all start there. */
+  const pickedByOthers = (row: Row) => {
+    const others = rows.filter((r) => r.key !== row.key && r.zoneId && r.zoneId !== zoneNow);
+    const names = Map.groupBy(others, (r) => r.zoneId);
+    return Object.fromEntries([...names].map(([id, picked]) => [id, picked.map((r) => r.label.trim() || "another new batch")]));
+  };
   const addRow = (rows: Row[]): Row[] => [
     ...rows,
     {
@@ -195,6 +201,7 @@ function SplitForm({
             rooms={rooms}
             value={row.zoneId}
             hereBatchId={batchId}
+            alsoPicked={pickedByOthers(row)}
             // Another zone is another question, so the answer starts over.
             onPick={(picked) =>
               change(row.key, { zoneId: picked, harvest: undefined, weight: "" })

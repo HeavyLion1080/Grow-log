@@ -1,4 +1,5 @@
 import type { PhenoSex } from "@/db/pheno-sex";
+import { plantCountLabel } from "./batch-count";
 import { isCurrent } from "./batch-status";
 import { pollenMarks, type PollenMarks } from "./pollen";
 import { byStage, usesZone } from "./room-groups";
@@ -13,8 +14,11 @@ export type ZoneBatch = {
   strainName: string;
   phenoNumber: number;
   label: string;
+  plantCount: number;
   isDried?: true;
 } & PollenMarks;
+/** One being moved or split. Its plants aren't in the zone yet. */
+export type MovingBatch = Omit<ZoneBatch, "plantCount">;
 /** The batches in each zone, by the zone's ID. A free zone isn't in it. */
 export type ZoneUse = Record<string, ZoneBatch[]>;
 
@@ -44,6 +48,7 @@ export function zoneUse(batches: LoadedBatch[]): ZoneUse {
       strainName: b.strainName,
       phenoNumber: b.phenoNumber,
       label: b.label,
+      plantCount: b.plantCount,
       ...(b.stage === "Dried" && { isDried: true as const }),
       ...pollenMarks(b),
     });
@@ -62,10 +67,10 @@ export function freeText({ zoneCount, freeZones }: { zoneCount: number; freeZone
   return `${freeZones} of ${zoneCount} ${zoneCount === 1 ? "zone" : "zones"} free`;
 }
 
-/** Everything in a zone, e.g. "Gelato #4, Wedding Cake #12 (dried)", or "empty". */
+/** Everything in a zone, e.g. "Gelato #4 (6 plants), Wedding Cake #12 (1 plant, dried)", or "empty". */
 export function inZoneText(batches: ZoneBatch[] = []): string {
   if (batches.length === 0) return "empty";
   return batches
-    .map((b) => `${b.strainName} #${b.phenoNumber}${b.isDried ? " (dried)" : ""}`)
+    .map((b) => `${b.strainName} #${b.phenoNumber} (${plantCountLabel(b.plantCount)}${b.isDried ? ", dried" : ""})`)
     .join(", ");
 }

@@ -137,3 +137,34 @@ describe("hasWords, the Rooms page's search (T303)", () => {
     for (const typed of ["bench 2", "room 11", "flower veg"]) expect(hasWords(room, typed), typed).toBe(false);
   });
 });
+
+describe("a zone with a label of its own (T265)", () => {
+  const own: RoomOption[] = [
+    {
+      id: "f",
+      name: "Flower",
+      tables: [{ id: "t", name: "Table 1", zones: [{ id: "back", label: "Back left", spot: "A1" }, { id: "a2", label: "A2", spot: "A2" }, { id: "swap", label: "A1", spot: "B1" }] }],
+    },
+  ];
+  const onTable = (typed: string) => findPlaces(own, zonePlaces(own), { roomId: "f", tableId: "t" }, typed);
+
+  it("is found by its spot too, after a zone called that", () => {
+    expect(findZones(zonePlaces(own), "a1").map((z) => z.id)).toEqual(["swap", "back"]);
+    expect(findZones(zonePlaces(own), "flower a1").map((z) => z.id)).toEqual(["swap", "back"]);
+    expect(findZones(zonePlaces(own), "back left").map((z) => z.id)).toEqual(["back"]);
+    expect(onTable("a1").map((f) => f.zoneId)).toEqual(["swap", "back"]);
+  });
+  it("is taken on Enter by its label first, then its spot", () => {
+    expect(enterTakes(onTable("a1"), "a1")?.zoneId).toBe("swap");
+    expect(enterTakes(onTable("b1"), "b1")?.zoneId).toBe("swap");
+    expect(enterTakes(onTable("back left"), "back left")?.zoneId).toBe("back");
+  });
+  it("isn't taken on Enter by its spot while no table is open, since another table can have that spot too", () => {
+    const two: RoomOption[] = [{ ...own[0], tables: [table("f", "Table 0", ["A1", "A2"]), ...own[0].tables] }];
+    for (const open of [{}, { roomId: "f" }]) {
+      const found = findPlaces(two, zonePlaces(two), open, "a1");
+      expect(found.length).toBeGreaterThan(1);
+      expect(enterTakes(found, "a1")).toBeUndefined();
+    }
+  });
+});

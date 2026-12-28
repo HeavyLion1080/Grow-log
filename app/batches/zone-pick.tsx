@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useRef, useState } from "react";
 import { gridOf } from "../rooms/zone-labels";
+import { plantCountLabel, plantTotal } from "./batch-count";
 import type { RoomOption } from "./batch-form";
 import { HiddenSelect, useHiddenSelect } from "./hidden-select";
 import { freeText, inZoneText, zoneSpace, type ZoneBatch } from "./zone-use";
@@ -30,6 +31,8 @@ type Props = {
   startRoomId?: string;
   /** The batch being moved or split: its own zone says "here now". */
   hereBatchId?: string;
+  /** What else in the same form goes in a zone, by its ID, e.g. another new batch of a split (T236). */
+  alsoPicked?: Record<string, string[]>;
   /** False where what's in a zone now doesn't matter, like when a past move is corrected. */
   showsUse?: boolean;
   /** Gets the zone's ID, or "" if looking for another one cleared it. */
@@ -50,6 +53,7 @@ export function ZonePick({
   value,
   startRoomId,
   hereBatchId,
+  alsoPicked,
   showsUse = true,
   onPick,
 }: Props) {
@@ -73,6 +77,7 @@ export function ZonePick({
         <span className="block text-xs opacity-75">
           {inZoneText(batches)}
           {isHere && " (here now)"}
+          {alsoText(alsoPicked?.[f.zoneId])}
         </span>
       );
     }
@@ -243,6 +248,7 @@ export function ZonePick({
                 className={choiceClass}
               >
                 {f.name}
+                {f.spot && <span className="text-xs opacity-75"> (spot {f.spot})</span>}
                 {foundNote(f)}
               </button>
             ))}
@@ -326,14 +332,14 @@ export function ZonePick({
                     key={z.id}
                     type="button"
                     aria-pressed={z.id === value}
-                    aria-label={use && zoneAria(z.label, use[z.id], hereBatchId)}
+                    aria-label={use && zoneAria(z.label, use[z.id], hereBatchId, alsoPicked?.[z.id])}
                     onClick={() => choose(z.id)}
-                    className={`rounded border border-zinc-300 text-center dark:border-zinc-700 ${use ? "px-1 py-1.5" : "px-2 py-2"} ${use && !grid ? "w-20" : ""} ${z.id === value ? pickedClass : use?.[z.id] ? usedClass : ""}`}
+                    className={`rounded border border-zinc-300 text-center dark:border-zinc-700 ${use ? "px-1 py-1.5" : "px-2 py-2"} ${use && !grid ? "w-20" : ""} ${z.id === value ? pickedClass : use?.[z.id] || alsoPicked?.[z.id] ? usedClass : ""}`}
                   >
                     {use ? (
                       <>
                         <span className="block font-medium wrap-anywhere">{z.label}</span>
-                        <InZone batches={use[z.id]} hereBatchId={hereBatchId} />
+                        <InZone batches={use[z.id]} hereBatchId={hereBatchId} isAlsoPicked={alsoPicked?.[z.id] !== undefined} />
                       </>
                     ) : (
                       z.label
@@ -351,20 +357,30 @@ export function ZonePick({
 }
 
 /** What a zone's button reads out: every batch, since the button itself only has room for one. */
-function zoneAria(label: string, batches: ZoneBatch[] | undefined, hereBatchId?: string): string {
+function zoneAria(label: string, batches: ZoneBatch[] | undefined, hereBatchId?: string, also?: string[]): string {
   const isHere = batches?.some((b) => b.id === hereBatchId);
-  return `${label}, ${inZoneText(batches)}${isHere ? " (here now)" : ""}`;
+  return `${label}, ${inZoneText(batches)}${isHere ? " (here now)" : ""}${alsoText(also)}`;
 }
+
+/** ", also picked for Jan clones B", or nothing. */
+const alsoText = (names: string[] = []) => (names.length > 0 ? `, also picked for ${names.join(" and ")}` : "");
 
 /**
  * What's in a zone, in a narrow button: the strain cut off if it's long, but never the pheno's
- * number, since in a pheno hunt a whole table is one strain.
+ * number, since in a pheno hunt a whole table is one strain. The plants are all of them together (T235).
  */
-function InZone({ batches = [], hereBatchId }: { batches?: ZoneBatch[]; hereBatchId?: string }) {
-  if (batches.length === 0) return <span className="block text-xs">empty</span>;
+function InZone({ batches = [], hereBatchId, isAlsoPicked }: { batches?: ZoneBatch[]; hereBatchId?: string; isAlsoPicked: boolean }) {
+  const also = isAlsoPicked && <span className="block">picked too</span>;
+  if (batches.length === 0) return <span className="block text-xs">{also || "empty"}</span>;
   const more = batches.length > 1 ? ` +${batches.length - 1}` : "";
   if (batches.some((b) => b.id === hereBatchId)) {
-    return <span className="block text-xs">here now{more}</span>;
+    return (
+      <span className="block text-xs">
+        here now{more}
+        {more && <span className="block">{plantCountLabel(plantTotal(batches))}</span>}
+        {also}
+      </span>
+    );
   }
   const [first] = batches;
   return (
@@ -374,7 +390,9 @@ function InZone({ batches = [], hereBatchId }: { batches?: ZoneBatch[]; hereBatc
         #{first.phenoNumber}
         {more}
       </span>
+      <span className="block">{plantCountLabel(plantTotal(batches))}</span>
       {first.isDried && <span className="block">dried</span>}
+      {also}
     </span>
   );
 }

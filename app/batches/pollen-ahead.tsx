@@ -1,11 +1,11 @@
 "use client";
 
 import { pollenWord, type PollenAhead } from "./pollen";
-import type { ZoneBatch } from "./zone-use";
+import type { MovingBatch } from "./zone-use";
 
 const NAMED = 3;
 
-function names(list: ZoneBatch[]) {
+function names(list: MovingBatch[]) {
   const named = list.slice(0, NAMED).map((b) => `${b.strainName} #${b.phenoNumber}${b.label && ` ${b.label}`} (${pollenWord(b.pollen!)})`);
   return `${named.join(", ")}${list.length > NAMED ? ` and ${list.length - NAMED} more` : ""}`;
 }

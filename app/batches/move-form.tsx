@@ -22,10 +22,10 @@ import { useSeveralStart } from "./several-start";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { ZonePick } from "./zone-pick";
-import type { ZoneBatch } from "./zone-use";
+import type { MovingBatch } from "./zone-use";
 import { useZoneUse } from "./zone-use-provider";
 
-type Mover = Omit<ZoneBatch, "id">;
+type Mover = Omit<MovingBatch, "id">;
 
 const initialState: MoveBatchState = {};
 const inputClass =

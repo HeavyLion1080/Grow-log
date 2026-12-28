@@ -4,7 +4,7 @@ import { placesOf } from "./batch-view";
 import type { Stage } from "./batch-status";
 import type { Herm } from "./sex-tags";
 import { canWater } from "./watering";
-import type { ZoneBatch, ZoneUse } from "./zone-use";
+import type { MovingBatch, ZoneUse } from "./zone-use";
 
 // Males and herms near plants in flower, which their pollen can seed (T292, T294). Plain functions.
 
@@ -43,18 +43,18 @@ export function pollenRisks<T extends Marked & { id: string; zoneId?: string | n
 export type PollenAhead = {
   roomName: string;
   /** Moving males and herms, near something in flower that's there already or moves with them. */
-  coming: ZoneBatch[];
+  coming: MovingBatch[];
   /** Batches in flower are in that room now. */
   hasFlower: boolean;
   /** Males and herms in the room now, while something in flower moves in. */
-  there: ZoneBatch[];
+  there: MovingBatch[];
 };
 
 /**
  * What a move to a zone would put together (T294). A batch that's in that room already isn't moving
  * in: Home says that one (`pollenRisks`). A split does count it (`splitPollenAhead`).
  */
-export function pollenAhead(use: ZoneUse, rooms: RoomOption[], zoneId: string, moving: ZoneBatch[]): PollenAhead | undefined {
+export function pollenAhead(use: ZoneUse, rooms: RoomOption[], zoneId: string, moving: MovingBatch[]): PollenAhead | undefined {
   const room = rooms.find((r) => r.tables.some((t) => t.zones.some((z) => z.id === zoneId)));
   // What's in flower goes into a drying room to be cut.
   if (!room || room.type === "drying") return undefined;
@@ -70,7 +70,7 @@ export function pollenAhead(use: ZoneUse, rooms: RoomOption[], zoneId: string, m
  * The same for a new batch from a split (T301). In another zone of its own room it counts as put there,
  * since it gets a spot of its own. Left in the zone the batch stands in now, nothing changes.
  */
-export function splitPollenAhead(use: ZoneUse, rooms: RoomOption[], zoneId: string, batch: ZoneBatch): PollenAhead | undefined {
+export function splitPollenAhead(use: ZoneUse, rooms: RoomOption[], zoneId: string, batch: MovingBatch): PollenAhead | undefined {
   const isHere = use[zoneId]?.some((b) => b.id === batch.id);
   const others = Object.fromEntries(Object.entries(use).map(([id, list]) => [id, list.filter((b) => b.id !== batch.id)]));
   return pollenAhead(isHere ? use : others, rooms, zoneId, [batch]);
