@@ -6,7 +6,7 @@ import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { isRoomType, ROOM_TYPE_CHOICES } from "@/db/room-types";
-import { events, readings, roomLights, rooms, roomTargets, tableReservoirs, tables, zones } from "@/db/schema";
+import { choreChecks, chores, events, readings, roomLights, rooms, roomTargets, tableReservoirs, tables, zones } from "@/db/schema";
 import type { Transaction } from "@/app/batches/saved-events";
 import { addTablesToRoom, insertRoom, insertTable } from "./new-room";
 import { readTables } from "./new-tables";
@@ -405,6 +405,10 @@ export async function removeRoom(formData: FormData): Promise<RoomState> {
       if (reading) {
         return { error: "This room has readings, so it can't be removed. You can hide it. Nothing was changed." };
       }
+      const [ticked] = await tx.select({ id: choreChecks.id }).from(choreChecks).innerJoin(chores, eq(choreChecks.choreId, chores.id)).where(eq(chores.roomId, roomId)).limit(1);
+      if (ticked) {
+        return { error: "Chores were ticked in this room, so it can't be removed. You can hide it. Nothing was changed." };
+      }
 
       if (tableIds.length > 0) {
         const roomZones = await tx
@@ -426,6 +430,7 @@ export async function removeRoom(formData: FormData): Promise<RoomState> {
         await tx.delete(tables).where(eq(tables.roomId, roomId));
       }
       // With no readings and no batches ever in it, its targets judged nothing.
+      await tx.delete(chores).where(eq(chores.roomId, roomId));
       await tx.delete(roomLights).where(eq(roomLights.roomId, roomId));
       await tx.delete(roomTargets).where(eq(roomTargets.roomId, roomId));
       await tx.delete(rooms).where(eq(rooms.id, roomId));

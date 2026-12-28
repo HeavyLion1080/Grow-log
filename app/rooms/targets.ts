@@ -101,8 +101,13 @@ export function targetAt(targets: Target[], reading: Pick<RoomReading, "kind" | 
   const day = readingDay(reading, timeZone);
   const target = targetOn(targets, reading.roomId, day);
   if (!target || !hasNight(target)) return target;
-  const lights = reading.kind === "spot" ? targetOn(target.lights ?? [], reading.roomId, day) : undefined;
-  const lit = lights && isLit(lights, clockIn(timeZone, reading.takenAt));
+  const lights = target.lights ?? [];
+  const now = reading.kind === "spot" ? targetOn(lights, reading.roomId, day) : undefined;
+  const litBy = (l: LightChange) => isLit(l, clockIn(timeZone, reading.takenAt));
+  let lit = now && litBy(now);
+  // The day they change, nobody knows whether they had changed yet.
+  const before = now?.fromDay === day && targetOn(lights.filter((l) => l !== now), reading.roomId, day);
+  if (before && litBy(before) !== lit) lit = undefined;
   if (lit) return target;
   return { ...atNight(target, lit === undefined), vpdLow: null, vpdHigh: null, isNight: lit === false };
 }

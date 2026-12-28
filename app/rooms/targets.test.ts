@@ -103,6 +103,16 @@ describe("lights off (T245)", () => {
     expect(at("12:00", 10, unknown)).toBe("temp below");
     expect(at("12:00", 18, t, "day_low")).toBe("");
     expect(limitsOf(wholeDay(t), "temp")).toEqual({ low: 62, high: 82 });
+    // 80.6°F, over the night's limit: on until 4 AM by the old schedule, off by the new one.
+    const changed = { ...t, lights: [...lights, { ...lights[0], id: "m", fromDay: "2026-12-20", hoursOn: 12 }] };
+    expect(at("02:00", 27, changed)).toBe("");
+    expect(at("06:00", 27, changed)).toBe("temp above");
+  });
+  it("has no limit on a side of the night left empty, and takes humidity", () => {
+    const low = { ...t, nightTempHighC: null, nightHumidityHigh: 55 };
+    expect(at("05:00", 35, low)).toBe("");
+    const reading = { kind: "spot" as const, takenAt: new Date("2026-12-20T05:00:00Z"), roomId: "r1", tempC: 20, humidity: 60 };
+    expect(partsOf([{ reading, target: targetAt([low], reading, "UTC") }], ["humidity"])[0].off).toEqual(["above"]);
   });
   it("says both, and checks the night boxes", () => {
     expect(targetText(t)).toBe("Temp 72–82°F · VPD at least 1 kPa · Lights off: temp 62–70°F");

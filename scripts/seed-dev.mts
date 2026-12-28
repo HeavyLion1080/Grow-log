@@ -11,7 +11,7 @@ import { Pool } from "@neondatabase/serverless";
 import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import * as schema from "../db/schema.ts";
-import { batches, DEFAULT_USER_ID, eventPlants, events, eventTags, huntBatches, hunts, type NewReading, phenoDecisions, plantMarks, plantPlaces, plants, readings, recipeProducts, recipes, reservoirFills, reservoirs, roomLights, rooms, roomTargets, tableReservoirs, tables, tablePrograms, programs, programSteps, programChecks, waterings, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users, zones } from "../db/schema.ts";
+import { batches, DEFAULT_USER_ID, eventPlants, events, eventTags, huntBatches, hunts, type NewReading, phenoDecisions, plantMarks, plantPlaces, plants, readings, recipeProducts, recipes, reservoirFills, reservoirs, chores, choreChecks, roomLights, rooms, roomTargets, tableReservoirs, tables, tablePrograms, programs, programSteps, programChecks, waterings, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users, zones } from "../db/schema.ts";
 import { dayIn } from "../app/batches/event-time.ts";
 import type { Transaction } from "../app/batches/saved-events.ts";
 import { insertRoom, insertTable } from "../app/rooms/new-room.ts";
@@ -409,6 +409,14 @@ try {
         eventIds: wateredEvents.filter((e) => there.has(zoneOf(e.batchId))).map((e) => e.id), userId: DEFAULT_USER_ID, checkedAt: at(on.startsAgo),
       });
     }
+
+    // One late, one ticked, so the Today page shows a chore (T239).
+    const pen = crypto.randomUUID();
+    await tx.insert(chores).values([
+      { id: crypto.randomUUID(), roomId: roomIds.get("Clone room")!, name: "Water the mothers", everyDays: 3, firstDay: dayAgo(clock, 1), userId: DEFAULT_USER_ID },
+      { id: pen, roomId: roomIds.get("Veg room")!, name: "Calibrate pH pen", everyDays: 14, firstDay: dayAgo(clock, 20), userId: DEFAULT_USER_ID },
+    ]);
+    await tx.insert(choreChecks).values({ id: crypto.randomUUID(), choreId: pen, choreName: "Calibrate pH pen", day: dayAgo(clock, 5), userId: DEFAULT_USER_ID });
 
     const savedBatches = await tx.select().from(batches);
     const savedEvents = await tx.select().from(events).orderBy(asc(events.occurredAt), asc(events.createdAt));

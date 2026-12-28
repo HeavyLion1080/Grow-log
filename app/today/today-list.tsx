@@ -15,6 +15,8 @@ import { MAX_NOTES_LENGTH } from "../batches/limits";
 import { tagClass } from "../batches/tag-class";
 import { TestDatabaseNote } from "../batches/test-database";
 import { deviceTimeZone, useToday } from "../batches/use-today";
+import { ChoreList } from "../chores/chore-list";
+import { dueChores, type Chore } from "../chores/chores";
 import { ProgramList } from "../programs/program-list";
 import { dueOn, type TableProgram } from "../programs/programs";
 import { countedDay } from "../schedules/task-checks";
@@ -31,7 +33,7 @@ const buttonClass = "rounded border border-zinc-300 px-3 py-1 text-sm dark:borde
 const inputClass = "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
 /** What's late, what's due today by part of the day, what's done, and what's coming up (T18, T19). */
-export function TodayList({ runs, programs, rooms }: { runs: DueRun<TaskBatch>[]; programs: TableProgram[]; rooms: RoomOption[] }) {
+export function TodayList({ runs, programs, chores, rooms }: { runs: DueRun<TaskBatch>[]; programs: TableProgram[]; chores: Chore[]; rooms: RoomOption[] }) {
   // Empty on the server, which doesn't know which day it is here.
   const today = useToday();
   const [last, setLast] = useState<Last>();
@@ -42,6 +44,7 @@ export function TodayList({ runs, programs, rooms }: { runs: DueRun<TaskBatch>[]
   const by = (status: Item["status"]) => items.filter((i) => i.status === status);
   const [late, due, done, upcoming] = [by("overdue"), by("due"), by("done"), by("upcoming")];
   const unknown = runs.reduce((n, r) => n + unknownSown(r), 0);
+  const isChoreDue = dueChores(chores, today).due.length > 0;
   const isTurnDue = programs.some((p) => (dueOn(p, deviceTimeZone()) ?? "9") <= today);
   const cards = (some: Item[]) => (
     <ul className="flex flex-col gap-3">
@@ -55,7 +58,7 @@ export function TodayList({ runs, programs, rooms }: { runs: DueRun<TaskBatch>[]
     <>
       <div className="flex flex-col gap-2">
         <p className="text-zinc-600 dark:text-zinc-400">{formatCalendarDay(today)}</p>
-        {late.length + due.length === 0 && !isTurnDue && <p>Nothing left to do today.</p>}
+        {late.length + due.length === 0 && !isTurnDue && !isChoreDue && <p>Nothing left to do today.</p>}
       </div>
 
       {late.length > 0 && (
@@ -75,6 +78,7 @@ export function TodayList({ runs, programs, rooms }: { runs: DueRun<TaskBatch>[]
         );
       })}
       <ProgramList programs={programs} today={today} />
+      <ChoreList chores={chores} today={today} />
       {done.length > 0 && (
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium">Done today</h2>

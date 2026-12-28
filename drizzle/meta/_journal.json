@@ -407,6 +407,13 @@
       "when": 1798463292295,
       "tag": "0057_day_night_targets",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798463604967,
+      "tag": "0058_room_chores",
+      "breakpoints": true
     }
   ]
 }

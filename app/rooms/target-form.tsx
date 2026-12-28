@@ -32,8 +32,8 @@ export function RoomTargets({ roomId, targets }: { roomId: string; targets: Targ
       </p>
       {current && hasNight(current) && isLightTimeMissing(current, today) && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          Say when the lights come on, under Lights above, so night readings are held against the lights-off target. Until then a reading is fine if
-          it fits either one.
+          Say when the lights come on, under Lights above, from the day they started like that. Until then a reading is fine if it fits the target
+          for lights on or off{(current.vpdLow !== null || current.vpdHigh !== null) && ", and VPD isn't checked"}.
         </p>
       )}
       {isOpen ? (
@@ -125,7 +125,7 @@ function TargetForm({
         className="flex flex-col gap-4"
       >
         <p className="text-sm text-zinc-500">
-          Leave out what you don&apos;t steer by. For a cooler night, fill in the lights-off boxes too.
+          Leave out what you don&apos;t steer by. For a cooler night, or a humidity cap with the lights off, fill in those boxes too.
         </p>
         {MEASURES.map((measure) => {
           const { low, high } = limitsOf(opened.current, measure);
@@ -183,7 +183,7 @@ function TargetForm({
             );
           })}
           <p className="text-xs text-zinc-500">
-            Left empty, the target above goes for both. Once you fill one in, VPD is only checked with the lights on. A day&apos;s low and high
+            Leave both boxes of a line empty to use the target above. With one filled in, there&apos;s no limit on the other side. Once you use these, VPD is only checked with the lights on. A day&apos;s low and high
             are fine if they fit either one.
           </p>
         </fieldset>

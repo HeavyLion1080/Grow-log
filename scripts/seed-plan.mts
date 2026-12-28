@@ -614,7 +614,7 @@ export const READINGS: SampleReading[] = [
   { room: "Veg room", ago: 5, tempF: 76.2, humidity: 60 },
 ];
 
-/** What a room is kept at from a day on (T86). The flower room's changed, and the veg room has none. */
+/** What a room is kept at from a day on (T86). The flower room's changed, and the veg room's is cooler with the lights off. */
 type SampleTarget = {
   room: string; ago: number; tempF: [number, number]; humidity: [number | null, number]; vpd?: [number, number]; dewPointF?: [number, number]; nightTempF?: [number, number];
 };

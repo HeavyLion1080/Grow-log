@@ -5,6 +5,8 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { loadBatches } from "../../batches/batch-data";
 import { isCurrent } from "../../batches/batch-status";
+import { loadChores } from "../../chores/chore-data";
+import { RoomChores } from "../../chores/room-chores";
 import { ClimateHistory, NowTiles } from "../climate";
 import { loadedFrom, readRange } from "../climate-chart";
 import { RoomLights } from "../light-form";
@@ -21,12 +23,13 @@ async function RoomDetail({ params, searchParams }: PageProps<"/rooms/[id]">) {
 
   const room = await findRoom(id);
   const range = readRange(days);
-  const [readings, latest, targets, lights, { batches, roomOptions }] = await Promise.all([
+  const [readings, latest, targets, lights, chores, { batches, roomOptions }] = await Promise.all([
     loadRoomReadings(room.id, loadedFrom(range, new Date())),
     // Also when it's from before the days shown.
     loadLatestReadings(room.id),
     loadTargets([room.id]),
     loadLights([room.id]),
+    loadChores(room.id),
     // For the question after a flip (T16).
     loadBatches(),
   ]);
@@ -62,6 +65,12 @@ async function RoomDetail({ params, searchParams }: PageProps<"/rooms/[id]">) {
           </>
         )}
       </section>
+      {!room.hiddenAt && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-lg font-medium">Chores</h2>
+          <RoomChores roomId={room.id} chores={chores} />
+        </section>
+      )}
       <ClimateHistory
         roomId={room.id}
         readings={readings}

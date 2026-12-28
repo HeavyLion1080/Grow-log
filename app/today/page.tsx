@@ -7,6 +7,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { loadBatches } from "../batches/batch-data";
 import { TestDatabaseProvider } from "../batches/test-database";
+import { loadChores } from "../chores/chore-data";
 import { loadHunts } from "../hunts/hunt-data";
 import { questionPlants } from "../hunts/question-data";
 import { tapLinkClass } from "../tap-size";
@@ -23,7 +24,7 @@ async function Today() {
   await connection();
   await requirePageAccess();
   const { batches, roomOptions } = await loadBatches();
-  const [runs, programs, hunts] = await Promise.all([loadDueRuns(batches), loadTablePrograms(batches, roomOptions), loadHunts()]);
+  const [runs, programs, chores, hunts] = await Promise.all([loadDueRuns(batches), loadTablePrograms(batches, roomOptions), loadChores(), loadHunts()]);
   // Also without a schedule: any batch can have a training or a problem (T27, T116).
   const waiting = (
     <>
@@ -32,21 +33,21 @@ async function Today() {
       <SmokeLines due={smokeDue(batches)} />
     </>
   );
-  if (runs.length === 0 && programs.length === 0) {
+  if (runs.length === 0 && programs.length === 0 && chores.length === 0) {
     return (
       <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
         {waiting}
         <p>
           No run has a schedule yet. <Link href="/schedules" className={tapLinkClass}>Make a schedule</Link>, then pick it
           on the page of a <Link href="/runs" className={tapLinkClass}>run</Link>. For feeding and sprays, make a{" "}
-          <Link href="/programs" className={tapLinkClass}>program</Link> and put it on a table. What&apos;s due shows here each day.
+          <Link href="/programs" className={tapLinkClass}>program</Link> and put it on a table. For a job a room repeats, add a chore on its page. What&apos;s due shows here each day.
         </p>
       </TestDatabaseProvider>
     );
   }
   return (
     <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
-      <TodayList runs={runs} programs={programs} rooms={roomOptions} />
+      <TodayList runs={runs} programs={programs} chores={chores} rooms={roomOptions} />
       {waiting}
     </TestDatabaseProvider>
   );

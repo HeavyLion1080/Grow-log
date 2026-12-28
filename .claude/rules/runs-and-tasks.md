@@ -4,6 +4,7 @@ paths:
   - "app/schedules/**"
   - "app/today/**"
   - "app/programs/**"
+  - "app/chores/**"
 ---
 
 # Runs, flipping a run, schedules and tasks
@@ -18,3 +19,4 @@ paths:
 - **What's due is worked out, never stored** (`dueItems` in `app/today/due-tasks.ts`), in the browser, since days follow the device. One-time tasks go by each batch's own day, repeating ones by the run's batch furthest along. A one-time tick counts for the task whatever day it was, so a fixed flip date or a moved task day doesn't ask again, but one from before an earlier flower ended (a reveg) doesn't count. A check covers its turn until the next one, by calendar day. Nothing from before `schedule_since`, `joined_run_at` or the task's `counts_since` (when its days last changed) is ever late (T19). Only the latest missed turn of a repeating task shows. Start of day, Garden time and End of day are headings only; the app doesn't go by the hour.
 - **Past tasks** (T241, T244, `app/today/past-tasks.ts`): on the run's page and each batch's, every task of the schedules the run has and had, as done, skipped or missed, worked out in the browser. What a task said on a day comes from its versions and past schedules (`taskWindows`). A one-time task has one answer per batch and veg or flower: what it said last then decides, or what it said before if those days were over already when they were changed (e.g. edited for the next run). While it's still going, "late" is what Today calls late. A repeating one goes by the batches that were in that stage and in the run on that day, so past turns stay put after a harvest; Today goes by the batches there now. Both use `isTurnOn` for whose turn it is. Every check shows, also one that fits no turn. A day ticked late says when, and gets the name the task had that day (`checkTurn`).
 - Every save on them locks the schedule, then the run, then the batches in ID order. A tick checks again that the batch is in the run, the run has that schedule, the task is still on it and the batch is in that stage.
+- **Room chores** (T239, `app/chores`): a job a room repeats without a run, added on the room's page and ticked on Today. When it's due is worked out (`choreDue`): so many days after its newest check, done or skipped, or on `first_day` if it was never ticked. One check per chore and day. Chores and checks are hidden, never deleted, except with a room nothing ever happened in. Home's line counts them too. A hidden room's chores don't show.
