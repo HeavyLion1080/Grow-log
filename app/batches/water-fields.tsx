@@ -6,8 +6,10 @@ import { WATER_UNITS, type WateredAs, type WaterUnit } from "@/db/watering";
 import { amountText, perGallonText, type Recipe } from "../recipes/recipes";
 import { NumberField } from "../rooms/moment-fields";
 import { tapLinkClass } from "../tap-size";
-import type { Amount } from "../programs/programs";
-import { gallonsToMix, readAmount } from "./watering";
+import { newestRecipe, type Amount } from "../programs/programs";
+import { formatDay } from "./format-day";
+import { useToday } from "./use-today";
+import { gallonsToMix, readAmount, type SameAgain } from "./watering";
 
 const inputClass = "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
@@ -97,13 +99,30 @@ export function Mix({ recipe, gallons, empty }: { recipe: Recipe; gallons?: numb
  * What one watering was (T117). With a recipe and an amount it says how much to mix for the ticked
  * plants. For a program's turn (T24) it starts on the planned amount, and the recipe is the step's.
  */
-export function WaterFields({ recipes = [], plants, turn }: { recipes?: Recipe[]; plants: number; turn?: { amount?: Amount; recipe?: Recipe; isFeeding: boolean } }) {
+export function WaterFields({ recipes = [], plants, again, turn }: { recipes?: Recipe[]; plants: number; again?: SameAgain; turn?: { amount?: Amount; recipe?: Recipe; isFeeding: boolean } }) {
   const [amount, setAmount] = useState(() => amountState(turn?.amount));
   const [recipeId, setRecipeId] = useState("");
   const recipe = turn ? turn.recipe : recipes.find((r) => r.id === recipeId);
   const gallons = gallonsOf(amount, plants);
+  // Mixed as it is now, if it was changed since.
+  const newest = again?.recipeId ? newestRecipe(recipes, again.recipeId) : undefined;
+  // Days follow the device, which the server doesn't know.
+  const today = useToday();
   return (
     <>
+      {again && today && (
+        <button
+          type="button"
+          onClick={() => {
+            setAmount(again.amount === null ? amountState() : amountState({ amount: again.amount, unit: again.unit!, measuredAs: again.measuredAs! }));
+            setRecipeId(newest?.id ?? "");
+          }}
+          className="self-start rounded border border-zinc-300 px-3 py-2 text-left text-sm dark:border-zinc-700"
+        >
+          Same as {formatDay(again.occurredAt)}: {again.text}
+          {newest && newest.id !== again.recipeId && ", a recipe that was changed since"}
+        </button>
+      )}
       <AmountFields value={amount} onChange={setAmount} plants={plants} />
       {!turn && (
         <>
@@ -116,7 +135,7 @@ export function WaterFields({ recipes = [], plants, turn }: { recipes?: Recipe[]
             .map((r) => (
               <option key={r.id} value={r.id}>
                 {r.name}
-                {r.isHidden && " (older version)"}
+                {r.isReplaced ? " (older version)" : r.isHidden && " (hidden)"}
               </option>
             ))}
         </select>

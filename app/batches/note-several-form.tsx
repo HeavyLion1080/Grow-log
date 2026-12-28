@@ -20,11 +20,12 @@ import { HiddenTicks, useListFilter } from "./list-filter";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { WaterFields } from "./water-fields";
-import { canWater } from "./watering";
+import { canWater, couldWater, sameAgain } from "./watering";
 
+type SeveralBatch = FilterBatch & RowBatch & Parameters<typeof sameAgain>[0][number];
 type Props = {
   /** Every current batch. Only those that match the page's search and filters are listed. */
-  batches: (FilterBatch & RowBatch)[];
+  batches: SeveralBatch[];
   /** The archived and split batches, for useListFilter. */
   others: PhenoRef[];
   rooms: RoomOption[];
@@ -70,23 +71,25 @@ export function NoteSeveralForm(props: Props & { onClose: () => void }) {
 /** Logs one watering or feeding by hand on the ticked batches (T117), also on just one. */
 export function WaterSeveralForm({
   recipes,
-  batches,
   startIds,
   ...props
 }: Props & { recipes: Recipe[]; /** Ticked already, e.g. a whole table from its room's page. */ startIds?: string[]; onClose: () => void }) {
   return (
     <LogSeveralForm
       {...props}
-      batches={batches.filter(canWater)}
-      // Not listed, but the filter has to know their strains, or a link to one only they have matches everything.
-      others={[...props.others, ...batches.filter((b) => !canWater(b))]}
+      isListed={(b, day) => couldWater(b, day, deviceTimeZone())}
       startIds={startIds}
       hasWateringId
       save={waterBatches}
       words={{ title: "Log a watering or feeding", what: "watering", verb: "watered", button: "Log watering on", saved: "Watered" }}
-      fields={(plants) => (
+      fields={(ticked) => (
         <>
-          <WaterFields recipes={recipes} plants={plants} />
+          <WaterFields recipes={recipes} plants={plantTotal(ticked)} again={sameAgain(ticked)} />
+          {props.batches.some((b) => b.stage === "Drying" && b.plantCount > 0) && (
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              Forgot one from before a harvest? Pick its date, and the batches that were harvested after it are listed too.
+            </p>
+          )}
           <label className="flex flex-col gap-1">
             <span className="text-sm font-medium">Notes (optional)</span>
             <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
@@ -104,18 +107,17 @@ const SEEN = {
 };
 
 /** Logs the same training, problem or rating on every ticked batch (T251), e.g. a table that was topped. */
-export function SeeSeveralForm({ batches, others, ...props }: Props & { startIds?: string[]; onClose: () => void }) {
+export function SeeSeveralForm({ batches, ...props }: Props & { startIds?: string[]; onClose: () => void }) {
   // On training, unless nothing it's for could be trained, e.g. a table that's drying.
   const [type, setType] = useState<keyof typeof SEEN>(() =>
     batches.some((b) => canWater(b) && (!props.startIds || props.startIds.includes(b.id))) ? "training" : "problem",
   );
-  // Only growing plants are trained. Mold can show up in the dry too.
-  const isListed = (b: Props["batches"][number]) => type !== "training" || canWater(b);
   return (
     <LogSeveralForm
       {...props}
-      batches={batches.filter(isListed)}
-      others={[...others, ...batches.filter((b) => !isListed(b))]}
+      batches={batches}
+      // Only growing plants are trained. Mold can show up in the dry too.
+      isListed={(b) => type !== "training" || canWater(b)}
       idsPerBatch={RATING_ASPECTS.length}
       save={seeBatches}
       words={{ title: "One training, problem or rating on several batches", what: SEEN[type].what, verb: "logged", button: "Log on", saved: "Logged on" }}
@@ -170,8 +172,9 @@ type Words = {
 };
 
 function LogSeveralForm({
-  batches,
-  others,
+  batches: all,
+  others: notCurrent,
+  isListed,
   rooms,
   startIds,
   hasWateringId,
@@ -182,19 +185,24 @@ function LogSeveralForm({
   onClose,
 }: Props & {
   startIds?: string[];
+  /** Left out of the list if it says no, on the picked day. */
+  isListed?: (batch: SeveralBatch, day: string) => boolean;
   hasWateringId?: boolean;
   /** More than one if a batch can get several events, like a few ratings. */
   idsPerBatch?: number;
   save: (formData: FormData) => Promise<NoteBatchesState>;
   words: Words;
-  /** The boxes above the date, given how many plants are ticked. */
-  fields: (plants: number) => ReactNode;
+  /** The boxes above the date, given what's ticked. */
+  fields: (ticked: SeveralBatch[]) => ReactNode;
   onClose: () => void;
 }) {
   // Also the ones the filter hides now, so a grower can tick one room, then another.
   const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(new Set(startIds));
   const [pickedDate, setPickedDate] = useState<string>();
   const today = useToday();
+  const batches = isListed ? all.filter((b) => isListed(b, pickedDate ?? today)) : all;
+  // The ones not listed too: the filter has to know their strains, or a link to one only they have matches everything.
+  const others = [...notCurrent, ...all.filter((b) => !batches.includes(b))];
   const { matching, isFiltered, filterName, stage } = useListFilter(batches, others, rooms);
 
   const ticked = matching.filter((b) => tickedIds.has(b.id));
@@ -274,7 +282,7 @@ function LogSeveralForm({
 
         {/* Nothing changed while saving would count, or after no answer. */}
         <fieldset disabled={isLocked} className="contents">
-          {fields(plantTotal(ticked))}
+          {fields(ticked)}
 
           <label className="flex flex-col gap-1">
             <span className="text-sm font-medium">Date</span>
