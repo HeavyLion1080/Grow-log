@@ -7,6 +7,8 @@ import { askedBatchIds, isWetWeightDay, type HarvestQuestion } from "./harvest";
 import { formatCalendarDay, formatDay } from "./format-day";
 import { useToday } from "./use-today";
 
+const severalClass =
+  "rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700";
 const primaryClass =
   "rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900";
 
@@ -120,6 +122,55 @@ function HarvestWeight({ isWetDay }: { isWetDay: boolean }) {
 /** A change in the weight box under the question, which shouldn't take the question away. */
 export function isHarvestWeightChange(e: { target: EventTarget | null }): boolean {
   return e.target instanceof Element && e.target.closest("[data-harvest-weight]") !== null;
+}
+
+/**
+ * "Move several" or "Harvest several" at the top of one batch's form (T187). A typed wet weight
+ * isn't taken along, so it asks first if there is one.
+ */
+export function SeveralButton({
+  label,
+  weightName,
+  disabled,
+  onGo,
+}: {
+  label: string;
+  /** The form's wet weight box. */
+  weightName: string;
+  /** While the form itself is saving, or the batch would be saved and ticked in the other one too. */
+  disabled: boolean;
+  onGo: (form: FormData) => void;
+}) {
+  const [isAsking, setIsAsking] = useState(false);
+  if (isAsking) {
+    return (
+      <div role="alert" className="flex flex-col gap-2 text-sm text-amber-700 dark:text-amber-500">
+        <p>The weight you typed isn&apos;t kept. Weigh each batch on the Weights page.</p>
+        <div className="flex gap-2">
+          <button type="button" disabled={disabled} onClick={(e) => onGo(new FormData(e.currentTarget.form!))} className={severalClass}>
+            Continue
+          </button>
+          <button type="button" onClick={() => setIsAsking(false)} className={severalClass}>
+            Stay
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={(e) => {
+        const form = new FormData(e.currentTarget.form!);
+        if (String(form.get(weightName) ?? "").trim()) setIsAsking(true);
+        else onGo(form);
+      }}
+      className={`self-start ${severalClass}`}
+    >
+      {label}
+    </button>
+  );
 }
 
 /** The answers, in place of the form's save button. The one that's clicked is sent with the form. */

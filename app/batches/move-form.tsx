@@ -11,9 +11,11 @@ import {
   HarvestQuestionText,
   isHarvestWeightChange,
   keepEnterFromAnswering,
+  SeveralButton,
 } from "./harvest-question";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { MovedStartNote } from "./moved-start-note";
+import { useSeveralStart } from "./several-start";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { ZonePick } from "./zone-pick";
@@ -30,10 +32,13 @@ export function MoveBatch({
   batchId,
   rooms,
   harvestable,
+  offersSeveral = false,
 }: {
   batchId: string;
   rooms: RoomOption[];
   harvestable?: Harvestable;
+  /** There's another current batch, so Move several would list one. */
+  offersSeveral?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -53,6 +58,7 @@ export function MoveBatch({
       batchId={batchId}
       rooms={rooms}
       harvestable={harvestable}
+      offersSeveral={offersSeveral}
       onClose={() => setIsOpen(false)}
     />
   );
@@ -62,11 +68,13 @@ function MoveForm({
   batchId,
   rooms,
   harvestable,
+  offersSeveral,
   onClose,
 }: {
   batchId: string;
   rooms: RoomOption[];
   harvestable?: Harvestable;
+  offersSeveral: boolean;
   onClose: () => void;
 }) {
   const [state, save, pending] = useActionState(
@@ -80,6 +88,7 @@ function MoveForm({
     initialState,
   );
 
+  const startSeveral = useSeveralStart();
   // The server's question, after Save: anything changed in the form since takes it away.
   const [changedAfter, setChangedAfter] = useState<MoveBatchState>();
   const serverQuestion = changedAfter === state ? undefined : state.askHarvest;
@@ -128,6 +137,24 @@ function MoveForm({
       onKeyDown={(e) => keepEnterFromAnswering(e, question)}
       className="mt-3 flex w-full flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
     >
+      {offersSeveral && (
+        <SeveralButton
+          label="Move several"
+          weightName="harvestWeight"
+          disabled={pending}
+          onGo={(formData) => {
+            onClose();
+            startSeveral({
+              kind: "move",
+              batchIds: [batchId],
+              zoneId,
+              day: pickedDay,
+              notes: String(formData.get("notes") ?? ""),
+            });
+          }}
+        />
+      )}
+
       <MoveFields rooms={rooms} hereBatchId={batchId} onZoneChange={setZoneId} onDateChange={setPickedDay} />
 
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
@@ -165,18 +192,21 @@ export function roomTypeOf(rooms: RoomOption[], zoneId: string): RoomOption["typ
 export function MoveFields({
   rooms,
   hereBatchId,
+  start,
   onZoneChange,
   onDateChange,
 }: {
   rooms: RoomOption[];
   /** The one batch being moved, so its own zone says "here now". */
   hereBatchId?: string;
+  /** What's filled in at first. */
+  start?: { zoneId?: string; day?: string; notes?: string };
   /** Gets the zone's ID, or "" if looking for another one cleared it. */
   onZoneChange?: (zoneId: string) => void;
   onDateChange?: (day: string) => void;
 }) {
-  const [zoneId, setZoneId] = useState("");
-  const [pickedDate, setPickedDate] = useState<string>();
+  const [zoneId, setZoneId] = useState(start?.zoneId ?? "");
+  const [pickedDate, setPickedDate] = useState(start?.day);
   const today = useToday();
 
   return (
@@ -211,7 +241,7 @@ export function MoveFields({
 
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Notes (optional)</span>
-        <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
+        <textarea name="notes" defaultValue={start?.notes} rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
       </label>
     </>
   );

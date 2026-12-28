@@ -14,7 +14,7 @@ const files = (dir: string): string[] =>
 it("every page with a weighing form has the grower's default", () => {
   const pages = files(appDir).filter((path) => /[\\/]page\.tsx$/.test(path));
   const withForms = pages.filter((path) =>
-    /<(LogEvent|MoveBatch|SeveralForms|SplitBatch|VoidEvent|WeighScreen)\b/.test(readFileSync(path, "utf8")),
+    /<(LogEvent|MoveBatch|BatchForms|SplitBatch|VoidEvent|WeighScreen)\b/.test(readFileSync(path, "utf8")),
   );
   expect(withForms.length).toBeGreaterThanOrEqual(3);
   for (const path of withForms) expect(readFileSync(path, "utf8"), path).toContain("<WeighedAsProvider");

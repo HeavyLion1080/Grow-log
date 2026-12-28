@@ -4,16 +4,13 @@ import { useEffect, useRef, type ReactNode } from "react";
 
 /**
  * Scrolls its content into view when it appears, or when `on` changes, but only if its top is off
- * the screen or near the bottom of it, so the page doesn't jump for nothing. As wide as its row,
- * unless `isInline`, for a button that sits beside others (T208).
+ * the screen or near the bottom of it, so the page doesn't jump for nothing. As wide as its row.
  */
 export function KeepInView({
   on,
-  isInline = false,
   children,
 }: {
   on?: unknown;
-  isInline?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -22,7 +19,7 @@ export function KeepInView({
     if (top < 0 || top > window.innerHeight * 0.6) ref.current?.scrollIntoView({ block: "start" });
   }, [on]);
   return (
-    <div ref={ref} className={`flex scroll-mt-4 flex-col ${isInline ? "" : "w-full"}`}>
+    <div ref={ref} className="flex w-full scroll-mt-4 flex-col">
       {children}
     </div>
   );

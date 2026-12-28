@@ -7,11 +7,13 @@ import type { Stage } from "./batch-status";
 import { isDryWeight } from "./dry";
 import { DryWeightInput, JudgedInput } from "./dry-inputs";
 import { formatHeight } from "./growth";
+import { SeveralButton } from "./harvest-question";
 import { HeightInput } from "./height-input";
 import { ProblemInput, RatingInput, TrainingPick } from "./see-inputs";
 import { SmokeInput } from "./smoke-inputs";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { MovedStartNote } from "./moved-start-note";
+import { useSeveralStart } from "./several-start";
 import { SproutedToo, type Seed } from "./sprouted-too";
 import { stepsFor, type Step } from "./stage-order";
 import { TestDatabaseNote } from "./test-database";
@@ -68,6 +70,8 @@ type BatchProps = {
   /** The batches of its seed pop with no sprout date yet, itself too. */
   popUnsprouted?: Seed[];
   stage?: Stage;
+  /** Its room, if Harvest several would list another batch there (T187). */
+  harvestRoomId?: string;
 };
 
 /** A Log event button that opens the choices, then a form for the one picked. */
@@ -82,6 +86,7 @@ export function LogEvent({
   hasFlowered,
   popUnsprouted,
   stage,
+  harvestRoomId,
 }: BatchProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [choice, setChoice] = useState<Choice>();
@@ -108,6 +113,7 @@ export function LogEvent({
         popUnsprouted={popUnsprouted}
         isAutoflower={isAutoflower}
         hasFlowered={hasFlowered}
+        harvestRoomId={harvestRoomId}
         onClose={close}
       />
     );
@@ -204,6 +210,7 @@ function LogEventForm({
   popUnsprouted = [],
   isAutoflower = false,
   hasFlowered = false,
+  harvestRoomId,
   onClose,
   onSaved,
 }: {
@@ -217,11 +224,14 @@ function LogEventForm({
   isAutoflower?: boolean;
   /** Only needed for a rating. */
   hasFlowered?: boolean;
+  /** Only needed for a harvest. */
+  harvestRoomId?: string;
   onClose: () => void;
   onSaved?: () => void;
 }) {
   const [pickedDate, setPickedDate] = useState<string>();
   const today = useToday();
+  const startSeveral = useSeveralStart();
   const otherSeeds = type === "sprouted" ? popUnsprouted.filter((s) => s.batchId !== batchId) : [];
 
   const [state, save, pending] = useActionState(
@@ -288,6 +298,23 @@ function LogEventForm({
       className="mt-3 flex w-full flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
     >
       <p className="font-medium">{LABELS[type]}</p>
+      {type === "harvested" && harvestRoomId && (
+        <SeveralButton
+          label="Harvest several"
+          weightName="weight"
+          disabled={pending}
+          onGo={(formData) => {
+            onClose();
+            startSeveral({
+              kind: "harvest",
+              batchIds: [batchId],
+              roomId: harvestRoomId,
+              day: pickedDate,
+              notes: String(formData.get("notes") ?? ""),
+            });
+          }}
+        />
+      )}
       {type === "flowering" && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           Pick the day most of the plants showed their first pistils. That&apos;s flower day 1.
