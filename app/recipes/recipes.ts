@@ -12,6 +12,8 @@ export type Recipe = {
   isHidden: boolean;
   /** An older version, from before an edit. */
   isReplaced: boolean;
+  /** The version it was edited from. */
+  replacesRecipeId: string | null;
 };
 
 export const MAX_PRODUCTS = 20;

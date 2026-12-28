@@ -8,6 +8,7 @@ import { Suspense } from "react";
 import { loadBatches } from "../batches/batch-data";
 import { TestDatabaseProvider } from "../batches/test-database";
 import { tapLinkClass } from "../tap-size";
+import { loadTablePrograms } from "../programs/load-table-programs";
 import { loadDueRuns } from "./load-due";
 import { waitingOf } from "./waiting";
 import { WaitingList } from "./waiting-list";
@@ -17,23 +18,24 @@ async function Today() {
   await connection();
   await requirePageAccess();
   const { batches, roomOptions } = await loadBatches();
-  const runs = await loadDueRuns(batches);
+  const [runs, programs] = await Promise.all([loadDueRuns(batches), loadTablePrograms(batches, roomOptions)]);
   // Also without a schedule: any batch can have a training or a problem (T27, T116).
   const waiting = <WaitingList items={waitingOf(batches)} rooms={roomOptions} />;
-  if (runs.length === 0) {
+  if (runs.length === 0 && programs.length === 0) {
     return (
       <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
         {waiting}
         <p>
           No run has a schedule yet. <Link href="/schedules" className={tapLinkClass}>Make a schedule</Link>, then pick it
-          on the page of a <Link href="/runs" className={tapLinkClass}>run</Link>. What&apos;s due shows here each day.
+          on the page of a <Link href="/runs" className={tapLinkClass}>run</Link>. For feeding and sprays, make a{" "}
+          <Link href="/programs" className={tapLinkClass}>program</Link> and put it on a table. What&apos;s due shows here each day.
         </p>
       </TestDatabaseProvider>
     );
   }
   return (
     <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
-      <TodayList runs={runs} rooms={roomOptions} />
+      <TodayList runs={runs} programs={programs} rooms={roomOptions} />
       {waiting}
     </TestDatabaseProvider>
   );
@@ -44,7 +46,12 @@ export default function TodayPage() {
     <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
       <HomeAndBack href="/schedules">Schedules</HomeAndBack>
       <ReloadOnReturn />
-      <h1 className="text-2xl font-semibold">Today</h1>
+      <div className="flex flex-col gap-2">
+        <h1 className="text-2xl font-semibold">Today</h1>
+        <Link href="/programs" className={`${tapLinkClass} self-start text-sm`}>
+          Feeding and IPM programs
+        </Link>
+      </div>
       <Suspense fallback={<p className="text-zinc-500">Loading tasks…</p>}>
         <Today />
       </Suspense>

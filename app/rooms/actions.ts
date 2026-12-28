@@ -10,6 +10,7 @@ import { events, readings, roomLights, rooms, roomTargets, tableReservoirs, tabl
 import type { Transaction } from "@/app/batches/saved-events";
 import { addTablesToRoom, insertRoom, insertTable } from "./new-room";
 import { readTables } from "./new-tables";
+import { removePrograms } from "@/app/programs/turns";
 import { hiddenReservoirsOf } from "@/app/reservoirs/feeding";
 import { roomTables, roomValues, tableValues } from "./room-values";
 import { labelClash, MAX_OWN_LABEL, ownLabelField, readGrid, resizeZones } from "./zone-labels";
@@ -309,6 +310,7 @@ export async function removeTable(formData: FormData): Promise<RoomState> {
       }
       await tx.delete(zones).where(eq(zones.tableId, tableId));
       await tx.delete(tableReservoirs).where(eq(tableReservoirs.tableId, tableId));
+      await removePrograms(tx, [tableId]);
       await tx.delete(tables).where(eq(tables.id, tableId));
       return { ok: true };
     });
@@ -418,6 +420,7 @@ export async function removeRoom(formData: FormData): Promise<RoomState> {
         await tx.delete(zones).where(inArray(zones.tableId, tableIds));
         // No batch ever stood on them, so what fed them fed nothing.
         await tx.delete(tableReservoirs).where(inArray(tableReservoirs.tableId, tableIds));
+        await removePrograms(tx, tableIds);
         await tx.delete(tables).where(eq(tables.roomId, roomId));
       }
       // With no readings and no batches ever in it, its targets judged nothing.

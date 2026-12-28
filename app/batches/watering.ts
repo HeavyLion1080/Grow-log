@@ -26,24 +26,31 @@ export const canWater = (b: { stage?: Stage; plantCount: number }) =>
 /** The amount box, for the save and for the mix shown while typing. */
 export const readAmount = (typed: string) => readNumber(typed, "How much", 0.01, MAX_WATER_AMOUNT, "", 2);
 
-/** What the form sends. Everything can be left empty: "watered" alone is worth knowing. */
-export function readWatering(get: (name: string) => string): (WateringValues & { error?: undefined }) | { error: string } {
-  const unit = WATER_UNITS.find((u) => u === get("unit"));
-  const measuredAs = WATERED_AS.find((m) => m === get("measuredAs"));
+/** The amount with its unit, and whether it's per plant. All three or none. */
+export function readAmountFields(
+  get: (name: string) => string,
+): (Pick<WateringValues, "amount" | "unit" | "measuredAs"> & { error?: undefined }) | { error: string } {
   const amount = readAmount(get("amount"));
   if (amount.error !== undefined) return { error: amount.error };
-  const isAmount = amount.value !== null;
-  if (isAmount && !unit) return { error: "Pick gal, L or ml." };
-  if (isAmount && !measuredAs) return { error: "Pick whether that's for each plant or all together." };
+  if (amount.value === null) return { amount: null, unit: null, measuredAs: null };
+  const unit = WATER_UNITS.find((u) => u === get("unit"));
+  const measuredAs = WATERED_AS.find((m) => m === get("measuredAs"));
+  if (!unit) return { error: "Pick gal, L or ml." };
+  if (!measuredAs) return { error: "Pick whether that's for each plant or all together." };
+  return { amount: amount.value, unit, measuredAs };
+}
+
+/** What the form sends. Everything can be left empty: "watered" alone is worth knowing. */
+export function readWatering(get: (name: string) => string): (WateringValues & { error?: undefined }) | { error: string } {
+  const amount = readAmountFields(get);
+  if (amount.error !== undefined) return { error: amount.error };
   const pair = (ec: string, ph: string) => (ec.trim() || ph.trim() ? readWater(ec, ph, "") : { ec: null, ph: null, error: undefined });
   const went = pair(get("ec"), get("ph"));
   if (went.error !== undefined) return { error: went.error };
   const runoff = pair(get("runoffEc"), get("runoffPh"));
   if (runoff.error !== undefined) return { error: `Runoff: ${runoff.error}` };
   return {
-    amount: amount.value,
-    unit: isAmount ? unit! : null,
-    measuredAs: isAmount ? measuredAs! : null,
+    ...amount,
     ec: went.ec,
     ph: went.ph,
     runoffEc: runoff.ec,
@@ -61,15 +68,19 @@ export function gallonsToMix({ amount, unit, measuredAs }: { amount: number; uni
 /** "EC 2.4 · pH 5.8" of what went in or ran off. */
 const pairText = (ec: number | null, ph: number | null) => [ec !== null && `EC ${ec}`, ph !== null && `pH ${ph}`].filter(Boolean).join(", ");
 
+/** "0.5 gal a plant", or "20 gal over 6 batches" for a total. */
+export function amountOver(w: Pick<WateringValues, "amount" | "unit" | "measuredAs">, batches: number): string | undefined {
+  if (w.amount === null) return undefined;
+  return `${w.amount.toLocaleString("en-US")} ${w.unit} ${w.measuredAs === "per_plant" ? "a plant" : batches > 1 ? `over ${batches} batches` : "in total"}`;
+}
+
 /**
  * "Watered 1 gal a plant with Bloom · EC 2.4, pH 5.8 · runoff EC 2.8, pH 6.1". A total always says how
  * many batches it was for, so it never reads as what one of them got.
  */
 export function wateringTitle(w: WateringInfo | undefined): string {
   if (!w) return "Watered";
-  const amount =
-    w.amount !== null &&
-    `${w.amount.toLocaleString("en-US")} ${w.unit} ${w.measuredAs === "per_plant" ? "a plant" : w.batches > 1 ? `over ${w.batches} batches` : "in total"}`;
+  const amount = amountOver(w, w.batches);
   const runoff = pairText(w.runoffEc, w.runoffPh);
   return [
     ["Watered", amount, w.recipe && `with ${w.recipe}`].filter(Boolean).join(" "),

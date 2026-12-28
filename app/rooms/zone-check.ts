@@ -37,7 +37,7 @@ export async function zoneError(tx: Transaction, zoneIds: string[]): Promise<str
  * The current batches in these zones, dried ones too: what can't be left standing in a hidden zone.
  * By the same rule as isCurrent. Lock the zones first, so none can move in meanwhile.
  */
-export async function batchesIn(tx: Transaction, zoneIds: string[]): Promise<{ zoneId: string; name: string }[]> {
+export async function batchesIn(tx: Transaction, zoneIds: string[]): Promise<{ id: string; zoneId: string; name: string }[]> {
   if (zoneIds.length === 0) return [];
   const moved = await tx.selectDistinct({ id: events.batchId }).from(events).where(inArray(events.zoneId, zoneIds));
   if (moved.length === 0) return [];
@@ -69,6 +69,6 @@ export async function batchesIn(tx: Transaction, zoneIds: string[]): Promise<{ z
     const isGone = own.some((e) => e.type === "archived" || e.type === "split") || (b.splitEventId && undone.has(b.splitEventId));
     // Every batch made by a split has its own move, so its own events are enough.
     const zoneId = own.findLast((e) => e.type === "moved")?.zoneId;
-    return !isGone && zoneId && zoneIds.includes(zoneId) ? [{ zoneId, name: `${b.strain} #${b.number} · ${b.label}` }] : [];
+    return !isGone && zoneId && zoneIds.includes(zoneId) ? [{ id: b.id, zoneId, name: `${b.strain} #${b.number} · ${b.label}` }] : [];
   });
 }

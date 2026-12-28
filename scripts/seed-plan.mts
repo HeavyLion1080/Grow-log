@@ -633,6 +633,17 @@ export const WATERING = {
   ago: 2, amount: 0.5, unit: "gal", measuredAs: "per_plant", recipe: "Veg", ec: 1.8, ph: 5.8, runoffEc: 2.1, runoffPh: 6,
 } as const;
 
+/** The sample programs (T24): a feed that's due today on a table in veg, and a spray rotation that isn't on one yet. */
+export const PROGRAMS: { name: string; kind: "feeding" | "pest"; steps: { recipe?: string; name?: string; days: number }[]; on?: { room: string; table: string; startsAgo: number } }[] = [
+  {
+    name: "Veg feed", kind: "feeding",
+    steps: [{ recipe: "Veg", days: 2 }, { recipe: "Veg", days: 2 }, { name: "Plain water", days: 2 }],
+    // Its first turn is the watering above.
+    on: { room: "Veg room", table: "Table 1", startsAgo: WATERING.ago },
+  },
+  { name: "Veg sprays", kind: "pest", steps: [{ name: "Neem oil", days: 4 }, { name: "Release ladybugs", days: 10 }] },
+];
+
 /** The sample run (T15): batches in flower on different days, one flip a guess, one split since, and two still in veg. */
 export const RUN = {
   name: "Winter 1",

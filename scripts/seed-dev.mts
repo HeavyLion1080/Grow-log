@@ -11,7 +11,7 @@ import { Pool } from "@neondatabase/serverless";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import * as schema from "../db/schema.ts";
-import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, phenoDecisions, readings, recipeProducts, recipes, reservoirFills, reservoirs, roomLights, rooms, roomTargets, tableReservoirs, tables, waterings, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users, zones } from "../db/schema.ts";
+import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, phenoDecisions, readings, recipeProducts, recipes, reservoirFills, reservoirs, roomLights, rooms, roomTargets, tableReservoirs, tables, tablePrograms, programs, programSteps, programChecks, waterings, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users, zones } from "../db/schema.ts";
 import { dayIn } from "../app/batches/event-time.ts";
 import type { Transaction } from "../app/batches/saved-events.ts";
 import { insertRoom, insertTable } from "../app/rooms/new-room.ts";
@@ -29,7 +29,7 @@ import {
   notEmptyProblems,
   PAST_RUN,
   readOptions,
-  LIGHTS, WATERING, READINGS, RECIPES, RESERVOIRS, TARGETS,
+  LIGHTS, WATERING, PROGRAMS, READINGS, RECIPES, RESERVOIRS, TARGETS,
   ROOMS,
   RUN,
   SCHEDULE,
@@ -353,9 +353,30 @@ try {
     await tx.insert(waterings).values({
       id: wateringId, amount, unit, measuredAs, ec, ph, runoffEc, runoffPh, recipeId: recipe.id, userId: DEFAULT_USER_ID,
     });
-    await tx.insert(events).values(
-      watered.map((b) => ({ id: crypto.randomUUID(), type: "watered" as const, occurredAt: at(WATERING.ago), batchId: b.id, userId: DEFAULT_USER_ID, wateringId })),
-    );
+    const wateredEvents = watered.map((b) => ({ id: crypto.randomUUID(), type: "watered" as const, occurredAt: at(WATERING.ago), batchId: b.id, userId: DEFAULT_USER_ID, wateringId }));
+    await tx.insert(events).values(wateredEvents);
+
+    const recipeOf = new Map((await tx.select().from(recipes)).map((r) => [r.name, r.id]));
+    for (const { on, steps, ...program } of PROGRAMS) {
+      const programId = crypto.randomUUID();
+      await tx.insert(programs).values({ id: programId, ...program });
+      const stepRows = steps.map((s, position) => ({
+        id: crypto.randomUUID(), programId, position, days: s.days, name: s.name, recipeId: s.recipe && recipeOf.get(s.recipe),
+      }));
+      await tx.insert(programSteps).values(stepRows);
+      if (!on) continue;
+      const tableId = (await tx.select().from(tables)).find((t) => t.roomId === roomIds.get(on.room) && t.name === on.table)!.id;
+      const tableProgramId = crypto.randomUUID();
+      await tx.insert(tablePrograms).values({
+        id: tableProgramId, tableId, programId, startsOn: dayAgo(clock, on.startsAgo), amount, unit, measuredAs, userId: DEFAULT_USER_ID,
+      });
+      const there = new Set((await tx.select().from(zones).where(eq(zones.tableId, tableId))).map((z) => z.id));
+      const zoneOf = (id: string) => inVeg.findLast((e) => e.batchId === id && e.type === "moved")?.zoneId ?? "";
+      await tx.insert(programChecks).values({
+        id: crypto.randomUUID(), tableProgramId, turn: 1, programStepId: stepRows[0].id, stepName: steps[0].recipe!, day: dayAgo(clock, on.startsAgo),
+        eventIds: wateredEvents.filter((e) => there.has(zoneOf(e.batchId))).map((e) => e.id), userId: DEFAULT_USER_ID, checkedAt: at(on.startsAgo),
+      });
+    }
 
     const savedBatches = await tx.select().from(batches);
     const savedEvents = await tx.select().from(events).orderBy(asc(events.occurredAt), asc(events.createdAt));

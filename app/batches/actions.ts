@@ -14,13 +14,18 @@ import {
   batches,
   DEFAULT_USER_ID,
   events,
+  noteTags,
   phenos,
-  rooms,
+  programChecks,
+  programSteps,
+  recipeProducts,
   recipes,
+  rooms,
   runs,
   schedules,
   scheduleTasks,
   strains,
+  tablePrograms,
   tables,
   waterings,
   zones,
@@ -31,8 +36,12 @@ import { isId, readTagIds, sameTags } from "../notes/tag-checks";
 import { beforeStageError, flipCheck } from "../runs/run-checks";
 import { endFeeding, feedingRows } from "@/app/reservoirs/feeding";
 import { feedingNow } from "@/app/reservoirs/reservoirs";
-import { canWater, readWatering } from "./watering";
-import { zoneError } from "../rooms/zone-check";
+import { newestRecipe } from "../programs/programs";
+import { claimTurn, endPrograms, lastTurn, programsOn } from "../programs/turns";
+import { perGallonText } from "../recipes/recipes";
+import { READY_TAGS } from "@/db/note-tags";
+import { amountOver, canWater, readWatering } from "./watering";
+import { batchesIn, zoneError } from "../rooms/zone-check";
 import { tableValues } from "../rooms/room-values";
 import { tableName, zoneName } from "../rooms/zone-names";
 import {
@@ -1127,10 +1136,16 @@ export async function moveTable(formData: FormData): Promise<MoveTableState> {
       if (feedingNow(await feedingRows(tx, [tableId])).get(tableId)?.reservoirId) {
         text.push(`Its reservoir isn't carried along: pick it again for the table in ${room.name}, on the reservoir's page.`);
       }
+      const running = await programsOn(tx, tableId);
+      if (running.length > 0) {
+        text.push(`${running.join(" and ")} ${running.length === 1 ? "isn't" : "aren't"} carried along: put ${running.length === 1 ? "it" : "them"} on the table again on ${room.name}'s Plants page.`);
+      }
       const warning = text.join(" ");
       if (warning !== get("acceptedWarning")) return { warning };
 
-      await endFeeding(tx, sameName ? [tableId, sameName.id] : [tableId], day);
+      const ended = sameName ? [tableId, sameName.id] : [tableId];
+      await endFeeding(tx, ended, day);
+      await endPrograms(tx, ended);
       if (sameName) {
         await tx.update(tables).set({ hiddenAt: null, name }).where(eq(tables.id, sameName.id));
         for (const z of spots) {
@@ -2119,8 +2134,10 @@ export async function waterBatches(formData: FormData): Promise<NoteBatchesState
 /** Logs the same thing on every batch the form ticked: what noteBatches and waterBatches share. */
 async function logOnBatches(
   formData: FormData,
-  { type, wateringId, check, before, write }: {
+  { type, wateringId, growing = type === "watered" ? "Untick it." : undefined, check, before, write }: {
     type: "note" | "watered";
+    /** Only for batches that are growing, with what to do about one that isn't any more. */
+    growing?: string;
     wateringId?: string;
     /** Refuses the save with what it returns. */
     check: (tx: Transaction) => Promise<string | undefined>;
@@ -2177,9 +2194,9 @@ async function logOnBatches(
         plants += status.plantCount;
         // Saved already, by a save whose reply got lost.
         if (batch.own.some((e) => e.id === noteIds.get(batchId))) continue;
-        if (type === "watered" && !canWater(status)) {
+        if (growing && !canWater(status)) {
           isStale = true;
-          return refuse(batchId, "it was harvested or has no plants left. Untick it.");
+          return refuse(batchId, `it was harvested or has no plants left. ${growing}`);
         }
         const place = placeAmong(batch.logged, batch.splitAt, { day, timeZone, pickedAt, what });
         if (place.error !== undefined) return refuse(batchId, place.error);
@@ -2244,33 +2261,7 @@ export async function undoNotes(eventIds: string[]): Promise<VoidState> {
   if (ids.length === 0 || !ids.every(isId)) return { error: "Pick a note." };
   let result: VoidState;
   try {
-    result = await db.transaction(async (tx): Promise<VoidState> => {
-      const rows = await tx
-        .select({ id: events.id, batchId: events.batchId })
-        .from(events)
-        .where(and(inArray(events.id, ids), inArray(events.type, ["note", "watered"])));
-      if (rows.length !== ids.length) return { error: "Those don't exist." };
-      const batchIds = [...new Set(rows.map((r) => r.batchId))].sort();
-      await tx
-        .select({ id: batches.id })
-        .from(batches)
-        .where(inArray(batches.id, batchIds))
-        .orderBy(asc(batches.id))
-        .for("update");
-      const fixed = await tx
-        .select({ batchId: events.batchId })
-        .from(events)
-        .where(inArray(events.replacesEventId, ids));
-      if (fixed.length > 0) {
-        const names = await batchNames(tx, fixed.map((f) => f.batchId));
-        return {
-          error: `Nothing was undone. It was changed since on ${[...names.values()].sort().join(", ")}. Remove it with "Fix a mistake" on each batch instead.`,
-        };
-      }
-      const own = (await readActiveEvents(tx, ...batchIds)).filter((e) => ids.includes(e.id));
-      if (own.length > 0) await insertVoids(tx, own.map((e) => ({ ...e, reason: null })));
-      return { ok: true };
-    });
+    result = await db.transaction((tx) => voidLogged(tx, ids));
   } catch (err) {
     console.error("undoNotes failed", err);
     return { error: "Couldn't undo it. Nothing was changed. Please try again." };
@@ -2278,6 +2269,201 @@ export async function undoNotes(eventIds: string[]): Promise<VoidState> {
   refresh();
   return result;
 }
+
+/** Voids notes or waterings saved together, all or nothing. Locks their batches, in ID order. */
+async function voidLogged(tx: Transaction, ids: string[]): Promise<VoidState> {
+  const rows = await tx
+    .select({ id: events.id, batchId: events.batchId })
+    .from(events)
+    .where(and(inArray(events.id, ids), inArray(events.type, ["note", "watered"])));
+  if (rows.length !== ids.length) return { error: "Those don't exist." };
+  const batchIds = [...new Set(rows.map((r) => r.batchId))].sort();
+  await tx
+    .select({ id: batches.id })
+    .from(batches)
+    .where(inArray(batches.id, batchIds))
+    .orderBy(asc(batches.id))
+    .for("update");
+  const fixed = await tx
+    .select({ batchId: events.batchId })
+    .from(events)
+    .where(inArray(events.replacesEventId, ids));
+  if (fixed.length > 0) {
+    const names = await batchNames(tx, fixed.map((f) => f.batchId));
+    return {
+      error: `Nothing was undone. It was changed since on ${[...names.values()].sort().join(", ")}. Remove it with "Fix a mistake" on each batch instead.`,
+    };
+  }
+  const own = (await readActiveEvents(tx, ...batchIds)).filter((e) => ids.includes(e.id));
+  if (own.length > 0) await insertVoids(tx, own.map((e) => ({ ...e, reason: null })));
+  return { ok: true };
+}
+
+export type TickProgramState = NoteBatchesState & {
+  /** Nothing was saved: this turn was ticked already, maybe on another phone. */
+  wasTicked?: boolean;
+};
+
+/**
+ * Ticks one turn of a table's program as done (T24), and logs it on every batch growing there, all or
+ * nothing: a watering for feeding, and a note tagged "IPM / spray" for IPM. The amount is what the
+ * grower says went on, not what was planned. Sent and retried like noteBatches.
+ */
+export async function tickProgram(formData: FormData): Promise<TickProgramState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const get = (name: string) => String(formData.get(name) ?? "");
+  const [id, tableProgramId, stepId, wateringId] = ["id", "tableProgramId", "stepId", "wateringId"].map((n) => get(n).toLowerCase());
+  const recipeId = get("recipeId").toLowerCase();
+  const turn = Number(get("turn"));
+  if (![id, tableProgramId, stepId, wateringId].every(isId) || (recipeId && !isId(recipeId)) || !Number.isInteger(turn)) {
+    return { error: "Reload the page and try again." };
+  }
+  const read = readWatering(get);
+  if (read.error !== undefined) return { error: read.error };
+  const { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh } = read;
+  const pairs = formData.getAll("note").map((pair) => String(pair).toLowerCase().split(":"));
+  const batchIds = pairs.map(([batchId]) => batchId);
+
+  // The kind only picks how it's logged, and the turn's own program is checked against it below.
+  const isFeeding = get("kind") === "feeding";
+  const [[step], [recipe], products] = await Promise.all([
+    db.select({ name: programSteps.name, recipeId: programSteps.recipeId }).from(programSteps).where(eq(programSteps.id, stepId)),
+    recipeId ? db.select().from(recipes).where(eq(recipes.id, recipeId)) : [],
+    recipeId ? db.select().from(recipeProducts).where(eq(recipeProducts.recipeId, recipeId)).orderBy(asc(recipeProducts.position)) : [],
+  ]);
+  const stepName = step?.name ?? recipe?.name;
+  if (!stepName) return { error: "Reload the page and try again." };
+  // A watering has its recipe and amount. A note says them itself, so it still reads right after the recipe changes.
+  const said = isFeeding
+    ? !recipe && stepName
+    : [stepName, amountOver(read, batchIds.length), products.map((p) => `${p.product} ${perGallonText(p)}`).join(", ")].filter(Boolean).join(" · ");
+  formData.set("notes", [said, get("notes").trim()].filter(Boolean).join("\n"));
+
+  let wasTicked = false;
+  let tagIds: string[] = [];
+  const result = await logOnBatches(formData, {
+    type: isFeeding ? "watered" : "note",
+    wateringId: isFeeding ? wateringId : undefined,
+    growing: "The page is up to date again, so check the table and tick it again.",
+    check: async (tx) => {
+      const claimed = await claimTurn(tx, { id, tableProgramId, turn, stepId, stepName: get("stepName"), day: get("date") });
+      if (claimed.isSaved) return undefined;
+      wasTicked = claimed.wasTicked ?? false;
+      if (claimed.error !== undefined || !claimed.step) return claimed.error ?? "This was ticked already.";
+      // The recipe's version is the one the page showed, which is what was mixed.
+      const all = await tx.select({ id: recipes.id, replacesRecipeId: recipes.replacesRecipeId }).from(recipes);
+      const isSameRecipe = claimed.step.recipeId ? newestRecipe(all, claimed.step.recipeId)?.id === newestRecipe(all, recipeId)?.id : !recipeId;
+      if ((claimed.program.kind === "feeding") !== isFeeding || !isSameRecipe) {
+        return "The program was changed, so nothing was saved. The page is up to date again.";
+      }
+      const error = await onTableError(tx, claimed.tableId, batchIds);
+      if (error) return error;
+      if (!isFeeding) {
+        // Without the tag if the grower hid it.
+        const [tag] = await tx.select().from(noteTags).where(eq(noteTags.id, READY_TAGS[3].id)).for("share");
+        tagIds = tag && !tag.removedAt ? [tag.id] : [];
+      }
+      return undefined;
+    },
+    before: async (tx) => {
+      await tx.insert(programChecks).values({
+        id, tableProgramId, turn, programStepId: stepId, stepName, day: get("date"), eventIds: pairs.map(([, eventId]) => eventId), userId: DEFAULT_USER_ID,
+      });
+      if (!isFeeding) return;
+      await tx.insert(waterings).values({ id: wateringId, amount, unit, measuredAs, recipeId: recipeId || null, ec, ph, runoffEc, runoffPh, userId: DEFAULT_USER_ID });
+    },
+    write: (tx, rows) => insertEventTags(tx, rows.map((r) => ({ id: r.id, tagIds }))),
+  });
+  // Whatever refused it, the page showed something old.
+  if (result.error) refresh();
+  return wasTicked ? { wasTicked } : result;
+}
+
+/** A tick is for everything growing on the table, since that's what the mix was worked out for. */
+async function onTableError(tx: Transaction, tableId: string, batchIds: string[]): Promise<string | undefined> {
+  const own = await tx.select({ id: zones.id }).from(zones).where(eq(zones.tableId, tableId));
+  const there = await batchesIn(tx, own.map((z) => z.id));
+  const changed = "What's on the table changed since this page loaded, so nothing was saved. It's up to date again: check the amount and tick it again.";
+  if (!batchIds.every((id) => there.some((b) => b.id === id))) return changed;
+  for (const { id } of there.filter((b) => !batchIds.includes(b.id))) {
+    // Only read, not locked: these aren't in ID order with the ones that are.
+    const [batch] = await tx.select({ startingPlantCount: batches.startingPlantCount, splitEventId: batches.splitEventId }).from(batches).where(eq(batches.id, id));
+    const inherited = await readInherited(tx, batch.splitEventId);
+    if (inherited && canWater(batchStatus(batch.startingPlantCount, [...inherited.history, ...(await readActiveEvents(tx, id))]))) return changed;
+  }
+  return undefined;
+}
+
+/** Skips one turn of a table's program: nothing is logged, and the next step counts from that day. */
+export async function skipProgram(formData: FormData): Promise<TickProgramState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const get = (name: string) => String(formData.get(name) ?? "");
+  const [id, tableProgramId, stepId] = ["id", "tableProgramId", "stepId"].map((n) => get(n).toLowerCase());
+  const turn = Number(get("turn"));
+  const day = get("date");
+  if (![id, tableProgramId, stepId].every(isId) || !Number.isInteger(turn)) return { error: "Reload the page and try again." };
+  const { error: dayError } = pickedTime(day, get("timeZone"));
+  if (dayError !== undefined) return { error: dayError };
+  let result: TickProgramState;
+  try {
+    result = await db.transaction(async (tx): Promise<TickProgramState> => {
+      const claimed = await claimTurn(tx, { id, tableProgramId, turn, stepId, stepName: get("stepName"), day });
+      const saved = { saved: { eventIds: [], plants: 0, movedStarts: 0 } };
+      if (claimed.isSaved) return saved;
+      if (claimed.wasTicked) return { wasTicked: true };
+      if (claimed.error !== undefined || !claimed.step) return { error: claimed.error };
+      const all = await tx.select().from(recipes);
+      const stepName = claimed.step.name ?? newestRecipe(all, claimed.step.recipeId!)!.name;
+      await tx.insert(programChecks).values({ id, tableProgramId, turn, programStepId: stepId, stepName, day, isSkipped: true, eventIds: [], userId: DEFAULT_USER_ID });
+      return saved;
+    });
+  } catch (err) {
+    console.error("skipProgram failed", err);
+    return { error: "Couldn't skip it. Nothing was saved. Please try again." };
+  }
+  refresh();
+  return result;
+}
+
+/** Takes the last turn of a table's program back, with everything it logged. */
+export async function undoProgramTick(id: string): Promise<VoidState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  if (!isId(String(id))) return { error: "Reload the page and try again." };
+  let result: VoidState;
+  try {
+    result = await db.transaction(async (tx): Promise<VoidState> => {
+      const [check] = await tx.select().from(programChecks).where(eq(programChecks.id, id));
+      if (!check) return { error: "That doesn't exist." };
+      // The batches first, like a tick. What it logged never changes, so reading it before the lock is fine.
+      if (check.eventIds.length > 0 && !check.removedAt) {
+        const undone = await voidLogged(tx, check.eventIds);
+        if (undone.error) return undone;
+      }
+      await tx.select({ id: tablePrograms.id }).from(tablePrograms).where(eq(tablePrograms.id, check.tableProgramId)).for("update");
+      const last = await lastTurn(tx, check.tableProgramId);
+      if (last && last.turn > check.turn) throw new LaterTurn();
+      await tx.update(programChecks).set({ removedAt: new Date(), removedBy: DEFAULT_USER_ID }).where(and(eq(programChecks.id, id), isNull(programChecks.removedAt)));
+      return { ok: true };
+    });
+  } catch (err) {
+    if (err instanceof LaterTurn) result = { error: "A later step of this program was ticked since. Undo that one first." };
+    else {
+      console.error("undoProgramTick failed", err);
+      return { error: "Couldn't undo it. Nothing was changed. Please try again." };
+    }
+  }
+  refresh();
+  return result;
+}
+
+/** Thrown, not returned, so what was voided before it is taken back. */
+class LaterTurn extends Error {}
 
 /**
  * Voids the same stage event on several batches at once (T101): the picked one, and the ticked events

@@ -14,6 +14,9 @@ import { HomeAndBack } from "@/app/home-link";
 import { FreeZones, TableView, totals } from "@/app/home-rows";
 import { loadTags } from "@/app/notes/tag-data";
 import { TagsProvider } from "@/app/notes/tags-provider";
+import { loadTablePrograms } from "@/app/programs/load-table-programs";
+import { loadPrograms } from "@/app/programs/program-data";
+import { TablePrograms } from "@/app/programs/table-programs";
 import { ReloadOnReturn } from "@/app/reload-on-return";
 import { loadRecipes } from "@/app/recipes/recipe-data";
 import { FedBy } from "@/app/reservoirs/fill-forms";
@@ -36,6 +39,7 @@ async function RoomPlants({ params }: PageProps<"/rooms/[id]/plants">) {
     loadRecipes(),
     loadLatestWater(),
   ]);
+  const [programs, onTables] = await Promise.all([loadPrograms(), loadTablePrograms(batches, roomOptions)]);
   const feeds = feedingNow(feeding);
   const fedBy = (tableId: string) => {
     const reservoir = reservoirs.find((r) => r.id === feeds.get(tableId)?.reservoirId);
@@ -83,6 +87,15 @@ async function RoomPlants({ params }: PageProps<"/rooms/[id]/plants">) {
                         {fedBy(t.id)}
                         {!room.hiddenAt && t.batches.some(canWater) && (
                           <WaterButton batchIds={t.batches.filter(canWater).map((b) => b.id)}>{`Log watering on ${t.name}`}</WaterButton>
+                        )}
+                        {!room.hiddenAt && (
+                          <TablePrograms
+                            tableId={t.id}
+                            tableName={t.name}
+                            on={onTables.filter((p) => p.tableId === t.id)}
+                            programs={programs.filter((p) => !p.isHidden)}
+                            fedBy={reservoirs.find((r) => r.id === feeds.get(t.id)?.reservoirId)?.name}
+                          />
                         )}
                       </>
                     }
