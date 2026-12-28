@@ -9,6 +9,9 @@ import { dayIn } from "./event-time";
 // Smoke reviews (T29, T313): one event each, with what was rated and picked in `review`, who by in
 // `reviewer` and what it tastes like in `detail`. Used in the browser and on the server.
 
+/** From this many days after dry a review is asked for (Abdul, Dec 28: about a week). */
+export const CURE_DAYS = 7;
+
 export type SmokeFields = { review: SmokeScores; reviewer: string | null; detail: string | null };
 type SmokeEvent = { type: EventType; review?: SmokeScores | null; reviewer?: string | null; detail?: string | null };
 

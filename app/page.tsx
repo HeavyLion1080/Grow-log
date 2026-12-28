@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { loadBatches } from "./batches/batch-data";
 import { ForgetListView } from "./batches/list-link";
 import { JumpLinks } from "./jump-links";
+import { RefreshButton } from "./refresh-button";
 import { ReloadOnReturn } from "./reload-on-return";
 import { viewQuery } from "./batches/batch-view";
 import { pollenRisks } from "./batches/pollen";
@@ -487,7 +488,10 @@ export default function Home({ searchParams }: { searchParams: Promise<HomeParam
     <main className="mx-auto flex w-full max-w-xl flex-col gap-6 p-6">
       <ForgetListView />
       <ReloadOnReturn />
-      <h1 className="text-2xl font-semibold">Grow Log</h1>
+      <div className="flex flex-wrap items-center gap-x-4">
+        <h1 className="text-2xl font-semibold">Grow Log</h1>
+        <RefreshButton />
+      </div>
       <nav aria-label="Pages" className="flex flex-wrap gap-x-4">
         <Link href="/today" className={tapLinkClass}>
           Today

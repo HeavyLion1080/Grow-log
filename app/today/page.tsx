@@ -13,6 +13,8 @@ import { tapLinkClass } from "../tap-size";
 import { loadTablePrograms } from "../programs/load-table-programs";
 import { HuntLines } from "./hunt-lines";
 import { loadDueRuns } from "./load-due";
+import { smokeDue } from "./smoke-due";
+import { SmokeLines } from "./smoke-lines";
 import { waitingOf } from "./waiting";
 import { WaitingList } from "./waiting-list";
 import { TodayList } from "./today-list";
@@ -27,6 +29,7 @@ async function Today() {
     <>
       <WaitingList items={waitingOf(batches)} rooms={roomOptions} />
       <HuntLines hunts={hunts.map((h) => ({ id: h.id, name: h.name, plants: questionPlants(h, batches) }))} />
+      <SmokeLines due={smokeDue(batches)} />
     </>
   );
   if (runs.length === 0 && programs.length === 0) {

@@ -7,6 +7,7 @@ import { forgetListView } from "./batches/list-link";
 import { useReturnToSpot } from "./home-spot";
 import { useHomeHref } from "./home-view-memory";
 import { Popup } from "./popup";
+import { RefreshButton } from "./refresh-button";
 import { tapLinkClass } from "./tap-size";
 
 /** The ones used most in the grow room first. Setup and Import are under Settings. */
@@ -41,6 +42,7 @@ export function HomeLink() {
         Home
       </Link>
       <PagesMenu />
+      <RefreshButton />
     </div>
   );
 }

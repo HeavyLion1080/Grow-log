@@ -124,7 +124,7 @@ export function followedError(kind: "training" | "problem", needsNoResponse = fa
   if (needsNoResponse) return "It's marked \"no response needed\". Undo that first, it's right after it on the timeline.";
   return kind === "training"
     ? "It has a response, here or on a batch split from this one. Undo that first."
-    : "It was marked as cleared up, here or on a batch split from this one. Undo that first.";
+    : "It was marked as dealt with, here or on a batch split from this one. Undo that first.";
 }
 
 /**

@@ -532,6 +532,21 @@ export const BATCHES: SampleBatch[] = [
     ],
     expect: { kind: "current", stage: "Dried", plants: 4, zone: rack("A5") },
   },
+  // In the jar for over a week, and nobody smoked it yet (T260).
+  {
+    label: "Ready to try", cutFrom: "Hunt 4", strain: HUNT, pheno: 4, plants: 2, origin: "clone", zone: cloneTray("B2"), start: { new: 130 },
+    then: [
+      { type: "rooted", ago: 120 },
+      { type: "to_veg", ago: 118 },
+      { type: "moved", ago: 118, zone: veg2("A1") },
+      { type: "flipped", ago: 84 },
+      { type: "moved", ago: 84, zone: flower2("B1") },
+      { type: "harvested", ago: 20, grams: 980, weighedAs: "whole_plant" },
+      { type: "moved", ago: 20, zone: rack("A6") },
+      { type: "dry_done", ago: 9, grams: 201 },
+    ],
+    expect: { kind: "current", stage: "Dried", plants: 2, zone: rack("A6") },
+  },
   {
     label: "Last summer", strain: PAST, pheno: 1, plants: 1, origin: "seed", zone: seedTray("B2"), start: { new: 290 },
     then: [

@@ -2099,7 +2099,7 @@ export async function logFollowUps(formData: FormData): Promise<VoidState> {
           return refuse(
             kind === "training"
               ? "This training has a response already, maybe from another phone."
-              : "This was marked as cleared up already, maybe on another phone.",
+              : "This was marked as dealt with already, maybe on another phone.",
           );
         }
         const targetDay = dayIn(timeZone, target.occurredAt);
@@ -3059,7 +3059,7 @@ async function planDateFix(
     if (firstDay && day > firstDay) {
       const what =
         followable(event) === "problem"
-          ? "It was marked as cleared up"
+          ? "It was marked as dealt with"
           : first.score === null
             ? 'It was marked "no response needed"'
             : "Its response was logged";

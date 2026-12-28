@@ -3,6 +3,7 @@ import { ASPECT_NAMES, RATING_ASPECTS, type RatingAspect } from "../../db/see-an
 import type { Stage } from "../batches/batch-status";
 import { dayNumber, daysBetween } from "../batches/day-counter";
 import { dayIn } from "../batches/event-time";
+import { CURE_DAYS } from "../batches/smoke";
 import { BUILD, startingScores } from "./score-walk";
 
 // What a hunt asks about each plant this week (T310), worked out from what's logged, so nothing is
@@ -131,7 +132,7 @@ export function questionsLeft(plant: QuestionPlant, clock: Clock): Question[] {
     if (dry && !dry.hasWeight) left.push("dry_weight");
     const trim = latest("trimmed");
     if (trim ? trim.isUnfinished : !latest("harvested")?.isTrimmedWet) left.push("trimmed");
-    if (dry && !latest("smoke_review") && daysBetween(dayIn(clock.timeZone, dry.occurredAt), clock.day) >= 14) left.push("smoke_review");
+    if (dry && !latest("smoke_review") && daysBetween(dayIn(clock.timeZone, dry.occurredAt), clock.day) >= CURE_DAYS) left.push("smoke_review");
   }
   return QUESTIONS.filter((q) => left.includes(q) && !plant.skipped.includes(q));
 }
