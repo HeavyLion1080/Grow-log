@@ -52,7 +52,7 @@ export type PollenAhead = {
 
 /**
  * What a move to a zone would put together (T294). A batch that's in that room already isn't moving
- * in: Home says that one (`pollenRisks`).
+ * in: Home says that one (`pollenRisks`). A split does count it (`splitPollenAhead`).
  */
 export function pollenAhead(use: ZoneUse, rooms: RoomOption[], zoneId: string, moving: ZoneBatch[]): PollenAhead | undefined {
   const room = rooms.find((r) => r.tables.some((t) => t.zones.some((z) => z.id === zoneId)));
@@ -64,4 +64,14 @@ export function pollenAhead(use: ZoneUse, rooms: RoomOption[], zoneId: string, m
   const there = movers.some((m) => m.canBeSeeded) ? now.filter((b) => b.pollen) : [];
   if (coming.length + there.length === 0) return undefined;
   return { roomName: room.name, coming, hasFlower: now.some((b) => b.canBeSeeded), there };
+}
+
+/**
+ * The same for a new batch from a split (T301). In another zone of its own room it counts as put there,
+ * since it gets a spot of its own. Left in the zone the batch stands in now, nothing changes.
+ */
+export function splitPollenAhead(use: ZoneUse, rooms: RoomOption[], zoneId: string, batch: ZoneBatch): PollenAhead | undefined {
+  const isHere = use[zoneId]?.some((b) => b.id === batch.id);
+  const others = Object.fromEntries(Object.entries(use).map(([id, list]) => [id, list.filter((b) => b.id !== batch.id)]));
+  return pollenAhead(isHere ? use : others, rooms, zoneId, [batch]);
 }

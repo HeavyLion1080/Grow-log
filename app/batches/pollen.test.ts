@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoomOption } from "./batch-form";
-import { pollenAhead, pollenRisks } from "./pollen";
+import { pollenAhead, pollenRisks, splitPollenAhead } from "./pollen";
 import type { ZoneBatch } from "./zone-use";
 
 const room = (id: string): RoomOption => ({ id, name: id, tables: [{ id: `${id}-t`, name: "Table 1", zones: [{ id: `${id}-z`, label: "A1" }] }] });
@@ -74,5 +74,37 @@ describe("pollenAhead (T294)", () => {
     expect(ahead({ "veg-z": [he], "flower-z": [b("him", { pollen: "male" })] }, "flower-z", he)).toBeUndefined();
     expect(ahead({ "veg-z": [he], "flower-z": [girl] }, "dry-z", he, girl)).toBeUndefined();
     expect(ahead({ "veg-z": [he], "flower-z": [girl] }, "", he)).toBeUndefined();
+  });
+});
+
+describe("splitPollenAhead (T301)", () => {
+  const b = (id: string, more: Partial<ZoneBatch> = {}): ZoneBatch => ({ id, strainName: "Gelato", phenoNumber: 1, label: id, ...more });
+  const he = b("he", { pollen: "male" });
+  const girl = b("girl", { canBeSeeded: true });
+  // A flower room with a free zone next to the two that are used.
+  const zones = ["he-z", "girl-z", "free-z"].map((id) => ({ id, label: id }));
+  const flower: RoomOption = { id: "flower", name: "flower", tables: [{ id: "t", name: "Table 1", zones }] };
+  const use = { "he-z": [he], "girl-z": [girl] };
+  const ahead = (zoneId: string, batch: ZoneBatch, from: Record<string, ZoneBatch[]> = use) => {
+    const found = splitPollenAhead(from, [flower, room("veg")], zoneId, batch);
+    return found && [found.coming.map((m) => m.id), found.hasFlower, found.there.map((m) => m.id)];
+  };
+
+  it("says it for another zone in the room the batch is in already", () => {
+    expect(ahead("free-z", he)).toEqual([["he"], true, []]);
+    expect(ahead("free-z", girl)).toEqual([[], false, ["he"]]);
+  });
+
+  it("still says it for a zone in another room", () => {
+    expect(ahead("free-z", he, { "veg-z": [he], "girl-z": [girl] })).toEqual([["he"], true, []]);
+  });
+
+  it("says nothing for the zone it's in now, or without anything in flower", () => {
+    expect(ahead("he-z", he)).toBeUndefined();
+    expect(ahead("free-z", he, { "he-z": [he] })).toBeUndefined();
+    // A lone herm in flower (T298).
+    const hermed = b("hermed", { pollen: "own", canBeSeeded: true });
+    expect(ahead("free-z", hermed, { "he-z": [hermed] })).toBeUndefined();
+    expect(ahead("free-z", he, { "he-z": [he], "girl-z": [b("veg")] })).toBeUndefined();
   });
 });

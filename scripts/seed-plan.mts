@@ -251,12 +251,14 @@ export const BATCHES: SampleBatch[] = [
       { type: "to_veg", ago: 195 },
       { type: "moved", ago: 195, zone: veg1("A4") },
       { type: "moved", ago: 120, zone: veg2("B4") },
+      { type: "mother_start", ago: 120 },
       { type: "note", ago: 4, notes: "Topped, and took 12 cuts." },
     ],
     expect: { kind: "current", stage: "Veg", day: 196, plants: 1, zone: veg2("B4") },
   },
 
   {
+    // No day it became a mother, so its page asks for it (T63).
     label: "Hunt 1 mother", strain: HUNT, pheno: 1, plants: 1, isMother: true, origin: "clone", zone: cloneTray("A1"), start: { new: 165 },
     then: [
       { type: "rooted", ago: 154 },
@@ -320,7 +322,6 @@ export const BATCHES: SampleBatch[] = [
     then: [
       { type: "rooted", ago: 169 },
       { type: "to_veg", ago: 165 },
-      // Hunt 4 has no such day, so its page asks for it (T63).
       { type: "mother_start", ago: 150 },
       { type: "moved", ago: 165, zone: veg2("B3") },
     ],
