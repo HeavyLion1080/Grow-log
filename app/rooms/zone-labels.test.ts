@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { gridOf, labelClash, readGrid, resizeZones, zoneLabels } from "./zone-labels";
+import { countUp, gridOf, labelClash, readGrid, resizeZones, zoneLabels } from "./zone-labels";
+
+it("counts up the labels from the first one (T264)", () => {
+  expect(countUp("T-001", 40)).toEqual(Array.from({ length: 40 }, (_, i) => `T-${String(i + 1).padStart(3, "0")}`));
+  expect(countUp(" 98 ", 3)).toEqual(["98", "99", "100"]);
+  expect(countUp("Row 2 spot 9", 2)).toEqual(["Row 2 spot 9", "Row 2 spot 10"]);
+  expect(countUp("12345678901234567890", 2)?.[1]).toBe("12345678901234567891");
+  expect(countUp("Back left", 3)).toBeUndefined();
+  expect(countUp("", 3)).toBeUndefined();
+  // The tenth would be longer than a label can be.
+  expect(countUp("A long bench label 9", 2)).toBeUndefined();
+});
 
 describe("zoneLabels", () => {
   it("labels a 4x8 table with 2x2 ft zones", () => {

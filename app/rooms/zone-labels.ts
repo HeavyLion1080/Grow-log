@@ -12,6 +12,19 @@ export type SavedZone = { label: string; spot: string; isHidden: boolean };
 export const ownLabelField = (spot: string) => `own:${spot}`;
 
 /**
+ * The rest of the labels from the first box, by each zone's place in the table: "T-001" gives the fifth
+ * zone "T-005" (T264). Undefined if it doesn't end in a number, or one would be too long.
+ */
+export function countUp(first: string, count: number): string[] | undefined {
+  const match = /^(.*?)(\d+)$/.exec(first.trim());
+  if (!match) return undefined;
+  const [, prefix, digits] = match;
+  // A tag can have more digits than a number holds.
+  const labels = Array.from({ length: count }, (_, i) => `${prefix}${String(BigInt(digits) + BigInt(i)).padStart(digits.length, "0")}`);
+  return labels.every((l) => l.length <= MAX_OWN_LABEL) ? labels : undefined;
+}
+
+/**
  * Why a table can't have these labels: two zones would show the same one, ignoring capitals. Only
  * for labels that are new, so a table that already had two alike can still be renamed.
  */
