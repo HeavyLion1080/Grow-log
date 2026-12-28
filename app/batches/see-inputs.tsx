@@ -66,7 +66,11 @@ function TrichomesInput({ amber, cloudy, isFix }: { amber?: number | null; cloud
         ))}
       </div>
       <p role="status" className="text-sm text-zinc-600 empty:hidden dark:text-zinc-400">
-        {filled.length > 0 && !isAmberAlone && total !== 100 && `${total}% so far. All three add up to 100.`}
+        {filled.length === 0 || isAmberAlone
+          ? null
+          : total !== 100
+            ? `${total}% so far. All three add up to 100.`
+            : filled.length < 3 && "Type 0 for the ones that are empty."}
       </p>
     </fieldset>
   );

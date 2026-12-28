@@ -68,7 +68,7 @@ type BatchProps = {
   canSprout: boolean;
   /** Flipped, so its first pistils can be logged (T25b). */
   canShowPistils: boolean;
-  /** In flower at some point, so it can be rated on frost and amber (T116). */
+  /** In flower at some point, so it can be rated on its buds (FLOWER_ASPECTS). */
   hasFlowered: boolean;
   /** The batches of its seed pop with no sprout date yet, itself too. */
   popUnsprouted?: Seed[];

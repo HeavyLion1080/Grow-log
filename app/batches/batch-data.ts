@@ -325,7 +325,7 @@ export async function loadBatches() {
       canShowPistils: !b.isAutoflower && history.some((e) => e.type === "flipped"),
       /** A herm that counts, on this batch or carried over from the one it was split from (T124). */
       herm: hermOf(own, history),
-      /** In flower at some point, so it can be rated on frost and amber (T116). */
+      /** In flower at some point, so it can be rated on its buds (FLOWER_ASPECTS). */
       hasFlowered: history.some((e) => e.type === "flipped" || e.type === "flowering"),
       /** Trainings waiting for a response and problems not dealt with, whatever the stage (T27, T116). */
       openItems: openItems(history, replaces),

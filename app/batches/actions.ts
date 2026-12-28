@@ -1872,6 +1872,14 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
       if (placed.error !== undefined) return { error: placed.error };
       const { phenoId, startingPlantCount, occurredAt, movedStart, own, logged, before, after } = placed;
 
+      // The form hides these before flower, but it can be open since before a flip was undone.
+      if (
+        seen.value.some((s) => type === "rating" && s.aspect && FLOWER_ASPECTS.includes(s.aspect)) &&
+        !logged.some((e) => e.type === "flipped" || e.type === "flowering")
+      ) {
+        return { error: "It hasn't been in flower yet, so it can't be rated on frost, density, stacking or trichomes." };
+      }
+
       if (lossCount !== null) {
         // Counts every loss, even ones dated after this one, so the total can't go below 0.
         const { plantCount } = batchStatus(startingPlantCount, logged);

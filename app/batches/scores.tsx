@@ -16,7 +16,7 @@ export function Scores({ name, label, hint, words, defaultValue, empty, required
   noneLabel?: string;
 }) {
   const id = useId();
-  return (
+  const picker = (
     <label className="flex flex-col gap-1">
       <span className="text-sm font-medium">
         {label}
@@ -31,11 +31,16 @@ export function Scores({ name, label, hint, words, defaultValue, empty, required
         ))}
         {noneLabel && <option value="none">{noneLabel}</option>}
       </select>
-      {words && (
-        <span id={id} className="text-sm text-zinc-600 dark:text-zinc-400">
-          {words.how && `${words.how}. `}1 {words[1]}, 5 {words[5]}, 10 {words[10]}.
-        </span>
-      )}
     </label>
+  );
+  if (!words) return picker;
+  return (
+    <div className="flex flex-col gap-1">
+      {picker}
+      {/* Outside the label, or a screen reader says it twice. */}
+      <p id={id} className="text-sm text-zinc-600 dark:text-zinc-400">
+        {words.how && `${words.how}. `}1 {words[1]}, 5 {words[5]}, 10 {words[10]}.
+      </p>
+    </div>
   );
 }
