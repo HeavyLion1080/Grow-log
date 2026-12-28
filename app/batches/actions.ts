@@ -137,6 +137,7 @@ import {
   findSplit,
 } from "./saved-events";
 import { clonesOf, motherError } from "./mother-check";
+import { copyHunts, openHunt, readHuntPick } from "../hunts/save-hunt";
 import { insertBatches } from "./new-batches";
 import { phenoNumbering, popAdded, popNumbers, popPreview } from "./pop-numbers";
 import { loadSownPhenos } from "./sown-phenos";
@@ -184,6 +185,8 @@ export type CreateBatchState = {
   strainChanged?: boolean;
   /** Not saved: a batch of this pheno cut that day is already in that zone (T181). */
   warning?: string;
+  /** Not saved: the picked hunt would get a second strain (T305). Send this back as acceptedStrains to save anyway. */
+  strainQuestion?: string;
 };
 export type PopSeedsState = {
   error?: string;
@@ -191,6 +194,8 @@ export type PopSeedsState = {
   strainChanged?: boolean;
   /** Not saved: phenos were added or removed since the form opened, so the numbers would change. */
   phenosChanged?: boolean;
+  /** Not saved: the picked hunt would get a second strain (T305). Send this back as acceptedStrains to save anyway. */
+  strainQuestion?: string;
 };
 export type MoveBatchState = {
   error?: string;
@@ -609,6 +614,8 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
     return { error: `Plant count must be a whole number from 1 to ${MAX_PLANT_COUNT}.` };
   }
   if (!zoneId) return { error: "Pick a starting zone." };
+  const huntPick = readHuntPick(formData);
+  if (huntPick.error !== undefined) return { error: huntPick.error };
 
   // A new clone batch of a pheno already cut that day into the same zone (T181), or an existing one
   // of a pheno that's already in that stage and zone (T183). A warning, not a guard: read before the
@@ -638,6 +645,10 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
       if (first.error !== undefined) return first;
       const badZone = await zoneError(tx, [zoneId]);
       if (badZone) return { error: badZone };
+      const [pheno] = await tx.select({ strainId: phenos.strainId }).from(phenos).where(eq(phenos.id, phenoId));
+      const hunt = await openHunt(tx, huntPick.pick, pheno.strainId, String(formData.get("acceptedStrains") ?? ""));
+      if (hunt.error !== undefined) return { error: hunt.error };
+      if (hunt.question !== undefined) return { strainQuestion: hunt.question };
       const badMother =
         motherBatchId && (await motherError(tx, { motherId: motherBatchId, phenoId, ownIds: [batchId] }));
       if (badMother) return { error: badMother };
@@ -648,11 +659,15 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
         zoneId,
         first.events,
       );
+      await hunt.join([batchId]);
       return { ok: true };
     });
   } catch (err) {
     if (isUniqueViolation(err, "batches_pheno_id_label_unique")) {
       return { error: `This pheno already has a batch labeled "${label}".` };
+    }
+    if (isUniqueViolation(err, "hunts_name_unique")) {
+      return { error: "A hunt with that name already exists. Pick it from the list instead." };
     }
     // Returned instead of thrown so the form keeps what was typed.
     console.error("createBatch failed", err);
@@ -684,6 +699,8 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
   if (!strainId) return { error: "Pick a strain." };
   if (!label) return { error: "Label is required." };
   if (!zoneId) return { error: "Pick a zone." };
+  const huntPick = readHuntPick(formData);
+  if (huntPick.error !== undefined) return { error: huntPick.error };
 
   let result: PopSeedsState;
   try {
@@ -720,6 +737,10 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
         };
       }
 
+      const hunt = await openHunt(tx, huntPick.pick, strainId, String(formData.get("acceptedStrains") ?? ""));
+      if (hunt.error !== undefined) return { error: hunt.error };
+      if (hunt.question !== undefined) return { strainQuestion: hunt.question };
+
       const seeds = numbers.map((number) => ({
         number,
         phenoId: crypto.randomUUID(),
@@ -742,10 +763,14 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
         zoneId,
         firstSteps.events,
       );
+      await hunt.join(seeds.map((s) => s.batchId));
 
       return { added: popAdded(numbers) };
     });
   } catch (err) {
+    if (isUniqueViolation(err, "hunts_name_unique")) {
+      return { error: "A hunt with that name already exists. Pick it from the list instead." };
+    }
     // Returned instead of thrown so the form keeps what was typed.
     console.error("popSeeds failed", err);
     return { error: "Couldn't save the seeds. Nothing was added. Please try again." };
@@ -4478,6 +4503,8 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
           joinedRunAt,
         })),
       );
+      // The same for its hunts (T305).
+      await copyHunts(tx, batchId, newBatches.map((b) => b.id));
       // On the new batch only, never the original. At the same time as its move but saved before it,
       // like "Harvest and move" (T79), so the two are found as a pair (`moveSavedWithHarvest`).
       const harvested = newBatches.filter((b) => b.harvest);
