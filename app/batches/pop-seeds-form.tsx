@@ -4,6 +4,7 @@ import { startTransition, useActionState, useEffect, useRef, useState } from "re
 import { MAX_PHENOS_PER_ADD } from "../strains/pheno-range";
 import { popSeeds, type PopSeedsState } from "./actions";
 import type { RoomOption } from "./batch-form";
+import { HuntPick, type HuntOption } from "../hunts/hunt-pick";
 import { ExistingFields } from "./existing-fields";
 import { popNumbers, popPreview, type PhenoNumbering } from "./pop-numbers";
 import { FormPick, strainChoices } from "./form-pick";
@@ -35,6 +36,7 @@ export function PopSeedsForm({
   rooms,
   asked,
   startsGrowing = false,
+  hunts,
   onClose,
 }: {
   strains: PopStrainOption[];
@@ -42,6 +44,8 @@ export function PopSeedsForm({
   /** A new `n` for each link read. */
   asked?: { n: number; strainId: string };
   startsGrowing?: boolean;
+  /** The hunts they can go in (T305). Left out while setting up. */
+  hunts?: HuntOption[];
   onClose?: (added?: string) => void;
 }) {
   const [strainId, setStrainId] = useState("");
@@ -52,6 +56,8 @@ export function PopSeedsForm({
   const [savedCount, setSavedCount] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
   const [pickedDate, setPickedDate] = useState<string>();
+  // The strain the hunt's question was about, so it goes away with another one.
+  const [sentStrain, setSentStrain] = useState("");
   const today = useToday();
 
   const [state, save, pending] = useActionState(
@@ -82,6 +88,7 @@ export function PopSeedsForm({
   }, [asked]);
 
   const strain = strains.find((s) => s.id === strainId);
+  const strainQuestion = sentStrain === strainId ? state.strainQuestion : undefined;
   const numbers = strain && count ? popNumbers(strain.numbering, Number(count)) : undefined;
 
   return (
@@ -90,9 +97,10 @@ export function PopSeedsForm({
       // Not action={save}: React clears the form after an action, even a failed one.
       onSubmit={(e) => {
         e.preventDefault();
-        const formData = new FormData(e.currentTarget);
+        const formData = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
         formData.set("timeZone", deviceTimeZone());
         if (Array.isArray(numbers)) formData.set("numbers", numbers.join(","));
+        setSentStrain(strainId);
         startTransition(() => save(formData));
       }}
       className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
@@ -169,6 +177,8 @@ export function PopSeedsForm({
         </label>
       )}
 
+      {hunts && <HuntPick key={`hunt ${savedCount}`} hunts={hunts} />}
+
       {strain && numbers && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           {typeof numbers === "string" ? numbers : popPreview(numbers, strain.numbering)}
@@ -176,6 +186,11 @@ export function PopSeedsForm({
       )}
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
       {state.added && !pending && <p className="text-sm text-green-700">{state.added}</p>}
+      {strainQuestion && !pending && (
+        <p role="alert" className="text-sm text-amber-700 dark:text-amber-500">
+          {strainQuestion}
+        </p>
+      )}
 
       <TestDatabaseNote />
       <div className="flex gap-2">
@@ -186,6 +201,16 @@ export function PopSeedsForm({
         >
           {pending ? "Saving…" : startsGrowing ? "Add plants" : "Pop seeds"}
         </button>
+        {strainQuestion && !pending && (
+          <button
+            type="submit"
+            name="acceptedStrains"
+            value={strainQuestion}
+            className="rounded border px-3 py-2 text-sm"
+          >
+            Add to this hunt anyway
+          </button>
+        )}
         {onClose && (
           <button type="button" onClick={() => onClose()} disabled={pending} className="px-4 py-2">
             Cancel

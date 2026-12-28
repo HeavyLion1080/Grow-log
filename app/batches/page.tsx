@@ -5,6 +5,7 @@ import { ReloadOnReturn } from "@/app/reload-on-return";
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
+import { loadHunts } from "../hunts/hunt-data";
 import { BatchForms } from "./batch-forms";
 import { harvestRoomFor } from "./batch-menu";
 import { getRoomOptions, loadBatches, loadStrains } from "./batch-data";
@@ -83,7 +84,8 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
     settings,
     tags,
     recipes,
-  ] = await Promise.all([loadBatches(), loadStrains(), getRoomOptions(), loadSettings(), loadTags(), loadRecipes()]);
+    hunts,
+  ] = await Promise.all([loadBatches(), loadStrains(), getRoomOptions(), loadSettings(), loadTags(), loadRecipes(), loadHunts()]);
   // Batches made by a split that was undone don't count.
   const split = batches.filter((b) => !b.isSplitUndone && b.splitInto);
   const current = batches.filter(isCurrent);
@@ -277,6 +279,7 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
                 cuts={cutsOf(batches, (id) => zoneNames.get(id))}
                 // What clones can have been cut from (T63).
                 mothers={motherOptions(batches)}
+                hunts={hunts.map(({ id, name }) => ({ id, name }))}
                 batches={rows}
                 others={others}
                 rooms={roomOptions}

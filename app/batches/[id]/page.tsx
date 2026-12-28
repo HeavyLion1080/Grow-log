@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import { loadHunts } from "../../hunts/hunt-data";
 import { loadBatches, loadStrains } from "../batch-data";
 import { BackToBatches } from "../list-link";
 import { BatchLink, SplitParts } from "../batch-links";
@@ -60,16 +61,18 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   await connection();
   await requirePageAccess();
 
-  const [{ batches, roomOptions, zoneNames, stageEvents, moveEvents, sharedNotes }, strains, settings, tags, recipes] = await Promise.all([
+  const [{ batches, roomOptions, zoneNames, stageEvents, moveEvents, sharedNotes }, strains, settings, tags, recipes, hunts] = await Promise.all([
     loadBatches(),
     loadStrains(),
     loadSettings(),
     loadTags(),
     loadRecipes(),
+    loadHunts(),
   ]);
   const batchesById = new Map(batches.map((b) => [b.id, b]));
   const batch = batchesById.get(id.toLowerCase());
   if (!batch) notFound();
+  const inHunts = hunts.filter((h) => h.batchIds.has(batch.id));
 
   const title = (
     <div>
@@ -189,6 +192,17 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                   <Link href={`/runs/${batch.runId}`} className={tapLinkClass}>
                     {batch.runName}
                   </Link>
+                </p>
+              )}
+              {inHunts.length > 0 && (
+                <p className="flex flex-wrap items-center gap-x-3 text-sm text-zinc-500">
+                  {inHunts.length === 1 ? "Hunt:" : "Hunts:"}
+                  {inHunts.map((h) => (
+                    <Link key={h.id} href={`/hunts/${h.id}`} className={tapLinkClass}>
+                      {h.name}
+                      {h.controlIds.has(batch.id) && " (control)"}
+                    </Link>
+                  ))}
                 </p>
               )}
               {batch.splitFrom && (

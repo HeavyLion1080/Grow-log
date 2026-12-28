@@ -6,6 +6,7 @@ import { startTransition, useActionState, useEffect, useRef, useState } from "re
 import { ORIGIN_LABELS, ORIGINS, type Origin } from "@/db/origins";
 import type { RoomType } from "@/db/room-types";
 import { createBatch, type CreateBatchState } from "./actions";
+import { HuntPick, type HuntOption } from "../hunts/hunt-pick";
 import { ExistingFields } from "./existing-fields";
 import { CURRENT_STAGES, originOfStage, type CurrentStage } from "./existing-steps";
 import { FormPick, phenoChoices, strainChoices } from "./form-pick";
@@ -61,6 +62,7 @@ export function BatchForm({
   asked,
   cuts = [],
   mothers,
+  hunts,
 }: {
   strains: StrainOption[];
   rooms: RoomOption[];
@@ -72,6 +74,8 @@ export function BatchForm({
   cuts?: Cut[];
   /** What clones can have been cut from (T63). */
   mothers: MotherOption[];
+  /** The hunts it can go in (T305). Left out while setting up. */
+  hunts?: HuntOption[];
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [strainId, setStrainId] = useState("");
@@ -88,6 +92,8 @@ export function BatchForm({
   // What the last save was for, so a duplicate question goes away once the pheno, zone or day
   // (T181), or an existing batch's stage (T183), changes. The server asks again for the new ones.
   const [sentFor, setSentFor] = useState("");
+  // A duplicate that was said yes to stays that while the hunt asks its own question.
+  const accepted = useRef({ sentFor: "", warning: "" });
   const today = useToday();
 
   const [state, save, pending] = useActionState(
@@ -150,6 +156,7 @@ export function BatchForm({
     pickedMother?.phenoId === phenoId ? pickedMother.id : isExisting ? "" : onlyMother(mothers, phenoId);
   const sendsFor = [phenoId, zoneId, day, origin, stage].join(" ");
   const warning = state.warning && sentFor === sendsFor ? state.warning : undefined;
+  const strainQuestion = state.strainQuestion && sentFor === sendsFor ? state.strainQuestion : undefined;
 
   return (
     <form
@@ -159,6 +166,9 @@ export function BatchForm({
         e.preventDefault();
         const formData = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
         formData.set("timeZone", deviceTimeZone());
+        const yes = formData.get("acceptedWarning");
+        if (yes) accepted.current = { sentFor: sendsFor, warning: String(yes) };
+        else if (accepted.current.sentFor === sendsFor) formData.set("acceptedWarning", accepted.current.warning);
         setSentFor(sendsFor);
         setIsFromLink(false);
         startTransition(() => save(formData));
@@ -295,11 +305,18 @@ export function BatchForm({
         </label>
       )}
 
+      {hunts && <HuntPick key={`hunt ${savedCount}`} hunts={hunts} />}
+
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
       {state.ok && !pending && !isFromLink && <p className="text-sm text-green-700">Batch added.</p>}
       {warning && !pending && (
         <p role="alert" className="text-sm text-amber-700 dark:text-amber-500">
           {warning}
+        </p>
+      )}
+      {strainQuestion && !pending && (
+        <p role="alert" className="text-sm text-amber-700 dark:text-amber-500">
+          {strainQuestion}
         </p>
       )}
 
@@ -322,6 +339,16 @@ export function BatchForm({
             className="rounded border px-3 py-2 text-sm"
           >
             Add it anyway
+          </button>
+        )}
+        {strainQuestion && !pending && (
+          <button
+            type="submit"
+            name="acceptedStrains"
+            value={strainQuestion}
+            className="rounded border px-3 py-2 text-sm"
+          >
+            Add to this hunt anyway
           </button>
         )}
         {onClose && (

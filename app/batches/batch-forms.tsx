@@ -5,6 +5,7 @@ import { BatchForm, type RoomOption, type StrainOption } from "./batch-form";
 import { FORM_NAMES, linkedForm, menuItems, type FormKind } from "./batch-menu";
 import type { FilterBatch, PhenoRef } from "./batch-view";
 import type { RowBatch } from "./batch-checklist";
+import type { HuntOption } from "../hunts/hunt-pick";
 import { withoutParam } from "./form-start";
 import { harvestCheck } from "./harvest";
 import { HarvestSeveralForm } from "./harvest-several-form";
@@ -25,6 +26,7 @@ type Props = {
   addRooms: RoomOption[];
   cuts: Cut[];
   mothers: MotherOption[];
+  hunts: HuntOption[];
   /** Every current batch, for the forms that work on several. */
   batches: (FilterBatch & RowBatch & Parameters<typeof sameAgain>[0][number])[];
   /** The archived and split batches, for useListFilter. */
@@ -61,6 +63,7 @@ export function BatchForms({
   addRooms,
   cuts,
   mothers,
+  hunts,
   batches,
   others,
   rooms,
@@ -246,6 +249,7 @@ export function BatchForms({
             strains={popStrains}
             rooms={addRooms}
             asked={asked}
+            hunts={hunts}
             onClose={(added) => close(kind, added)}
           />
         );
@@ -257,6 +261,7 @@ export function BatchForms({
             rooms={addRooms}
             cuts={cuts}
             mothers={mothers}
+            hunts={hunts}
             isExisting={kind === "existing"}
             asked={asked?.phenoId ? { ...asked, phenoId: asked.phenoId } : undefined}
             onClose={onAdded}
