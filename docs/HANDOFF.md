@@ -17,7 +17,7 @@ Pull requests #147 to #177, and T301 with the fixes from Abdul's test, were merg
 
 ## Next
 
-1. Phases 2 and 3 are done. Phase 4, in the backlog's order. Its groups are only suggested, so look at them again first.
+1. T303 (Home's alert lines and the add forms), then the rest. Phases 2 and 3 are done. Phase 4, in the backlog's order. Its groups are only suggested, so look at them again first.
 2. Before Abdul's first bulk date fix on live, remind them to back up live.
 
 ## On the other computer
