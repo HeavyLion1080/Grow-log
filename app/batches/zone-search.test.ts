@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoomOption } from "./batch-form";
-import { enterTakes, findPlaces, findZones, zonePlaces } from "./zone-search";
+import { enterTakes, findPlaces, findZones, pickable, zonePlaces } from "./zone-search";
 
 const table = (room: string, name: string, labels: string[]) => ({
   id: `${room}-${name}`,
@@ -113,4 +113,15 @@ describe("typing one step at a time (T100)", () => {
     expect(names(" ")).toEqual([]);
     expect(names("attic")).toEqual([]);
   });
+});
+
+it("only offers what isn't hidden, unless a batch stands there (T65, T68)", () => {
+  const hidden = { isHidden: true as const };
+  const bench = { id: "b", name: "Bench", zones: [{ id: "a1", label: "A1" }, { id: "c1", label: "C1", ...hidden }] };
+  const tent = { id: "t", name: "Tent", zones: [{ id: "t1", label: "A1", ...hidden }] };
+  const all: RoomOption[] = [{ id: "r", name: "Room", tables: [bench, tent] }, { id: "old", name: "Old", tables: [tent] }];
+  const ids = (list: RoomOption[]) => zonePlaces(list).map((z) => `${z.roomId}/${z.id}`);
+  expect(ids(pickable(all))).toEqual(["r/a1"]);
+  expect(pickable(all)[0].tables).toHaveLength(1);
+  expect(ids(pickable(all, new Set(["c1"])))).toEqual(["r/a1", "r/c1"]);
 });

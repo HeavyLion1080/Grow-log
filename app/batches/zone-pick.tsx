@@ -6,7 +6,7 @@ import type { RoomOption } from "./batch-form";
 import { HiddenSelect, useHiddenSelect } from "./hidden-select";
 import { freeText, inZoneText, zoneSpace, type ZoneBatch } from "./zone-use";
 import { useZoneUse } from "./zone-use-provider";
-import { enterTakes, findPlaces, zonePlaces, type Found } from "./zone-search";
+import { enterTakes, findPlaces, pickable, zonePlaces, type Found } from "./zone-search";
 
 /** More matches than this aren't listed: typing one more word is quicker than scrolling. */
 const MAX_FOUND = 50;
@@ -46,13 +46,15 @@ type Props = {
 export function ZonePick({
   label,
   name,
-  rooms,
+  rooms: allRooms,
   value,
   startRoomId,
   hereBatchId,
   showsUse = true,
   onPick,
 }: Props) {
+  // Here, so no form can offer a hidden zone (T65, T68).
+  const rooms = useMemo(() => pickable(allRooms), [allRooms]);
   const allUse = useZoneUse();
   const use = showsUse ? allUse : undefined;
   /** Under a room or table: how many of its zones are free. */
@@ -192,7 +194,7 @@ export function ZonePick({
   const found = findPlaces(rooms, places, { roomId: room?.id, tableId: table?.id }, typed);
   const open = (f: Found, isTyped = false) =>
     f.zoneId ? choose(f.zoneId) : goTo(f.roomId, f.tableId, isTyped);
-  const grid = table && gridOf(table.zones.map((z) => z.label));
+  const grid = table && gridOf(table.zones.map((z) => z.spot ?? z.label));
 
   return (
     <div {...boxProps}>
@@ -315,7 +317,7 @@ export function ZonePick({
                 style={
                   grid && {
                     // Fixed widths with names in them, so a long one is cut off, not the grid stretched.
-                    gridTemplateColumns: `repeat(${grid.columns}, ${use ? "minmax(3.5rem, 6rem)" : "minmax(3rem, auto)"})`,
+                    gridTemplateColumns: `repeat(${grid.columns}, ${use ? `minmax(${table.zones.some((z) => z.spot) ? "5.5rem" : "3.5rem"}, 6rem)` : "minmax(3rem, auto)"})`,
                   }
                 }
               >

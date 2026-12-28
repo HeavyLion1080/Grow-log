@@ -24,12 +24,20 @@ export type StrainOption = {
   isAutoflower: boolean;
   phenos: { id: string; number: number; status: Decision; isOutsideCut: boolean; sex: PhenoSex | null }[];
 };
+export type ZoneOption = {
+  id: string;
+  label: string;
+  /** Its spot in the grid, e.g. A1, if the grower gave it another label (T64). */
+  spot?: string;
+  /** Set if it, its table or its room is hidden (T65, T68): named everywhere, but in no picker. */
+  isHidden?: true;
+};
 export type RoomOption = {
   id: string;
   name: string;
   /** What the room is used for (T56). Only a label: Home's room view shows it (T169). */
   type?: RoomType;
-  tables: { id: string; name: string; zones: { id: string; label: string }[] }[];
+  tables: { id: string; name: string; zones: ZoneOption[] }[];
 };
 
 const initialState: CreateBatchState = {};

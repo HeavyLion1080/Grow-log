@@ -2,6 +2,31 @@
 export const MAX_ROWS = 26; // One letter per row.
 export const MAX_ZONES = 200;
 
+/** The longest label a grower can give a zone. The same limit as the database's (T64). */
+export const MAX_OWN_LABEL = 20;
+
+/** A saved zone: the label it shows, and its spot in the grid. */
+export type SavedZone = { label: string; spot: string; isHidden: boolean };
+
+/** The form field with the grower's own label for a spot. */
+export const ownLabelField = (spot: string) => `own:${spot}`;
+
+/**
+ * Why a table can't have these labels: two zones would show the same one, ignoring capitals. Only
+ * for labels that are new, so a table that already had two alike can still be renamed.
+ */
+export function labelClash(all: { label: string; spot: string; isHidden: boolean; isNew: boolean }[]): string | undefined {
+  const key = (label: string) => label.toLowerCase();
+  for (const z of all.filter((x) => x.isNew)) {
+    const other = all.find((x) => x !== z && key(x.label) === key(z.label));
+    if (!other) continue;
+    return other.isHidden
+      ? `"${other.label}" is still the label of ${other.spot}, a hidden zone. Make the table bigger to bring that one back and change its label, or pick another. Nothing was saved.`
+      : `Two zones would be called "${z.label}". Give each zone its own label. Nothing was saved.`;
+  }
+  return undefined;
+}
+
 export type Grid = { rows: number; columns: number };
 
 /** Reads the typed rows and columns, or says what's wrong with them. */

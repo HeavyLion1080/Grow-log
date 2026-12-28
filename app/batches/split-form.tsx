@@ -6,6 +6,7 @@ import { useDefaultWeighedAs } from "./weighed-as-default";
 import { splitBatch, type SplitInput, type SplitState } from "./actions";
 import { plantCountLabel } from "./batch-count";
 import type { RoomOption } from "./batch-form";
+import { pickable, zonePlaces } from "./zone-search";
 import type { Stage } from "./batch-status";
 import { splitAsksForHarvest } from "./harvest";
 import { MAX_NOTES_LENGTH } from "./limits";
@@ -78,12 +79,14 @@ function SplitForm({
   label,
   plantCount,
   stage,
-  zoneId = "",
+  zoneId: zoneNow = "",
   takenLabels,
   rooms,
   onClose,
 }: Props & { onClose: () => void }) {
   const usual = useDefaultWeighedAs();
+  // Not from a hidden zone (T65): the picker can't show it, so the grower picks one.
+  const zoneId = zonePlaces(pickable(rooms)).some((z) => z.id === zoneNow) ? zoneNow : "";
   const addRow = (rows: Row[]): Row[] => [
     ...rows,
     {

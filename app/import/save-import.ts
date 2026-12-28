@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { asc, sql } from "drizzle-orm";
+import { asc, isNull, sql } from "drizzle-orm";
 import { batches, rooms, strains, tables, zones } from "@/db/schema";
 import { dayIn } from "../batches/event-time";
 import { insertBatchList } from "../batches/new-batches";
@@ -30,16 +30,19 @@ export async function lockForImport(tx: Transaction): Promise<void> {
 }
 
 export async function readRooms(tx: Transaction): Promise<ExistingRoom[]> {
-  const roomRows = await tx.select({ id: rooms.id, name: rooms.name, type: rooms.type }).from(rooms).orderBy(asc(rooms.id));
-  const tableRows = await tx.select({ id: tables.id, name: tables.name, roomId: tables.roomId }).from(tables).orderBy(asc(tables.id));
-  const zoneRows = await tx.select({ id: zones.id, label: zones.label, tableId: zones.tableId }).from(zones).orderBy(asc(zones.id));
-  return roomRows.map((r) => ({
+  const roomRows = await tx.select({ id: rooms.id, name: rooms.name, type: rooms.type, hiddenAt: rooms.hiddenAt }).from(rooms).orderBy(asc(rooms.id));
+  const tableRows = await tx.select({ id: tables.id, name: tables.name, roomId: tables.roomId, hiddenAt: tables.hiddenAt }).from(tables).orderBy(asc(tables.id));
+  const zoneRows = await tx.select({ id: zones.id, label: zones.label, tableId: zones.tableId }).from(zones).where(isNull(zones.hiddenAt)).orderBy(asc(zones.id));
+  // The sheet has rows and columns, so a zone goes by its spot in them, not by its own label (T64).
+  return roomRows.map(({ hiddenAt, ...r }) => ({
     ...r,
+    isHidden: hiddenAt !== null,
     tables: tableRows
       .filter((t) => t.roomId === r.id)
       .map((t) => ({
         id: t.id,
         name: t.name,
+        isHidden: t.hiddenAt !== null,
         zones: zoneRows.filter((z) => z.tableId === t.id).map(({ id, label }) => ({ id, label })),
       })),
   }));

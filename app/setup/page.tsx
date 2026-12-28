@@ -111,7 +111,7 @@ async function Setup({ searchParams }: { searchParams: Promise<PageParams> }) {
                   {r.name} <span className="text-sm text-zinc-500">{r.type}</span>:{" "}
                   {r.tables
                     .map((t) => {
-                      const grid = gridOf(t.zones.map((z) => z.label));
+                      const grid = gridOf(t.zones.map((z) => z.spot ?? z.label));
                       return `${t.name}${grid ? ` (${grid.rows} by ${grid.columns})` : ""}`;
                     })
                     .join(", ")}

@@ -25,7 +25,7 @@ export type WeighBatch = {
   dryDones: WeighedEvent[];
 };
 
-export type ZonePlace = { roomId: string; roomName: string; tableName: string; label: string };
+export type ZonePlace = { roomId: string; roomName: string; tableName: string; label: string; spot?: string };
 
 export type WeighRow<B extends WeighBatch = WeighBatch> =
   | { batch: B; status: "to weigh" }

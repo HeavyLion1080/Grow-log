@@ -112,7 +112,14 @@ export type SamplePart = Pick<SampleBatch, "label" | "plants" | "zone" | "expect
   then?: Later[];
 };
 
-export type SampleRoom = { name: string; type: RoomType; tables: { name: string; grid: Grid }[] };
+export type SampleRoom = {
+  name: string;
+  type: RoomType;
+  /** No longer used (T65). */
+  isHidden?: true;
+  /** `own`: the grower's own labels (T64). In this file a zone still goes by its spot, e.g. A1. */
+  tables: { name: string; grid: Grid; own?: Record<string, string> }[];
+};
 export type SampleStrain = StrainFields & { phenos: PhenoRow[] };
 
 // ---- The sample grow ----
@@ -148,7 +155,9 @@ export const ROOMS: SampleRoom[] = [
     ],
   },
   { name: "Flower room 2", type: "flower", tables: [{ name: "Table 1", grid: { rows: 2, columns: 4 } }] },
-  { name: "Drying room", type: "drying", tables: [{ name: "Rack 1", grid: { rows: 1, columns: 6 } }] },
+  { name: "Drying room", type: "drying", tables: [{ name: "Rack 1", grid: { rows: 1, columns: 6 }, own: { A1: "Top", A2: "Top 2", A3: "Middle" } }] },
+  // Taken down since, but an old batch flowered in it.
+  { name: "Old tent", type: "flower", isHidden: true, tables: [{ name: "Shelf 1", grid: { rows: 1, columns: 2 } }] },
 ];
 
 const phenos = (from: number, to: number, keeper?: number) =>
@@ -501,7 +510,7 @@ export const BATCHES: SampleBatch[] = [
       { type: "to_veg", ago: 275 },
       { type: "moved", ago: 275, zone: veg1("B1") },
       { type: "flipped", ago: 245 },
-      { type: "moved", ago: 245, zone: flower2("B2") },
+      { type: "moved", ago: 245, zone: "Old tent · Shelf 1 · A1" },
       { type: "harvested", ago: 172, grams: 540, weighedAs: "fan_leaves_off" },
       { type: "moved", ago: 172, zone: rack("A6") },
       { type: "dry_done", ago: 160, grams: 128 },

@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useState } from "react";
 import { ROOM_TYPES } from "@/db/room-types";
 import { removeRoom, type RoomState, updateRoom } from "./actions";
+import { HideButton } from "./hide-button";
 import { RemoveButton } from "./remove-button";
 import { roomTables, roomValues } from "./room-values";
 import { inputClass } from "./table-fields";
@@ -87,6 +88,8 @@ function EditRoomForm({ room, onClose }: { room: Room; onClose: () => void }) {
           </button>
         </div>
       </form>
+
+      <HideButton kind="room" id={opened.id} name={opened.name} />
 
       <RemoveButton
         what="room"

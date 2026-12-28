@@ -102,7 +102,7 @@ async function NewBatch({ searchParams }: { searchParams: Promise<PageParams> })
         )}
         {roomOptions.length === 0 && (
           <Link href="/rooms" className={tapLinkClass}>
-            Add a room with at least one zone
+            {loaded.roomOptions.length > 0 ? "Bring back a hidden room" : "Add a room with at least one zone"}
           </Link>
         )}
       </div>

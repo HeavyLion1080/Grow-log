@@ -535,7 +535,7 @@ function TableView({
         {t.zones.map((z) =>
           z.kind === "empty" ? (
             <li key={`${z.firstLabel}-${z.lastLabel}`} className="text-sm text-zinc-500">
-              <ZoneTag label={`${z.firstLabel} to ${z.lastLabel}`} /> · empty
+              <ZoneTag label={`${z.firstLabel} to ${z.lastLabel}`} /> · {z.count} empty
             </li>
           ) : z.batches.length === 0 ? (
             <li key={z.id} className="text-sm text-zinc-500">

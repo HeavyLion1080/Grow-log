@@ -16,8 +16,10 @@ describe("nextTableName", () => {
 
 describe("tableValues", () => {
   it("doesn't care about the order of the labels", () => {
-    expect(tableValues({ name: "T", labels: ["B1", "A1"] })).toBe(
-      tableValues({ name: "T", labels: ["A1", "B1"] }),
-    );
+    const [a, b] = ["A1", "B1"].map((spot) => ({ spot, label: spot, isHidden: false }));
+    expect(tableValues({ name: "T", zones: [b, a] })).toBe(tableValues({ name: "T", zones: [a, b] }));
+    // Another label or a hidden zone is a change.
+    expect(tableValues({ name: "T", zones: [{ ...a, label: "T-1" }, b] })).not.toBe(tableValues({ name: "T", zones: [a, b] }));
+    expect(tableValues({ name: "T", zones: [a, { ...b, isHidden: true }] })).not.toBe(tableValues({ name: "T", zones: [a, b] }));
   });
 });

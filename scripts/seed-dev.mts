@@ -11,7 +11,7 @@ import { Pool } from "@neondatabase/serverless";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import * as schema from "../db/schema.ts";
-import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, phenoDecisions, readings, rooms, roomTargets, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users } from "../db/schema.ts";
+import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, phenoDecisions, readings, rooms, roomTargets, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users, zones } from "../db/schema.ts";
 import { dayIn } from "../app/batches/event-time.ts";
 import type { Transaction } from "../app/batches/saved-events.ts";
 import { insertRoom, insertTable } from "../app/rooms/new-room.ts";
@@ -81,7 +81,7 @@ async function countTables(tx: Transaction): Promise<Map<string, number>> {
 async function saveRooms(tx: Transaction) {
   const roomIds = new Map<string, string>();
   const zoneIds = new Map<string, string>();
-  for (const { name, type, tables } of ROOMS) {
+  for (const { name, type, tables, isHidden } of ROOMS) {
     const roomId = crypto.randomUUID();
     roomIds.set(name, roomId);
     const [first, ...rest] = tables;
@@ -92,8 +92,13 @@ async function saveRooms(tx: Transaction) {
     for (const { table, zones } of made) {
       for (const z of zones) zoneIds.set(zoneName(name, table, z.label), z.id);
     }
+    for (const { name: table, own = {} } of tables) {
+      for (const [spot, ownLabel] of Object.entries(own)) {
+        await tx.update(zones).set({ ownLabel }).where(eq(zones.id, zoneIds.get(zoneName(name, table, spot))!));
+      }
+    }
     // The default is the transaction's start, the same for every room, and pages sort rooms by it.
-    await tx.update(rooms).set({ createdAt: sql`clock_timestamp()` }).where(eq(rooms.id, roomId));
+    await tx.update(rooms).set({ createdAt: sql`clock_timestamp()`, hiddenAt: isHidden ? new Date() : null }).where(eq(rooms.id, roomId));
   }
   return { roomIds, zoneIds };
 }

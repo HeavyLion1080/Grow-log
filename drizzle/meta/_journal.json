@@ -253,6 +253,13 @@
       "when": 1798354678060,
       "tag": "0035_smoke_review",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798355394936,
+      "tag": "0036_hide_and_rename_zones",
+      "breakpoints": true
     }
   ]
 }

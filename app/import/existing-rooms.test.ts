@@ -31,3 +31,9 @@ it("refuses a room of another type or a table of another size", () => {
     "FLOWER 1 · t1 is 1 by 4 in the app (rows by columns), but the Rooms tab says 2 by 2. Change one of them.",
   ]);
 });
+
+it("asks to bring back a hidden room or table first (T65)", () => {
+  expect(matchRooms(plan, [room({ isHidden: true })]).problems).toEqual(["FLOWER 1 is hidden in the app. Bring it back on the Rooms page first."]);
+  const [t1] = room().tables;
+  expect(matchRooms(plan, [room({ tables: [{ ...t1, isHidden: true }] })]).problems).toEqual(["FLOWER 1 · t1 is hidden in the app. Bring it back on the Rooms page first."]);
+});
