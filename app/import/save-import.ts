@@ -98,6 +98,7 @@ export async function saveImport(tx: Transaction, plan: ImportPlan, matches: Roo
   }
 
   const popIds = new Map(plan.seedPops.map((p) => [p.key, crypto.randomUUID()]));
+  const ids = new Map(plan.batches.map((b) => [b.row, crypto.randomUUID()]));
   await insertBatchList(
     tx,
     plan.batches.map((b) => {
@@ -107,8 +108,9 @@ export async function saveImport(tx: Transaction, plan: ImportPlan, matches: Roo
       if (!phenoId || !zoneId) throw new Error(`Batches row ${b.row} has no saved pheno or zone.`);
       return {
         batch: {
-          id: crypto.randomUUID(),
+          id: ids.get(b.row)!,
           phenoId,
+          motherBatchId: b.motherRow === undefined ? undefined : ids.get(b.motherRow),
           label: b.label,
           startingPlantCount: b.plantCount,
           isMother: b.isMother,

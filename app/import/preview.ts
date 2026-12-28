@@ -3,6 +3,7 @@ import { dayIn } from "../batches/event-time";
 import { dayNumber, isUnknownStart, isStageStartEstimated, stageDayLabel, stagePeriods, stageStartedAt } from "../batches/day-counter";
 import { CURRENT_STAGES } from "../batches/existing-steps";
 import { numberList } from "../strains/pheno-range";
+import { timeOf, timeText } from "../strains/flower-time";
 import type { RoomMatch } from "./existing-rooms";
 import { type Clock, type ImportPlan, nameKey, type PlannedBatch } from "./import-plan";
 
@@ -18,7 +19,7 @@ export type ImportPreview = {
   skipped: string[];
 };
 
-const START = { sown: "sown", cloned: "cloned", rooted: "rooted", to_veg: "to veg", flipped: "flipped", flowering: "first pistils" };
+const START = { sown: "sown", cloned: "cloned", rooted: "rooted", to_veg: "to veg", flipped: "flipped", flowering: "first pistils", mother_start: "a mother since" };
 
 /** Each date that's saved, so a wrong one shows before the import, e.g. "sown Oct 1, 2026". */
 export function datesText(events: PlannedBatch["events"], clock: Clock): string {
@@ -62,7 +63,20 @@ export function importPreview(
     strains: plan.strains.map((s) => {
       const keepers = s.phenoRows.filter((p) => p.isKeeper).map((p) => p.number);
       const phenos = s.phenoRows.length > 0 ? numberList(s.phenoRows.map((p) => p.number)) : "no phenos";
-      return { name: s.isAutoflower ? `${s.name} (autoflower)` : s.name, phenos: keepers.length > 0 ? `${phenos}. Keepers: ${numberList(keepers)}` : phenos };
+      const list = (name: string, some: typeof s.phenoRows) => (some.length > 0 ? [`${name}: ${numberList(some.map((p) => p.number))}`] : []);
+      const time = timeOf(s, s.isAutoflower);
+      return {
+        name: s.isAutoflower ? `${s.name} (autoflower)` : s.name,
+        phenos: [
+          phenos,
+          ...(keepers.length > 0 ? [`Keepers: ${numberList(keepers)}`] : []),
+          ...list("Outside cuts", s.phenoRows.filter((p) => p.isCut)),
+          ...list("Males", s.phenoRows.filter((p) => p.sex === "male")),
+          ...list("Females", s.phenoRows.filter((p) => p.sex === "female")),
+          ...(s.nicknames.length > 0 ? [`Also called ${s.nicknames.join(", ")}`] : []),
+          ...(time ? [`Ready on ${timeText(time)}`] : []),
+        ].join(". "),
+      };
     }),
     stages: CURRENT_STAGES.map((stage) => plan.batches.filter((b) => b.stage === stage))
       .filter((list) => list.length > 0)
@@ -75,7 +89,7 @@ export function importPreview(
           const name = `${b.strain} #${b.phenoNumber}`;
           const label = nameKey(b.label) === nameKey(name) ? "" : `, ${b.label}`;
           const plants = `${b.plantCount} ${b.plantCount === 1 ? "plant" : "plants"}`;
-          return `${name}${label}: ${stageNow(b.events, clock)}, ${plants}${b.isMother ? ", mother" : ""}, ${b.room} · ${b.table} · ${b.zone}. ${capital(datesText(b.events, clock))}.`;
+          return `${name}${label}: ${stageNow(b.events, clock)}, ${plants}${b.isMother ? ", mother" : ""}${b.motherRow === undefined ? "" : `, cut from ${plan.batches.find((m) => m.row === b.motherRow)?.label}`}, ${b.room} · ${b.table} · ${b.zone}. ${capital(datesText(b.events, clock))}.`;
         }),
       })),
     warnings,

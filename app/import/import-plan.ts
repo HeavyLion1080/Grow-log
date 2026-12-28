@@ -2,7 +2,8 @@
 // problem. Pure, so it's tested without a database. Every rule the app already has
 // comes from the app's own code: the strain and pheno checks, the grid, the stages and the dates of
 // a batch that's already growing (firstEvents, the same as the Add batch form).
-import { dayIn } from "../batches/event-time";
+import { addDays } from "../today/due-tasks";
+import { dayIn, pickedTime } from "../batches/event-time";
 import { formatCalendarDay } from "../batches/format-day";
 import { daysBetween, isUnknownStart } from "../batches/day-counter";
 import {
@@ -24,13 +25,14 @@ import {
   type PhenoRow,
   type StrainFields,
 } from "../strains/strain-checks";
+import type { TimeColumns } from "../strains/flower-time";
 import { isOrigin, type Origin } from "../../db/origins";
 import { isRoomType, ROOM_TYPE_CHOICES, type RoomType } from "../../db/room-types";
 import { cellDay, type CellValue, type Workbook } from "./xlsx";
 
 export type PlannedTable = { name: string; grid: Grid };
 export type PlannedRoom = { name: string; type: RoomType; tables: PlannedTable[] };
-export type PlannedStrain = StrainFields & { phenoRows: PhenoRow[] };
+export type PlannedStrain = StrainFields & TimeColumns & { nicknames: string[]; phenoRows: PhenoRow[] };
 export type PlannedBatch = {
   /** The row on the Batches tab, for messages. */
   row: number;
@@ -44,6 +46,8 @@ export type PlannedBatch = {
   enterWith: "add" | "pop" | "auto";
   plantCount: number;
   isMother: boolean;
+  /** The row of the batch it was cut from (T273). */
+  motherRow?: number;
   room: string;
   table: string;
   zone: string;
@@ -201,6 +205,11 @@ const OPTIONAL_STRAIN_COLUMNS = [
   "autoflower",
   "pheno numbers",
   "keepers",
+  "nicknames",
+  "outside cuts",
+  "males",
+  "females",
+  "flowering time",
   // Only on the first grow's sheet (T14), which said how each pheno was to be typed in by hand.
   "pheno numbers you add by hand",
   "how many phenos by hand",
@@ -225,7 +234,7 @@ const BATCH_COLUMNS = [
   "seed or clone",
   ...Object.values(DATE_COLUMNS).flatMap(([date, is]) => [date, is]),
 ];
-const OPTIONAL_BATCH_COLUMNS = ["mother", "sown together", "enter with"];
+const OPTIONAL_BATCH_COLUMNS = ["mother", "mother since", "cut from", "sown together", "enter with"];
 const TOTAL_COLUMNS = ["what", "from this sheet"];
 const TOTALS: [string, keyof Counts][] = [
   ["rooms", "rooms"],
@@ -273,7 +282,13 @@ type StrainRow = PlannedStrain & {
   goesInWith?: "add" | "pop" | "both";
   /** Checked once every batch is read, since a batch can make its pheno. */
   keepers: Set<number>;
+  marks: Marks;
 };
+
+/** Pheno numbers typed in a list of their own (T231). Undefined for the ones left empty. */
+type Marks = Record<"outside cuts" | "males" | "females", Set<number>>;
+const MARK_NAMES = { "outside cuts": "outside cut", males: "male", females: "female" } as const;
+const MARKS = Object.keys(MARK_NAMES) as (keyof Marks)[];
 
 function readStrains(rows: SheetRow[], problems: string[]): Map<string, StrainRow> {
   const strains = new Map<string, StrainRow>();
@@ -287,6 +302,8 @@ function readStrains(rows: SheetRow[], problems: string[]): Map<string, StrainRo
       cross: text(r.get("cross")),
       origin: nameKey(text(r.get("came from"))),
       isAutoflower: isAutoflower ?? false,
+      nicknames: text(r.get("nicknames")),
+      flowerTime: text(r.get("flowering time")),
     });
     if (fields.error !== undefined) {
       problems.push(`${at}: ${fields.error}`);
@@ -304,6 +321,27 @@ function readStrains(rows: SheetRow[], problems: string[]): Map<string, StrainRo
       continue;
     }
     const keeperSet = new Set(keepers.map((k) => Number(k.replace("#", ""))));
+    const marks = {} as Marks;
+    let isMarkWrong = false;
+    for (const mark of MARKS) {
+      const list = readNumberList(r.get(mark));
+      const bad = typeof list === "string" ? list : list.find((k) => !/^#?\d+$/.test(k));
+      if (bad !== undefined) {
+        problems.push(`${at}: ${mark}: ${typeof list === "string" ? bad : `"${bad}" isn't a pheno number.`}`);
+        isMarkWrong = true;
+      }
+      marks[mark] = new Set(typeof list === "string" ? [] : list.map((k) => Number(k.replace("#", ""))));
+    }
+    if (isMarkWrong) continue;
+    const both = [...marks.males].find((n) => marks.females.has(n));
+    if (both !== undefined) {
+      problems.push(`${at}: #${both} is under both Males and Females.`);
+      continue;
+    }
+    if (marks["outside cuts"].size > 0 && fields.origin === "clone") {
+      problems.push(`${at}: Outside cuts is only for a strain that came from seed. On this one every pheno is a cut already.`);
+      continue;
+    }
     const checked = checkPhenoRows(numbers.map((raw) => ({ raw, isKeeper: keeperSet.has(Number(raw.replace("#", ""))) })));
     if (checked.error !== undefined) {
       problems.push(`${at}: ${checked.error}`);
@@ -331,7 +369,7 @@ function readStrains(rows: SheetRow[], problems: string[]): Map<string, StrainRo
       problems.push(`${at}: ${fields.name} is on the Strains tab twice. Batches name a strain, so names must differ.`);
       continue;
     }
-    strains.set(nameKey(fields.name), { ...fields, phenoRows: checked.phenoRows, row: r.row, goesInWith, keepers: keeperSet });
+    strains.set(nameKey(fields.name), { ...fields, phenoRows: checked.phenoRows, row: r.row, goesInWith, keepers: keeperSet, marks });
   }
   return strains;
 }
@@ -346,7 +384,8 @@ function stepDate(
 ): StepDate | string {
   const known = nameKey(text(is));
   const typed = text(date);
-  const day = cellDay(date, date1904);
+  const ago = /^(\d{1,4}) days? ago$/i.exec(typed);
+  const day = ago ? addDays(today, -Number(ago[1])) : cellDay(date, date1904);
   if (typed && !day) return `the ${what} "${typed}" isn't a date.`;
   if (known === "unknown" || (!known && !typed)) {
     return typed ? `the ${what} has a date but says Unknown.` : { kind: "unknown" };
@@ -423,6 +462,7 @@ export function planImport(
   const pops = new Map<string, SeedPop>();
   const popSown = new Map<string, { day: string; row: number }>();
   const batches: PlannedBatch[] = [];
+  const cutFrom = new Map<PlannedBatch, string>();
 
   for (const r of batchRows) {
     const label = text(r.get("label"));
@@ -463,6 +503,10 @@ export function planImport(
     }
     const isMother = yesNo(r.get("mother"));
     if (isMother === undefined) problem("Mother must be Yes or No.");
+    const since = text(r.get("mother since")) ? stepDate(r.get("mother since"), null, "mother since date", wb.date1904, today) : undefined;
+    if (typeof since === "string") problem(since);
+    else if (since && !isMother) problem("it has a Mother since date, but Mother isn't Yes.");
+    const motherLabel = text(r.get("cut from"));
 
     const roomName = text(r.get("room"));
     const tableName = text(r.get("table"));
@@ -491,6 +535,7 @@ export function planImport(
     if (isPop && origin && origin !== "seed") problem("a Pop seeds row is a seed, so it can't be a clone.");
 
     const popName = text(r.get("sown together"));
+    if (motherLabel && origin === "seed") problem(`"Cut from" is only for clones, but this is from seed.`);
     if (popName && origin === "clone") problem(`"Sown together" is only for seed plants, but this is a clone.`);
 
     const dates = {} as StepDates;
@@ -570,6 +615,17 @@ export function planImport(
       pops.set(seedPop, { key: seedPop, name: `row ${r.row}`, strain: strain.name, rows: [r.row] });
     }
 
+    const motherEvents: ExistingEvent[] = [];
+    if (typeof since === "object" && since.kind === "date") {
+      const start = first.events[0];
+      const at = pickedTime(since.day, timeZone);
+      if (at.error !== undefined || (!isUnknownStart(start) && since.day < dayIn(timeZone, start.occurredAt))) {
+        problem("it was a mother before it started. Check the Mother since date.");
+        continue;
+      }
+      motherEvents.push({ type: "mother_start", occurredAt: at.occurredAt, isEstimated: false, notes: null });
+    }
+
     batches.push({
       row: r.row,
       label,
@@ -584,8 +640,27 @@ export function planImport(
       stage,
       origin,
       seedPop,
-      events: first.events,
+      events: [...first.events, ...motherEvents],
     });
+    if (motherLabel) cutFrom.set(batches.at(-1)!, motherLabel);
+  }
+
+  // After every row, since a mother can be further down. Clones are the same plant, so the same pheno.
+  for (const [b, label] of cutFrom) {
+    const mother = batches.find((m) => m !== b && nameKey(m.label) === nameKey(label) && nameKey(m.strain) === nameKey(b.strain) && m.phenoNumber === b.phenoNumber);
+    if (mother) b.motherRow = mother.row;
+    // One that can't be read has its own problem.
+    else if (problems.length === 0) problems.push(`Batches row ${b.row} (${b.label}): no ${b.strain} #${b.phenoNumber} on this tab has the label "${label}" from Cut from.`);
+  }
+  for (const b of cutFrom.keys()) {
+    const seen = new Set<number>();
+    for (let row: number | undefined = b.row; row !== undefined; row = batches.find((o) => o.row === row)?.motherRow) {
+      if (seen.has(row)) {
+        problems.push(`Batches row ${b.row} (${b.label}): it can't be cut from its own clones.`);
+        break;
+      }
+      seen.add(row);
+    }
   }
 
   // Add batch rows need a pheno that's listed or popped. Checked after every row, since a pop can
@@ -610,19 +685,43 @@ export function planImport(
     }
   }
 
+  for (const s of strains.values()) {
+    for (const mark of MARKS) {
+      for (const n of s.marks[mark]) {
+        if (!s.phenoRows.some((p) => p.number === n) && !popMade.get(nameKey(s.name))?.has(n)) {
+          problems.push(`Strains row ${s.row}: ${MARK_NAMES[mark]} #${n} isn't one of its phenos or on the Batches tab.`);
+        }
+      }
+    }
+    // A cut that was bought is never one that was popped here.
+    const popped = batches.find((b) => nameKey(b.strain) === nameKey(s.name) && b.origin === "seed" && s.marks["outside cuts"].has(b.phenoNumber));
+    if (popped) problems.push(`Strains row ${s.row}: #${popped.phenoNumber} is an outside cut, but row ${popped.row} on the Batches tab says it's from seed.`);
+  }
+
   const plannedStrains: PlannedStrain[] = [...strains.values()].map((s) => ({
     name: s.name,
     breeder: s.breeder,
     cross: s.cross,
     origin: s.origin,
     isAutoflower: s.isAutoflower,
+    nicknames: s.nicknames,
+    flowerDaysMin: s.flowerDaysMin,
+    flowerDaysMax: s.flowerDaysMax,
+    flowerDaysFromSeed: s.flowerDaysFromSeed,
     phenoRows: [
       ...s.phenoRows,
       ...[...(popMade.get(nameKey(s.name))?.keys() ?? [])].map((number) => ({
         number,
         isKeeper: s.keepers.has(number),
       })),
-    ].sort((a, b) => a.number - b.number),
+    ]
+      .sort((a, b) => a.number - b.number)
+      .map((p) => ({
+        ...p,
+        ...(s.marks["outside cuts"].has(p.number) && { isCut: true }),
+        ...(s.marks.males.has(p.number) && { sex: "male" as const }),
+        ...(s.marks.females.has(p.number) && { sex: "female" as const }),
+      })),
   }));
 
   const counts = {
@@ -716,9 +815,9 @@ function phenoWarnings(strains: PlannedStrain[], batches: PlannedBatch[], timeZo
       warnings.push(`${s.name} ${numberList(unused)} ${unused.length === 1 ? "has" : "have"} no batch.`);
     }
     const far = numbers.find((n, i) => n > (numbers[i - 1] ?? 0) + FAR_ABOVE);
-    if (s.origin === "seed" && far !== undefined) {
+    if (s.origin === "seed" && far !== undefined && !s.phenoRows.some((p) => p.number === far && p.isCut)) {
       warnings.push(
-        `${s.name} #${far} is far past its other numbers, and seed pops go on after the highest one. If it's a cut you got from someone, mark it as an outside cut on the Strains page after importing.`,
+        `${s.name} #${far} is far past its other numbers, and seed pops go on after the highest one. If it's a cut you got from someone, put its number under Outside cuts.`,
       );
     }
     // One line per pheno: with no hunt, every batch of a strain is #1.

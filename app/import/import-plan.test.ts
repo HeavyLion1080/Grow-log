@@ -516,3 +516,50 @@ describe("readNumberList", () => {
     expect(readNumberList(null)).toEqual([]);
   });
 });
+
+describe("more columns (T231, T273, T275)", () => {
+  const S = ["Strain", "Breeder", "Came from", "Pheno numbers", "Keepers", "Nicknames (optional)", "Flowering time (optional)", "Males (optional)", "Females (optional)", "Outside cuts (optional)"];
+  const B = [...BATCHES, "Mother since (optional)", "Cut from (optional)"];
+  const plan = (strain: CellValue[], rows: BatchInput[], columns = S) => {
+    const wb = sheet({ batches: [] });
+    wb.sheets.delete("Totals");
+    wb.sheets.set("Strains", [columns, strain]);
+    wb.sheets.set("Batches", [
+      B,
+      ...rows.map((extra, i) => {
+        const cells = clone(`Row ${i}`, 1, { "Enter with": null, ...extra });
+        return [...cells, extra["Mother since (optional)"] ?? null, extra["Cut from (optional)"] ?? null];
+      }),
+    ]);
+    return planImport(wb, clock);
+  };
+  const GMO: CellValue[] = ["GMO", "Mamiko", "Seed", "2-4, 40", "", "Garlic Cookies, GC", "9 to 10 weeks", "2", "3, 4", "40"];
+
+  it("reads nicknames, flowering time, males, females and outside cuts", () => {
+    const { plan: made, problems, warnings } = plan(GMO, [{}]);
+    expect(problems).toEqual([]);
+    expect(made!.strains[0]).toMatchObject({ nicknames: ["Garlic Cookies", "GC"], flowerDaysMin: 63, flowerDaysMax: 70, flowerDaysFromSeed: false });
+    expect(made!.strains[0].phenoRows.map((p) => [p.number, p.sex ?? null, p.isCut ?? false])).toEqual([[1, null, false], [2, "male", false], [3, "female", false], [4, "female", false], [40, null, true]]);
+    expect(warnings.some((w) => w.includes("far past"))).toBe(false);
+  });
+
+  it("refuses a pheno that isn't there, or is both male and female", () => {
+    expect(plan(GMO.with(7, "9"), [{}]).problems).toEqual(["Strains row 2: male #9 isn't one of its phenos or on the Batches tab."]);
+    expect(plan(GMO.with(8, "2, 3"), [{}]).problems[0]).toContain("#2 is under both Males and Females");
+    expect(plan(GMO.with(9, "1"), [{ "Seed or clone": "Seed", "Rooted is": null }]).problems[0]).toContain("is an outside cut, but row 2");
+  });
+
+  it("links a clone to its mother, also one further down, with the day she became one", () => {
+    const { plan: made, problems } = plan(GMO, [{ "Cut from (optional)": "row 1" }, { Mother: "Yes", "Mother since (optional)": "20 days ago" }]);
+    expect(problems).toEqual([]);
+    expect(made!.batches.map((b) => b.motherRow)).toEqual([3, undefined]);
+    expect(made!.batches[1].events.at(-1)).toMatchObject({ type: "mother_start", occurredAt: new Date("2026-11-27T12:00:00Z") });
+  });
+
+  it("refuses a mother that isn't on the sheet, goes round in a circle, or wasn't alive yet", () => {
+    expect(plan(GMO, [{ "Cut from (optional)": "Mom" }]).problems[0]).toContain('has the label "Mom"');
+    expect(plan(GMO, [{ "Cut from (optional)": "Row 1" }, { "Cut from (optional)": "Row 0" }]).problems[0]).toContain("can't be cut from its own clones");
+    expect(plan(GMO, [{ Mother: "Yes", "Mother since (optional)": "2026-09-01" }]).problems[0]).toContain("a mother before it started");
+    expect(plan(GMO, [{ "Mother since (optional)": "2026-12-01" }]).problems[0]).toContain("Mother isn't Yes");
+  });
+});
