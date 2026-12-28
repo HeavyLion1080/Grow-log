@@ -1,11 +1,12 @@
 import type { EventType } from "@/db/event-types";
+import { isStart } from "./batch-status";
 import { isAfterHarvest, isDryWeight } from "./dry";
 import { followable } from "./follow-ups";
 import { isWeightType } from "./weights";
 
 // What "Fix a mistake" can do with each event. Shared by the form (browser) and its tests.
 
-export type Fix = "date" | "zone" | "weight" | "height" | "details" | "text" | "tags" | "add" | "void";
+export type Fix = "date" | "kind" | "zone" | "weight" | "height" | "details" | "text" | "tags" | "add" | "void";
 
 /** The blockers `loadBatches` works out for each event. Undefined ones don't reach the browser. */
 export type FixChoice = {
@@ -27,6 +28,9 @@ export function fixBlocker(fix: Fix, e: FixChoice): string | undefined {
   switch (fix) {
     case "date":
       return e.dateFixBlocker;
+    case "kind":
+      // Sown or cloned (T222). Archived batches are fixed after unarchiving, like the date.
+      return isStart(e.type) ? e.dateFixBlocker : "Only how the batch started can be changed this way.";
     case "zone":
       return e.zoneFixBlocker;
     case "weight":

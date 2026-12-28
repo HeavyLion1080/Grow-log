@@ -16,6 +16,7 @@ import {
   fixMoveZone,
   fixNoteTags,
   fixNoteText,
+  fixStartKind,
   fixWeight,
   voidEvent,
   type FixDateState,
@@ -67,6 +68,8 @@ import { pickable } from "./zone-search";
 /** What was wrong with the event. */
 const FIXES = [
   ["date", "Wrong date"],
+  // Only if the batch's start is listed (T222).
+  ["kind", "Seed or clone"],
   ["zone", "Wrong zone"],
   ["weight", "Wrong weight"],
   // Heights only (T25), so it's only offered on a batch that has one.
@@ -249,6 +252,8 @@ function VoidForm({
   // The whole table was wrong (T173), for one move, and the right one.
   const [tableFor, setTableFor] = useState<string>();
   const [rightTableId, setRightTableId] = useState("");
+  // The two tables were mixed up, so the right one's batches go to this one (T270).
+  const [isSwap, setIsSwap] = useState(false);
   // What's typed as the right text, and for which event, to find the same typo on other batches (T200).
   const [typed, setTyped] = useState<{ for: string; text: string }>();
   const blockerOf = (e: VoidChoice) => fixBlocker(fix, e);
@@ -299,26 +304,33 @@ function VoidForm({
   const wrongTable =
     sameMoves && rooms.flatMap((r) => r.tables).find((t) => t.zones.some((z) => z.id === picked?.zoneId));
   const isTable = wrongTable !== undefined && tableFor === picked?.id;
+  const rightTables = pickable(rooms).flatMap((r) =>
+    r.tables.filter((t) => t.id !== wrongTable?.id).map((t) => ({ id: t.id, name: tableName(r.name, t.name), zones: t.zones })),
+  );
+  const rightTable = rightTables.find((t) => t.id === rightTableId);
   const tableMoves =
     isTable && picked?.zoneId
       ? sameDayMoves(
           moveEvents,
           { ...picked, eventId: picked.id, batchId, zoneId: picked.zoneId },
           deviceTimeZone(),
-          new Set(wrongTable.zones.map((z) => z.id)),
+          new Set([...wrongTable.zones, ...(isSwap && rightTable ? rightTable.zones : [])].map((z) => z.id)),
         )
       : undefined;
-  const rightTables = pickable(rooms).flatMap((r) =>
-    r.tables.filter((t) => t.id !== wrongTable?.id).map((t) => ({ id: t.id, name: tableName(r.name, t.name), zones: t.zones })),
-  );
-  const rightTable = rightTables.find((t) => t.id === rightTableId);
+  // How many went to the right table that day, so a mix-up of two tables can be asked about.
+  const onRightTable =
+    isTable && rightTable && picked?.zoneId
+      ? sameDayMoves(moveEvents, { ...picked, eventId: picked.id, batchId, zoneId: picked.zoneId }, deviceTimeZone(), new Set(rightTable.zones.map((z) => z.id))).listed.length
+      : 0;
   const spotOf = (z: { label: string; spot?: string }) => z.spot ?? z.label;
   /** "A1 to B2", or that there's no such spot. */
   const tableStep = (zoneId: string) => {
-    const from = wrongTable?.zones.find((z) => z.id === zoneId);
-    if (!from || !rightTable) return from?.label;
-    const to = rightTable.zones.find((z) => spotOf(z) === spotOf(from));
-    return to ? `${from.label} to ${rightTable.name} · ${to.label}` : `${from.label}: no such spot there`;
+    const back = rightTable?.zones.find((z) => z.id === zoneId);
+    const from = back ?? wrongTable?.zones.find((z) => z.id === zoneId);
+    const target = back ? wrongTable : rightTable;
+    if (!from || !target) return from?.label;
+    const to = target.zones.find((z) => spotOf(z) === spotOf(from));
+    return to ? `${from.label} to ${target.name} · ${to.label}` : `${from.label}: no such spot there`;
   };
   const togetherIds = new Set(sameMoves?.together.map((e) => e.eventId));
   const alsoListed: AlsoItem[] =
@@ -362,8 +374,8 @@ function VoidForm({
   const harvestMoveBlocker = fix === "void" ? harvestMove?.voidBlocker : undefined;
   const keepsOnlyMove = (e: AlsoItem) => fix === "void" && e.isHarvestMoveOnly === true;
   const othersMovable = othersWithMove.filter((e) => !keepsOnlyMove(e));
-  // It starts ticked, but not if undoing would drop a zone the grower fixed (T198). It's one tick for
-  // every batch, remembered per event and fix.
+  // It starts ticked. Undoing one whose zone the grower fixed would drop the right zone (T198), so those
+  // have a tick of their own, which doesn't (T220). Both are for every batch, remembered per event and fix.
   const movableCount = (harvestMove && !harvestMoveBlocker ? 1 : 0) + othersMovable.length;
   const fixedZones =
     fix === "void"
@@ -371,10 +383,14 @@ function VoidForm({
         othersMovable.filter((e) => e.isHarvestMoveZoneFixed).length
       : 0;
   const [harvestMoveTick, setHarvestMoveTick] = useState<{ key: string; isTicked: boolean }>();
-  const isHarvestMoveTicked =
-    harvestMoveTick?.key === alsoKey ? harvestMoveTick.isTicked : fixedZones === 0;
-  const canTakeMoves = movableCount > 0;
-  const takesHarvestMoves = offersHarvestMove && isHarvestMoveTicked && canTakeMoves;
+  const [fixedTick, setFixedTick] = useState<string>();
+  const canTakeMoves = movableCount > fixedZones;
+  const isHarvestMoveTicked = canTakeMoves && (harvestMoveTick?.key === alsoKey ? harvestMoveTick.isTicked : true);
+  const isFixedTicked = fixedZones > 0 && fixedTick === alsoKey;
+  const takesHarvestMoves = offersHarvestMove && (isHarvestMoveTicked || isFixedTicked);
+  /** What to do with one move: "-" leaves it as it is. */
+  const moveAnswer = (move: { id?: string; isFixed?: boolean; stays: boolean }) =>
+    move.stays || !(fix === "void" && move.isFixed ? isFixedTicked : isHarvestMoveTicked) ? "-" : (move.id ?? "");
   const onlyMoves = (harvestMoveBlocker ? 1 : 0) + othersWithMove.length - othersMovable.length;
   // The harvest saved with a picked move, to change or undo along with it (T174). It starts ticked,
   // but not if that would turn its exact date into a guess, or undo a weighed one, which probably
@@ -400,11 +416,12 @@ function VoidForm({
   const [leftOut, setLeftOut] = useState(0);
   // What was undone on them, since a voided event is no longer in the list after the save.
   const [undoneName, setUndoneName] = useState("");
-  const pickedKey = [fix, picked?.id, fix === "zone" && (isTable ? rightTableId : pickedZoneId)].join(" ");
+  const pickedKey = [fix, picked?.id, fix === "zone" && (isTable ? `${rightTableId}${isSwap ? " swap" : ""}` : pickedZoneId)].join(" ");
   const [latest, save, pending] = useSaveAction(
     async (_prev: FixState, formData: FormData): Promise<FixState> => {
       const action = {
         date: fixEventDate,
+        kind: fixStartKind,
         zone: fixMoveZone,
         weight: fixWeight,
         height: fixHeight,
@@ -625,6 +642,11 @@ function VoidForm({
         : "";
       return `The old move stays saved but no longer counts. The same move is logged with the right zone, and keeps its date and notes.${along}`;
     }
+    if (fix === "kind") {
+      return picked
+        ? `It was saved as ${picked.type === "sown" ? "grown from seed, and becomes a clone" : "a clone, and becomes grown from seed"}. The date and everything after it stay, and the days are counted again. What it said before stays under "Show fixes".`
+        : "Pick the start above.";
+    }
     if (fix === "tags") {
       const along = isSplit ? " The batches split from this one show the new tags too." : "";
       return `The note is logged again with the right tags, and keeps its text, date and place. Untick them all to take them off. The tags from before stay under "Show fixes" on the batch's page.${along}`;
@@ -718,6 +740,7 @@ function VoidForm({
     if (pending) return "Saving…";
     if (state.warning) return "Change anyway";
     if (fix === "zone") return isMulti ? `Change zone for ${alsoTicked.length + 1} batches` : "Change zone";
+    if (fix === "kind") return picked?.type === "sown" ? "It was a clone" : "It was from seed";
     if (fix === "weight") return "Change weight";
     if (fix === "height") return "Change height";
     if (fix === "details") return "Change it";
@@ -818,6 +841,7 @@ function VoidForm({
             ([value]) =>
               (!isArchived || value !== "zone") &&
               (value !== "tags" || events.some((e) => e.type === "note")) &&
+              (value !== "kind" || (!isSplit && events.some((e) => !fixBlocker("kind", e)))) &&
               (value !== "height" || events.some((e) => e.type === "height")) &&
               (value !== "details" || events.some((e) => !fixBlocker("details", e))),
           ).map(([value, label]) => (
@@ -888,7 +912,16 @@ function VoidForm({
         <>
           <label className="flex flex-col gap-1">
             <span className="text-sm font-medium">Right table</span>
-            <select name="tableId" required value={rightTableId} onChange={(e) => setRightTableId(e.target.value)} className={inputClass}>
+            <select
+              name="tableId"
+              required
+              value={rightTableId}
+              onChange={(e) => {
+                setRightTableId(e.target.value);
+                setIsSwap(false);
+              }}
+              className={inputClass}
+            >
               <option value="">Pick a table</option>
               {rightTables.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -897,6 +930,30 @@ function VoidForm({
               ))}
             </select>
           </label>
+          {rightTable && onRightTable > 0 && (
+            <label className="flex items-start gap-2 py-3 text-sm">
+              <input
+                type="checkbox"
+                name="swap"
+                checked={isSwap}
+                onChange={(e) => {
+                  setIsSwap(e.target.checked);
+                  if (!e.target.checked) return;
+                  setAlsoFor(alsoKey);
+                  // One already fixed onto the right table belongs there.
+                  const back = new Set(rightTable.zones.map((z) => z.id));
+                  const fixed = moveEvents.filter((m) => m.isZoneFixed && back.has(m.zoneId)).map((m) => m.eventId);
+                  setUntickedIds((prev) => tickedWith(prev, fixed, true));
+                }}
+              />
+              <span>
+                The two tables were mixed up
+                <span className="block text-zinc-600 dark:text-zinc-400">
+                  Also puts the {batchCount(onRightTable)} that went to {rightTable.name} that day on {wrongTable.name}, each in the same spot.
+                </span>
+              </span>
+            </label>
+          )}
           {rightTable && picked.zoneId && <p className="text-sm">This batch: {tableStep(picked.zoneId)}</p>}
         </>
       )}
@@ -1057,7 +1114,7 @@ function VoidForm({
               {toFix
                 ? `Also ${change ? "change it on other batches with the same line" : fix === "tags" ? "change the tags of the same note on other batches" : "remove the same note from other batches"} on ${formatDay(picked.occurredAt)} (${alsoListed.length})`
                 : isTable
-                ? `Also change other batches moved to ${wrongTable.name} on ${formatDay(picked.occurredAt)} (${alsoListed.length})`
+                ? `Also change other batches moved to ${wrongTable.name}${isSwap && rightTable ? ` or ${rightTable.name}` : ""} on ${formatDay(picked.occurredAt)} (${alsoListed.length})`
                 : sameMoves
                 ? `Also change other batches moved to ${picked.zoneName ?? "this zone"} on ${formatDay(picked.occurredAt)} (${alsoListed.length})`
                 : `Also ${toUndo ? "undo it on" : toAdd ? "add it to" : "change"} other batches with ${EVENT_NAMES[picked.type]} on ${sameDay?.nearby.length ? "or near " : ""}${formatDay(picked.occurredAt)} (${sameDay?.nearby.length ? `${sameDay.goesAlong.length} that day, ${sameDay.nearby.length} nearby` : alsoListed.length})`}
@@ -1186,7 +1243,7 @@ function VoidForm({
           <label className="flex items-start gap-2 py-3">
             <input
               type="checkbox"
-              checked={isHarvestMoveTicked && canTakeMoves}
+              checked={isHarvestMoveTicked}
               disabled={!canTakeMoves}
               onChange={(e) => setHarvestMoveTick({ key: alsoKey, isTicked: e.target.checked })}
             />
@@ -1200,11 +1257,17 @@ function VoidForm({
             </span>
           </label>
           {fixedZones > 0 && (
-            <p className="text-amber-700 dark:text-amber-500">
-              {movableCount === 1
-                ? "This move's zone was fixed, so check before undoing it too: that drops the right zone."
-                : `${fixedZones} of these ${movableCount} moves had ${fixedZones === 1 ? "its zone" : "their zones"} fixed, so check before undoing the moves too: that drops the right zones.`}
-            </p>
+            <label className="flex items-start gap-2 py-3">
+              <input type="checkbox" checked={isFixedTicked} onChange={(e) => setFixedTick(e.target.checked ? alsoKey : undefined)} />
+              <span>
+                {movableCount === 1
+                  ? "Undo it even though its zone was fixed"
+                  : `Also undo the ${fixedZones === 1 ? "1 move whose zone was" : `${fixedZones} moves whose zones were`} fixed`}
+                <span className="block text-amber-700 dark:text-amber-500">
+                  Leave this unticked to keep the right {fixedZones === 1 ? "zone" : "zones"}.
+                </span>
+              </span>
+            </label>
           )}
           {onlyMoves > 0 && (
             <p className="text-zinc-600 dark:text-zinc-400">
@@ -1219,14 +1282,14 @@ function VoidForm({
               <input
                 type="hidden"
                 name="harvestMove"
-                value={`${picked.id}:${harvestMoveBlocker ? "-" : (harvestMove?.id ?? "")}`}
+                value={`${picked.id}:${moveAnswer({ id: harvestMove?.id, isFixed: harvestMove?.isZoneFixed, stays: harvestMoveBlocker !== undefined })}`}
               />
               {alsoTicked.map((e) => (
                 <input
                   key={e.eventId}
                   type="hidden"
                   name="harvestMove"
-                  value={`${e.eventId}:${keepsOnlyMove(e) ? "-" : (e.harvestMoveId ?? "")}`}
+                  value={`${e.eventId}:${moveAnswer({ id: e.harvestMoveId, isFixed: e.isHarvestMoveZoneFixed, stays: keepsOnlyMove(e) })}`}
                 />
               ))}
             </>

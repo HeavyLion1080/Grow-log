@@ -3,7 +3,7 @@
 import { startTransition, useState } from "react";
 import { useSaveAction } from "@/app/save-form";
 import { removeTable, type RoomState, updateTable } from "./actions";
-import { MoveTable, type OtherRoom } from "./move-table";
+import { MoveTable, type OtherRoom, UndoTableMove } from "./move-table";
 import { RemoveButton } from "./remove-button";
 import { tableValues } from "./room-values";
 import { inputClass, TableFields } from "./table-fields";
@@ -12,10 +12,16 @@ import { OwnLabels, type TypedLabels } from "./own-labels";
 import { gridOf, type SavedZone } from "./zone-labels";
 
 const initialState: RoomState = {};
-type Table = { id: string; name: string; zones: SavedZone[] };
+type Table = { id: string; name: string; zones: SavedZone[]; /** The room it was carried here from (T66). */ cameFrom?: string };
+type Props = {
+  table: Table;
+  /** The other tables in its room, which can move along (T267). */
+  others: Table[];
+  rooms: OtherRoom[];
+};
 
 /** An Edit button that opens a form to fix a table's name, rows and columns, or remove it. */
-export function EditTable({ table, rooms }: { table: Table; rooms: OtherRoom[] }) {
+export function EditTable(props: Props) {
   const [isOpen, setIsOpen] = useState(false);
 
   if (!isOpen) {
@@ -25,10 +31,10 @@ export function EditTable({ table, rooms }: { table: Table; rooms: OtherRoom[] }
       </button>
     );
   }
-  return <EditTableForm table={table} rooms={rooms} onClose={() => setIsOpen(false)} />;
+  return <EditTableForm {...props} onClose={() => setIsOpen(false)} />;
 }
 
-function EditTableForm({ table, rooms, onClose }: { table: Table; rooms: OtherRoom[]; onClose: () => void }) {
+function EditTableForm({ table, others, rooms, onClose }: Props & { onClose: () => void }) {
   // As it was when the form opened. The page can load a newer table while it's open.
   const [opened] = useState(table);
   const [typed, setTyped] = useState<TypedLabels>({});
@@ -90,7 +96,8 @@ function EditTableForm({ table, rooms, onClose }: { table: Table; rooms: OtherRo
         </div>
       </form>
 
-      <MoveTable table={opened} rooms={rooms} />
+      <MoveTable table={opened} others={others} rooms={rooms} />
+      {opened.cameFrom && <UndoTableMove tableId={opened.id} from={opened.cameFrom} />}
 
       <HideButton kind="table" id={opened.id} name={opened.name} />
 

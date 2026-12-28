@@ -1,8 +1,8 @@
 "use client";
 
 import { startTransition, useState } from "react";
-import { useSaveAction } from "@/app/save-form";
-import { moveTable, type MoveTableState } from "../batches/actions";
+import { useSave, useSaveAction } from "@/app/save-form";
+import { moveTable, type MoveTableState, undoTableMove } from "../batches/actions";
 import type { PollenAhead } from "../batches/pollen";
 import { PollenAheadNote } from "../batches/pollen-ahead";
 import { TestDatabaseNote } from "../batches/test-database";
@@ -13,8 +13,11 @@ import type { SavedZone } from "./zone-labels";
 
 /** `pollen` is what the table's batches would be put together with there (T298). */
 export type OtherRoom = { id: string; name: string; type: string; pollen?: PollenAhead };
+type Table = { id: string; name: string; zones: SavedZone[] };
 type Props = {
-  table: { id: string; name: string; zones: SavedZone[] };
+  table: Table;
+  /** The other tables in the same room, which can move along (T267). */
+  others: Table[];
   /** The rooms it can go to. */
   rooms: OtherRoom[];
 };
@@ -33,7 +36,7 @@ export function MoveTable(props: Props) {
   );
 }
 
-function MoveTableForm({ table, rooms, onClose }: Props & { onClose: () => void }) {
+function MoveTableForm({ table, others, rooms, onClose }: Props & { onClose: () => void }) {
   const today = useToday();
   const [roomId, setRoomId] = useState("");
   const [how, setHow] = useState("");
@@ -54,6 +57,7 @@ function MoveTableForm({ table, rooms, onClose }: Props & { onClose: () => void 
         const formData = new FormData(e.currentTarget);
         formData.set("tableId", table.id);
         formData.set("opened", tableValues(table));
+        for (const id of formData.getAll("also").map(String)) formData.set(`opened-${id}`, tableValues(others.find((t) => t.id === id)!));
         formData.set("timeZone", deviceTimeZone());
         // Sends back the warning that was on screen, so a different one still gets shown.
         formData.set("acceptedWarning", state.warning ?? "");
@@ -110,6 +114,18 @@ function MoveTableForm({ table, rooms, onClose }: Props & { onClose: () => void 
           <span className="text-sm font-medium">Name in that room</span>
           <input name="tableName" required defaultValue={table.name} className={inputClass} />
         </label>
+        {how === "moved" && others.length > 0 && (
+          <fieldset className="flex flex-col">
+            <legend className="text-sm font-medium">Also move, the same day</legend>
+            {others.map((t) => (
+              <label key={t.id} className="flex min-h-11 items-center gap-2 text-sm">
+                <input type="checkbox" name="also" value={t.id} />
+                <span className="wrap-anywhere">{t.name}</span>
+              </label>
+            ))}
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">These keep their names. If one can&apos;t move, none do.</p>
+          </fieldset>
+        )}
         {how === "moved" && room?.type === "flower" && (
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
             This doesn&apos;t log a flip. If the lights changed too, log that on the batches or their run.
@@ -117,7 +133,7 @@ function MoveTableForm({ table, rooms, onClose }: Props & { onClose: () => void 
         )}
       </fieldset>
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
-      {state.warning && !pending && <p className="text-sm text-amber-700 dark:text-amber-500">{state.warning}</p>}
+      {state.warning && !pending && <p className="text-sm whitespace-pre-line text-amber-700 dark:text-amber-500">{state.warning}</p>}
       <TestDatabaseNote />
       <div className="flex gap-2">
         <button type="submit" disabled={pending} className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900">
@@ -128,5 +144,35 @@ function MoveTableForm({ table, rooms, onClose }: Props & { onClose: () => void 
         </button>
       </div>
     </form>
+  );
+}
+
+/** Takes back a table's move to this room (T266), as if it never moved. Says first what happens. */
+export function UndoTableMove({ tableId, from }: { tableId: string; from: string }) {
+  const [warning, setWarning] = useState<string>();
+  const { error, pending, submit } = useSave(async (formData: FormData) => {
+    const result = await undoTableMove(formData);
+    setWarning(result.warning);
+    return result;
+  }, () => {});
+  const ask = () => {
+    const formData = new FormData();
+    formData.set("tableId", tableId);
+    formData.set("acceptedWarning", warning ?? "");
+    submit(formData);
+  };
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <button type="button" onClick={ask} disabled={pending} className="self-start rounded border border-zinc-300 px-4 py-2 disabled:opacity-50 dark:border-zinc-700">
+        {pending ? "Checking…" : warning ? "Yes, take the move back" : `Take back the move from ${from}`}
+      </button>
+      {warning && !pending && <p className="text-amber-700 dark:text-amber-500">{warning}</p>}
+      {warning && !pending && (
+        <button type="button" onClick={() => setWarning(undefined)} className="self-start px-4 py-2">
+          Cancel
+        </button>
+      )}
+      {error && !pending && <p className="text-red-600">{error}</p>}
+    </div>
   );
 }

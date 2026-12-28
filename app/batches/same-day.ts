@@ -136,8 +136,14 @@ export function sameDayToAdd(all: StageEventOption[], picked: Picked, timeZone: 
   return { listed: [...latest.values()] };
 }
 
-/** One event with notes on one batch, a stage event or a plain note, for fixing the same text on several (T200). */
-export type NoteOption = Omit<StageEventOption, "type"> & { type: SharedStep | "note"; notes: string; tagIds?: string[] };
+/**
+ * True if an event's notes can be fixed on several batches at once (T200, T271): any but a split's or an
+ * archive's, which the app reads back or other batches follow.
+ */
+export const takesSharedNotes = (type: EventType) => type !== "split" && type !== "archived";
+
+/** One event with notes on one batch, for fixing the same text on several (T200). */
+export type NoteOption = Omit<StageEventOption, "type"> & { type: EventType; notes: string; tagIds?: string[] };
 
 /**
  * The other batches' events of the same type on the same day as the picked one that `matches` finds

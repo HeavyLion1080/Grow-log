@@ -15,6 +15,8 @@ export async function loadRooms() {
       .select({ id: zones.id, tableId: zones.tableId, label: zones.label, ownLabel: zones.ownLabel, hiddenAt: zones.hiddenAt })
       .from(zones),
   ]);
+  // A table carried here from another room (T66) can go back, as if it never moved (T266).
+  const cameFrom = new Map(allTables.filter((t) => t.hiddenAt && t.movedToTableId).map((t) => [t.movedToTableId!, allRooms.find((r) => r.id === t.roomId)?.name]));
   return allRooms.sort(byAddedOrder).map((room) => ({
     id: room.id,
     name: room.name,
@@ -27,6 +29,7 @@ export async function loadRooms() {
         id: t.id,
         name: t.name,
         isHidden: t.hiddenAt !== null,
+        cameFrom: cameFrom.get(t.id),
         zones: allZones
           .filter((z) => z.tableId === t.id)
           .map((z) => ({ id: z.id, label: z.ownLabel ?? z.label, spot: z.label, isHidden: z.hiddenAt !== null }))

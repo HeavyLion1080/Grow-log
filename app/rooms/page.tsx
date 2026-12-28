@@ -88,6 +88,7 @@ async function RoomList() {
                 {table.name}: {zonesLine(table.zones)}{" "}
                 <EditTable
                   table={table}
+                  others={room.tables.filter((t) => !t.isHidden && t.id !== table.id)}
                   rooms={rooms.filter((r) => r.id !== room.id).map(({ id, name, type }) => ({ id, name, type, pollen: pollenOf(table, id) }))}
                 />
               </div>

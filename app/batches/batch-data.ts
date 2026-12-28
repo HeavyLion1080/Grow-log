@@ -23,7 +23,7 @@ import { popSprouts } from "./growth";
 import { eventTitle, followable, type OpenItem, openItems, rootId } from "./follow-ups";
 import { moveSavedWithHarvest, splitNotes } from "./existing-steps";
 import { timeOf } from "../strains/flower-time";
-import { isSharedStep, type MoveOption, type NoteOption, type StageEventOption, withSharedLines } from "./same-day";
+import { isSharedStep, takesSharedNotes, type MoveOption, type NoteOption, type StageEventOption, withSharedLines } from "./same-day";
 import { isMarkedCut } from "./pop-numbers";
 import type { Herm } from "./sex-tags";
 import type { PopStart } from "./seed-pop";
@@ -445,7 +445,7 @@ export async function loadBatches() {
       .flatMap((b) =>
         (activeByBatch.get(b.id) ?? []).flatMap((e): NoteOption[] => {
           const own = splitNotes(e).own;
-          if (!own || !(isSharedStep(e.type) || e.type === "note")) return [];
+          if (!own || !takesSharedNotes(e.type)) return [];
           return [
             {
               eventId: e.id,
