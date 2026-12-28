@@ -152,7 +152,7 @@ One hub can run several rooms if the radio signal reaches them. A second room th
 
 ## What it needs in the app
 
-The tickets are T141 to T149 in the backlog.
+The tickets are T141 to T149, and T302 (weighing the drying rack), in the backlog.
 
 Watch out for:
 - **Database cost:** a reading every minute from many sensors fills the database and keeps it awake all day. Send every 5 minutes and check Neon's limits first. The app's rule is that readings are never deleted, so decide before building whether old ones may be thinned out, e.g. by keeping each day's real low and high.

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useCallback, useState } from "react";
 import { EstimatedTag } from "../batches/estimated-tag";
 import { tagClass } from "../batches/tag-class";
 import { deviceTimeZone, useToday } from "../batches/use-today";
@@ -57,49 +58,61 @@ export function ProfileList({ batches }: { batches: ProfileBatch[] }) {
 
 export type Compared = { id: string; name: string; mark: string; batches: ProfileBatch[] };
 
-/** Phenos side by side, one column each (T30). Scrolls sideways in its own box when it's too wide. */
+/** Phenos side by side, one column each (T30). Scrolls sideways in its own box when it's too wide, and says so (T301). */
 export function CompareTable({ phenos }: { phenos: Compared[] }) {
   const today = useToday();
+  const [isCut, setIsCut] = useState(false);
+  // The table too: its own width changes with what's in it.
+  const watchWidth = useCallback((box: HTMLDivElement) => {
+    const observer = new ResizeObserver(() => setIsCut(box.scrollWidth > box.clientWidth));
+    observer.observe(box);
+    observer.observe(box.querySelector("table")!);
+    return () => observer.disconnect();
+  }, []);
   if (!today) return <p className="text-zinc-500">Working it out…</p>;
   const clock = { today, timeZone: deviceTimeZone() };
   const rows = compareRows(phenos.map((p) => profileRows(p.batches, clock)));
   return (
-    // Focusable, so it can be scrolled with a keyboard too.
-    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Phenos side by side">
-      <table className="w-full border-collapse text-left align-top">
-        <thead>
-          <tr>
-            {phenos.map((p) => (
-              <th key={p.id} scope="col" className="min-w-36 pr-4 pb-3 align-top font-normal">
-                <Link href={`/phenos/${p.id}`} className={`${tapLinkClass} font-medium`}>
-                  {p.name}
-                </Link>
-                <span className="block text-sm text-zinc-500">
-                  {[p.mark, startedFrom(p.batches)].filter(Boolean).join(" · ")}
-                </span>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        {rows.map((row) => (
-          <tbody key={row.key} className="border-t border-zinc-200 dark:border-zinc-800">
-            {/* Above its numbers, so two phenos fit on a phone. */}
+    <>
+      {isCut && <p className="text-sm text-zinc-600 dark:text-zinc-400">Scroll sideways to see all {phenos.length}.</p>}
+      {/* Focusable, so it can be scrolled with a keyboard too. */}
+      <div ref={watchWidth} className="overflow-x-auto" tabIndex={0} role="region" aria-label="Phenos side by side">
+        <table className="w-full border-collapse text-left align-top">
+          <thead>
             <tr>
-              <th scope="rowgroup" colSpan={phenos.length} className="pt-2 text-sm font-medium">
-                {row.name}
-              </th>
-            </tr>
-            <tr>
-              {row.cells.map((cell, i) => (
-                <td key={phenos[i].id} className="pr-4 pb-2 align-top">
-                  {cell ? <Value row={cell} /> : <span className="text-zinc-500">–</span>}
-                </td>
+              {phenos.map((p) => (
+                <th key={p.id} scope="col" className="min-w-24 pr-4 pb-3 align-top font-normal">
+                  <Link href={`/phenos/${p.id}`} className={`${tapLinkClass} font-medium`}>
+                    {p.name}
+                  </Link>
+                  <span className="block text-sm text-zinc-500">
+                    {[p.mark, startedFrom(p.batches)].filter(Boolean).join(" · ")}
+                  </span>
+                </th>
               ))}
             </tr>
-          </tbody>
-        ))}
-      </table>
-      {rows.length === 0 && <p className="text-zinc-500">Nothing to compare yet.</p>}
-    </div>
+          </thead>
+          {rows.map((row) => (
+            <tbody key={row.key} className="border-t border-zinc-200 dark:border-zinc-800">
+              {/* Above its numbers, so two phenos fit on a phone. */}
+              <tr>
+                <th scope="rowgroup" colSpan={phenos.length} className="pt-2 text-sm font-medium">
+                  {/* Stays in view when the numbers are scrolled sideways (T301). */}
+                  <span className="sticky left-0 inline-block">{row.name}</span>
+                </th>
+              </tr>
+              <tr>
+                {row.cells.map((cell, i) => (
+                  <td key={phenos[i].id} className="pr-4 pb-2 align-top">
+                    {cell ? <Value row={cell} /> : <span className="text-zinc-500">–</span>}
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          ))}
+        </table>
+        {rows.length === 0 && <p className="text-zinc-500">Nothing to compare yet.</p>}
+      </div>
+    </>
   );
 }

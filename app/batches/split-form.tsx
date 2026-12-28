@@ -10,7 +10,7 @@ import { pickable, zonePlaces } from "./zone-search";
 import type { Stage } from "./batch-status";
 import { splitAsksForHarvest } from "./harvest";
 import { MAX_NOTES_LENGTH } from "./limits";
-import { pollenAhead } from "./pollen";
+import { splitPollenAhead } from "./pollen";
 import { PollenAheadNote } from "./pollen-ahead";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
@@ -201,7 +201,7 @@ function SplitForm({
           />
 
           <div role="status" className="empty:-mt-3">
-            <PollenAheadNote found={pollenAhead(use, rooms, row.zoneId, [{ ...batch, id: batchId }])} />
+            <PollenAheadNote found={splitPollenAhead(use, rooms, row.zoneId, { ...batch, id: batchId })} />
           </div>
 
           {asksForHarvest(row) && (
