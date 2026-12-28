@@ -24,6 +24,7 @@ import { timelineOf } from "../timeline";
 import { TestDatabaseProvider } from "../test-database";
 import { Unarchive } from "../unarchive-button";
 import { UndoSplit } from "../undo-split-button";
+import { undoSplitRuns } from "../../runs/run-checks";
 import { VoidEvent } from "../void-event-form";
 import { DayCounts } from "./day-counts";
 import { Heights } from "./heights";
@@ -286,7 +287,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                   </>
                 )}
                 {batch.splitInto && (
-                  <UndoSplit batchId={batch.id} splitInto={batch.splitInto.map((n) => n.label)} />
+                  <UndoSplit batchId={batch.id} splitInto={batch.splitInto.map((n) => n.label)} runs={undoSplitRuns(batch, batch.splitInto)} />
                 )}
                 {/* Not isCurrent: split originals keep "Fix a mistake" too. */}
                 {batch.stage !== "Archived" && (

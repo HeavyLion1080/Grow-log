@@ -31,6 +31,7 @@ import { tagClass } from "./tag-class";
 import { TestDatabaseProvider } from "./test-database";
 import { Unarchive } from "./unarchive-button";
 import { UndoSplit } from "./undo-split-button";
+import { undoSplitRuns } from "../runs/run-checks";
 import { VoidEvent } from "./void-event-form";
 import { loadTags } from "../notes/tag-data";
 import { TagsProvider } from "../notes/tags-provider";
@@ -231,7 +232,7 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
         {b.splitInto?.map((n) => `${n.label} (${n.startingPlantCount})`).join(", ")}
       </p>
       <div className="flex flex-wrap items-start gap-x-2">
-        <UndoSplit batchId={b.id} splitInto={b.splitInto?.map((n) => n.label)} />
+        <UndoSplit batchId={b.id} splitInto={b.splitInto?.map((n) => n.label)} runs={undoSplitRuns(b, b.splitInto ?? [])} />
         <VoidEvent
           batchId={b.id}
           events={b.voidChoices}

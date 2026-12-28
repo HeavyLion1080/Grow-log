@@ -95,3 +95,16 @@ export function isFinished(batches: { stage?: Stage }[]): boolean {
 export function runEditText({ from, to }: { from?: string; to?: string }): string {
   return to ? `Added to run "${to}".` : `Taken out of run "${from}".`;
 }
+
+type InRun = { runId: string | null; runName: string | null };
+
+/**
+ * What undoing a split does to runs (T238), or undefined if nothing: the original comes back in the run
+ * it was in at the split, wherever the new batches went since.
+ */
+export function undoSplitRuns(original: InRun, parts: (InRun & { label: string })[]): string | undefined {
+  const moved = parts.filter((p) => p.runId !== original.runId);
+  if (moved.length === 0) return undefined;
+  const now = moved.map((p) => `"${p.label}" is ${p.runId ? `in ${p.runName} now` : "in no run now"}.`).join(" ");
+  return `${now} The plants go back to ${original.runId ? original.runName : "being in no run"}.`;
+}

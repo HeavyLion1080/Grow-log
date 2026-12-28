@@ -10,7 +10,7 @@ function names(list: MovingBatch[]) {
   return `${named.join(", ")}${list.length > NAMED ? ` and ${list.length - NAMED} more` : ""}`;
 }
 
-/** Said before saving in Move, Move several, Split (T294) and the forms that add a batch, which has no label yet (T296). Never a block: a breeder may want it. */
+/** Said before saving in Move, Move several, Split (T294), Move table (T298) and the forms that add a batch, which has no label yet (T296). Never a block: a breeder may want it. */
 export function PollenAheadNote({ found }: { found?: PollenAhead }) {
   if (!found) return null;
   const { roomName, coming, hasFlower, there } = found;

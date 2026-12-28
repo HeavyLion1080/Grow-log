@@ -10,7 +10,7 @@ const initialState: VoidState = {};
  * Puts a split batch back together and drops the batches it was split into. Asks first (T150), since a
  * mis-tap means splitting again, and the new batches' labels stay taken.
  */
-export function UndoSplit({ batchId, splitInto = [] }: { batchId: string; splitInto?: string[] }) {
+export function UndoSplit({ batchId, splitInto = [], runs }: { batchId: string; splitInto?: string[]; /** What it does to runs, if anything (`undoSplitRuns`). */ runs?: string }) {
   const [isAsking, setIsAsking] = useState(false);
   const [state, undo, pending] = useSaveAction(() => undoSplit(batchId), initialState);
 
@@ -34,6 +34,7 @@ export function UndoSplit({ batchId, splitInto = [] }: { batchId: string; splitI
         Undo the split? The plants go back into this batch, and {which} stop counting. Their labels
         stay taken. To split again later, use new labels.
       </p>
+      {runs && <p className="text-amber-700 dark:text-amber-500">{runs}</p>}
       {state.error && !pending && <p className="text-red-600">{state.error}</p>}
       <div className="flex gap-2">
         <button

@@ -3,13 +3,16 @@
 import { startTransition, useState } from "react";
 import { useSaveAction } from "@/app/save-form";
 import { moveTable, type MoveTableState } from "../batches/actions";
+import type { PollenAhead } from "../batches/pollen";
+import { PollenAheadNote } from "../batches/pollen-ahead";
 import { TestDatabaseNote } from "../batches/test-database";
 import { deviceTimeZone, useToday } from "../batches/use-today";
 import { tableValues } from "./room-values";
 import { inputClass } from "./table-fields";
 import type { SavedZone } from "./zone-labels";
 
-export type OtherRoom = { id: string; name: string; type: string };
+/** `pollen` is what the table's batches would be put together with there (T298). */
+export type OtherRoom = { id: string; name: string; type: string; pollen?: PollenAhead };
 type Props = {
   table: { id: string; name: string; zones: SavedZone[] };
   /** The rooms it can go to. */
@@ -73,6 +76,9 @@ function MoveTableForm({ table, rooms, onClose }: Props & { onClose: () => void 
             ))}
           </select>
         </label>
+        <div role="status" className="empty:hidden">
+          <PollenAheadNote found={room?.pollen} />
+        </div>
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-sm font-medium">What happened?</legend>
           <label className="flex items-start gap-3 rounded border border-zinc-300 px-3 py-3 dark:border-zinc-700">

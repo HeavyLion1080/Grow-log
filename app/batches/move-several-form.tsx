@@ -30,8 +30,9 @@ import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { tapLinkClass } from "../tap-size";
 
-/** What was saved, and how many ticked batches the filter hid. */
-type FormState = MoveBatchesState & { hiddenCount?: number };
+type Named = { id: string; name: string };
+/** What was saved, how many ticked batches the filter hid, and the ones that couldn't be harvested with it (T221). */
+type FormState = MoveBatchesState & { hiddenCount?: number; notHarvested?: Named[] };
 const initialState: FormState = {};
 
 type Props = {
@@ -80,20 +81,10 @@ export function MoveSeveralForm({
   const tickedCount = ticked.length;
   const hiddenCount = batches.filter((b) => tickedIds.has(b.id)).length - tickedCount;
 
-  const [state, save, pending] = useSaveAction(
-    async (_prev: FormState, formData: FormData): Promise<FormState> => ({
-      ...(await moveBatches(formData)),
-      hiddenCount,
-    }),
-    initialState,
-  );
-
-  // The question is about these batches and what was picked then, so changing anything takes it away.
-  const tickedKey = ticked.map((b) => b.id).join(" ");
-  const [changedAfter, setChangedAfter] = useState<FormState>();
-  const [askedFor, setAskedFor] = useState("");
-  const serverQuestion =
-    changedAfter === state || askedFor !== tickedKey ? undefined : state.askHarvest;
+  const nameOf = (id: string) => {
+    const b = batches.find((other) => other.id === id);
+    return b && `${b.strainName} #${b.phenoNumber} ${b.label}`;
+  };
   // The page's own question, as soon as a drying zone is picked (T214). It follows the ticks, the
   // filter, the zone and the date. The server's comes first until something changes, like in Move.
   const today = useToday();
@@ -106,6 +97,24 @@ export function MoveSeveralForm({
     pickedDay ?? today,
     deviceTimeZone(),
   );
+  const guessedNames = guessedLater.map((b): Named => ({ id: b.id, name: nameOf(b.id) ?? b.label }));
+
+  const [state, save, pending] = useSaveAction(
+    async (_prev: FormState, formData: FormData): Promise<FormState> => ({
+      ...(await moveBatches(formData)),
+      hiddenCount,
+      // Named now, since one can leave the list with the save.
+      notHarvested: guessedNames,
+    }),
+    initialState,
+  );
+
+  // The question is about these batches and what was picked then, so changing anything takes it away.
+  const tickedKey = ticked.map((b) => b.id).join(" ");
+  const [changedAfter, setChangedAfter] = useState<FormState>();
+  const [askedFor, setAskedFor] = useState("");
+  const serverQuestion =
+    changedAfter === state || askedFor !== tickedKey ? undefined : state.askHarvest;
   const question = serverQuestion ?? pageQuestion;
   const pollen = pollenAhead(
     useZoneUse() ?? {},
@@ -114,15 +123,13 @@ export function MoveSeveralForm({
     ticked.map((b) => ({ id: b.id, strainName: b.strainName, phenoNumber: b.phenoNumber, label: b.label, ...pollenMarks(b) })),
   );
   const isDryingZone = roomTypeOf(rooms, zoneId) === "drying";
-  const nameOf = (id: string) => {
-    const b = batches.find((other) => other.id === id);
-    return b && `${b.strainName} #${b.phenoNumber} ${b.label}`;
-  };
   // Named, so a typed weight goes on the right batch.
   const weighedName = question?.batches === 1 ? nameOf(askedBatchIds(question)[0]) : undefined;
 
   if (state.saved) {
     const { harvested, isWeighed, moved, plants, skipped, withLaterMove, withMovedStart, startMovedTo } = state.saved;
+    const unmoved = new Set(state.needStartFix?.map((b) => b.id));
+    const notHarvested = (state.notHarvested ?? []).filter((b) => !unmoved.has(b.id));
     return (
       <KeepInView key="saved">
         <div className="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
@@ -146,6 +153,13 @@ export function MoveSeveralForm({
           </p>
           <HiddenTicks count={state.hiddenCount ?? 0} verb="moved" isSaved />
           <StartFixNote batches={state.needStartFix} />
+          {notHarvested.length > 0 && (
+            <p className="text-amber-700 dark:text-amber-500">
+              Moved, but still in flower: <BatchNames batches={notHarvested} />. The flower date is only a guess, and
+              it&apos;s later than this move, so no harvest was logged. Fix that date with &quot;Fix a mistake&quot;, then
+              log the harvest.
+            </p>
+          )}
           {startMovedTo && (
             <p className="text-amber-700 dark:text-amber-500">
               The start date was only a guess for {batchCount(withMovedStart)}, so it moved back to{" "}
@@ -246,7 +260,7 @@ export function MoveSeveralForm({
         {guessedLater.length > 0 && (
           <p className="text-sm text-amber-700 dark:text-amber-500">
             The harvest can&apos;t be logged with this move on{" "}
-            <BatchNames batches={guessedLater.map((b) => ({ id: b.id, name: nameOf(b.id) ?? b.label }))} />
+            <BatchNames batches={guessedNames} />
             . The flower date is later than the move, but it&apos;s only a guess. If they were in
             flower by then, fix that date first with &quot;Fix a mistake&quot;.
           </p>

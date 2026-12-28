@@ -107,4 +107,15 @@ describe("splitPollenAhead (T301)", () => {
     expect(ahead("free-z", hermed, { "he-z": [hermed] })).toBeUndefined();
     expect(ahead("free-z", he, { "he-z": [he], "girl-z": [b("veg")] })).toBeUndefined();
   });
+
+  it("says it when two parts of a hermed batch in flower go to one empty room (T298)", () => {
+    const hermed = b("hermed", { pollen: "own", canBeSeeded: true });
+    const split = (others: string[], from: Record<string, ZoneBatch[]> = { "veg-z": [hermed] }) =>
+      splitPollenAhead(from, [flower, room("veg")], "free-z", hermed, others);
+    expect(split(["he-z"])).toMatchObject({ coming: [{ id: "hermed" }], hasFlower: false, there: [] });
+    expect(split(["veg-z"])).toBeUndefined();
+    expect(split([])).toBeUndefined();
+    // They stood together in this room already.
+    expect(split(["he-z"], { "girl-z": [hermed] })).toBeUndefined();
+  });
 });

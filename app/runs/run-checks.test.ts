@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Stage } from "../batches/batch-status";
-import { beforeStageError, flipCheck, flipsAtFirst, isFinished, runDateGroups, runNameError, type RunDate } from "./run-checks";
+import { beforeStageError, flipCheck, flipsAtFirst, isFinished, runDateGroups, runNameError, undoSplitRuns, type RunDate } from "./run-checks";
 
 const batch = (stage?: Stage, more = {}) => ({ stage, plantCount: 4, isAutoflower: false, isMother: false, ...more });
 
@@ -66,4 +66,13 @@ it("checks a name", () => {
 it("says what started too late, and that a guess can be fixed", () => {
   expect(beforeStageError("Clone", "Dec 3, 2026", false)).toContain("it was only cloned on Dec 3, 2026");
   expect(beforeStageError("Veg", "Dec 3, 2026", true)).toMatch(/went to veg later than that.*only a guess/);
+});
+
+it("says when undoing a split changes a run (T238)", () => {
+  const [one, two, none] = [{ runId: "1", runName: "Run 1" }, { runId: "2", runName: "Run 2" }, { runId: null, runName: null }];
+  expect(undoSplitRuns(one, [{ label: "A", ...one }, { label: "B", ...one }])).toBeUndefined();
+  expect(undoSplitRuns(none, [{ label: "A", ...none }])).toBeUndefined();
+  expect(undoSplitRuns(one, [{ label: "A", ...one }, { label: "B", ...two }])).toBe('"B" is in Run 2 now. The plants go back to Run 1.');
+  expect(undoSplitRuns(one, [{ label: "A", ...none }])).toBe('"A" is in no run now. The plants go back to Run 1.');
+  expect(undoSplitRuns(none, [{ label: "A", ...two }])).toBe('"A" is in Run 2 now. The plants go back to being in no run.');
 });

@@ -17,6 +17,8 @@ import { HideButton } from "./hide-button";
 import { gridOf } from "./zone-labels";
 import { tapLinkClass } from "../tap-size";
 import { loadBatches } from "../batches/batch-data";
+import { pollenIn } from "../batches/pollen";
+import { zoneUse } from "../batches/zone-use";
 import { roomGroups } from "../batches/room-groups";
 import { stageGroups } from "../batches/stage-groups";
 import { FreeZones } from "../home-rows";
@@ -50,6 +52,12 @@ async function RoomList() {
     roomOptions,
     batches.filter((b) => !b.isSplitUndone && !b.splitInto && b.stage === "Dried"),
   ).all;
+  const use = zoneUse(batches);
+  /** What moving a table to a room would put together (T298). */
+  const pollenOf = (table: (typeof all)[number]["tables"][number], roomId: string) => {
+    const to = roomOptions.find((r) => r.id === roomId);
+    return to && pollenIn(use, to, table.zones.flatMap((z) => use[z.id] ?? []));
+  };
   const tablesOf = (id: string) => inRooms.find((r) => r.id === id)?.tables;
 
   return (
@@ -80,7 +88,7 @@ async function RoomList() {
                 {table.name}: {zonesLine(table.zones)}{" "}
                 <EditTable
                   table={table}
-                  rooms={rooms.filter((r) => r.id !== room.id).map(({ id, name, type }) => ({ id, name, type }))}
+                  rooms={rooms.filter((r) => r.id !== room.id).map(({ id, name, type }) => ({ id, name, type, pollen: pollenOf(table, id) }))}
                 />
               </div>
             ))}

@@ -9,9 +9,12 @@ import { HuntPick, type HuntOption } from "../hunts/hunt-pick";
 import { ExistingFields } from "./existing-fields";
 import { popNumbers, popPreview, type PhenoNumbering } from "./pop-numbers";
 import { FormPick, strainChoices } from "./form-pick";
+import { pollenAhead } from "./pollen";
+import { PollenAheadNote } from "./pollen-ahead";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { ZonePick } from "./zone-pick";
+import { useZoneUse } from "./zone-use-provider";
 
 export type PopStrainOption = {
   id: string;
@@ -53,6 +56,8 @@ export function PopSeedsForm({
   const [zoneId, setZoneId] = useState("");
   const [count, setCount] = useState("");
   const [isExisting, setIsExisting] = useState(startsGrowing);
+  const [stage, setStage] = useState("");
+  const use = useZoneUse() ?? {};
   // Goes up after each save, so the stage and dates start over too: they keep their own picks.
   const [savedCount, setSavedCount] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
@@ -71,6 +76,7 @@ export function PopSeedsForm({
         setZoneId("");
         setCount("");
         setIsExisting(startsGrowing);
+        setStage("");
         setPickedDate(undefined);
         setSavedCount((n) => n + 1);
       }
@@ -146,12 +152,26 @@ export function PopSeedsForm({
       </label>
 
       <ZonePick label="Zone" name="zoneId" rooms={rooms} value={zoneId} onPick={setZoneId} />
+      <div role="status" className="empty:-mt-4">
+        {/* Not sexed yet, so only what's in flower counts, as something that can be seeded (T298). */}
+        <PollenAheadNote
+          found={
+            isExisting && stage === "Flower"
+              ? pollenAhead(use, rooms, zoneId, [{ id: "new", strainName: strain?.name ?? "", phenoNumber: 0, label: "", canBeSeeded: true }])
+              : undefined
+          }
+        />
+      </div>
 
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
           checked={isExisting}
-          onChange={(e) => setIsExisting(e.target.checked)}
+          onChange={(e) => {
+            setIsExisting(e.target.checked);
+            // Its stage starts over too.
+            setStage("");
+          }}
         />
         Already growing
       </label>
@@ -162,6 +182,7 @@ export function PopSeedsForm({
           stages={SEED_STAGES}
           origin="seed"
           isAutoflower={strain?.isAutoflower ?? false}
+          onStageChange={setStage}
         />
       ) : (
         <label className="flex flex-col gap-1">

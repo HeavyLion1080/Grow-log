@@ -55,10 +55,17 @@ export type PollenAhead = {
  * in: Home says that one (`pollenRisks`). A split does count it (`splitPollenAhead`).
  */
 export function pollenAhead(use: ZoneUse, rooms: RoomOption[], zoneId: string, moving: MovingBatch[]): PollenAhead | undefined {
-  const room = rooms.find((r) => r.tables.some((t) => t.zones.some((z) => z.id === zoneId)));
+  const room = rooms.find((r) => zonesIn(r).includes(zoneId));
+  return room && pollenIn(use, room, moving);
+}
+
+const zonesIn = (room: RoomOption) => room.tables.flatMap((t) => t.zones.map((z) => z.id));
+
+/** The same for a room, e.g. when a whole table moves into it (T298). */
+export function pollenIn(use: ZoneUse, room: RoomOption, moving: MovingBatch[]): PollenAhead | undefined {
   // What's in flower goes into a drying room to be cut.
-  if (!room || room.type === "drying") return undefined;
-  const now = room.tables.flatMap((t) => t.zones.flatMap((z) => use[z.id] ?? []));
+  if (room.type === "drying") return undefined;
+  const now = zonesIn(room).flatMap((id) => use[id] ?? []);
   const movers = moving.filter((m) => !now.some((b) => b.id === m.id));
   const coming = movers.filter((m) => m.pollen && [...now, ...movers].some((b) => b.id !== m.id && b.canBeSeeded));
   const there = movers.some((m) => m.canBeSeeded) ? now.filter((b) => b.pollen) : [];
@@ -69,9 +76,16 @@ export function pollenAhead(use: ZoneUse, rooms: RoomOption[], zoneId: string, m
 /**
  * The same for a new batch from a split (T301). In another zone of its own room it counts as put there,
  * since it gets a spot of its own. Left in the zone the batch stands in now, nothing changes.
+ * `otherZones` is where the other new batches go: a hermed batch in flower split into one empty room
+ * can still seed itself there (T298). Not said in the room it's in, where its plants were together already.
  */
-export function splitPollenAhead(use: ZoneUse, rooms: RoomOption[], zoneId: string, batch: MovingBatch): PollenAhead | undefined {
+export function splitPollenAhead(use: ZoneUse, rooms: RoomOption[], zoneId: string, batch: MovingBatch, otherZones: string[] = []): PollenAhead | undefined {
+  const zones = rooms.map(zonesIn).find((ids) => ids.includes(zoneId)) ?? [];
+  const isInRoom = zones.some((id) => use[id]?.some((b) => b.id === batch.id));
+  // Each needs an ID of its own, or it would be taken for the same plants.
+  const along = isInRoom ? [] : otherZones.filter((id) => zones.includes(id)).map((_, i) => ({ ...batch, id: `${batch.id} ${i}` }));
   const isHere = use[zoneId]?.some((b) => b.id === batch.id);
   const others = Object.fromEntries(Object.entries(use).map(([id, list]) => [id, list.filter((b) => b.id !== batch.id)]));
-  return pollenAhead(isHere ? use : others, rooms, zoneId, [batch]);
+  const found = pollenAhead(isHere ? use : others, rooms, zoneId, [batch, ...along]);
+  return found && { ...found, coming: found.coming.filter((m) => m.id === batch.id) };
 }

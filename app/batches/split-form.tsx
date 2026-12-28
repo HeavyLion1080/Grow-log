@@ -209,7 +209,7 @@ function SplitForm({
           />
 
           <div role="status" className="empty:-mt-3">
-            <PollenAheadNote found={splitPollenAhead(use, rooms, row.zoneId, { ...batch, id: batchId })} />
+            <PollenAheadNote found={splitPollenAhead(use, rooms, row.zoneId, { ...batch, id: batchId }, rows.filter((r) => r.key !== row.key).map((r) => r.zoneId))} />
           </div>
 
           {asksForHarvest(row) && (
