@@ -1137,6 +1137,18 @@ export const taps = pgTable(
 );
 
 /**
+ * What a form was answered, by an ID its device made (T328), saved together with what it saved. A form
+ * whose answer got lost is sent again with the same ID, and gets this answer instead of a second save.
+ */
+export const saves = pgTable("saves", {
+  id: uuid("id").primaryKey(),
+  // What was sent, as a hash, to tell a second try from a form that was changed since.
+  sent: text("sent").notNull(),
+  answer: text("answer").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
  * Photos of a batch (T31). The files are in the Neon branch's object storage, named by this row's ID
  * (app/photos/storage.ts). Rows are only added, and hidden when a photo is removed.
  */

@@ -270,6 +270,7 @@ function LogEventForm({
       return result;
     },
     initialState,
+    (s) => s.ok === true,
   );
 
   // The question is about that height on that day, so changing either takes it away and Save comes back.

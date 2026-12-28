@@ -107,6 +107,7 @@ export function MoveSeveralForm({
       notHarvested: guessedNames,
     }),
     initialState,
+    (s) => s.saved !== undefined,
   );
 
   // The question is about these batches and what was picked then, so changing anything takes it away.

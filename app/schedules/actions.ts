@@ -1,5 +1,6 @@
 "use server";
 
+import { isOk, once } from "@/app/batches/save-once";
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
 import { and, eq, isNull } from "drizzle-orm";
@@ -136,7 +137,7 @@ export async function saveTask(formData: FormData): Promise<ScheduleState> {
 
   let result: ScheduleState;
   try {
-    result = await db.transaction(async (tx): Promise<ScheduleState> => {
+    result = await db.transaction((tx) => once(tx, formData, isOk, async (): Promise<ScheduleState> => {
       if (!(await lockSchedule(tx, scheduleId))) return { error: GONE };
       if (!taskId) {
         await tx.insert(scheduleTasks).values({ id: crypto.randomUUID(), scheduleId, ...task, countsSince: new Date() });
@@ -159,7 +160,7 @@ export async function saveTask(formData: FormData): Promise<ScheduleState> {
         .set({ ...task, ...(daysChanged(old, task) ? { countsSince: new Date() } : {}) })
         .where(eq(scheduleTasks.id, taskId));
       return { ok: true };
-    });
+    }));
   } catch (err) {
     console.error("saveTask failed", err);
     return { error: "Couldn't save the task. Nothing was saved. Please try again." };

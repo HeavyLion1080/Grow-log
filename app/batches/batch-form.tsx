@@ -118,6 +118,7 @@ export function BatchForm({
       return result;
     },
     initialState,
+    (s) => s.ok === true,
   );
 
   // "Log its clones" after adding a cut (T215). Only fills in these three, so what was already typed

@@ -99,6 +99,7 @@ function MoveForm({
       return result;
     },
     initialState,
+    (s) => s.ok === true,
   );
 
   const use = useZoneUse() ?? {};

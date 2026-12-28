@@ -1,7 +1,7 @@
 "use client";
 
 import { unstable_isUnrecognizedActionError, unstable_rethrow } from "next/navigation";
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useRef, useState, useTransition } from "react";
 
 type SaveState = { error?: string; ok?: boolean };
 
@@ -33,12 +33,23 @@ export async function orNoAnswer<T extends object>(send: () => Promise<T>, isSaf
   }
 }
 
-/** useActionState for a save: with no answer the form stays, with what was typed and why. */
+/**
+ * useActionState for a save: with no answer the form stays, with what was typed and why. `savedWhen` is
+ * for an action that saves a form once (`once` in app/batches/save-once.ts): the form gets an ID, which
+ * it keeps until an answer says it was saved, also through a question, since a slow first try can still
+ * get through.
+ */
 export function useSaveAction<S extends { error?: string }>(save: () => Promise<S>, initial: S): [S, () => void, boolean];
-export function useSaveAction<S extends { error?: string }, P>(save: (prev: S, payload: P) => Promise<S>, initial: S): [S, (payload: P) => void, boolean];
-export function useSaveAction<S extends { error?: string }, P>(save: (prev: S, payload: P) => Promise<S>, initial: S) {
+export function useSaveAction<S extends { error?: string }, P>(save: (prev: S, payload: P) => Promise<S>, initial: S, savedWhen?: (answer: S) => boolean): [S, (payload: P) => void, boolean];
+export function useSaveAction<S extends { error?: string }, P>(save: (prev: S, payload: P) => Promise<S>, initial: S, savedWhen?: (answer: S) => boolean) {
+  const saveId = useRef<string>(undefined);
   return useActionState(
-    async (prev: S, payload: P): Promise<S> => ({ ...initial, ...(await orNoAnswer(() => save(prev, payload))) }),
+    async (prev: S, payload: P): Promise<S> => {
+      if (savedWhen && payload instanceof FormData) payload.set("saveId", (saveId.current ??= crypto.randomUUID()));
+      const answer = { ...initial, ...(await orNoAnswer(() => save(prev, payload), savedWhen !== undefined)) };
+      if (savedWhen?.(answer)) saveId.current = undefined;
+      return answer;
+    },
     initial as Awaited<S>,
   );
 }

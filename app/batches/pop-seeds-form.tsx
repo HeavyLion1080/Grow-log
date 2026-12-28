@@ -83,6 +83,7 @@ export function PopSeedsForm({
       return result;
     },
     initialState,
+    (s) => s.added !== undefined,
   );
 
   // Filled in after it's drawn, so the form doesn't count it as how it started (typed-forms.ts).

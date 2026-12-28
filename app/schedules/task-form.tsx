@@ -120,7 +120,7 @@ function TaskForm({
     const result = await saveTask(formData);
     if (result.ok) onSaved(String(formData.get("name") ?? "").trim());
     return result;
-  }, {});
+  }, {}, (s) => s.ok === true);
 
   return (
     <form

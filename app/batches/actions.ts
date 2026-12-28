@@ -140,6 +140,7 @@ import {
   lockStrainsOf,
   findSplit,
 } from "./saved-events";
+import { isOk, isSavedAlready, once } from "./save-once";
 import { clonesOf, motherError } from "./mother-check";
 import { copyHunts, openHunt, readHuntPick } from "../hunts/save-hunt";
 import { insertBatches } from "./new-batches";
@@ -624,7 +625,8 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
   // A new clone batch of a pheno already cut that day into the same zone (T181), or an existing one
   // of a pheno that's already in that stage and zone (T183). A warning, not a guard: read before the
   // transaction, like the list it matches. A new batch from seed isn't asked.
-  if (origin === "clone" || formData.get("isExisting") === "on") {
+  // Skipped for one that's saved already, which would be its own duplicate (T328).
+  if ((origin === "clone" || formData.get("isExisting") === "on") && !(await isSavedAlready(formData))) {
     let question: string | undefined;
     try {
       question = await duplicateCheck(formData, phenoId, zoneId, label);
@@ -642,7 +644,7 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
 
   let result: CreateBatchState;
   try {
-    result = await db.transaction(async (tx): Promise<CreateBatchState> => {
+    result = await db.transaction((tx) => once(tx, formData, isOk, async (): Promise<CreateBatchState> => {
       const isAutoflower = await readIsAutoflower(tx, phenoId, { lockStrain: true });
       if (isAutoflower === undefined) return { error: "That pheno doesn't exist." };
       const first = readFirstEvents(formData, origin, isAutoflower);
@@ -665,7 +667,7 @@ export async function createBatch(formData: FormData): Promise<CreateBatchState>
       );
       await hunt.join([batchId]);
       return { ok: true };
-    });
+    }));
   } catch (err) {
     if (isUniqueViolation(err, "batches_pheno_id_label_unique")) {
       return { error: `This pheno already has a batch labeled "${label}".` };
@@ -708,7 +710,7 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
 
   let result: PopSeedsState;
   try {
-    result = await db.transaction(async (tx): Promise<PopSeedsState> => {
+    result = await db.transaction((tx) => once(tx, formData, (r) => r.added !== undefined, async (): Promise<PopSeedsState> => {
       // Lock the strain so two pops sent at once can't pick the same pheno numbers.
       const [strain] = await tx
         .select({ isAutoflower: strains.isAutoflower, origin: strains.origin })
@@ -770,7 +772,7 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
       await hunt.join(seeds.map((s) => s.batchId));
 
       return { added: popAdded(numbers) };
-    });
+    }));
   } catch (err) {
     if (isUniqueViolation(err, "hunts_name_unique")) {
       return { error: "A hunt with that name already exists. Pick it from the list instead." };
@@ -961,7 +963,7 @@ export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
 
   let result: MoveBatchState;
   try {
-    result = await db.transaction(async (tx): Promise<MoveBatchState> => {
+    result = await db.transaction((tx) => once(tx, formData, isOk, async (): Promise<MoveBatchState> => {
       const badZone = await zoneError(tx, [fields.zoneId]);
       if (badZone) return { error: badZone };
       const move = await prepareMove(tx, batchId, fields);
@@ -984,7 +986,7 @@ export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
         hasLaterMove: move.hasLaterMove,
         startMovedTo: move.movedStart.at(0)?.occurredAt,
       };
-    });
+    }));
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("moveBatch failed", err);
@@ -1220,7 +1222,7 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
 
   let result: MoveBatchesState;
   try {
-    result = await db.transaction(async (tx): Promise<MoveBatchesState> => {
+    result = await db.transaction((tx) => once(tx, formData, (r) => r.saved !== undefined, async (): Promise<MoveBatchesState> => {
       const badZone = await zoneError(tx, [fields.zoneId]);
       if (badZone) return { error: badZone };
       const moves = [];
@@ -1270,7 +1272,7 @@ export async function moveBatches(formData: FormData): Promise<MoveBatchesState>
           startMovedTo: moves.flatMap((m) => m.movedStart).at(0)?.occurredAt,
         },
       };
-    });
+    }));
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("moveBatches failed", err);
@@ -1857,7 +1859,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
 
   let result: LogEventState;
   try {
-    result = await db.transaction(async (tx): Promise<LogEventState> => {
+    result = await db.transaction((tx) => once(tx, formData, isOk, async (): Promise<LogEventState> => {
       if (type === "sprouted") {
         return logSprouted(tx, {
           batchIds: [...new Set([batchId, ...alsoBatchIds])],
@@ -2025,7 +2027,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         hasLaterStage: isStep(type) && after.some((e) => changesStage(e.type)),
         startMovedTo: movedStart.at(0)?.occurredAt,
       };
-    });
+    }));
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("logEvent failed", err);
