@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   ASPECT_NAMES,
   MAX_DETAIL,
@@ -30,6 +30,8 @@ const TRICHOMES = [
   ["amber", "Amber"],
 ] as const;
 
+type Trichomes = Record<(typeof TRICHOMES)[number][0], string>;
+
 /** Clear, cloudy and amber in percent, which add up to 100 (T306). An older one can stay at amber alone. */
 function TrichomesInput({ amber, cloudy, isFix }: { amber?: number | null; cloudy?: number | null; isFix?: boolean }) {
   const isFull = typeof amber === "number" && typeof cloudy === "number";
@@ -38,9 +40,17 @@ function TrichomesInput({ amber, cloudy, isFix }: { amber?: number | null; cloud
     cloudy: isFull ? String(cloudy) : "",
     amber: typeof amber === "number" ? String(amber) : "",
   });
+  return <TrichomeBoxes typed={typed} onType={(name, text) => setTyped({ ...typed, [name]: text })} canBeAmberAlone={isFix && !isFull} />;
+}
+
+export function TrichomeBoxes({ typed, onType, canBeAmberAlone }: {
+  typed: Trichomes;
+  onType: (name: keyof Trichomes, text: string) => void;
+  canBeAmberAlone?: boolean;
+}) {
   const filled = Object.values(typed).filter((t) => t.trim() !== "");
   const total = filled.reduce((sum, t) => sum + Number(t), 0);
-  const isAmberAlone = isFix && !isFull && filled.length === 1 && typed.amber.trim() !== "";
+  const isAmberAlone = canBeAmberAlone && filled.length === 1 && typed.amber.trim() !== "";
   return (
     <fieldset className="flex flex-col gap-1">
       <legend className="text-sm font-medium">Trichomes, in percent</legend>
@@ -59,7 +69,7 @@ function TrichomesInput({ amber, cloudy, isFix }: { amber?: number | null; cloud
               max={100}
               step={1}
               value={typed[name]}
-              onChange={(e) => setTyped({ ...typed, [name]: e.target.value })}
+              onChange={(e) => onType(name, e.target.value)}
               className={`${inputClass} w-24`}
             />
           </label>
@@ -72,6 +82,54 @@ function TrichomesInput({ amber, cloudy, isFix }: { amber?: number | null; cloud
             ? `${total}% so far. All three add up to 100.`
             : filled.length < 3 && "Type 0 for the ones that are empty."}
       </p>
+    </fieldset>
+  );
+}
+
+/** 1 to 10 as buttons, for scoring many plants in a row (T307): a list takes three taps each time. */
+export function TapScore({ name, label, was, words, value, onPick }: {
+  name: string;
+  label: string;
+  /** What's saved already. */
+  was?: string;
+  words: (typeof SCORE_WORDS)[keyof typeof SCORE_WORDS];
+  value: string;
+  onPick: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <fieldset aria-describedby={id} className="flex min-w-0 flex-col gap-1">
+      <legend className="text-sm font-medium">
+        {label}
+        {was && <span className="font-normal text-green-700"> · saved: {was}</span>}
+      </legend>
+      <div className="grid grid-cols-5 gap-2">
+        {Array.from({ length: 10 }, (_, i) => String(i + 1)).map((n) => (
+          <label
+            key={n}
+            className="relative flex min-h-11 items-center justify-center rounded border border-zinc-300 has-checked:bg-zinc-900 has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-disabled:opacity-50 dark:border-zinc-700 dark:has-checked:bg-zinc-100 dark:has-checked:text-zinc-900"
+          >
+            <input type="radio" name={name} value={n} checked={value === n} onChange={() => onPick(n)} className="sr-only" />
+            {n}
+          </label>
+        ))}
+      </div>
+      <p id={id} className="text-sm text-zinc-600 dark:text-zinc-400">
+        {words.how && `${words.how}. `}1 {words[1]}, 5 {words[5]}, 10 {words[10]}.
+      </p>
+      {value && (
+        <button
+          type="button"
+          onClick={(e) => {
+            // The button goes, so a keyboard's place goes back to the numbers.
+            e.currentTarget.closest("fieldset")?.querySelector("input")?.focus();
+            onPick("");
+          }}
+          className="self-start text-sm underline"
+        >
+          Clear {label.toLowerCase()}
+        </button>
+      )}
     </fieldset>
   );
 }

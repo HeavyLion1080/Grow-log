@@ -14,3 +14,8 @@ paths:
 - Locks: the strains, then the hunt with `no key update`, then the batches in ID order.
 - Code from before T305 leaves a split's new batches out of the hunt, so don't split while its deploy builds, or after rolling back past it.
 - Hunts load with `loadHunts`, not in `loadBatches`, which every page uses.
+- **Scoring walk** (T307, `/hunts/[id]/score`, rules in `score-walk.ts`): the hunt's growing plants by room, one card open at a time. Until the grower picks, each plant is asked what fits its stage and flower week (`startingScores`), and never for buds before flower.
+- What's typed lives in the screen, not in the boxes, and in `localStorage` with the day it's for, so a room switch, a reload or no signal loses nothing. So its cards aren't forms, and `ReloadOnReturn` doesn't wait for them.
+- A score the plant already had that day when it was typed goes through `fixDetails`. Anything else is new, through `seeBatches`, so two phones both count. After no answer, or a database failure (`isUnsure`), only the very same send goes again, with the same IDs. A fix sent twice is refused, and `settled` sees from the reloaded scores that it was saved.
+- A draft only goes once its save was answered, or `settled` sees it was saved, also from what's on the device, or it comes back on another day. Until the reloaded scores are in, a saved plant is "landing": it counts as scored and is locked, since Next holds the page back until the last save is answered. The guessed-start question is only said yes to from the card that shows it, never from the bar.
+- An emptied box means "leave it": the smell goes along with a changed terps score.

@@ -160,6 +160,7 @@ export async function loadBatches() {
         voidsEventId: events.voidsEventId,
         replacesEventId: events.replacesEventId,
         occurredAt: events.occurredAt,
+        createdAt: events.createdAt,
         isEstimated: events.isEstimated,
         notes: events.notes,
       })

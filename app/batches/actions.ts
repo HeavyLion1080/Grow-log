@@ -2106,6 +2106,8 @@ export async function logFollowUps(formData: FormData): Promise<VoidState> {
 
 export type NoteBatchesState = {
   error?: string;
+  /** The database failed, so it may be saved after all: the same IDs have to be sent again. */
+  isUnsure?: boolean;
   /** Asks first: these batches' guessed start would move back to fit the note. */
   warning?: { key: string; day: string; batches: { id: string; name: string }[] };
   saved?: {
@@ -2337,7 +2339,7 @@ async function logOnBatches(
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
     console.error(`Logging a ${what} on several batches failed`, err);
-    return { error: `Couldn't save the ${what}. Nothing was saved. Please try again.` };
+    return { error: `Couldn't save the ${what}. Nothing was saved. Please try again.`, isUnsure: true };
   }
   if (result.saved || isStale) refresh();
   return result;

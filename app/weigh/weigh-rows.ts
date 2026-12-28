@@ -87,18 +87,25 @@ export function weighRooms<B extends WeighBatch>(
   roomOrder: string[],
   { step, day, timeZone }: { step: WeightType; day: string; timeZone: string },
 ): WeighRoom<B>[] {
-  const byRoom = new Map<string, WeighRoom<B>>();
-  for (const batch of batches) {
-    const row = rowFor(batch, step, day, timeZone);
-    if (!row) continue;
-    const place = batch.zoneId ? places.get(batch.zoneId) : undefined;
+  return inRooms(batches.flatMap((batch) => rowFor(batch, step, day, timeZone) ?? []), places, roomOrder);
+}
+
+/** The rows by room, in the order rooms are given, each sorted by table, zone and name. Also for a hunt's scoring walk (T307). */
+export function inRooms<R extends { batch: Pick<WeighBatch, "name" | "label" | "zoneId"> }>(
+  rows: R[],
+  places: Map<string, ZonePlace>,
+  roomOrder: string[],
+): { id: string; name: string; rows: R[] }[] {
+  const byRoom = new Map<string, { id: string; name: string; rows: R[] }>();
+  for (const row of rows) {
+    const place = row.batch.zoneId ? places.get(row.batch.zoneId) : undefined;
     const id = place?.roomId ?? NO_ZONE;
     const room = byRoom.get(id) ?? { id, name: place?.roomName ?? "No zone yet", rows: [] };
     room.rows.push(row);
     byRoom.set(id, room);
   }
 
-  const placeOf = (row: WeighRow<B>) =>
+  const placeOf = (row: R) =>
     (row.batch.zoneId && places.get(row.batch.zoneId)) || { tableName: "", label: "" };
   for (const room of byRoom.values()) {
     room.rows.sort((a, b) => {

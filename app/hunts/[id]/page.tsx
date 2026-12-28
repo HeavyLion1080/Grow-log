@@ -122,6 +122,11 @@ async function HuntDetail({ params }: { params: Promise<{ id: string }> }) {
             {missing === 1 ? "has" : "have"} no backup.
           </p>
         )}
+        {inHunt.some((b) => b.plantCount > 0 && b.stage !== "Drying" && b.stage !== "Dried" && b.stage !== "Archived") && (
+          <Link href={`/hunts/${hunt.id}/score`} className={`${tapLinkClass} self-start font-medium`}>
+            Score plants
+          </Link>
+        )}
         <HuntActions
           huntId={hunt.id}
           canAdd={counting.filter((b) => !hunt.batchIds.has(b.id)).map(pick)}
