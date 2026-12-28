@@ -556,7 +556,7 @@ export const events = pgTable(
     check("events_loss_count_positive", sql`${t.lossCount} >= 1`),
     check(
       "events_weight_only_on_harvest_and_dry",
-      sql`CASE WHEN ${t.type}::text IN ('sample_weight', 'trimmed', 'cured') THEN ${t.weightGrams} IS NOT NULL ELSE ${t.weightGrams} IS NULL OR ${t.type}::text IN ('harvested', 'dry_done') END`,
+      sql`CASE WHEN ${t.type}::text IN ('sample_weight', 'trimmed', 'cured') THEN ${t.weightGrams} IS NOT NULL ELSE ${t.weightGrams} IS NULL OR ${t.type}::text IN ('harvested', 'dry_done', 'jar') END`,
     ),
     // Every weighed harvest says how it was weighed, and nothing else does.
     check(
@@ -577,7 +577,7 @@ export const events = pgTable(
     // Never comes out as NULL, which would let a row through.
     check(
       "events_meter_reading_fits",
-      sql`CASE WHEN ${t.meterReading} IS NULL THEN TRUE WHEN ${t.type}::text <> 'dry_done' THEN FALSE WHEN ${t.aspect} IS NOT DISTINCT FROM 'water_activity' THEN ${t.meterReading} > 0 AND ${t.meterReading} <= 1 WHEN ${t.aspect} IS NOT DISTINCT FROM 'moisture_meter' THEN ${t.meterReading} > 0 AND ${t.meterReading} <= 100 ELSE FALSE END`,
+      sql`CASE WHEN ${t.meterReading} IS NULL THEN TRUE WHEN ${t.type}::text = 'jar' THEN ${t.meterReading} >= 1 AND ${t.meterReading} <= 100 WHEN ${t.type}::text <> 'dry_done' THEN FALSE WHEN ${t.aspect} IS NOT DISTINCT FROM 'water_activity' THEN ${t.meterReading} > 0 AND ${t.meterReading} <= 1 WHEN ${t.aspect} IS NOT DISTINCT FROM 'moisture_meter' THEN ${t.meterReading} > 0 AND ${t.meterReading} <= 100 ELSE FALSE END`,
     ),
     // Compared as text, since "height" is a new enum value (T25). Also keeps older code from logging a
     // fixed height again without it.
@@ -594,11 +594,16 @@ export const events = pgTable(
     // NULL, which would let a row through.
     check(
       "events_aspect_fits_type",
-      sql`CASE ${t.type}::text WHEN 'rating' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('vigor', 'leafiness', 'frost', 'terps', 'amber', 'density', 'stacking') WHEN 'problem' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('pest', 'disease', 'deficiency', 'toxicity') WHEN 'dry_done' THEN ${t.aspect} IS NULL OR ${t.aspect} IN ('stem_snap', 'feel', 'water_activity', 'moisture_meter') WHEN 'trimmed' THEN ${t.aspect} IS NULL OR ${t.aspect} = 'more' ELSE ${t.aspect} IS NULL END`,
+      sql`CASE ${t.type}::text WHEN 'rating' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('vigor', 'leafiness', 'frost', 'terps', 'amber', 'density', 'stacking') WHEN 'problem' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('pest', 'disease', 'deficiency', 'toxicity') WHEN 'dry_done' THEN ${t.aspect} IS NULL OR ${t.aspect} IN ('stem_snap', 'feel', 'water_activity', 'moisture_meter') WHEN 'trimmed' THEN ${t.aspect} IS NULL OR ${t.aspect} = 'more' WHEN 'jar' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('filled', 'opened', 'checked') ELSE ${t.aspect} IS NULL END`,
     ),
     check(
       "events_detail_fits_type",
-      sql`CASE WHEN ${t.type}::text IN ('problem', 'training') THEN ${t.detail} IS NOT NULL WHEN ${t.type}::text = 'rating' THEN ${t.detail} IS NULL OR ${t.aspect} IS NOT DISTINCT FROM 'terps' WHEN ${t.type}::text = 'task' THEN ${t.detail} IS NULL OR ${t.taskSkipped} IS FALSE WHEN ${t.type}::text IN ('sample_weight', 'smoke_review') THEN TRUE ELSE ${t.detail} IS NULL END`,
+      sql`CASE WHEN ${t.type}::text IN ('problem', 'training') THEN ${t.detail} IS NOT NULL WHEN ${t.type}::text = 'rating' THEN ${t.detail} IS NULL OR ${t.aspect} IS NOT DISTINCT FROM 'terps' WHEN ${t.type}::text = 'task' THEN ${t.detail} IS NULL OR ${t.taskSkipped} IS FALSE WHEN ${t.type}::text IN ('sample_weight', 'smoke_review', 'jar') THEN TRUE ELSE ${t.detail} IS NULL END`,
+    ),
+    // Jars (T314): one with no name is every jar, and only filling one has a weight.
+    check(
+      "events_jar_fits",
+      sql`CASE WHEN ${t.type}::text <> 'jar' THEN TRUE WHEN ${t.aspect} IS NOT DISTINCT FROM 'filled' THEN ${t.detail} IS NOT NULL AND ${t.meterReading} IS NULL WHEN ${t.aspect} IS NOT DISTINCT FROM 'opened' THEN ${t.weightGrams} IS NULL AND (${t.detail} IS NOT NULL OR ${t.meterReading} IS NULL) ELSE ${t.weightGrams} IS NULL AND ${t.detail} IS NOT NULL AND ${t.meterReading} IS NOT NULL END`,
     ),
     // At least one score, each one that's in SMOKE_ASPECTS (db/smoke-review.ts) and a whole number from 1
     // to 10. What was picked is in "more" (T313): the names in SMOKE_PICKS, each text or a list of texts,

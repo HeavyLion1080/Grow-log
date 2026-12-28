@@ -60,5 +60,8 @@ export const EVENT_TYPES = [
   // Watered or fed by hand (T117), like a note too. What it was is in the waterings row it points to
   // (watering_id), shared by every batch watered together.
   "watered",
+  // A jar or bag in the cure (T314), like a note too: what was done in aspect, its name in detail (none
+  // means every jar), its humidity in meter_reading, and what went in it in weight_grams.
+  "jar",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

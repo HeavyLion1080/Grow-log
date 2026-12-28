@@ -15,11 +15,11 @@ export function isDryWeight(type: unknown): type is DryWeight {
   return DRY_WEIGHTS.some((t) => t === type);
 }
 
-/** What only a harvested batch has: these weights, and a smoke review (T29). */
+/** What only a harvested batch has: these weights, a smoke review (T29), and its jars (T314). */
 export function isAfterHarvest(type: EventType): boolean {
-  return isDryWeight(type) || type === "smoke_review";
+  return isDryWeight(type) || type === "smoke_review" || type === "jar";
 }
-const afterHarvestName = (e: { type: EventType }) => (e.type === "smoke_review" ? "smoke review" : "sample, trimmed or cured weight");
+const afterHarvestName = (e: { type: EventType }) => (e.type === "smoke_review" ? "smoke review" : e.type === "jar" ? "jar entry" : "sample, trimmed or cured weight");
 
 type DryEvent = {
   type: EventType;

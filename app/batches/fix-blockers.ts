@@ -31,14 +31,14 @@ export function fixBlocker(fix: Fix, e: FixChoice): string | undefined {
       return e.zoneFixBlocker;
     case "weight":
       // fixWeight voids it and logs it again, so it's like voiding, except on an archived batch (T162).
-      return isWeightType(e.type) ? e.weightFixBlocker : isDryWeight(e.type) ? "For this weight, pick Wrong choice or number." : "Only a harvest or dry done has a weight.";
+      return isWeightType(e.type) ? e.weightFixBlocker : isDryWeight(e.type) || e.type === "jar" ? "For this weight, pick Wrong choice or number." : "Only a harvest or dry done has a weight.";
     case "height":
       // Changes nothing but the height, so like the text, also on an archived batch.
       return e.type === "height" ? undefined : "Only a height can be changed this way.";
     case "details":
       // A rating, which pest, what training, or a response. Like the text, also on an archived batch.
       if (e.follows === "problem") return "This only says it cleared up. If it wasn't, pick Didn't happen.";
-      // How dry done was judged, the weights after the harvest and smoke reviews too (T89, T88, T81, T29).
+      // How dry done was judged, the weights after the harvest, smoke reviews and jars too (T89, T88, T81, T29, T314).
       // What a watering was, too (T283).
       return e.type === "watered" || e.type === "rating" || e.follows || followable(e) || e.type === "dry_done" || isAfterHarvest(e.type)
         ? undefined

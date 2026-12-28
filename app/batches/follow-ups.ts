@@ -11,6 +11,7 @@ import {
 } from "../../db/see-and-do";
 import type { Stage } from "./batch-status";
 import { dryTitle } from "./dry";
+import { jarTitle } from "./jars";
 import { smokeTitle } from "./smoke";
 import type { SmokeScores } from "../../db/smoke-review";
 import { dayIn } from "./event-time";
@@ -91,7 +92,7 @@ export function eventTitle(
     case "watered":
       return wateringTitle(e.watering);
     default:
-      return smokeTitle(e) ?? dryTitle(e);
+      return smokeTitle(e) ?? jarTitle(e) ?? dryTitle(e);
   }
 }
 

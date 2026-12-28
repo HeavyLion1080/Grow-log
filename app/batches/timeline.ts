@@ -3,6 +3,7 @@ import type { WeighedAs } from "@/db/weighed-as";
 import { isAppReason } from "./app-reasons";
 import { sameTags, tagNames } from "../notes/tag-checks";
 import { notesAdded, splitNotes } from "./existing-steps";
+import { jarTitle } from "./jars";
 import { dryTitle, isDryWeight, judgedText } from "./dry";
 import { sameReview } from "./smoke";
 import type { SmokeScores } from "@/db/smoke-review";
@@ -145,6 +146,7 @@ function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixK
     !sameReview(event, replacement) ||
     // How dry was judged (T89), or a weight after the harvest (T88, T81).
     judgedText(event) !== judgedText(replacement) ||
+    jarTitle(event) !== jarTitle(replacement) ||
     (isDryWeight(event.type) && dryTitle(event) !== dryTitle(replacement))
   ) {
     return "details";

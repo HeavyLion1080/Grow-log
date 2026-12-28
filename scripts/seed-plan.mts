@@ -517,6 +517,15 @@ export const BATCHES: SampleBatch[] = [
       { type: "sample_weight", ago: 11, grams: 29.5, detail: "Top" },
       { type: "dry_done", ago: 10, grams: 473, aspect: "water_activity", meterReading: 0.58 },
       { type: "trimmed", ago: 8, grams: 340, trimGrams: 74, larfGrams: 31 },
+      // Two jars (T314): one still a bit wet.
+      { type: "jar", ago: 8, aspect: "filled", detail: "1", grams: 170 },
+      { type: "jar", ago: 8, aspect: "filled", detail: "2", grams: 168 },
+      { type: "jar", ago: 7, aspect: "checked", detail: "1", meterReading: 66 },
+      { type: "jar", ago: 7, aspect: "checked", detail: "2", meterReading: 71 },
+      { type: "jar", ago: 7, aspect: "opened" },
+      { type: "jar", ago: 4, aspect: "checked", detail: "1", meterReading: 62 },
+      { type: "jar", ago: 4, aspect: "checked", detail: "2", meterReading: 67 },
+      { type: "jar", ago: 4, aspect: "opened" },
       // Two smoke reviews (T29): fresh off the rack, then after a week in the jar.
       { type: "smoke_review", ago: 9, reviewer: "Sam", detail: "Hay, garlic", review: { structure: 8, look: 9, bud_smell: 6, broken_smell: 7, smoothness: 4, potency: 8 }, notes: "Too fresh." },
       { type: "smoke_review", ago: 2, reviewer: "Alex", detail: "Garlic, gas", review: { bud_smell: 8, broken_smell: 9, taste: 8, smoothness: 7, ash: 8, potency: 8, structure: 8, frost: 9, more: { breaks: "dust", off_smells: ["hay"], high: ["body", "sleepy"], lasts: "long" } }, notes: "Heavy, lasts about 3 hours." },

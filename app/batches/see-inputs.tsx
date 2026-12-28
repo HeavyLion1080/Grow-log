@@ -12,6 +12,8 @@ import {
   type RatingAspect,
 } from "@/db/see-and-do";
 import { isDryWeight, type DryFields } from "./dry";
+import { JarFixInput } from "./jar-inputs";
+import type { JarFields } from "./jars";
 import { DryWeightInput, JudgedInput } from "./dry-inputs";
 import { Scores } from "./scores";
 import { SOMETHING_ELSE } from "./follow-ups";
@@ -279,6 +281,7 @@ export function DetailsInput({ event }: {
   if (type === "problem") return problemPick(aspect as ProblemAspect, detail);
   if (type === "smoke_review") return <SmokeInput event={{ review: event.review ?? {}, reviewer: event.reviewer, detail }} />;
   if (type === "dry_done") return <JudgedInput event={event} />;
+  if (type === "jar") return <JarFixInput event={event as Partial<JarFields>} />;
   if (isDryWeight(type)) return <DryWeightInput type={type} event={event} />;
   if (type === "follow_up") return <ResponseInput defaultValue={score ? String(score) : "none"} />;
   return <TrainingPick defaultValue={detail} />;

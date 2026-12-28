@@ -178,7 +178,7 @@ describe("the app's own rules", () => {
           expect(batchStatus(b.plants, events.slice(0, i).map((x) => ({ ...x, zoneId: x.zone }))).stage, b.label).toBe("Flower");
           if (moveSavedWithHarvest(events, e)) pairs++;
         }
-        if (e.weightGrams !== null) expect(["harvested", "dry_done", "sample_weight", "trimmed", "cured"], b.label).toContain(e.type);
+        if (e.weightGrams !== null) expect(["harvested", "dry_done", "sample_weight", "trimmed", "cured", "jar"], b.label).toContain(e.type);
         expect(e.weighedAs !== null, b.label).toBe(e.type === "harvested" && e.weightGrams !== null);
         expect(e.type === "loss", b.label).toBe(e.lossCount !== null);
       });

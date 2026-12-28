@@ -22,7 +22,11 @@ export const SCORE_WORDS: Record<ScoreAspect, { how?: string; 1: string; 5: stri
 export type ProblemAspect = (typeof PROBLEM_ASPECTS)[number];
 /** How a dry done was judged (T89), and "more" on a trimmed weight with more to come (T81). */
 export type JudgedBy = "stem_snap" | "feel" | "water_activity" | "moisture_meter";
-export type Aspect = RatingAspect | ProblemAspect | JudgedBy | "more";
+export type Aspect = RatingAspect | ProblemAspect | JudgedBy | JarAction | "more";
+
+/** What was done with a jar in the cure (T314). */
+export const JAR_ACTIONS = { opened: "Opened (burped)", checked: "Only checked the humidity", filled: "Filled" } as const;
+export type JarAction = keyof typeof JAR_ACTIONS;
 
 export const JUDGED_BY: Record<JudgedBy, string> = {
   stem_snap: "Stem snap",
@@ -33,6 +37,7 @@ export const JUDGED_BY: Record<JudgedBy, string> = {
 
 export const ASPECT_NAMES: Record<Aspect, string> = {
   ...JUDGED_BY,
+  ...JAR_ACTIONS,
   more: "More to trim later",
   vigor: "Vigor",
   leafiness: "Leafiness",

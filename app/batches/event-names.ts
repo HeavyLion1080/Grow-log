@@ -36,4 +36,6 @@ export const EVENT_NAMES: Record<EventType, string> = {
   mother_start: "Became a mother",
   // See wateringTitle in watering.ts.
   watered: "Watered",
+  // See jarTitle in jars.ts.
+  jar: "Jar",
 };

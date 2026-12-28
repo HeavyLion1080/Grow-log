@@ -6,6 +6,7 @@ import { TagPicker } from "../notes/tag-picker";
 import { logEvent, type LogEventState } from "./actions";
 import type { Stage } from "./batch-status";
 import { isDryWeight } from "./dry";
+import { JarsInput } from "./jar-inputs";
 import { DryWeightInput, JudgedInput } from "./dry-inputs";
 import { formatHeight } from "./growth";
 import { SeveralButton } from "./harvest-question";
@@ -32,7 +33,7 @@ const actionButtonClass =
 const submitClass =
   "rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900";
 
-type Choice = Step | "sample_weight" | "trimmed" | "cured" | "smoke_review" | "rating" | "problem" | "training" | "sprouted" | "first_pistils" | "height" | "loss" | "herm" | "mother_start" | "note";
+type Choice = Step | "sample_weight" | "trimmed" | "cured" | "smoke_review" | "jar" | "rating" | "problem" | "training" | "sprouted" | "first_pistils" | "height" | "loss" | "herm" | "mother_start" | "note";
 const LABELS: Record<Choice, string> = {
   rooted: "Rooted",
   to_veg: "To veg",
@@ -55,6 +56,7 @@ const LABELS: Record<Choice, string> = {
   trimmed: "Trimmed weight",
   cured: "Weight after the cure",
   smoke_review: "Smoke review",
+  jar: "Jars",
 };
 
 type BatchProps = {
@@ -196,6 +198,17 @@ export function AddSmokeReview({ batchId }: { batchId: string }) {
   );
 }
 
+/** A button that opens the jars form (T314), for a batch's own page. `names` are its jars. */
+export function AddJar({ batchId, names }: { batchId: string; names: string[] }) {
+  const [isOpen, setIsOpen] = useState(false);
+  if (isOpen) return <LogEventForm batchId={batchId} type="jar" jarNames={names} onClose={() => setIsOpen(false)} />;
+  return (
+    <button type="button" onClick={() => setIsOpen(true)} className={`self-start ${actionButtonClass}`}>
+      {names.length > 0 ? "Log jars" : "Add a jar"}
+    </button>
+  );
+}
+
 /** An Add note button that opens the note form right away, for a batch's own page. */
 export function AddNote({ batchId, onSaved }: { batchId: string; onSaved?: () => void }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -220,6 +233,7 @@ function LogEventForm({
   isAutoflower = false,
   hasFlowered = false,
   harvestRoomId,
+  jarNames = [],
   onClose,
   onSaved,
 }: {
@@ -235,6 +249,8 @@ function LogEventForm({
   hasFlowered?: boolean;
   /** Only needed for a harvest. */
   harvestRoomId?: string;
+  /** Only needed for jars. */
+  jarNames?: string[];
   onClose: () => void;
   onSaved?: () => void;
 }) {
@@ -403,6 +419,7 @@ function LogEventForm({
       {type === "dry_done" && <JudgedInput />}
       {isDryWeight(type) && <DryWeightInput type={type} />}
       {type === "smoke_review" && <SmokeInput />}
+      {type === "jar" && <JarsInput names={jarNames} />}
 
       {type === "note" && (
         <label className="flex flex-col gap-1">

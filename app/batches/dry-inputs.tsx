@@ -12,7 +12,7 @@ const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
 /** A weight typed in grams. Text, not a number input, so a comma works as the decimal point too. */
-function Grams({ name, label, defaultValue, required }: {
+export function Grams({ name, label, defaultValue, required }: {
   name: string;
   label: string;
   defaultValue?: number | null;

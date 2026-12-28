@@ -29,6 +29,7 @@ import { DayCounts } from "./day-counts";
 import { Heights } from "./heights";
 import { OpenItems } from "./open-items";
 import { DryHints } from "./dry-hints";
+import { Jars } from "./jars";
 import { RoomConditions } from "./room-conditions";
 import { batchConditions } from "../../rooms/reading-data";
 import { TimelineList } from "./timeline-list";
@@ -383,6 +384,17 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
             />
 
             <WeightList events={batch.history} startingPlantCount={batch.startingPlantCount} />
+
+            {/* While it dries too, for a part that's done sooner. */}
+            {(batch.history.some((e) => e.type === "jar") ||
+              (batch.isHarvested && (batch.stage === "Drying" || batch.stage === "Dried" || batch.stage === "Archived"))) && (
+              <Jars
+                batchId={batch.id}
+                events={batch.history.map(({ type, occurredAt, isEstimated, aspect, detail, meterReading, weightGrams }) => ({
+                  type, occurredAt, isEstimated, aspect, detail, meterReading, weightGrams,
+                }))}
+              />
+            )}
 
             {/* Asked for once it's dry. One that went back to veg still shows the reviews it has. */}
             {(batch.history.some((e) => e.type === "smoke_review") ||

@@ -118,6 +118,7 @@ import {
   passesWeightError,
   readDry,
 } from "./dry";
+import { onlyShown, readJar, readJars, strandedJarError, unfilledError, type JarFields } from "./jars";
 import { readSmoke, sameReview } from "./smoke";
 import { followable, readFixedDetails, readResponse, readSeen, rootId, type SeenFields } from "./follow-ups";
 import {
@@ -1708,7 +1709,7 @@ function noteWarning(day: string, movedStart: Replacement[], what: string): stri
 }
 
 /** What logEvent takes, next to the stage events. */
-const LOGGED_HERE = ["loss", "note", "herm", "height", "first_pistils", "sprouted", "rating", "problem", "training", "smoke_review", "mother_start", ...DRY_WEIGHTS] as const;
+const LOGGED_HERE = ["loss", "note", "herm", "height", "first_pistils", "sprouted", "rating", "problem", "training", "smoke_review", "jar", "mother_start", ...DRY_WEIGHTS] as const;
 const isLoggedHere = (type: unknown): type is (typeof LOGGED_HERE)[number] =>
   LOGGED_HERE.some((t) => t === type);
 
@@ -1816,6 +1817,8 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   // A weight after the harvest, or how a dry done was judged (T88, T81, T89).
   const dry = readDry(type, (name) => String(formData.get(name) ?? ""));
   const smoke = type === "smoke_review" ? readSmoke(formData) : undefined;
+  // Several at once: every jar opened, and the humidity of each (T314).
+  const jars = type === "jar" ? readJars(formData) : undefined;
   // Training only: it never waits for a response (T27).
   const needsNoResponse = type === "training" && formData.get("noResponse") === "on";
   const [heightAnswer, answeredId] = String(formData.get("heightAnswer") ?? "").split(":");
@@ -1830,6 +1833,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   if (seen.error !== undefined) return { error: seen.error };
   if (dry.error !== undefined) return { error: dry.error };
   if (smoke?.error !== undefined) return { error: smoke.error };
+  if (jars?.error !== undefined) return { error: jars.error };
   if (lossCount !== null && (!Number.isInteger(lossCount) || lossCount < 1)) {
     return { error: "Plants lost must be a whole number of 1 or more." };
   }
@@ -1896,7 +1900,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
       const tagError = await checkTags(tx, tagIds);
       if (tagError) return { error: tagError };
       if (isAfterHarvest(type)) {
-        const blocker = beforeHarvestError(logged, day, timeZone);
+        const blocker = beforeHarvestError(logged, day, timeZone) ?? unfilledError(jars?.value ?? [], logged, day, timeZone);
         if (blocker) return { error: blocker };
       }
       if (isObservation(type)) {
@@ -1976,21 +1980,23 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
       }
 
       await replaceEvents(tx, batchId, movedStart);
-      const rows = seen.value.map((fields) => ({ ...fields, id: crypto.randomUUID() }));
+      const jarRows = jars && onlyShown(jars.value, formData.getAll("jar").map(String), logged, day, timeZone);
+      const rows = (jarRows ?? seen.value).map((fields) => ({ ...fields, id: crypto.randomUUID() }));
       await tx.insert(events).values(
         rows.map((fields, i) => ({
-          ...fields,
           type,
           occurredAt,
           batchId,
           userId: DEFAULT_USER_ID,
           lossCount,
           weightGrams,
+          // After the weight, since a jar has its own.
+          ...fields,
           weighedAs: weighed.weighedAs,
           heightCm: height?.cm,
           ...dry.value,
           ...smoke?.value,
-          // Only once, on the first of several ratings.
+          // Only once, on the first of several ratings or jars.
           notes: i === 0 ? notes || null : null,
           // The real clock, not now(), which is from before any wait for the lock above.
           createdAt: sql`clock_timestamp()`,
@@ -2761,6 +2767,10 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
       if (kind && answers.length > 0) {
         return { error: followedError(kind, kind === "training" && answers.every((a) => a.score === null)) };
       }
+      if (event.type === "jar") {
+        const stranded = strandedJarError(batch.own.filter((e) => e.id !== eventId), String(formData.get("timeZone") ?? "") || "UTC");
+        if (stranded) return { error: stranded };
+      }
       const along = harvestMoveToUndo(batch, event, harvestMoves);
       if (along.error) return { error: along.error };
       const pair = pairedHarvest(batch, event, formData);
@@ -3048,6 +3058,10 @@ async function planDateFix(
       ? passesWeightError(others, day, timeZone)
       : undefined;
   if (dryError) return { error: dryError };
+  if (type === "jar") {
+    const jarError = unfilledError([event], others, day, timeZone) ?? strandedJarError([...others, { ...event, occurredAt }], timeZone);
+    if (jarError) return { error: jarError };
+  }
 
   let warning: string | undefined;
   if (isObservation(type)) warning = noteWarning(day, movedStart, observationName(type));
@@ -3823,9 +3837,17 @@ export async function fixDetails(formData: FormData): Promise<VoidState> {
         await replaceEvents(tx, batchId, [{ ...event, ...smoke.value, reason: notes || null, keepsCreatedAt: true }]);
         return { ok: true };
       }
-      if (event.type === "dry_done" || isDryWeight(event.type)) {
-        const dry = readDry(event.type, get);
+      if (event.type === "dry_done" || event.type === "jar" || isDryWeight(event.type)) {
+        const dry = event.type === "jar" ? readJar(formData) : readDry(event.type, get);
         if (dry.error !== undefined) return { error: dry.error };
+        if (event.type === "jar") {
+          const timeZone = String(formData.get("timeZone") ?? "") || "UTC";
+          const others = batch.own.filter((e) => e.id !== eventId);
+          const blocker =
+            unfilledError([dry.value as JarFields], others, dayIn(timeZone, event.occurredAt), timeZone) ??
+            strandedJarError([...others, { ...event, ...dry.value }], timeZone);
+          if (blocker) return { error: blocker };
+        }
         const changed = { ...event, ...dry.value };
         const isSame = (Object.keys(dry.value) as (keyof typeof dry.value)[]).every((k) => changed[k] === event[k]);
         if (isSame) return { error: "That's what it says already." };
