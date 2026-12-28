@@ -6,7 +6,7 @@ import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { isRoomType, ROOM_TYPE_CHOICES } from "@/db/room-types";
-import { events, readings, rooms, roomTargets, tables, zones } from "@/db/schema";
+import { events, readings, roomLights, rooms, roomTargets, tables, zones } from "@/db/schema";
 import type { Transaction } from "@/app/batches/saved-events";
 import { addTablesToRoom, insertRoom, insertTable } from "./new-room";
 import { readTables } from "./new-tables";
@@ -412,6 +412,7 @@ export async function removeRoom(formData: FormData): Promise<RoomState> {
         await tx.delete(tables).where(eq(tables.roomId, roomId));
       }
       // With no readings and no batches ever in it, its targets judged nothing.
+      await tx.delete(roomLights).where(eq(roomLights.roomId, roomId));
       await tx.delete(roomTargets).where(eq(roomTargets.roomId, roomId));
       await tx.delete(rooms).where(eq(rooms.id, roomId));
       return { ok: true };

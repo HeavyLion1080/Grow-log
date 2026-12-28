@@ -11,7 +11,7 @@ import { Pool } from "@neondatabase/serverless";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import * as schema from "../db/schema.ts";
-import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, phenoDecisions, readings, rooms, roomTargets, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users, zones } from "../db/schema.ts";
+import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, phenoDecisions, readings, roomLights, rooms, roomTargets, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users, zones } from "../db/schema.ts";
 import { dayIn } from "../app/batches/event-time.ts";
 import type { Transaction } from "../app/batches/saved-events.ts";
 import { insertRoom, insertTable } from "../app/rooms/new-room.ts";
@@ -28,7 +28,7 @@ import {
   notEmptyProblems,
   PAST_RUN,
   readOptions,
-  READINGS, TARGETS,
+  LIGHTS, READINGS, TARGETS,
   ROOMS,
   RUN,
   SCHEDULE,
@@ -222,6 +222,15 @@ try {
     await saveTags(tx, [...plan.originals, ...plan.parts]);
     await saveReadings(tx, roomIds);
     await saveTargets(tx, roomIds);
+    await tx.insert(roomLights).values(
+      LIGHTS.map(({ room, ago, hoursOn }) => ({
+        id: crypto.randomUUID(),
+        roomId: roomIds.get(room)!,
+        userId: DEFAULT_USER_ID,
+        fromDay: dayAgo(clock, ago),
+        hoursOn,
+      })),
+    );
     const at = (ago: number) => new Date(`${dayAgo(clock, ago)}T12:00:00Z`);
     const oldest = at(PAST_RUN.sinceAgo);
     const scheduleId = crypto.randomUUID();
