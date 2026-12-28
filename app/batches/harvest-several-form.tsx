@@ -270,7 +270,7 @@ export function HarvestSeveralForm({
               ticked={ticked}
               onTick={tick}
             />
-            <TaggedQuestion batchIds={[...ticked]} />
+            <TaggedQuestion batchIds={[...ticked]} day={pickedDate} />
           </fieldset>
         )}
 

@@ -21,8 +21,13 @@ export type Chore = {
 /** The day it's due next: so many days after it was really done, not after it was due. */
 export function choreDue({ last, everyDays, firstDay }: Pick<Chore, "last" | "everyDays" | "firstDay">): string {
   if (!last) return firstDay;
-  return new Date(Date.parse(`${last.day}T00:00:00Z`) + everyDays * 86_400_000).toISOString().slice(0, 10);
+  return addDays(last.day, everyDays);
 }
+
+const addDays = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** For a chore done in the evening and ticked the next morning. */
+export const dayBefore = (day: string) => addDays(day, -1);
 
 /** What's due by today, the longest overdue first, and what was ticked today. */
 export function dueChores(chores: Chore[], today: string): { due: { chore: Chore; day: string }[]; done: Chore[] } {

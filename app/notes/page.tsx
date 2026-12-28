@@ -14,6 +14,7 @@ import { readyTagOf } from "@/db/note-tags";
 import { EditTags } from "./edit-tags";
 import { isOtherNote, zoneAt, type NoteRow } from "./note-view";
 import { NotesList } from "./notes-list";
+import { plantName } from "../plants/plants";
 import { loadTags } from "./tag-data";
 
 async function Notes() {
@@ -51,7 +52,7 @@ async function Notes() {
             occurredAt: e.occurredAt,
             isEstimated: e.isEstimated,
             // Some were saved with a form's own line breaks.
-            text: [title, own].filter(Boolean).join("\n").replaceAll("\r\n", "\n"),
+            text: [e.plantCode && plantName(e.plantCode), title, own].filter(Boolean).join("\n").replaceAll("\r\n", "\n"),
             tagIds: kind === "other" ? [] : (e.tagIds ?? readyTagOf(e)),
             stage: stagePeriods(until).at(-1)?.stage,
             stageStartedAt: stageStartedAt(until),

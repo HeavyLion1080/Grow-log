@@ -3,7 +3,10 @@
 import { TaggedQuestion } from "../plants/tagged-question";
 import { FLOWER_ASPECTS, RATING_ASPECTS } from "@/db/see-and-do";
 import { startTransition, useEffect, useState, type MouseEvent } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useSaveAction } from "@/app/save-form";
+import { tapLinkClass } from "@/app/tap-size";
 import { TagPicker } from "../notes/tag-picker";
 import { logEvent, type LogEventState } from "./actions";
 import type { Stage } from "./batch-status";
@@ -284,6 +287,9 @@ function LogEventForm({
   const [pickedDate, setPickedDate] = useState<string>();
   const today = useToday();
   const startSeveral = useSeveralStart();
+  // A batch's own page asks by itself which plant is gone.
+  const path = usePathname();
+  const asksWhich = type === "loss" && !path.startsWith("/batches/");
   const otherSeeds = type === "sprouted" ? popUnsprouted.filter((s) => s.batchId !== batchId) : [];
 
   const [state, save, pending] = useSaveAction(
@@ -292,7 +298,7 @@ function LogEventForm({
       if (result.ok) onSaved?.();
       // Stay open if a later event still decides the stage, to say why it didn't change, or if
       // the start moved back, to say so.
-      if (result.ok && !result.hasLaterStage && !result.startMovedTo) onClose();
+      if (result.ok && !result.hasLaterStage && !result.startMovedTo && !asksWhich) onClose();
       return result;
     },
     initialState,
@@ -322,7 +328,7 @@ function LogEventForm({
     if (form?.reportValidity()) send(form, heightAnswer);
   };
 
-  if (state.ok && (state.hasLaterStage || state.startMovedTo)) {
+  if (state.ok && (state.hasLaterStage || state.startMovedTo || asksWhich)) {
     return (
       <div className="mt-3 flex w-full flex-col gap-2 text-sm">
         <p className="text-green-700">
@@ -331,6 +337,14 @@ function LogEventForm({
             " The current stage didn't change because this batch has a later stage event."}
         </p>
         {state.startMovedTo && <MovedStartNote movedTo={state.startMovedTo} />}
+        {asksWhich && (
+          <p>
+            <Link href={`/batches/${batchId}#plants`} className={tapLinkClass}>
+              Say which plant it was
+            </Link>{" "}
+            if they have IDs.
+          </p>
+        )}
         <button type="button" onClick={onClose} className="self-start underline">
           Close
         </button>
@@ -369,7 +383,7 @@ function LogEventForm({
           }}
         />
       )}
-      {type === "harvested" && <TaggedQuestion batchIds={[batchId]} />}
+      {type === "harvested" && <TaggedQuestion batchIds={[batchId]} day={pickedDate} />}
       {type === "flowering" && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           Pick the day most of the plants showed their first pistils. That&apos;s flower day 1.

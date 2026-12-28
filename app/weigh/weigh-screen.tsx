@@ -357,7 +357,7 @@ function RowItem({
     return (
       <div className="flex flex-col gap-2">
         {heading}
-        {step === "harvested" && <TaggedQuestion batchIds={[batch.id]} openOnly />}
+        {step === "harvested" && <TaggedQuestion batchIds={[batch.id]} day={day} openOnly />}
         <p className="text-sm">
           <span className="text-green-700">
             {EVENT_NAMES[step]} · {formatGrams(row.event.weightGrams ?? 0)}
@@ -402,7 +402,7 @@ function RowItem({
       className="flex flex-col gap-2"
     >
       {heading}
-      {step === "harvested" && <TaggedQuestion batchIds={[batch.id]} openOnly />}
+      {step === "harvested" && <TaggedQuestion batchIds={[batch.id]} day={day} openOnly />}
       {row.status === "no weight" && (
         <p className="text-sm text-amber-700 dark:text-amber-500">
           {names.done} with no weight. Add it here.

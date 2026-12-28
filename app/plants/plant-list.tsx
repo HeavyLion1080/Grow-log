@@ -23,7 +23,7 @@ export function PlantList({ batchId, plants, canChange }: { batchId: string; pla
   if (own.length + gone.length + unsorted.length === 0 && (missing <= 0 || !canChange)) return null;
 
   return (
-    <section className="flex flex-col gap-3">
+    <section id="plants" className="flex scroll-mt-4 flex-col gap-3">
       <h2 className="text-lg font-medium">Plants</h2>
       {marked.length > 0 && (
         <ul className="flex flex-col gap-1 text-sm">

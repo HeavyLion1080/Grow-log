@@ -272,7 +272,7 @@ export function MoveSeveralForm({
         )}
 
         {question && weighedName && <AskedWeight question={question} name={weighedName} />}
-        {question && <TaggedQuestion batchIds={askedBatchIds(question)} />}
+        {question && <TaggedQuestion batchIds={askedBatchIds(question)} day={question.day} />}
 
         <FormBar
           buttons={

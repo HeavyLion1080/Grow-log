@@ -8,7 +8,7 @@ import { deviceTimeZone } from "../batches/use-today";
 import { useSave } from "../save-form";
 import { tapLinkClass } from "../tap-size";
 import { checkChore, undoChore } from "./actions";
-import { dueChores, everyText, type Chore } from "./chores";
+import { dayBefore, dueChores, everyText, type Chore } from "./chores";
 
 /** The rooms' chores on the Today page (T239): what's due, and what was ticked today. */
 export function ChoreList({ chores, today }: { chores: Chore[]; today: string }) {
@@ -44,11 +44,11 @@ function DueChore({ chore, daysLate, today }: { chore: Chore; daysLate: number; 
   // Kept, so sending it again after a lost connection saves it once.
   const [id] = useState(() => crypto.randomUUID());
   const { error, pending, submit } = useSave(checkChore, () => {});
-  const save = (isSkipped: boolean) => {
+  const save = (day: string, isSkipped = false) => {
     const data = new FormData();
     data.set("id", id);
     data.set("choreId", chore.id);
-    data.set("day", today);
+    data.set("day", day);
     data.set("timeZone", deviceTimeZone());
     if (isSkipped) data.set("skipped", "on");
     submit(data);
@@ -76,7 +76,7 @@ function DueChore({ chore, daysLate, today }: { chore: Chore; daysLate: number; 
           type="button"
           aria-label={`Done: ${chore.name}`}
           disabled={pending}
-          onClick={() => save(false)}
+          onClick={() => save(today)}
           className="min-h-12 rounded bg-zinc-900 px-5 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
         >
           {pending ? "Saving…" : "Done"}
@@ -85,10 +85,19 @@ function DueChore({ chore, daysLate, today }: { chore: Chore; daysLate: number; 
           type="button"
           aria-label={`Skip: ${chore.name}`}
           disabled={pending}
-          onClick={() => save(true)}
+          onClick={() => save(today, true)}
           className="min-h-12 rounded border border-zinc-300 px-3 py-1 text-sm disabled:opacity-50 dark:border-zinc-700"
         >
           Skip
+        </button>
+        <button
+          type="button"
+          aria-label={`Done yesterday: ${chore.name}`}
+          disabled={pending}
+          onClick={() => save(dayBefore(today))}
+          className="min-h-12 rounded border border-zinc-300 px-3 py-1 text-sm disabled:opacity-50 dark:border-zinc-700"
+        >
+          Done yesterday
         </button>
       </div>
     </li>

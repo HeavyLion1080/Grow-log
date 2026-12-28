@@ -4,7 +4,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { accessError } from "@/app/access/require-access";
 import { batchStatus } from "@/app/batches/batch-status";
-import { dayIn, pickedTime } from "@/app/batches/event-time";
+import { pickedTime } from "@/app/batches/event-time";
 import { parseHeight } from "@/app/batches/growth";
 import { MAX_NOTES_LENGTH } from "@/app/batches/limits";
 import { splitBatch } from "@/app/batches/actions";
@@ -188,17 +188,11 @@ export async function choosePlant(plantId: string, batchId: string, choice: stri
  * Gives one plant a batch of its own (T114): a normal split into it and the rest, both in the same zone,
  * and then says which plant went where. If only that last part fails, the batch pages ask which.
  */
-export async function splitOffPlant(plantId: string, batchId: string, timeZone: string, notes: string): Promise<PlantState> {
+export async function splitOffPlant(plantId: string, batchId: string, day: string, timeZone: string, notes: string): Promise<PlantState> {
   const locked = await accessError();
   if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   if (![plantId, batchId].every(isId)) return { error: "That plant doesn't exist." };
-  let day: string;
-  try {
-    day = dayIn(String(timeZone), new Date());
-  } catch {
-    return { error: "Couldn't read this device's time zone." };
-  }
   const load = async () => {
     const { batches: all } = await loadBatches();
     const byId = new Map(all.map((b) => [b.id, b]));

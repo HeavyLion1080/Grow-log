@@ -180,7 +180,7 @@ function MoveForm({
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
 
       {question && <HarvestQuestionText question={question} />}
-      {question && <TaggedQuestion batchIds={[batchId]} />}
+      {question && <TaggedQuestion batchIds={[batchId]} day={pickedDay} />}
       {guessedLater && <GuessedFlowerNote startedAt={guessedLater} />}
 
       <TestDatabaseNote />

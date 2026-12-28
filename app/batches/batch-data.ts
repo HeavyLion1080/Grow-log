@@ -1,6 +1,6 @@
 import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { batches, events, eventTags, phenos, recipes, runs, strains, waterings } from "@/db/schema";
+import { batches, eventPlants, events, eventTags, phenos, plants, recipes, runs, strains, waterings } from "@/db/schema";
 import { loadRooms } from "../rooms/room-data";
 import { earlierWatering, type WateringInfo } from "./watering";
 import { zoneName } from "../rooms/zone-names";
@@ -174,6 +174,7 @@ export async function loadBatches() {
     // What each watering by hand was (T117), with its recipe's name back then.
     db.select({ watering: waterings, recipe: recipes.name }).from(waterings).leftJoin(recipes, eq(recipes.id, waterings.recipeId)),
     loadTagged(),
+    db.select({ eventId: eventPlants.eventId, code: plants.code }).from(eventPlants).innerJoin(plants, eq(plants.id, eventPlants.plantId)),
   ]);
   let loaded = await read();
   // The queries aren't one snapshot: a split saved in between can have batches before its event.
@@ -182,7 +183,7 @@ export async function loadBatches() {
     return found.some((b) => b.splitEventId && !ids.has(b.splitEventId));
   };
   if (isSplitMissing(loaded)) loaded = await read();
-  const [savedRows, savedEvents, roomOptions, savedTags, decided, savedWaterings, taggedByBatch] = loaded;
+  const [savedRows, savedEvents, roomOptions, savedTags, decided, savedWaterings, taggedByBatch, onPlants] = loaded;
   const tagsByEvent = Map.groupBy(savedTags, (t) => t.eventId);
   const wateringsById = new Map(savedWaterings.map((w) => [w.watering.id, w]));
   // On how many batches each still counts.
@@ -195,8 +196,13 @@ export async function loadBatches() {
     const { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh } = saved.watering;
     return { id: saved.watering.id, recipeId: saved.watering.recipeId, amount, unit, measuredAs, ec, ph, runoffEc, runoffPh, recipe: saved.recipe ?? undefined, batches: watered.get(id)?.length ?? new Set(everWatered.get(id)?.map((e) => e.batchId)).size };
   };
+  // By the first version, so it's still known once the event was fixed.
+  const saved = new Map(savedEvents.map((e) => [e.id, e.replacesEventId]));
+  const plantCodes = new Map(onPlants.map((p) => [rootId(p.eventId, saved), p.code]));
   const allEvents = savedEvents.map((e) => ({
     ...e,
+    /** The plant it was logged on, e.g. 42 (T332). */
+    plantCode: plantCodes.size > 0 ? plantCodes.get(rootId(e.id, saved)) : undefined,
     watering: wateringOf(e.wateringId),
     tagIds: tagsByEvent.get(e.id)?.map((t) => t.tagId),
   }));

@@ -1,3 +1,4 @@
+import { plantName } from "../plants/plants";
 import type { EventType } from "../../db/event-types";
 import {
   ASPECT_NAMES,
@@ -113,7 +114,7 @@ export type OpenItem = {
  * on the batch, with the events from before a split: each new batch answers for itself.
  */
 export function openItems(
-  history: (SeenEvent & { occurredAt: Date; isEstimated: boolean })[],
+  history: (SeenEvent & { occurredAt: Date; isEstimated: boolean; plantCode?: number })[],
   replaces: ReadonlyMap<string, string | null>,
 ): OpenItem[] {
   const answered = new Set(history.flatMap((e) => (e.followsEventId ? [rootId(e.followsEventId, replaces)] : [])));
@@ -124,7 +125,8 @@ export function openItems(
       {
         eventId: e.id,
         kind,
-        name: targetName(e, "Problem"),
+        // Which plant to walk to, if it was logged on one (T332).
+        name: `${targetName(e, "Problem")}${e.plantCode ? ` on ${plantName(e.plantCode).toLowerCase()}` : ""}`,
         isHerm: e.type === "herm",
         aspect: e.aspect ?? undefined,
         occurredAt: e.occurredAt,

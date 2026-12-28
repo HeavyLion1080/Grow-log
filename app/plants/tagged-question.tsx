@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useState, useTransition, type ReactNode } from "react";
+import { dayIn } from "../batches/event-time";
 import { deviceTimeZone } from "../batches/use-today";
 import { orNoAnswer } from "../save-form";
 import { choosePlant, splitOffPlant } from "./actions";
@@ -23,7 +24,7 @@ const CHOICE_TEXT: Record<PlantChoice, string> = { count: "counted with the rest
  * nobody answered for counts like the rest, and the batch's page keeps asking. Each answer saves by itself.
  * `openOnly` leaves out the ones answered already.
  */
-export function TaggedQuestion({ batchIds, openOnly = false }: { batchIds: string[]; openOnly?: boolean }) {
+export function TaggedQuestion({ batchIds, day, openOnly = false }: { batchIds: string[]; /** The form's harvest day, or today. */ day?: string; openOnly?: boolean }) {
   const found = useContext(Tagged);
   const batches = batchIds.flatMap((id) => {
     const batch = found.get(id);
@@ -41,11 +42,11 @@ export function TaggedQuestion({ batchIds, openOnly = false }: { batchIds: strin
       }}
       className="flex flex-col gap-3 rounded border border-amber-600 p-3 text-sm"
     >
-      <p className="font-medium">Some plants are different from the rest. What should their harvest do?</p>
+      <p className="font-medium">Some plants are different from the rest. How should their weight count?</p>
       {batches.map((b) => (
         <ul key={b.id} className="flex flex-col gap-3">
           {b.plants.map((p) => (
-            <OnePlant key={p.id} plant={p} batch={b} isNamed={batchIds.length > 1} />
+            <OnePlant key={p.id} plant={p} batch={b} day={day} isNamed={batchIds.length > 1} />
           ))}
         </ul>
       ))}
@@ -53,7 +54,7 @@ export function TaggedQuestion({ batchIds, openOnly = false }: { batchIds: strin
   );
 }
 
-function OnePlant({ plant, batch, isNamed }: { plant: TaggedPlant; batch: TaggedBatch; isNamed: boolean }) {
+function OnePlant({ plant, batch, day, isNamed }: { plant: TaggedPlant; batch: TaggedBatch; day?: string; isNamed: boolean }) {
   const [isChanging, setIsChanging] = useState(false);
   const [isAsking, setIsAsking] = useState(false);
   const [notes, setNotes] = useState("");
@@ -104,7 +105,7 @@ function OnePlant({ plant, batch, isNamed }: { plant: TaggedPlant; batch: Tagged
             {batch.label} is split in two: one batch with {name}, one with the other {batch.plantCount - 1}. Both stay in this zone. Then harvest each.
           </p>
           <div className="flex flex-wrap gap-3">
-            <button type="button" disabled={pending} onClick={() => run(() => splitOffPlant(plant.id, batch.id, deviceTimeZone(), notes), false)} className={buttonClass}>
+            <button type="button" disabled={pending} onClick={() => run(() => splitOffPlant(plant.id, batch.id, day ?? dayIn(deviceTimeZone(), new Date()), deviceTimeZone(), notes), false)} className={buttonClass}>
               {pending ? "Splitting…" : "Yes, split it off"}
             </button>
             <button type="button" disabled={pending} onClick={() => setIsAsking(false)} className={buttonClass}>
@@ -127,7 +128,9 @@ function OnePlant({ plant, batch, isNamed }: { plant: TaggedPlant; batch: Tagged
           )}
         </div>
       )}
-      <p className="text-xs">Left out: weigh it apart from the rest. The average per plant is then without it.</p>
+      <p className="text-xs">{batch.isHarvested
+          ? "Only leave it out if its weight isn't in the batch's weight. If it is, take it off first with Fix a mistake, Wrong weight."
+          : "Left out: weigh it apart from the rest and put its weight in the notes. The average per plant is then without it. To keep its weight as a number, give it its own batch."}</p>
       {error && !pending && (
         <p role="alert" className="text-red-600">
           {error}
