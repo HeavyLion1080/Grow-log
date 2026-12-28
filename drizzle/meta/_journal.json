@@ -470,6 +470,13 @@
       "when": 1798467348898,
       "tag": "0066_how_bad",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798469820404,
+      "tag": "0067_hash",
+      "breakpoints": true
     }
   ]
 }

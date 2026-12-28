@@ -1,5 +1,5 @@
 import type { EventType } from "@/db/event-types";
-import { changesStage } from "./batch-status";
+import { changesStage, isHarvest } from "./batch-status";
 import { dayIn } from "./event-time";
 import { goesAlong } from "./seed-pop";
 
@@ -12,6 +12,7 @@ const SHARED_STEPS = [
   "flipped",
   "flowering",
   "harvested",
+  "frozen",
   "dry_done",
   // Not a stage event, but a pop's are logged together (T50), so they can be fixed together too.
   "sprouted",
@@ -63,7 +64,7 @@ export const NEARBY_DAYS = 2;
  * on nearby days (T85). A flip happens on one day, so the rest only list the same day.
  */
 export function takesNearby(type: EventType): boolean {
-  return type === "harvested" || type === "dry_done";
+  return isHarvest(type) || type === "dry_done";
 }
 
 /** Whole days between two moments in the device's calendar, so a clock change never counts. */

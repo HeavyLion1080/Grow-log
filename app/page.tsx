@@ -1,3 +1,4 @@
+import { isHarvestRoom } from "../db/room-types";
 import { requirePageAccess } from "@/app/access/require-access";
 import { Suspense } from "react";
 import Link from "next/link";
@@ -33,7 +34,7 @@ import { tagClass } from "./batches/tag-class";
 import { loadChores } from "./chores/chore-data";
 import { loadTablePrograms } from "./programs/load-table-programs";
 import { DueLine } from "./today/due-line";
-import { isCurrent } from "./batches/batch-status";
+import { isPutAway, isCurrent } from "./batches/batch-status";
 import { waitingOf } from "./today/waiting";
 import { loadDueRuns } from "./today/load-due";
 import { tapLinkClass } from "./tap-size";
@@ -140,7 +141,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
             <RoomView
               onHome={groups.flatMap((g) => g.batches)}
               // Off Home, but still in their zones, so those tables aren't free (T169).
-              dried={batches.filter((b) => !b.isSplitUndone && !b.splitInto && b.stage === "Dried")}
+              dried={batches.filter((b) => !b.isSplitUndone && !b.splitInto && isPutAway(b.stage))}
               rooms={roomOptions}
               readings={latest ?? new Map()}
               targets={targets}
@@ -183,7 +184,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
 
       {driedCount > 0 && (
         <p className="text-sm text-zinc-500">
-          {counted(driedCount, "dried batch is", "dried batches are")} on the{" "}
+          {counted(driedCount, "dried or frozen batch is", "dried or frozen batches are")} on the{" "}
           <Link href="/batches" className={tapLinkClass}>
             Batches page
           </Link>
@@ -203,8 +204,8 @@ type RoomOptions = Awaited<ReturnType<typeof loadBatches>>["roomOptions"];
 function roomTypeLabel(room: RoomOptions[number] | undefined): string | undefined {
   if (!room?.type) return undefined;
   // "clon" so "Cloning room" counts too.
-  const word = room.type === "drying" ? "dry" : room.type === "clone" ? "clon" : room.type;
-  return room.name.toLowerCase().includes(word) ? undefined : `${room.type} room`;
+  const word = room.type === "drying" ? "dry" : room.type === "clone" ? "clon" : room.type === "freezer" ? "freez" : room.type;
+  return room.name.toLowerCase().includes(word) ? undefined : room.type === "freezer" ? "freezer" : `${room.type} room`;
 }
 
 /** A row of choices, the one showing not a link. */
@@ -434,7 +435,7 @@ function RoomView({
             <LatestReading
               readings={readings.get(r.id) ?? []}
               targets={targets.filter((t) => t.roomId === r.id)}
-              isDrying={rooms.find((x) => x.id === r.id)?.type === "drying"}
+              isDrying={isHarvestRoom(rooms.find((x) => x.id === r.id)?.type)}
             />
             {then === "strain" ? (
               <Nodes

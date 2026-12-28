@@ -1,3 +1,4 @@
+import { isPutAway } from "../../../batches/batch-status";
 import { requirePageAccess } from "@/app/access/require-access";
 import { databaseBadge } from "@/app/database-badge";
 import { HomeAndBack } from "@/app/home-link";
@@ -31,7 +32,7 @@ async function Score({ params }: { params: Promise<{ id: string }> }) {
       hunt.batchIds.has(b.id) &&
       b.plantCount > 0 &&
       b.stage !== "Drying" &&
-      b.stage !== "Dried" &&
+      !isPutAway(b.stage) &&
       b.stage !== "Archived",
   );
   const places = roomOptions.flatMap((r) =>

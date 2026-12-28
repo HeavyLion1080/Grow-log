@@ -1,3 +1,4 @@
+import { isPutAway } from "../batches/batch-status";
 import type { SharedStep } from "../batches/same-day";
 import type { Stage } from "../batches/batch-status";
 import { dayIn } from "../batches/event-time";
@@ -29,7 +30,7 @@ export type FlipCheck =
 /** Whether a batch can be flipped along with its run, from how it stands right now. */
 export function flipCheck({ stage, plantCount, isAutoflower }: Standing): FlipCheck {
   if (stage === "Archived") return "archived";
-  if (stage === "Flower" || stage === "Drying" || stage === "Dried") return "already flipped";
+  if (stage === "Flower" || stage === "Drying" || isPutAway(stage)) return "already flipped";
   if (isAutoflower) return "autoflower";
   return plantCount === 0 ? "no plants" : "flip";
 }
@@ -88,7 +89,7 @@ export function runDateGroups<T extends RunDate>(dates: T[], timeZone: string): 
 
 /** True once nothing in the run grows or dries any more. An empty run isn't finished, it's new. */
 export function isFinished(batches: { stage?: Stage }[]): boolean {
-  return batches.length > 0 && batches.every((b) => b.stage === "Dried" || b.stage === "Archived");
+  return batches.length > 0 && batches.every((b) => isPutAway(b.stage) || b.stage === "Archived");
 }
 
 /** What the "edited" event says when a batch goes in or out of a run. */

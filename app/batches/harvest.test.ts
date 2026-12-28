@@ -176,6 +176,7 @@ describe("pageHarvestQuestion", () => {
     expect(pageHarvestQuestion("b1", harvestable, "drying", "2026-12-31", ny)).toEqual({
       key: harvestKey("2026-12-31", ["b1"]),
       day: "2026-12-31",
+      isFreezer: false,
       batches: 1,
       plants: 4,
       moving: 1,
@@ -258,6 +259,7 @@ describe("pageHarvestSeveral (T214, T198)", () => {
     expect(question).toEqual({
       key: harvestKey("2026-12-26", ["b1", "b2"]),
       day: "2026-12-26",
+      isFreezer: false,
       batches: 2,
       plants: 8,
       moving: 5,

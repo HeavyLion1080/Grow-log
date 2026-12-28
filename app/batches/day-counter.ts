@@ -1,5 +1,5 @@
 import type { EventType } from "@/db/event-types";
-import { isStart, stageAfter, type Stage } from "./batch-status";
+import { nextStage, isPutAway, isStart, stageAfter, type Stage } from "./batch-status";
 import { dayIn } from "./event-time";
 import { isStartUnknown } from "./existing-steps";
 import { isLaterStep, isStep } from "./stage-order";
@@ -43,8 +43,8 @@ export function stagePeriods<T extends DayEvent>(events: T[]): StagePeriod<T>[] 
   const periods: StagePeriod<T>[] = [];
   for (const event of events) {
     const { type, occurredAt, isEstimated = false } = event;
-    const stage = stageAfter(type);
     const current = periods.at(-1);
+    const stage = nextStage(current?.stage, type);
     if (!stage || stage === current?.stage) continue;
     if (current) {
       current.endedAt = occurredAt;
@@ -69,7 +69,7 @@ export function stageStartedAt(events: NotedEvent[]): Date | undefined {
  * stages to count days in.
  */
 export function hasDayCount(stage: Stage): boolean {
-  return stage !== "Dried" && stage !== "Archived";
+  return !isPutAway(stage) && stage !== "Archived";
 }
 
 /** The event that started a batch's current stage, and the stage events next to it. */

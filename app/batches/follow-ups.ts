@@ -1,3 +1,5 @@
+import { extractTitle } from "./extracts";
+import { isPutAway } from "./batch-status";
 import { plantName } from "../plants/plants";
 import type { EventType } from "../../db/event-types";
 import {
@@ -39,6 +41,8 @@ export type SeenEvent = {
   weightGrams?: number | null;
   trimGrams?: number | null;
   larfGrams?: number | null;
+  /** Washes and presses only (T126). */
+  outGrams?: number | null;
   /** Smoke reviews only (T29). */
   review?: SmokeScores | null;
   reviewer?: string | null;
@@ -99,7 +103,7 @@ export function eventTitle(
     case "watered":
       return wateringTitle(e.watering);
     default:
-      return smokeTitle(e) ?? jarTitle(e) ?? dryTitle(e);
+      return smokeTitle(e) ?? jarTitle(e) ?? extractTitle(e) ?? dryTitle(e);
   }
 }
 
@@ -163,7 +167,7 @@ export function openItems(
  * mold matters until it's dry.
  */
 export function stillMatters(item: Pick<OpenItem, "aspect">, stage: Stage | undefined): boolean {
-  if (stage === "Dried" || stage === "Archived") return false;
+  if (isPutAway(stage) || stage === "Archived") return false;
   return stage !== "Drying" || item.aspect === "disease";
 }
 

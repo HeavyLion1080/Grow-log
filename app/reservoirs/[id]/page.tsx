@@ -1,3 +1,4 @@
+import { isHarvestRoom } from "../../../db/room-types";
 import { requirePageAccess } from "@/app/access/require-access";
 import { HomeAndBack } from "@/app/home-link";
 import { ReloadOnReturn } from "@/app/reload-on-return";
@@ -45,7 +46,7 @@ async function ReservoirDetail({ params, searchParams }: PageProps<"/reservoirs/
     .filter((r) => !r.isHidden)
     .flatMap((r) =>
       r.tables
-        .filter((t) => !t.isHidden && (r.type !== "drying" || now.get(t.id)?.reservoirId === reservoir.id))
+        .filter((t) => !t.isHidden && (!isHarvestRoom(r.type) || now.get(t.id)?.reservoirId === reservoir.id))
         .map((t) => ({ id: t.id, name: t.name, room: r.name })),
     );
 

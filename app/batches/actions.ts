@@ -1,5 +1,7 @@
 "use server";
 
+import { readExtract, isExtract, EXTRACTS } from "./extracts";
+import { isHarvestRoom } from "../../db/room-types";
 import { FLOWER_ASPECTS } from "@/db/see-and-do";
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
@@ -62,6 +64,7 @@ import {
 import { batchCount, plantTotal } from "./batch-count";
 import { isUnknownStart } from "./day-counter";
 import {
+  isHarvest,
   archivedFixBlocker,
   batchStatus,
   canBeSplit,
@@ -113,6 +116,7 @@ import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
 import { flowerStep, strainChangedError } from "./flower-event";
 import { formatHeight, heightClash, parseHeight, pistilsBlocker, sproutWarning } from "./growth";
 import {
+  beforeCutError,
   beforeHarvestError,
   DRY_WEIGHTS,
   heavierWarning,
@@ -913,8 +917,8 @@ async function saveMoves(
   | { error: string; askHarvest?: undefined }
   | { askHarvest?: undefined; error?: undefined; harvested: number }
 > {
-  const isDrying = (await roomTypes(tx, [zoneId])).get(zoneId) === "drying";
-  const inFlower = isDrying ? moves.filter((m) => m.asksForHarvest) : [];
+  const roomType = (await roomTypes(tx, [zoneId])).get(zoneId);
+  const inFlower = isHarvestRoom(roomType) ? moves.filter((m) => m.asksForHarvest) : [];
 
   if (inFlower.length > 0) {
     const key = harvestKey(day, inFlower.map((m) => m.event.batchId));
@@ -924,6 +928,7 @@ async function saveMoves(
         askHarvest: {
           key,
           day,
+          isFreezer: roomType === "freezer",
           batches: inFlower.length,
           plants: plantTotal(inFlower),
           moving: moves.length,
@@ -956,7 +961,7 @@ async function saveMoves(
     await tx.insert(events).values(
       harvests.map(({ event }) => ({
         id: crypto.randomUUID(),
-        type: "harvested" as const,
+        type: roomType === "freezer" ? ("frozen" as const) : ("harvested" as const),
         occurredAt: event.occurredAt,
         batchId: event.batchId,
         userId: DEFAULT_USER_ID,
@@ -1114,7 +1119,7 @@ async function carryTable(tx: Transaction, formData: FormData): Promise<MoveTabl
   // Nothing was ever on it, or it was always there: only its room changes.
   if (how === "wrong" || (everOn.length === 0 && !sameName)) {
     if (sameName) return { error: `${room.name} has a hidden table named "${sameName.name}". Give this one another name there.` };
-    const inFlower = room.type === "drying" ? onIt.filter((b) => b.stage === "Flower").length : 0;
+    const inFlower = isHarvestRoom(room.type) ? onIt.filter((b) => b.stage === "Flower").length : 0;
     const warning =
       pastCount > 0
         ? `${batchCount(pastCount)} ${pastCount === 1 ? "has" : "have"} been on ${table.name}, archived ones too. All their past entries on it will say ${room.name}, and their room conditions will use that room's readings.${inFlower > 0 ? ` ${batchCount(inFlower)} on it ${inFlower === 1 ? "is" : "are"} still in flower, and no harvest is logged.` : ""}`
@@ -1161,7 +1166,7 @@ async function carryTable(tx: Transaction, formData: FormData): Promise<MoveTabl
       error: `Nothing was moved. ${namesOf(movedLater)} ${movedLater.length === 1 ? "was" : "were"} moved onto this table or between its zones after ${formatCalendarDay(day)}. Pick ${formatCalendarDay(latest)} or later.`,
     };
   }
-  if (room.type === "drying" && toHarvest.length > 0) {
+  if (isHarvestRoom(room.type) && toHarvest.length > 0) {
     return { error: `Nothing was moved. ${namesOf(toHarvest)} ${toHarvest.length === 1 ? "is" : "are"} still in flower. Log the harvest first, with Harvest several on the Batches page, then move the table.` };
   }
 
@@ -1200,7 +1205,7 @@ async function carryTable(tx: Transaction, formData: FormData): Promise<MoveTabl
       await tx.update(zones).set({ ownLabel: z.ownLabel }).where(eq(zones.id, newZone.get(z.label)!));
     }
   } else {
-    await tx.insert(tables).values({ id: newId, roomId, name, createdAt: sql`clock_timestamp()` });
+    await tx.insert(tables).values({ id: newId, roomId, name, lengthFt: table.lengthFt, widthFt: table.widthFt, createdAt: sql`clock_timestamp()` });
     await tx.insert(zones).values(spots.map((z) => ({ id: newZone.get(z.label)!, tableId: newId, label: z.label, ownLabel: z.ownLabel })));
   }
   for (const { event, movedStart } of moves) await replaceEvents(tx, event.batchId, movedStart);
@@ -1856,7 +1861,7 @@ export async function harvestBatches(formData: FormData): Promise<HarvestBatches
       await tx.insert(events).values(
         harvests.map(({ batchId, occurredAt }) => ({
           id: crypto.randomUUID(),
-          type: "harvested" as const,
+          type: harvestTypeOf(formData),
           occurredAt,
           batchId,
           userId: DEFAULT_USER_ID,
@@ -1897,8 +1902,11 @@ function noteWarning(day: string, movedStart: Replacement[], what: string): stri
   return `${formatCalendarDay(day)} is before this batch's start date, which is only a guess. The start would move back to fit the ${what}, and day counts from it would change.`;
 }
 
+/** What the harvest is for, from the form (T127): to dry, or for the freezer. */
+const harvestTypeOf = (formData: FormData) => (formData.get("harvestFor") === "frozen" ? ("frozen" as const) : ("harvested" as const));
+
 /** What logEvent takes, next to the stage events. */
-const LOGGED_HERE = ["loss", "note", "herm", "height", "first_pistils", "sprouted", "rating", "problem", "training", "smoke_review", "jar", "mother_start", ...DRY_WEIGHTS] as const;
+const LOGGED_HERE = ["loss", "note", "herm", "height", "first_pistils", "sprouted", "rating", "problem", "training", "smoke_review", "jar", "mother_start", ...DRY_WEIGHTS, ...EXTRACTS] as const;
 const isLoggedHere = (type: unknown): type is (typeof LOGGED_HERE)[number] =>
   LOGGED_HERE.some((t) => t === type);
 
@@ -1907,7 +1915,7 @@ function alreadyWeighedError(
   done: Pick<ActiveEvent, "type" | "occurredAt" | "weightGrams">,
   timeZone: string,
 ): string {
-  const what = done.type === "harvested" ? "harvested" : "logged as dry";
+  const what = isHarvest(done.type) ? "harvested" : "logged as dry";
   const date = formatCalendarDay(dayIn(timeZone, done.occurredAt));
   const weight = done.weightGrams === null ? "with no weight" : `at ${formatGrams(done.weightGrams)}`;
   return `Already ${what} on ${date}, ${weight}. To change it, use Fix a mistake on the batch's page.`;
@@ -1989,7 +1997,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const pickedBatchId = String(formData.get("batchId") ?? "");
-  const type = formData.get("type");
+  const type = formData.get("type") === "harvested" ? harvestTypeOf(formData) : formData.get("type");
   const day = String(formData.get("date") ?? "");
   const timeZone = String(formData.get("timeZone") ?? "");
   const notes = String(formData.get("notes") ?? "").replaceAll("\r\n", "\n").trim();
@@ -2005,7 +2013,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   // A rating form can hold several, and each is saved as an event of its own (T26, T116).
   const seen = readSeen(type, (name) => String(formData.get(name) ?? ""));
   // A weight after the harvest, or how a dry done was judged (T88, T81, T89).
-  const dry = readDry(type, (name) => String(formData.get(name) ?? ""));
+  const dry = isExtract(type) ? readExtract(type, (name) => String(formData.get(name) ?? "")) : readDry(type, (name) => String(formData.get(name) ?? ""));
   const smoke = type === "smoke_review" ? readSmoke(formData) : undefined;
   // Several at once: every jar opened, and the humidity of each (T314).
   const jars = type === "jar" ? readJars(formData) : undefined;
@@ -2107,6 +2115,10 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         if (strandedJar) return { error: strandedJar };
         if (blocker) return { error: blocker };
       }
+      if (isExtract(type)) {
+        const blocker = beforeCutError(logged, day, timeZone);
+        if (blocker) return { error: blocker };
+      }
       if (isObservation(type)) {
         const warning = [
           isBeforeSplit && "That day is before the batch was split off, so every batch from that split shows it.",
@@ -2164,13 +2176,14 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
 
       if (isWeighScreen && isWeightType(type)) {
         // A second harvest on purpose, or a batch that flowered again, has as many as the screen showed (T82).
-        const done = logged.findLast((e) => e.type === type);
-        if (done && logged.filter((e) => e.type === type).length !== seenCount) return { error: alreadyWeighedError(done, timeZone), isStale: true };
+        const same = logged.filter((e) => e.type === type || (isHarvest(type) && isHarvest(e.type)));
+        const done = same.at(-1);
+        if (done && same.length !== seenCount) return { error: alreadyWeighedError(done, timeZone), isStale: true };
       }
 
       if (isStep(type)) {
         // The screen said it was cut before, so it isn't asked about again.
-        const loggedTypes = logged.map((e) => e.type).filter((t) => !(isWeighScreen && t === type));
+        const loggedTypes = logged.map((e) => e.type).filter((t) => !(isWeighScreen && (t === type || (isHarvest(type) && isHarvest(t)))));
         if (type === "rooted" && !loggedTypes.includes("cloned")) {
           return { error: "Only batches that started as clones can be rooted." };
         }
@@ -3304,7 +3317,7 @@ async function planDateFix(
         (e) => names.get(e.zoneId!)!,
         (e) => formatCalendarDay(dayIn(timeZone, e.occurredAt)),
         formatCalendarDay(day),
-        batch.logged.some((e) => e.type === "harvested"),
+        batch.logged.some((e) => isHarvest(e.type)),
       );
     }
   }
@@ -3675,8 +3688,21 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
 }
 
 /**
- * Fixes a batch saved as sown that was really cloned, or the other way round (T222): voids the start and
- * logs the other kind on the same date, in the same place. The stage and days follow by themselves.
+ * Why a harvest can't become fresh frozen, or the other way round (T127): what was logged since would be
+ * about flower that was never dried.
+ */
+function harvestKindBlocker(batch: LockedBatch, event: ActiveEvent): string | undefined {
+  if (event.type === "frozen") return undefined;
+  const others = batch.logged.filter((e) => e.id !== event.id);
+  if (others.some((e) => e.type === "harvested")) return undefined;
+  if (others.some((e) => e.type === "dry_done")) return "It has a dry done, which a frozen harvest doesn't. Undo that first.";
+  return leftBehindError(batch.logged, event);
+}
+
+/**
+ * Fixes a batch saved as sown that was really cloned, or the other way round (T222), and a harvest to dry
+ * that went into the freezer fresh, or the other way round (T127): voids the event and logs the other kind
+ * on the same date, in the same place. The stage and days follow by themselves.
  */
 export async function fixStartKind(formData: FormData): Promise<VoidState> {
   const locked = await accessError();
@@ -3685,7 +3711,7 @@ export async function fixStartKind(formData: FormData): Promise<VoidState> {
   const batchId = String(formData.get("batchId") ?? "");
   const eventId = String(formData.get("eventId") ?? "");
   const notes = String(formData.get("notes") ?? "").trim();
-  if (!isId(batchId) || !isId(eventId)) return { error: "Pick the start." };
+  if (!isId(batchId) || !isId(eventId)) return { error: "Pick the start or a harvest." };
   if (notes.length > MAX_NOTES_LENGTH) return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
 
   let result: VoidState;
@@ -3700,9 +3726,15 @@ export async function fixStartKind(formData: FormData): Promise<VoidState> {
       const event = batch.own.find((e) => e.id === eventId);
       if (!event) return { error: (await missingEvent(tx, batchId, eventId)).message };
       const { type } = event;
-      if (!isStart(type)) return { error: "Only how the batch started can be changed this way." };
+      if (!isStart(type) && !isHarvest(type)) return { error: "Only how the batch started, or what a harvest was for, can be changed this way." };
       const blocker = archivedFixBlocker(type, archivedStage(batch));
       if (blocker) return { error: blocker };
+      if (isHarvest(type)) {
+        const kept = harvestKindBlocker(batch, event);
+        if (kept) return { error: kept };
+        await replaceEvents(tx, batchId, [{ ...event, type: type === "frozen" ? "harvested" : "frozen", reason: notes || null, keepsCreatedAt: true }]);
+        return { ok: true };
+      }
       if (batch.own.some((e) => e.type === "split")) return { error: "This batch was split. Undo the split first, then fix how it started." };
       const isSown = type === "sown";
       const onlyThatKind = batch.own.find((e) => e.type === (isSown ? "sprouted" : "rooted"));
@@ -4111,8 +4143,8 @@ export async function fixDetails(formData: FormData): Promise<VoidState> {
         await replaceEvents(tx, batchId, [{ ...event, ...smoke.value, reason: notes || null, keepsCreatedAt: true }]);
         return { ok: true };
       }
-      if (event.type === "dry_done" || event.type === "jar" || isDryWeight(event.type)) {
-        const dry = event.type === "jar" ? readJar(formData) : readDry(event.type, get);
+      if (event.type === "dry_done" || event.type === "jar" || isDryWeight(event.type) || isExtract(event.type)) {
+        const dry = isExtract(event.type) ? readExtract(event.type, get) : event.type === "jar" ? readJar(formData) : readDry(event.type, get);
         if (dry.error !== undefined) return { error: dry.error };
         if (event.type === "jar") {
           const timeZone = String(formData.get("timeZone") ?? "") || "UTC";
@@ -4787,13 +4819,13 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
         const asks = splitAsksForHarvest(stage, types.get(p.zoneId));
         if (asks && p.harvest === undefined) {
           return {
-            error: `"${p.label}" is going into a drying room while it's in flower. Pick if it's being harvested, then save again.`,
+            error: `"${p.label}" is going into a drying room or freezer while it's in flower. Pick if it's being harvested, then save again.`,
             isStale: true,
           };
         }
         if (!asks && p.harvest) {
           return {
-            error: `"${p.label}" can't be harvested with this split any more: the batch isn't in flower now, or that room isn't a drying room. Nothing was saved. Check it and save again.`,
+            error: `"${p.label}" can't be harvested with this split any more: the batch isn't in flower now, or that room isn't for harvests. Nothing was saved. Check it and save again.`,
             isStale: true,
           };
         }
@@ -4833,7 +4865,7 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
         await tx.insert(events).values(
           harvested.map((b) => ({
             id: crypto.randomUUID(),
-            type: "harvested" as const,
+            type: types.get(b.zoneId) === "freezer" ? ("frozen" as const) : ("harvested" as const),
             occurredAt,
             batchId: b.id,
             userId: DEFAULT_USER_ID,
@@ -4904,7 +4936,7 @@ export async function undoSplit(batchId: string): Promise<VoidState> {
         // Every new batch has its first move, and a harvest if it was cut with the split (T153).
         // Anything more was logged after the split.
         const own = await readActiveEvents(tx, id);
-        if (own.some((e) => e.type === "harvested")) {
+        if (own.some((e) => isHarvest(e.type))) {
           return {
             error: `"${label}" has a harvest logged, so the split can't be undone. Undo the harvest first, on that batch's page: "Fix a mistake", then "Didn't happen".`,
           };

@@ -1,3 +1,4 @@
+import { isPutAway } from "./batch-status";
 import { MAX_WATER_AMOUNT, WATERED_AS, WATER_UNITS, type WateredAs, type WaterUnit } from "../../db/watering";
 import { readNumber } from "../rooms/readings";
 import { readWater } from "../reservoirs/reservoirs";
@@ -24,7 +25,7 @@ export type WateringInfo = WateringValues & { id: string; recipeId: string | nul
 
 /** Hand watering is for plants that are growing, so not once they're cut. */
 export const canWater = (b: { stage?: Stage; plantCount: number }) =>
-  b.plantCount > 0 && b.stage !== "Drying" && b.stage !== "Dried" && b.stage !== "Archived";
+  b.plantCount > 0 && b.stage !== "Drying" && !isPutAway(b.stage) && b.stage !== "Archived";
 
 /** `isOwn` is false for one from before the batch was split off. */
 type Watered = { lastWatered?: { occurredAt: Date; isOwn: boolean; watering?: WateringInfo } };

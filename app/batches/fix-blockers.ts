@@ -1,5 +1,6 @@
+import { isExtract } from "./extracts";
 import type { EventType } from "@/db/event-types";
-import { isStart } from "./batch-status";
+import { isHarvest, isStart } from "./batch-status";
 import { isAfterHarvest, isDryWeight } from "./dry";
 import { followable } from "./follow-ups";
 import { isWeightType } from "./weights";
@@ -30,12 +31,13 @@ export function fixBlocker(fix: Fix, e: FixChoice): string | undefined {
       return e.dateFixBlocker;
     case "kind":
       // Sown or cloned (T222). Archived batches are fixed after unarchiving, like the date.
-      return isStart(e.type) ? e.dateFixBlocker : "Only how the batch started can be changed this way.";
+      // What a harvest was for too (T127).
+      return isStart(e.type) || isHarvest(e.type) ? e.dateFixBlocker : "Only how the batch started, or what a harvest was for, can be changed this way.";
     case "zone":
       return e.zoneFixBlocker;
     case "weight":
       // fixWeight voids it and logs it again, so it's like voiding, except on an archived batch (T162).
-      return isWeightType(e.type) ? e.weightFixBlocker : isDryWeight(e.type) || e.type === "jar" ? "For this weight, pick Wrong choice or number." : "Only a harvest or dry done has a weight.";
+      return isWeightType(e.type) ? e.weightFixBlocker : isDryWeight(e.type) || e.type === "jar" || isExtract(e.type) ? "For this weight, pick Wrong choice or number." : "Only a harvest or dry done has a weight.";
     case "height":
       // Changes nothing but the height, so like the text, also on an archived batch.
       return e.type === "height" ? undefined : "Only a height can be changed this way.";
@@ -44,7 +46,7 @@ export function fixBlocker(fix: Fix, e: FixChoice): string | undefined {
       if (e.follows === "problem") return "This only says it cleared up. If it wasn't, pick Didn't happen.";
       // How dry done was judged, the weights after the harvest, smoke reviews and jars too (T89, T88, T81, T29, T314).
       // What a watering was, too (T283).
-      return e.type === "watered" || e.type === "rating" || e.follows || (followable(e) && e.type !== "herm") || e.type === "dry_done" || isAfterHarvest(e.type)
+      return e.type === "watered" || e.type === "rating" || e.follows || (followable(e) && e.type !== "herm") || e.type === "dry_done" || isAfterHarvest(e.type) || isExtract(e.type)
         ? undefined
         : "This event has no choice or number to change.";
     case "text":

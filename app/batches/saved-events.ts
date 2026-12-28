@@ -23,6 +23,7 @@ export async function readActiveEvents(tx: Transaction, ...batchIds: string[]) {
       weighedAs: events.weighedAs,
       trimGrams: events.trimGrams,
       larfGrams: events.larfGrams,
+      outGrams: events.outGrams,
       meterReading: events.meterReading,
       heightCm: events.heightCm,
       scheduleTaskId: events.scheduleTaskId,
@@ -242,7 +243,7 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
       .flatMap((r) => r.slice(i, i + 1))
       .map((e) => ({ ...e, newId: crypto.randomUUID() }));
     await tx.insert(events).values(
-      next.map(({ id, newId, type, occurredAt, isEstimated, batchId, zoneId, lossCount, weightGrams, weighedAs, trimGrams, larfGrams, meterReading, heightCm, scheduleTaskId, taskName, taskSkipped, aspect, detail, score, cloudyPercent, plantPart, followsEventId, review, reviewer, wateringId, notes, ...e }) => ({
+      next.map(({ id, newId, type, occurredAt, isEstimated, batchId, zoneId, lossCount, weightGrams, weighedAs, trimGrams, larfGrams, outGrams, meterReading, heightCm, scheduleTaskId, taskName, taskSkipped, aspect, detail, score, cloudyPercent, plantPart, followsEventId, review, reviewer, wateringId, notes, ...e }) => ({
           id: newId,
           replacesEventId: id,
           type,
@@ -259,6 +260,8 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
           // Trimmed weights and dry dones only (T81, T89).
           trimGrams,
           larfGrams,
+          // Washes and presses only (T126).
+          outGrams,
           meterReading,
           // Heights only (T25).
           heightCm,

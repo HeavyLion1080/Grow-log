@@ -391,7 +391,7 @@ function InZone({ batches = [], hereBatchId, isAlsoPicked }: { batches?: ZoneBat
         {more}
       </span>
       <span className="block">{plantCountLabel(plantTotal(batches))}</span>
-      {first.isDried && <span className="block">dried</span>}
+      {first.isDried && <span className="block">put away</span>}
       {also}
     </span>
   );

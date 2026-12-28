@@ -1,4 +1,4 @@
-import { isCurrent, type Stage } from "../batches/batch-status";
+import { isCurrent, isHarvest, type Stage } from "../batches/batch-status";
 
 // What the Strains page works out from a strain's batches (T166). Plain functions, never stored.
 
@@ -31,7 +31,7 @@ export function lastHarvestOf(
   let last: { at: number; isEstimated: boolean } | undefined;
   for (const b of batches.filter((b) => !b.isSplitUndone)) {
     for (const e of b.history) {
-      if (e.type !== "harvested") continue;
+      if (!isHarvest(e.type)) continue;
       const at = e.occurredAt.getTime();
       if (!last || at >= last.at) last = { at, isEstimated: e.isEstimated };
     }

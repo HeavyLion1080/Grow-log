@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { runs, scheduleTasks, taskChecks } from "@/db/schema";
 import type { loadBatches } from "../batches/batch-data";
 import type { RowBatch } from "../batches/batch-checklist";
-import { isObservation } from "../batches/batch-status";
+import { isPutAway, isObservation } from "../batches/batch-status";
 import { countsInRun } from "../runs/run-summary";
 import type { DueBatch, DueRun } from "./due-tasks";
 
@@ -46,7 +46,7 @@ export async function loadDueRuns(
         tasks: tasks.filter((t) => t.scheduleId === run.scheduleId),
         checks: checks.filter((c) => c.runId === run.id),
         batches: batches
-          .filter((b) => b.runId === run.id && countsInRun(b) && b.stage !== "Archived" && b.stage !== "Dried")
+          .filter((b) => b.runId === run.id && countsInRun(b) && b.stage !== "Archived" && !isPutAway(b.stage))
           .map((b) => ({
             id: b.id,
             zoneId: b.zoneId,

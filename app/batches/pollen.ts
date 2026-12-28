@@ -1,3 +1,4 @@
+import { isHarvestRoom } from "../../db/room-types";
 import type { PhenoSex } from "@/db/pheno-sex";
 import type { RoomOption } from "./batch-form";
 import { placesOf } from "./batch-view";
@@ -68,7 +69,7 @@ const zonesIn = (room: RoomOption) => room.tables.flatMap((t) => t.zones.map((z)
 /** The same for a room, e.g. when a whole table moves into it (T298). */
 export function pollenIn(use: ZoneUse, room: RoomOption, moving: MovingBatch[]): PollenAhead | undefined {
   // What's in flower goes into a drying room to be cut.
-  if (room.type === "drying") return undefined;
+  if (isHarvestRoom(room.type)) return undefined;
   const now = zonesIn(room).flatMap((id) => use[id] ?? []);
   const movers = moving.filter((m) => !now.some((b) => b.id === m.id));
   const coming = movers.filter((m) => m.pollen && [...now, ...movers].some((b) => b.id !== m.id && b.canBeSeeded));

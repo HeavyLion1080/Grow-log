@@ -1,5 +1,7 @@
 "use client";
 
+import { isExtract } from "./extracts";
+import { ExtractInput } from "./extract-inputs";
 import { useId, useState } from "react";
 import {
   ASPECT_NAMES,
@@ -342,6 +344,7 @@ export function DetailsInput({ event }: {
   if (type === "smoke_review") return <SmokeInput event={{ review: event.review ?? {}, reviewer: event.reviewer, detail }} />;
   if (type === "dry_done") return <JudgedInput event={event} />;
   if (type === "jar") return <JarFixInput event={event as Partial<JarFields>} />;
+  if (isExtract(type)) return <ExtractInput type={type} event={event} />;
   if (isDryWeight(type)) return <DryWeightInput type={type} event={event} />;
   if (type === "follow_up") return <ResponseInput defaultValue={score ? String(score) : "none"} />;
   return <TrainingPick defaultValue={detail} />;

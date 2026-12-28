@@ -8,6 +8,6 @@ describe("room types", () => {
   });
 
   it("names every type to pick from", () => {
-    expect(ROOM_TYPE_CHOICES).toBe("clone, veg, flower, or drying");
+    expect(ROOM_TYPE_CHOICES).toBe("clone, veg, flower, drying, or freezer");
   });
 });

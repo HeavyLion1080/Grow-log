@@ -1,5 +1,6 @@
 "use client";
 
+import { HarvestFor } from "./weight-input";
 import Link from "next/link";
 import { TaggedQuestion } from "../plants/tagged-question";
 import { SprayWarning } from "../programs/spray-views";
@@ -192,6 +193,8 @@ export function HarvestSeveralForm({
               />
             </label>
 
+            <HarvestFor />
+
             <label className="flex flex-col gap-1">
               <span className="text-sm font-medium">Notes (optional)</span>
               <textarea name="notes" defaultValue={start?.notes} rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
@@ -350,7 +353,7 @@ function Saved({
         {roomName
           ? `${isOne ? "It's" : "They're"} still in ${roomName}.`
           : `${isOne ? "It hasn't" : "They haven't"} been moved.`}{" "}
-        To move {isOne ? "it" : "them"} to a drying room, use{" "}
+        To move {isOne ? "it" : "them"} to a drying room or freezer, use{" "}
         {onMoveThese ? (
           <>
             <button type="button" onClick={() => onMoveThese(batchIds)} className="underline">

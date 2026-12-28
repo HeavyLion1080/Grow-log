@@ -11,7 +11,7 @@ import { db } from "@/db";
 import { runs } from "@/db/schema";
 import { plantCountLabel } from "../../batches/batch-count";
 import { loadBatches } from "../../batches/batch-data";
-import { isCurrent } from "../../batches/batch-status";
+import { isPutAway, isCurrent } from "../../batches/batch-status";
 import { StageDay } from "../../batches/stage-day";
 import { byDaysInStage, GROWING } from "../../batches/stage-groups";
 import { tagClass } from "../../batches/tag-class";
@@ -62,9 +62,9 @@ async function RunDetail({ params }: { params: Promise<{ id: string }> }) {
 
   const counting = batches.filter(countsInRun);
   const inRun = counting.filter((b) => b.runId === run.id);
-  const growing = inRun.filter((b) => isCurrent(b) && b.stage !== "Dried");
+  const growing = inRun.filter((b) => isCurrent(b) && !isPutAway(b.stage));
   const done = inRun.filter((b) => !growing.includes(b));
-  const free = counting.filter((b) => isCurrent(b) && b.stage !== "Dried" && b.runId !== run.id);
+  const free = counting.filter((b) => isCurrent(b) && !isPutAway(b.stage) && b.runId !== run.id);
   const canFlip = growing.filter((b) => flipCheck(b) === "flip");
 
   // The lights change for the whole room, so count what else is in veg there.

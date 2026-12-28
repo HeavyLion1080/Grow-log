@@ -1,3 +1,4 @@
+import { isHarvestRoom } from "../../../db/room-types";
 import { requirePageAccess } from "@/app/access/require-access";
 import { HomeAndBack } from "@/app/home-link";
 import { ReloadOnReturn } from "@/app/reload-on-return";
@@ -52,7 +53,7 @@ async function RoomDetail({ params, searchParams }: PageProps<"/rooms/[id]">) {
     <>
       <RoomHeader room={room} page="environment" batches={inRoom} rooms={roomOptions} />
       {/* A drying room is dark, so only if something was logged. */}
-      {(room.type !== "drying" || lights.length > 0) && (
+      {(!isHarvestRoom(room.type) || lights.length > 0) && (
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium">Lights</h2>
           <RoomLights roomId={room.id} lights={lights} batches={here} canChange={!room.hiddenAt} />
@@ -78,7 +79,7 @@ async function RoomDetail({ params, searchParams }: PageProps<"/rooms/[id]">) {
         roomId={room.id}
         readings={readings}
         targets={targets}
-        isDrying={room.type === "drying"}
+        isDrying={isHarvestRoom(room.type)}
         range={range}
       />
     </>

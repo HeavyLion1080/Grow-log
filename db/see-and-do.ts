@@ -39,7 +39,14 @@ export type PlantPart = keyof typeof PLANT_PARTS;
 export type ProblemAspect = (typeof PROBLEM_ASPECTS)[number];
 /** How a dry done was judged (T89), and "more" on a trimmed weight with more to come (T81). */
 export type JudgedBy = "stem_snap" | "feel" | "water_activity" | "moisture_meter";
-export type Aspect = RatingAspect | ProblemAspect | JudgedBy | JarAction | "more";
+export type Aspect = RatingAspect | ProblemAspect | JudgedBy | JarAction | ExtractFrom | "more";
+
+/** What a wash and a press are made from (T126). */
+export const EXTRACT_FROM: Record<"washed" | "pressed", Partial<Record<ExtractFrom, string>>> = {
+  washed: { fresh_frozen: "Fresh frozen", dried: "Dried" },
+  pressed: { hash: "Hash", flower: "Flower" },
+};
+export type ExtractFrom = "fresh_frozen" | "dried" | "hash" | "flower";
 
 /** What was done with a jar in the cure (T314). */
 export const JAR_ACTIONS = { opened: "Opened (burped)", checked: "Only checked the humidity", filled: "Filled", emptied: "Emptied" } as const;
@@ -56,6 +63,10 @@ export const ASPECT_NAMES: Record<Aspect, string> = {
   ...JUDGED_BY,
   ...JAR_ACTIONS,
   more: "More to trim later",
+  fresh_frozen: "Fresh frozen",
+  dried: "Dried",
+  hash: "Hash",
+  flower: "Flower",
   vigor: "Vigor",
   nodes: "Node spacing",
   branching: "Branching",

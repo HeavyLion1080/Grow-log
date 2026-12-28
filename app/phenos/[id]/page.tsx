@@ -131,7 +131,7 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
           phenoId={pheno.id}
           isAutoflower={pheno.isAutoflower}
           own={ownTime}
-          histories={own.map((b) => b.history.filter((e) => ["sown", "flipped", "harvested"].includes(e.type)).map(({ type, occurredAt, isEstimated, notes }) => ({ type, occurredAt, isEstimated, notes })))}
+          histories={own.map((b) => b.history.filter((e) => ["sown", "flipped", "harvested", "frozen"].includes(e.type)).map(({ type, occurredAt, isEstimated, notes }) => ({ type, occurredAt, isEstimated, notes })))}
         />
       </section>
 

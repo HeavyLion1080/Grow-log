@@ -12,7 +12,7 @@ import { WEIGHED_AS_NAMES, type WeighedAs } from "@/db/weighed-as";
 import { useDefaultWeighedAs } from "../batches/weighed-as-default";
 import { tagClass } from "../batches/tag-class";
 import { MAX_NOTES_LENGTH } from "../batches/limits";
-import { OuncesHint, WeighedAsSelect } from "../batches/weight-input";
+import { HarvestFor, OuncesHint, WeighedAsSelect } from "../batches/weight-input";
 import { formatGrams, isWeightType } from "../batches/weights";
 import { formatHeight } from "../batches/growth";
 import { formatDay } from "../batches/format-day";
@@ -100,6 +100,7 @@ export function WeighScreen({
   const usual = useDefaultWeighedAs();
   const [pickedWeighedAs, setWeighedAs] = useState<WeighedAs>();
   const weighedAs = pickedWeighedAs ?? usual;
+  const [isFrozen, setIsFrozen] = useState(false);
   // Each row with a weight box hands in its save, so Save all can run them one after another.
   const savers = useRef(new Map<string, () => Promise<Saved>>());
   // The rows with a weight typed in, so Save all knows how many there are.
@@ -185,9 +186,12 @@ export function WeighScreen({
       </label>
 
       {step === "harvested" && (
-        <div className="self-start">
-          <WeighedAsSelect value={weighedAs} onChange={setWeighedAs} />
-        </div>
+        <>
+          <HarvestFor value={isFrozen} onChange={setIsFrozen} />
+          <div className="self-start">
+            <WeighedAsSelect value={weighedAs} onChange={setWeighedAs} />
+          </div>
+        </>
       )}
       {step === "harvested" && hasHarvested && (
         <label className="flex min-h-11 items-center gap-2 text-sm">
@@ -253,6 +257,7 @@ export function WeighScreen({
                 zone={row.batch.zoneId ? placeMap.get(row.batch.zoneId) : undefined}
                 names={names}
                 weighedAs={weighedAs}
+                isFrozen={isFrozen}
                 judgedBy={judgedBy}
                 isTestDatabase={isTestDatabase}
                 isSavingAll={isSavingAll}
@@ -305,6 +310,7 @@ function RowItem({
   zone,
   names,
   weighedAs,
+  isFrozen,
   judgedBy,
   isTestDatabase,
   isSavingAll,
@@ -317,6 +323,8 @@ function RowItem({
   zone?: ZonePlace;
   names: (typeof STEPS)[number];
   weighedAs: WeighedAs;
+  /** Cut for hash, so it goes in the freezer fresh (T127). */
+  isFrozen: boolean;
   judgedBy: JudgedBy | "";
   isTestDatabase: boolean;
   isSavingAll: boolean;
@@ -345,6 +353,7 @@ function RowItem({
     if (isWeightType(step)) {
       formData.set("weighScreen", "on");
       formData.set("weighedAs", weighedAs);
+      if (isFrozen) formData.set("harvestFor", "frozen");
       formData.set("judgedBy", judgedBy);
       // How many it had when this page loaded, so one saved on another phone since is noticed (T82).
       formData.set("seenCount", String((step === "harvested" ? batch.harvests : batch.dryDones).length));

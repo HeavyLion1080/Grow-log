@@ -1,3 +1,4 @@
+import { isHarvest } from "./batch-status";
 import { addDays } from "../today/due-tasks";
 import { MAX_FLOWER_DAYS, MIN_FLOWER_DAYS, type FlowerTime } from "../strains/flower-time";
 import type { Stage } from "./batch-status";
@@ -41,7 +42,7 @@ export function expectedHarvest(b: HarvestBatch, timeZone: string) {
 export function pastHarvestDays(histories: NotedEvent[][], isAutoflower: boolean, timeZone: string): number[] {
   return histories
     .flatMap((history) => {
-      const cut = history.findIndex((e) => e.type === "harvested");
+      const cut = history.findIndex((e) => isHarvest(e.type));
       const start = history.slice(0, Math.max(cut, 0)).findLast((e) => (isAutoflower ? e.type === "sown" : e.type === "flipped"));
       if (!start || start.isEstimated || history[cut].isEstimated || isUnknownStart(start)) return [];
       return [daysBetween(dayIn(timeZone, start.occurredAt), dayIn(timeZone, history[cut].occurredAt)) + 1];

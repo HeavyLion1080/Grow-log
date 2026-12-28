@@ -1,5 +1,6 @@
 "use client";
 
+import { isPutAway } from "./batch-status";
 import Link from "next/link";
 import { startTransition, useRef, useState, useTransition, type ReactNode } from "react";
 import { useSaveAction } from "@/app/save-form";
@@ -242,7 +243,7 @@ function LogSeveralForm({
   const tick = (ids: string[], isTicked: boolean) =>
     setTickedIds((prev) => tickedWith(prev, ids, isTicked));
   // Dried ones are folded away on the list, so Tick all leaves them out, like in Move several.
-  const tickable = matching.filter((b) => stage === "Dried" || b.stage !== "Dried");
+  const tickable = matching.filter((b) => isPutAway(stage) || !isPutAway(b.stage));
   const isAllTicked = tickable.every((b) => tickedIds.has(b.id));
   const driedCount = matching.length - tickable.length;
 
@@ -326,7 +327,7 @@ function LogSeveralForm({
               zoneId: b.zoneId,
               isMother: b.isMother,
               plantCount: b.plantCount,
-              isLeftOut: stage !== "Dried" && b.stage === "Dried",
+              isLeftOut: !isPutAway(stage) && isPutAway(b.stage),
               content: <BatchRow batch={b} />,
             }))}
             rooms={rooms}

@@ -1,6 +1,6 @@
-import type { RoomType } from "@/db/room-types";
+import { isHarvestRoom, type RoomType } from "../../db/room-types";
 import { plantTotal } from "./batch-count";
-import { batchStatus, changesStage, type Stage, type StatusEvent } from "./batch-status";
+import { batchStatus, changesStage, isPutAway, type Stage, type StatusEvent } from "./batch-status";
 import { dayIn } from "./event-time";
 import { moveSavedWithHarvest } from "./existing-steps";
 
@@ -20,7 +20,7 @@ export type HarvestCheck =
 
 /** Whether a batch can be harvested along with others, from how it stands right now. */
 export function harvestCheck({ stage, plantCount }: Standing): HarvestCheck {
-  if (stage === "Drying" || stage === "Dried") return "already harvested";
+  if (stage === "Drying" || isPutAway(stage)) return "already harvested";
   if (stage !== "Flower") return "not in flower";
   return plantCount === 0 ? "no plants" : "harvest";
 }
@@ -47,7 +47,7 @@ export function asksForHarvest(
  * are in flower. A split can't be before the batch's latest event, so the stage now is the stage then.
  */
 export function splitAsksForHarvest(stage: Stage | undefined, roomType: RoomType | undefined): boolean {
-  return stage === "Flower" && roomType === "drying";
+  return stage === "Flower" && isHarvestRoom(roomType);
 }
 
 /**
@@ -75,7 +75,7 @@ export function zoneFixHarvest<T extends StatusEvent & { occurredAt: Date }>(
 ): ZoneFixHarvest | undefined {
   const { startingPlantCount, logged, own } = batch;
   if (from === to || own.some((e) => e.type === "split")) return undefined;
-  if (to === "drying") {
+  if (isHarvestRoom(to)) {
     const index = logged.indexOf(move);
     const asks = asksForHarvest(
       batchStatus(startingPlantCount, logged),
@@ -85,7 +85,7 @@ export function zoneFixHarvest<T extends StatusEvent & { occurredAt: Date }>(
     );
     return asks ? "notHarvested" : undefined;
   }
-  if (from !== "drying" || !own.some((e) => moveSavedWithHarvest(own, e) === move)) return undefined;
+  if (!isHarvestRoom(from) || !own.some((e) => moveSavedWithHarvest(own, e) === move)) return undefined;
   return own.filter((e) => e.type === "moved").length === 1 ? "harvestKeptOnlyMove" : "harvestKept";
 }
 
@@ -95,6 +95,8 @@ export type HarvestQuestion = {
   key: string;
   /** The day of the move, YYYY-MM-DD. */
   day: string;
+  /** Into a freezer, so it's logged as fresh frozen (T127). */
+  isFreezer: boolean;
   batches: number;
   plants: number;
   /** Every batch that would move, also those not in flower, and the plants left in them. */
@@ -153,10 +155,10 @@ export function pageHarvestQuestion(
   day: string,
   timeZone: string,
 ): HarvestQuestion | undefined {
-  if (!harvestable || roomType !== "drying" || !day) return undefined;
+  if (!harvestable || !isHarvestRoom(roomType) || !day) return undefined;
   if (isBeforeFlower(harvestable, day, timeZone)) return undefined;
   const { plants } = harvestable;
-  return { key: harvestKey(day, [batchId]), day, batches: 1, plants, moving: 1, movingPlants: plants };
+  return { key: harvestKey(day, [batchId]), day, isFreezer: roomType === "freezer", batches: 1, plants, moving: 1, movingPlants: plants };
 }
 
 type MovingBatch = Standing & {
@@ -180,7 +182,7 @@ export function pageHarvestSeveral<T extends MovingBatch>(
   day: string,
   timeZone: string,
 ): { question?: HarvestQuestion; guessedLater: T[] } {
-  if (roomType !== "drying" || !day) return { guessedLater: [] };
+  if (!isHarvestRoom(roomType) || !day) return { guessedLater: [] };
   const moving = ticked.filter((b) => b.zoneId !== zoneId);
   const inFlower = moving.filter((b) => {
     const harvestable = harvestableNow(b);
@@ -194,6 +196,7 @@ export function pageHarvestSeveral<T extends MovingBatch>(
     question: {
       key: harvestKey(day, inFlower.map((b) => b.id)),
       day,
+      isFreezer: roomType === "freezer",
       batches: inFlower.length,
       plants: plantTotal(inFlower),
       moving: moving.length,
@@ -214,7 +217,7 @@ export function guessedFlowerLater(
   day: string,
   timeZone: string,
 ): Date | undefined {
-  if (!harvestable?.isFlowerStartEstimated || roomType !== "drying" || !day) return undefined;
+  if (!harvestable?.isFlowerStartEstimated || !isHarvestRoom(roomType) || !day) return undefined;
   return isBeforeFlower(harvestable, day, timeZone) ? harvestable.flowerStartedAt : undefined;
 }
 

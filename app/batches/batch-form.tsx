@@ -44,7 +44,7 @@ export type RoomOption = {
   name: string;
   /** What the room is used for (T56). Only a label: Home's room view shows it (T169). */
   type?: RoomType;
-  tables: { id: string; name: string; zones: ZoneOption[] }[];
+  tables: { id: string; name: string; /** Its size, if it has one (T128). */ sqFt?: number; zones: ZoneOption[] }[];
 };
 
 const initialState: CreateBatchState = {};

@@ -27,3 +27,19 @@ export function nextTableName(names: string[]): string {
   while (taken.has(`table ${n}`)) n++;
   return `Table ${n}`;
 }
+
+/** The longest side of a table, like the database (T128). */
+const MAX_TABLE_FEET = 200;
+
+/** A table's size in feet: both sides or neither. */
+export function readTableSize(length: string, width: string): { value: { lengthFt: number | null; widthFt: number | null }; error?: undefined } | { error: string } {
+  const [lengthFt, widthFt] = [length, width].map((typed) => {
+    const text = typed.trim().replace(",", ".");
+    return text === "" ? null : /^\d+(\.\d{1,2})?$/.test(text) ? Number(text) : NaN;
+  });
+  if ((lengthFt === null) !== (widthFt === null)) return { error: "Type both the length and the width, or neither." };
+  if ([lengthFt, widthFt].some((n) => n !== null && !(n > 0 && n <= MAX_TABLE_FEET))) {
+    return { error: `The length and width are in feet, above 0 and up to ${MAX_TABLE_FEET}, e.g. 4 or 6.5.` };
+  }
+  return { value: { lengthFt, widthFt } };
+}

@@ -40,6 +40,8 @@ const ORDER: Partial<Record<Stage, number>> = {
   Veg: 1,
   Flower: 2,
   Drying: 3,
+  // Never dried, so nothing is missing between flower and the freezer.
+  Frozen: 3,
   Dried: 4,
 };
 const LATER_STAGES: Stage[] = ["Veg", "Flower", "Drying"];

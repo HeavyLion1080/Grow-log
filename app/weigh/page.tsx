@@ -4,7 +4,7 @@ import { ReloadOnReturn } from "@/app/reload-on-return";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { loadBatches } from "../batches/batch-data";
-import { isCurrent } from "../batches/batch-status";
+import { isHarvest, isCurrent } from "../batches/batch-status";
 import { ForgetListView } from "../batches/list-link";
 import { isWeightType } from "../batches/weights";
 import { databaseBadge } from "../database-badge";
@@ -60,7 +60,7 @@ async function Weigh() {
             plantCount: b.plantCount,
             stageStartedAt: b.stageStartedAt,
             isStageStartEstimated: b.isStageStartEstimated,
-            harvests: own.filter((e) => e.type === "harvested"),
+            harvests: own.filter((e) => isHarvest(e.type)),
             dryDones: own.filter((e) => e.type === "dry_done"),
             trims: own.filter((e) => e.type === "trimmed"),
             heights: own.filter((e) => e.type === "height"),

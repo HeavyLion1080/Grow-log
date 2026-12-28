@@ -1,3 +1,5 @@
+import { isHarvest } from "./batch-status";
+import { isExtract } from "./extracts";
 import type { EventType } from "../../db/event-types";
 import { JUDGED_BY, MAX_DETAIL, type Aspect, type JudgedBy } from "../../db/see-and-do";
 import { dayIn } from "./event-time";
@@ -160,11 +162,20 @@ function cutBefore(all: DryEvent[], at: { occurredAt: Date } | string, timeZone?
 export function beforeHarvestError(others: DryEvent[], day: string, timeZone: string): string | undefined {
   if (cutBefore(others, day, timeZone)) return undefined;
   const cut = others.find(isCut);
+  if (!cut && others.some((e) => e.type === "frozen")) return "This batch went into the freezer fresh, so it has no dried flower.";
   if (!cut) return "This batch has no harvest yet. Log that first.";
   const cutDay = dayIn(timeZone, cut.occurredAt);
   return day < cutDay
     ? `This batch was harvested on ${formatCalendarDay(cutDay)}. Pick that day or later.`
     : "This batch went back to growing after its harvest. Log its next harvest first.";
+}
+
+/** Why a wash or press can't go on this day (T126): the plants have to be cut first, to dry or for the freezer. */
+export function beforeCutError(others: DryEvent[], day: string, timeZone: string): string | undefined {
+  const cut = others.find((e) => isHarvest(e.type));
+  if (!cut) return "This batch has no harvest yet. Log that first.";
+  const cutDay = dayIn(timeZone, cut.occurredAt);
+  return day < cutDay ? `This batch was harvested on ${formatCalendarDay(cutDay)}. Pick that day or later.` : undefined;
 }
 
 /**
@@ -173,6 +184,10 @@ export function beforeHarvestError(others: DryEvent[], day: string, timeZone: st
  */
 export function leftBehindError(active: (DryEvent & { id: string })[], undone: { id: string }, timeZone?: string): string | undefined {
   const event = active.find((e) => e.id === undone.id);
+  // What was washed or pressed was cut first (T126).
+  if (event && isHarvest(event.type) && active.some((e) => isExtract(e.type)) && !active.some((e) => e !== event && isHarvest(e.type))) {
+    return "The batch has a wash or press from after it. Undo that first.";
+  }
   if (!event || !isCut(event)) return undefined;
   const without = active.filter((e) => e.id !== undone.id);
   const left = active.find((e) => isAfterHarvest(e.type) && cutBefore(active, e, timeZone) && !cutBefore(without, e, timeZone));
@@ -225,6 +240,8 @@ export type DryFields = {
   weightGrams?: number;
   trimGrams?: number | null;
   larfGrams?: number | null;
+  /** Washes and presses only (T126): what came out. */
+  outGrams?: number | null;
   meterReading?: number | null;
   aspect?: Aspect | null;
   detail?: string | null;

@@ -53,7 +53,7 @@ export type QuestionPlant = WeekPlant & {
   /** Only the types in ASKED_EVENTS, oldest first. */
   events: { type: EventType; occurredAt: Date; hasWeight: boolean; isUnfinished: boolean; isTrimmedWet: boolean }[];
 };
-export const ASKED_EVENTS: readonly EventType[] = ["flipped", "first_pistils", "height", "harvested", "dry_done", "trimmed", "smoke_review"];
+export const ASKED_EVENTS: readonly EventType[] = ["flipped", "first_pistils", "height", "harvested", "frozen", "dry_done", "trimmed", "smoke_review"];
 
 const stageDay = ({ stageStartedAt }: WeekPlant, { day, timeZone }: Clock) =>
   stageStartedAt && dayNumber(stageStartedAt, { today: day, timeZone });

@@ -1,5 +1,7 @@
 "use client";
 
+import { isPutAway } from "./batch-status";
+import { isHarvestRoom } from "../../db/room-types";
 import { startTransition, useState } from "react";
 import { useSaveAction } from "@/app/save-form";
 import Link from "next/link";
@@ -125,7 +127,7 @@ export function MoveSeveralForm({
     zoneId,
     ticked.map((b) => ({ id: b.id, strainName: b.strainName, phenoNumber: b.phenoNumber, label: b.label, ...pollenMarks(b) })),
   );
-  const isDryingZone = roomTypeOf(rooms, zoneId) === "drying";
+  const isDryingZone = isHarvestRoom(roomTypeOf(rooms, zoneId));
   // Named, so a typed weight goes on the right batch.
   const weighedName = question?.batches === 1 ? nameOf(askedBatchIds(question)[0]) : undefined;
 
@@ -183,7 +185,7 @@ export function MoveSeveralForm({
   const tick = (ids: string[], isTicked: boolean) =>
     setTickedIds((prev) => tickedWith(prev, ids, isTicked));
   // Dried ones are folded away on the list, so Tick all leaves them out unless that stage is picked.
-  const tickable = matching.filter((b) => stage === "Dried" || b.stage !== "Dried");
+  const tickable = matching.filter((b) => isPutAway(stage) || !isPutAway(b.stage));
   const isAllTicked = tickable.every((b) => tickedIds.has(b.id));
   const driedCount = matching.length - tickable.length;
 
@@ -221,8 +223,8 @@ export function MoveSeveralForm({
         {start?.isHarvest && !isDryingZone && (
           <p role="status" className={`text-sm ${zoneId ? "text-amber-700 dark:text-amber-500" : "text-zinc-600 dark:text-zinc-400"}`}>
             {zoneId
-              ? "This isn't a drying room, so only the move is saved, not the harvest."
-              : "Pick a zone in a drying room, so the harvest is saved with the move. Everything in flower is ticked: untick what goes to another zone, or isn't cut yet."}
+              ? "This isn't a drying room or freezer, so only the move is saved, not the harvest."
+              : "Pick a zone in a drying room or freezer, so the harvest is saved with the move. Everything in flower is ticked: untick what goes to another zone, or isn't cut yet."}
           </p>
         )}
 
@@ -252,7 +254,7 @@ export function MoveSeveralForm({
             zoneId: b.zoneId,
             isMother: b.isMother,
             plantCount: b.plantCount,
-            isLeftOut: stage !== "Dried" && b.stage === "Dried",
+            isLeftOut: !isPutAway(stage) && isPutAway(b.stage),
             content: <BatchRow batch={b} />,
           }))}
           rooms={rooms}

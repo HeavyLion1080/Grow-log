@@ -1,3 +1,5 @@
+import { perSquareFoot } from "../batches/yield-space";
+import { extractYields } from "../batches/extracts";
 import type { EventType } from "../../db/event-types";
 import { ASPECT_NAMES, RATING_ASPECTS, type Aspect } from "../../db/see-and-do";
 import { SMOKE_ASPECTS, SMOKE_NAMES, type SmokeScores } from "../../db/smoke-review";
@@ -24,6 +26,7 @@ export type ProfileEvent = {
   weighedAs: WeighedAs | null;
   trimGrams: number | null;
   larfGrams: number | null;
+  outGrams?: number | null;
   heightCm: number | null;
   aspect: Aspect | null;
   detail: string | null;
@@ -37,6 +40,8 @@ export type ProfileBatch = {
   startingPlantCount: number;
   isAutoflower: boolean;
   isMother: boolean;
+  /** Its share of the table it was cut from, in square feet, if that has a size (T128). */
+  space?: number;
   history: ProfileEvent[];
 };
 
@@ -101,7 +106,7 @@ function valuesOf({ history, isAutoflower, isMother }: ProfileBatch, clock: Cloc
         }
       }
     }
-    if (stages[0] === "Flower" && isFollowedBy("Drying")) add("flower", key, days, isEstimated);
+    if (stages[0] === "Flower" && (isFollowedBy("Drying") || isFollowedBy("Frozen"))) add("flower", key, days, isEstimated);
   });
 
   if (!isAutoflower) {
@@ -145,7 +150,7 @@ type PerPlant = { grams: number; plants: number; batches: number; weighedAs: Wei
  * Dry and trimmed flower and the wet weight, each only from batches where that weight is complete. Never
  * one number, since a dry weight can still have stems and leaf in it. Wet is only for a hunt's ranking (T308).
  */
-export function yieldsOf(batches: Pick<ProfileBatch, "history" | "startingPlantCount">[]): { trimmed?: PerPlant; dry?: PerPlant; wet?: PerPlant } {
+export function yieldsOf(batches: Pick<ProfileBatch, "history" | "startingPlantCount">[]): { trimmed?: PerPlant; dry?: PerPlant; wet?: PerPlant; frozen?: PerPlant } {
   const add = (sum: PerPlant | undefined, grams: number, plants: number, weighedAs: WeighedAs[]): PerPlant => ({
     grams: (sum?.grams ?? 0) + grams,
     plants: (sum?.plants ?? 0) + plants,
@@ -154,7 +159,12 @@ export function yieldsOf(batches: Pick<ProfileBatch, "history" | "startingPlantC
   });
   const yields: ReturnType<typeof yieldsOf> = {};
   for (const { history, startingPlantCount } of batches) {
-    const { wet, dry } = batchWeights(history, startingPlantCount);
+    const { wet, dry, frozen } = batchWeights(history, startingPlantCount);
+    // Kept fresh frozen (T127) has its own number, and one that's part frozen, part dried has none.
+    if (frozen) {
+      if (!wet && frozen.plants > 0 && frozen.weighed === frozen.events) yields.frozen = add(yields.frozen, frozen.grams, frozen.plants, frozen.weighedAs);
+      continue;
+    }
     const { trimmed } = finishedWeights(history, startingPlantCount);
     const weighedAs = wet?.weighedAs ?? [];
     // Its own plants: one can be lost while it hangs.
@@ -181,6 +191,7 @@ const MEASURES: { key: string; name: string; write: (value: number) => string }[
 const YIELDS = [
   ["trimmed", "Trimmed weight per plant"],
   ["dry", "Dry weight per plant"],
+  ["frozen", "Fresh frozen weight per plant"],
 ] as const;
 const shareName = (way: WeighedAs) => `Dry share of the wet weight (${WEIGHED_AS_NAMES[way].toLowerCase()})`;
 const RATINGS = [
@@ -246,6 +257,13 @@ export function profileRows(batches: ProfileBatch[], clock: Clock): Row[] {
       tags: grown.weighedAs.map((w) => `Wet: ${WEIGHED_AS_NAMES[w].toLowerCase()}`),
     });
   }
+  for (const { key, name, text } of perSquareFoot(batches)) {
+    rows.push({ key: `space-${key}`, name: `${name} per square foot`, value: text.replace(" a square foot", ""), isEstimated: false });
+  }
+  // Only a harvested batch is washed, and that's never split, so no wash counts twice.
+  for (const made of extractYields(batches.flatMap((b) => b.history))) {
+    rows.push({ key: `${made.type}-${made.from}`, name: made.name, value: made.percent, isEstimated: false, from: `${formatGrams(made.made)} from ${formatGrams(made.grams)}` });
+  }
   // Whole plants dry down to a smaller share than buds, so each way of weighing has its own.
   for (const way of WEIGHED_AS) {
     const shares = batches.flatMap((b) => {
@@ -297,7 +315,7 @@ export function profileRows(batches: ProfileBatch[], clock: Clock): Row[] {
 /** The measures of several phenos next to each other: every one that any of them has. */
 export function compareRows(profiles: Row[][]): { key: string; name: string; cells: (Row | undefined)[] }[] {
   const names = new Map(profiles.flat().map((r) => [r.key, r.name]));
-  const order = [...MEASURES.map((m) => m.key), ...YIELDS.map(([key]) => key), ...WEIGHED_AS.map((w) => `share-${w}`), ...RATINGS.map((r) => r.key), "herm", "problems"];
+  const order = [...MEASURES.map((m) => m.key), ...YIELDS.map(([key]) => key), "space-trimmed", "space-dry", "space-washed", "space-pressed", "washed-fresh_frozen", "washed-dried", "pressed-hash", "pressed-flower", ...WEIGHED_AS.map((w) => `share-${w}`), ...RATINGS.map((r) => r.key), "herm", "problems"];
   return order
     .filter((key) => names.has(key))
     .map((key) => ({ key, name: names.get(key)!, cells: profiles.map((rows) => rows.find((r) => r.key === key)) }));

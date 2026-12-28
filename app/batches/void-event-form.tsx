@@ -28,7 +28,7 @@ import { BatchChecklist, tickedWith } from "./batch-checklist";
 import { BatchLink } from "./batch-links";
 import { batchCount } from "./batch-count";
 import { BatchNames } from "./batch-names";
-import { isStart } from "./batch-status";
+import { isHarvest, isStart } from "./batch-status";
 import { stillStartsStage, type StageStart } from "./day-counter";
 import { EstimatedTag } from "./estimated-tag";
 import { EVENT_NAMES } from "./event-names";
@@ -68,8 +68,8 @@ import { pickable } from "./zone-search";
 /** What was wrong with the event. */
 const FIXES = [
   ["date", "Wrong date"],
-  // Only if the batch's start is listed (T222).
-  ["kind", "Seed or clone"],
+  // Only if the batch's start (T222) or a harvest (T127) is listed.
+  ["kind", "Seed or clone, to dry or frozen"],
   ["zone", "Wrong zone"],
   ["weight", "Wrong weight"],
   // Heights only (T25), so it's only offered on a batch that has one.
@@ -128,6 +128,7 @@ export type VoidChoice = {
   /** Trimmed weights and dry dones only (T81, T89). */
   trimGrams?: number | null;
   larfGrams?: number | null;
+  outGrams?: number | null;
   meterReading?: number | null;
   /** Smoke reviews only (T29). */
   review?: SmokeScores | null;
@@ -365,10 +366,10 @@ function VoidForm({
   const isMulti = alsoTicked.length > 0;
   // The move saved with a harvest, to change or undo along with it (T154). Listed newest first.
   const harvestMove =
-    picked?.type === "harvested" && (isDateFix || fix === "void")
+    picked && isHarvest(picked.type) && (isDateFix || fix === "void")
       ? moveSavedWithHarvest(events.toReversed(), picked)
       : undefined;
-  const othersWithMove = picked?.type === "harvested" ? alsoTicked.filter((e) => e.harvestMoveId) : [];
+  const othersWithMove = picked && isHarvest(picked.type) ? alsoTicked.filter((e) => e.harvestMoveId) : [];
   const offersHarvestMove = harvestMove !== undefined || othersWithMove.length > 0;
   // Undoing a batch's only move isn't possible, so then only its harvest is undone.
   const harvestMoveBlocker = fix === "void" ? harvestMove?.voidBlocker : undefined;
@@ -478,7 +479,7 @@ function VoidForm({
         </p>
         {state.harvest === "notHarvested" && (
           <p className="text-amber-700 dark:text-amber-500">
-            That&apos;s a drying room, and this batch is still in flower. If it was cut that day, log
+            That&apos;s where cut plants go, and this batch is still in flower. If it was cut that day, log
             the harvest with &quot;Log event&quot;.
           </p>
         )}
@@ -566,7 +567,7 @@ function VoidForm({
         )}
         {fix === "zone" && (state.stillInFlower ?? 0) > 0 && (
           <p className="text-amber-700 dark:text-amber-500">
-            That&apos;s a drying room, and{" "}
+            That&apos;s where cut plants go, and{" "}
             {state.stillInFlower === 1
               ? "1 of them is still in flower. If it was cut that day, log its harvest."
               : `${state.stillInFlower} of them are still in flower. If they were cut that day, log their harvest.`}
@@ -643,9 +644,12 @@ function VoidForm({
       return `The old move stays saved but no longer counts. The same move is logged with the right zone, and keeps its date and notes.${along}`;
     }
     if (fix === "kind") {
+      if (picked && isHarvest(picked.type)) {
+        return `It was saved as ${picked.type === "frozen" ? "fresh frozen, and becomes a harvest to dry" : "a harvest to dry, and becomes fresh frozen"}. The date and weight stay. What it said before stays under "Show fixes".`;
+      }
       return picked
         ? `It was saved as ${picked.type === "sown" ? "grown from seed, and becomes a clone" : "a clone, and becomes grown from seed"}. The date and everything after it stay, and the days are counted again. What it said before stays under "Show fixes".`
-        : "Pick the start above.";
+        : "Pick the start or a harvest above.";
     }
     if (fix === "tags") {
       const along = isSplit ? " The batches split from this one show the new tags too." : "";
@@ -740,6 +744,7 @@ function VoidForm({
     if (pending) return "Saving…";
     if (state.warning) return "Change anyway";
     if (fix === "zone") return isMulti ? `Change zone for ${alsoTicked.length + 1} batches` : "Change zone";
+    if (fix === "kind" && picked && isHarvest(picked.type)) return picked.type === "frozen" ? "It was cut to dry" : "It was fresh frozen";
     if (fix === "kind") return picked?.type === "sown" ? "It was a clone" : "It was from seed";
     if (fix === "weight") return "Change weight";
     if (fix === "height") return "Change height";

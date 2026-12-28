@@ -1,0 +1,15 @@
+ALTER TYPE "public"."event_type" ADD VALUE 'frozen' BEFORE 'dry_done';--> statement-breakpoint
+ALTER TYPE "public"."event_type" ADD VALUE 'washed';--> statement-breakpoint
+ALTER TYPE "public"."event_type" ADD VALUE 'pressed';--> statement-breakpoint
+ALTER TYPE "public"."room_type" ADD VALUE 'freezer';--> statement-breakpoint
+ALTER TABLE "events" DROP CONSTRAINT "events_weight_only_on_harvest_and_dry";--> statement-breakpoint
+ALTER TABLE "events" DROP CONSTRAINT "events_weighed_as_on_weighed_harvest";--> statement-breakpoint
+ALTER TABLE "events" DROP CONSTRAINT "events_aspect_fits_type";--> statement-breakpoint
+ALTER TABLE "events" ADD COLUMN "out_grams" numeric(8, 1);--> statement-breakpoint
+ALTER TABLE "tables" ADD COLUMN "length_ft" numeric(5, 2);--> statement-breakpoint
+ALTER TABLE "tables" ADD COLUMN "width_ft" numeric(5, 2);--> statement-breakpoint
+ALTER TABLE "events" ADD CONSTRAINT "events_out_only_on_extracts" CHECK ("events"."out_grams" IS NULL OR ("events"."type"::text IN ('washed', 'pressed') AND "events"."out_grams" > 0 AND "events"."out_grams" <= "events"."weight_grams"));--> statement-breakpoint
+ALTER TABLE "events" ADD CONSTRAINT "events_weight_only_on_harvest_and_dry" CHECK (CASE WHEN "events"."type"::text IN ('sample_weight', 'trimmed', 'cured', 'washed', 'pressed') THEN "events"."weight_grams" IS NOT NULL ELSE "events"."weight_grams" IS NULL OR "events"."type"::text IN ('harvested', 'frozen', 'dry_done', 'jar') END);--> statement-breakpoint
+ALTER TABLE "events" ADD CONSTRAINT "events_weighed_as_on_weighed_harvest" CHECK (("events"."weighed_as" IS NOT NULL) = ("events"."type"::text IN ('harvested', 'frozen') AND "events"."weight_grams" IS NOT NULL));--> statement-breakpoint
+ALTER TABLE "events" ADD CONSTRAINT "events_aspect_fits_type" CHECK (CASE "events"."type"::text WHEN 'rating' THEN "events"."aspect" IS NOT NULL AND "events"."aspect" IN ('vigor', 'leafiness', 'frost', 'terps', 'amber', 'density', 'stacking', 'nodes', 'branching') WHEN 'problem' THEN "events"."aspect" IS NOT NULL AND "events"."aspect" IN ('pest', 'disease', 'deficiency', 'toxicity') WHEN 'dry_done' THEN "events"."aspect" IS NULL OR "events"."aspect" IN ('stem_snap', 'feel', 'water_activity', 'moisture_meter') WHEN 'trimmed' THEN "events"."aspect" IS NULL OR "events"."aspect" = 'more' WHEN 'jar' THEN "events"."aspect" IS NOT NULL AND "events"."aspect" IN ('filled', 'opened', 'checked', 'emptied') WHEN 'washed' THEN "events"."aspect" IS NOT NULL AND "events"."aspect" IN ('fresh_frozen', 'dried') WHEN 'pressed' THEN "events"."aspect" IS NOT NULL AND "events"."aspect" IN ('hash', 'flower') ELSE "events"."aspect" IS NULL END);--> statement-breakpoint
+ALTER TABLE "tables" ADD CONSTRAINT "tables_size_fits" CHECK (("tables"."length_ft" IS NULL) = ("tables"."width_ft" IS NULL) AND ("tables"."length_ft" IS NULL OR ("tables"."length_ft" > 0 AND "tables"."length_ft" <= 200 AND "tables"."width_ft" > 0 AND "tables"."width_ft" <= 200)));

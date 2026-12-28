@@ -1,3 +1,5 @@
+import { isPutAway } from "../batches/batch-status";
+import { isHarvestRoom } from "../../db/room-types";
 import { requirePageAccess } from "@/app/access/require-access";
 import { HomeLink } from "@/app/home-link";
 import { ReloadOnReturn } from "@/app/reload-on-return";
@@ -50,7 +52,7 @@ async function RoomList() {
   const inRooms = roomGroups(
     stageGroups(batches).groups.flatMap((g) => g.batches),
     roomOptions,
-    batches.filter((b) => !b.isSplitUndone && !b.splitInto && b.stage === "Dried"),
+    batches.filter((b) => !b.isSplitUndone && !b.splitInto && isPutAway(b.stage)),
   ).all;
   const use = zoneUse(batches);
   /** What moving a table to a room would put together (T298). */
@@ -81,7 +83,7 @@ async function RoomList() {
                 <FreeZones tables={tablesOf(room.id)!} isRoom />
               </p>
             )}
-            <LatestReading readings={latest.get(room.id) ?? []} targets={targets.filter((t) => t.roomId === room.id)} isDrying={room.type === "drying"} />
+            <LatestReading readings={latest.get(room.id) ?? []} targets={targets.filter((t) => t.roomId === room.id)} isDrying={isHarvestRoom(room.type)} />
             {!room.tables.some((t) => !t.isHidden) && <p className="text-sm text-zinc-500">No tables</p>}
             {room.tables.filter((t) => !t.isHidden).map((table) => (
               <div key={table.id} className="text-sm text-zinc-600 dark:text-zinc-400">

@@ -68,7 +68,7 @@ describe("zoneUse (T217)", () => {
   it("says it in words", () => {
     const use = zoneUse(batches);
     expect(inZoneText(use.A1)).toBe("Gelato #4 (2 plants), Gelato #7 (2 plants), Gelato #4 (2 plants)");
-    expect(inZoneText(use.A2)).toBe("Gelato #4 (2 plants, dried)");
+    expect(inZoneText(use.A2)).toBe("Gelato #4 (2 plants, put away)");
     expect(inZoneText(use.A4)).toBe("empty");
     expect(freeText({ zoneCount: 8, freeZones: 3 })).toBe("3 of 8 zones free");
     expect(freeText({ zoneCount: 1, freeZones: 1 })).toBe("1 of 1 zone free");

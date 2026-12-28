@@ -1,6 +1,6 @@
 import type { RatingAspect } from "@/db/see-and-do";
 import type { loadBatches } from "../batches/batch-data";
-import { batchStatus } from "../batches/batch-status";
+import { isPutAway, batchStatus } from "../batches/batch-status";
 import { countsInRun } from "../runs/run-summary";
 import { backupsOf, lostBackup } from "./hunt-checks";
 import type { loadHunts } from "./hunt-data";
@@ -11,7 +11,7 @@ type Hunt = Awaited<ReturnType<typeof loadHunts>>[number];
 
 /** What the week's scores go by, next to the plant's stage and ratings. */
 export function weekFields(b: Batch, hunt: Hunt): Pick<WeekPlant, "hasSprouted" | "isAsked" | "skipped"> {
-  const isKept = b.isMother && b.stage !== "Flower" && b.stage !== "Dried";
+  const isKept = b.isMother && b.stage !== "Flower" && !isPutAway(b.stage);
   return {
     hasSprouted: b.history.some((e) => e.type === "sprouted"),
     isAsked: b.sex !== "male" && b.phenoStatus !== "dropped" && !isKept && b.plantCount > 0,

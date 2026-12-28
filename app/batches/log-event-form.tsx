@@ -1,5 +1,7 @@
 "use client";
 
+import { ExtractInput } from "./extract-inputs";
+import { isExtract, EXTRACTS, type Extract } from "./extracts";
 import { TaggedQuestion } from "../plants/tagged-question";
 import { SprayWarning } from "../programs/spray-views";
 import { FLOWER_ASPECTS, RATING_ASPECTS } from "@/db/see-and-do";
@@ -28,7 +30,7 @@ import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { StartButton } from "./water-buttons";
 import { canWater } from "./watering";
-import { WeightInput } from "./weight-input";
+import { HarvestFor, WeightInput } from "./weight-input";
 import { isWeightType } from "./weights";
 
 const initialState: LogEventState = {};
@@ -39,7 +41,7 @@ const actionButtonClass =
 const submitClass =
   "rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900";
 
-type Choice = Step | "sample_weight" | "trimmed" | "cured" | "smoke_review" | "jar" | "rating" | "problem" | "training" | "sprouted" | "first_pistils" | "height" | "loss" | "herm" | "mother_start" | "note";
+type Choice = Exclude<Step, "frozen"> | "sample_weight" | "trimmed" | "cured" | "smoke_review" | "jar" | Extract | "rating" | "problem" | "training" | "sprouted" | "first_pistils" | "height" | "loss" | "herm" | "mother_start" | "note";
 const LABELS: Record<Choice, string> = {
   rooted: "Rooted",
   to_veg: "To veg",
@@ -63,6 +65,8 @@ const LABELS: Record<Choice, string> = {
   cured: "Weight after the cure",
   smoke_review: "Smoke review",
   jar: "Jars",
+  washed: "Washed for hash",
+  pressed: "Pressed into rosin",
 };
 
 type BatchProps = {
@@ -139,7 +143,7 @@ export function LogEvent({
     ...(stage === "Drying" || stage === "Dried" ? (["smoke_review"] as const) : []),
     // Past seedling it's only to fill in a missed date, so it goes last.
     ...(canSprout && stage === "Seedling" ? (["sprouted"] as const) : []),
-    ...stepsFor(isAutoflower).filter((step) => step !== "rooted" || isClone),
+    ...stepsFor(isAutoflower).filter((step): step is Exclude<Step, "frozen"> => (step !== "rooted" || isClone) && (step !== "dry_done" || stage !== "Frozen")),
     ...(canShowPistils ? (["first_pistils"] as const) : []),
     "training",
     "problem",
@@ -201,6 +205,21 @@ export function AddSmokeReview({ batchId }: { batchId: string }) {
     <button type="button" onClick={() => setIsOpen(true)} className={`self-start ${actionButtonClass}`}>
       Add smoke review
     </button>
+  );
+}
+
+/** The forms of a wash and a press (T126), for a batch's own page. */
+export function LogExtract({ batchId }: { batchId: string }) {
+  const [type, setType] = useState<Extract>();
+  if (type) return <LogEventForm batchId={batchId} type={type} onClose={() => setType(undefined)} />;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {EXTRACTS.map((t) => (
+        <button key={t} type="button" onClick={() => setType(t)} className={actionButtonClass}>
+          {t === "washed" ? "Log a wash" : "Log a press"}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -462,8 +481,10 @@ function LogEventForm({
         </label>
       )}
 
+      {type === "harvested" && <HarvestFor />}
       {isWeightType(type) && <WeightInput type={type} />}
       {type === "dry_done" && <JudgedInput />}
+      {isExtract(type) && <ExtractInput type={type} />}
       {isDryWeight(type) && <DryWeightInput type={type} />}
       {type === "smoke_review" && <SmokeInput />}
       {type === "jar" && <JarsInput names={jarNames} />}

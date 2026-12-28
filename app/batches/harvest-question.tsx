@@ -45,7 +45,7 @@ export function HarvestQuestionText({
   return (
     <div role={isLive ? "status" : "alert"} className="flex flex-col gap-1 text-sm text-amber-700 dark:text-amber-500">
       <p>
-        {which}, and this is a drying room. Log the harvest on {on} too?
+        {which}, and this is a {question.isFreezer ? "freezer" : "drying room"}. Log the harvest on {on} too{question.isFreezer && ", as fresh frozen"}?
       </p>
       {name ? (
         <p className="font-medium">Its wet weight can go in the box under the list, or be added later.</p>
@@ -73,7 +73,7 @@ export function AskedWeight({ question, name }: { question: HarvestQuestion; nam
   );
 }
 
-/** Why a move into a drying room can't log the harvest: the flower date is a later guess (T198). */
+/** Why a move into a drying room or freezer can't log the harvest: the flower date is a later guess (T198). */
 export function GuessedFlowerNote({ startedAt }: { startedAt: Date }) {
   return (
     <p role="status" className="text-sm text-amber-700 dark:text-amber-500">

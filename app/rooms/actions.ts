@@ -12,7 +12,7 @@ import { addTablesToRoom, insertRoom, insertTable } from "./new-room";
 import { readTables } from "./new-tables";
 import { removePrograms } from "@/app/programs/turns";
 import { hiddenReservoirsOf } from "@/app/reservoirs/feeding";
-import { roomTables, roomValues, tableValues } from "./room-values";
+import { readTableSize, roomTables, roomValues, tableValues } from "./room-values";
 import { labelClash, MAX_OWN_LABEL, ownLabelField, readGrid, resizeZones } from "./zone-labels";
 import { batchesIn } from "./zone-check";
 import { byLabel } from "./zone-names";
@@ -206,6 +206,8 @@ export async function updateTable(formData: FormData): Promise<RoomState> {
   const name = String(formData.get("tableName") ?? "").trim();
   if (!tableId) return { error: "Pick a table." };
   if (!name) return { error: "Table name is required." };
+  const size = readTableSize(String(formData.get("lengthFt") ?? ""), String(formData.get("widthFt") ?? ""));
+  if (size.error !== undefined) return { error: size.error };
   // Tables whose labels aren't a grid, from before T13, have no rows and columns to change.
   const hasGrid = formData.has("rows");
   const { grid, error } = hasGrid
@@ -251,7 +253,7 @@ export async function updateTable(formData: FormData): Promise<RoomState> {
       const clash = labelClash(all);
       if (clash) return { error: clash };
 
-      await tx.update(tables).set({ name }).where(eq(tables.id, tableId));
+      await tx.update(tables).set({ name, ...size.value }).where(eq(tables.id, tableId));
       if (gone.length > 0) await tx.delete(zones).where(inArray(zones.id, gone));
       for (const z of all.filter((x) => known.has(x.spot))) {
         const was = table.zones.find((x) => x.id === z.id)!;

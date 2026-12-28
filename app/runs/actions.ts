@@ -3,7 +3,7 @@
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
 import { asc, eq, inArray, sql } from "drizzle-orm";
-import { batchStatus } from "@/app/batches/batch-status";
+import { isPutAway, batchStatus } from "@/app/batches/batch-status";
 import { batchNames, readActiveEvents, type Transaction } from "@/app/batches/saved-events";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
@@ -225,7 +225,7 @@ async function changeRun(formData: FormData, change: "add" | "takeOut"): Promise
           // Its own last stage event decides this, also on a batch made by a split.
           const { stage } = batchStatus(b.startingPlantCount, events);
           if (stage === "Archived") return refuse(b.id, "it's archived now.");
-          if (stage === "Dried") return refuse(b.id, "it's dried already.");
+          if (isPutAway(stage)) return refuse(b.id, "it's harvested and put away already.");
         }
         changed.push(b.id);
       }

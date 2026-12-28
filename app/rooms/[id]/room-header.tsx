@@ -1,3 +1,5 @@
+import { isPutAway } from "../../batches/batch-status";
+import { isHarvestRoom } from "../../../db/room-types";
 import { eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -66,8 +68,8 @@ export function RoomHeader({
         toHarvest={here.filter((b) => harvestCheck(b) === "harvest").map((b) => b.id)}
         toWater={here.filter(canWater).map((b) => b.id)}
         // Not dried ones: the list folds them away, so they would be ticked unseen.
-        toLog={here.filter((b) => b.stage !== "Dried").map((b) => b.id)}
-        hasDryingRoom={pickable(all).some((r) => r.type === "drying")}
+        toLog={here.filter((b) => !isPutAway(b.stage)).map((b) => b.id)}
+        hasDryingRoom={pickable(all).some((r) => isHarvestRoom(r.type))}
       />
       <p className="text-zinc-500">
         {table && `${room.name}, `}{room.type} room{room.hiddenAt && ", hidden. Bring it back on the Rooms page to use it again."}

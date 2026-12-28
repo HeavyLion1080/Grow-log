@@ -1,6 +1,6 @@
 import type { PhenoSex } from "@/db/pheno-sex";
 import { plantCountLabel } from "./batch-count";
-import { isCurrent } from "./batch-status";
+import { isPutAway, isCurrent } from "./batch-status";
 import { pollenMarks, type PollenMarks } from "./pollen";
 import { byStage, usesZone } from "./room-groups";
 import type { Herm } from "./sex-tags";
@@ -49,7 +49,7 @@ export function zoneUse(batches: LoadedBatch[]): ZoneUse {
       phenoNumber: b.phenoNumber,
       label: b.label,
       plantCount: b.plantCount,
-      ...(b.stage === "Dried" && { isDried: true as const }),
+      ...(isPutAway(b.stage) && { isDried: true as const }),
       ...pollenMarks(b),
     });
   }
@@ -71,6 +71,6 @@ export function freeText({ zoneCount, freeZones }: { zoneCount: number; freeZone
 export function inZoneText(batches: ZoneBatch[] = []): string {
   if (batches.length === 0) return "empty";
   return batches
-    .map((b) => `${b.strainName} #${b.phenoNumber} (${plantCountLabel(b.plantCount)}${b.isDried ? ", dried" : ""})`)
+    .map((b) => `${b.strainName} #${b.phenoNumber} (${plantCountLabel(b.plantCount)}${b.isDried ? ", put away" : ""})`)
     .join(", ");
 }

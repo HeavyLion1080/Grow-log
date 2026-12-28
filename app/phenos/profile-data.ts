@@ -12,12 +12,13 @@ export function batchesOfPheno(batches: Batch[], phenoId: string): Batch[] {
 }
 
 /** Only what the averages need, not the whole batch. */
-export function toProfile({ id, yieldPlants, isAutoflower, isMother, history }: Batch): ProfileBatch {
+export function toProfile({ id, yieldPlants, isAutoflower, isMother, space, history }: Batch): ProfileBatch {
   return {
     id,
     startingPlantCount: yieldPlants,
     isAutoflower,
     isMother,
+    space,
     history: history.map((e) => ({
       id: e.id,
       type: e.type,
@@ -29,6 +30,7 @@ export function toProfile({ id, yieldPlants, isAutoflower, isMother, history }: 
       weighedAs: e.weighedAs,
       trimGrams: e.trimGrams,
       larfGrams: e.larfGrams,
+      outGrams: e.outGrams,
       heightCm: e.heightCm,
       aspect: e.aspect,
       detail: e.detail,

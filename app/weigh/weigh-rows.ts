@@ -18,8 +18,12 @@ export type WeighedEvent = {
   isMore?: boolean;
 };
 
+/** Fresh frozen is a harvest here too (T127). */
+type WeighedStep = Exclude<WeightType, "frozen">;
+const isWeighedStep = (step: WeighStep): step is WeighedStep => isWeightType(step);
+
 /** What the screen can go through: weights at the harvest and after the dry, trimmed weights (T253) and heights (T249). */
-export type WeighStep = WeightType | "trimmed" | "height";
+export type WeighStep = WeighedStep | "trimmed" | "height";
 
 /** How long a dried batch waits for its trimmed weight. */
 const LISTED_DAYS = 60;
@@ -55,7 +59,7 @@ export type WeighRoom<B extends WeighBatch = WeighBatch> = {
 };
 
 // The stage a batch is weighed in, and the one it's in once weighed.
-const STAGES: Record<WeightType, { before: Stage; after: Stage }> = {
+const STAGES: Record<WeighedStep, { before: Stage; after: Stage }> = {
   harvested: { before: "Flower", after: "Drying" },
   dry_done: { before: "Drying", after: "Dried" },
 };
@@ -67,7 +71,7 @@ function rowFor<B extends WeighBatch>(
   timeZone: string,
   withHarvested: boolean,
 ): WeighRow<B> | undefined {
-  if (!isWeightType(step)) {
+  if (!isWeighedStep(step)) {
     const events = (step === "trimmed" ? batch.trims : batch.heights) ?? [];
     const isListed = step === "trimmed"
       ? batch.stage === "Dried"
@@ -84,7 +88,7 @@ function rowFor<B extends WeighBatch>(
   }
   const { before, after } = STAGES[step];
   if (batch.stage === before) return { batch, status: "to weigh" };
-  if (batch.stage !== after) return undefined;
+  if (batch.stage !== after && !(step === "harvested" && batch.stage === "Frozen")) return undefined;
   const event = (step === "harvested" ? batch.harvests : batch.dryDones).at(-1);
   if (!event) return undefined;
   if (event.weightGrams === null) return { batch, status: "no weight", event };
@@ -93,7 +97,7 @@ function rowFor<B extends WeighBatch>(
 }
 
 /** How many batches still miss this step's weight: the rows of its lists that aren't done (T196). */
-export function leftToWeigh(batches: WeighBatch[], step: WeightType): number {
+export function leftToWeigh(batches: WeighBatch[], step: WeighedStep): number {
   // The day only picks which rows are done, and those aren't counted, so none is given.
   return weighRooms(batches, new Map(), [], { step, day: "", timeZone: "UTC" })
     .flatMap((r) => r.rows)
@@ -101,7 +105,7 @@ export function leftToWeigh(batches: WeighBatch[], step: WeightType): number {
 }
 
 /** The step the screen opens on: Dry done only when it's all there is left to weigh (T196). */
-export function openingStep(left: Record<WeightType, number>): WeightType {
+export function openingStep(left: Record<WeighedStep, number>): WeighedStep {
   return left.harvested === 0 && left.dry_done > 0 ? "dry_done" : "harvested";
 }
 

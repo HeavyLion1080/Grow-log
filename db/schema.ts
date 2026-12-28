@@ -91,6 +91,9 @@ export const tables = pgTable(
       .notNull()
       .references(() => rooms.id),
     name: text("name").notNull(),
+    // How big it is, in feet, both or neither (T128).
+    lengthFt: numeric("length_ft", { precision: 5, scale: 2, mode: "number" }),
+    widthFt: numeric("width_ft", { precision: 5, scale: 2, mode: "number" }),
     // Set while it's hidden: in no form, but still named in every batch's history (T65).
     hiddenAt: timestamp("hidden_at", { withTimezone: true }),
     // Carried to another room (T66), where it's a new table: its printed code opens that one (T138).
@@ -98,7 +101,14 @@ export const tables = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   // Name is unique within a room, ignoring capitals.
-  (t) => [uniqueIndex("tables_room_id_name_unique").on(t.roomId, sql`lower(${t.name})`)],
+  (t) => [
+    uniqueIndex("tables_room_id_name_unique").on(t.roomId, sql`lower(${t.name})`),
+    // The same limit as MAX_TABLE_FEET in app/rooms/room-values.ts.
+    check(
+      "tables_size_fits",
+      sql`(${t.lengthFt} IS NULL) = (${t.widthFt} IS NULL) AND (${t.lengthFt} IS NULL OR (${t.lengthFt} > 0 AND ${t.lengthFt} <= 200 AND ${t.widthFt} > 0 AND ${t.widthFt} <= 200))`,
+    ),
+  ],
 );
 
 // A zone's room is its table's room.
@@ -593,6 +603,8 @@ export const events = pgTable(
     // Trimmed only (T81), and optional: the trim and the larf, in grams.
     trimGrams: numeric("trim_grams", { precision: 8, scale: 1, mode: "number" }),
     larfGrams: numeric("larf_grams", { precision: 8, scale: 1, mode: "number" }),
+    // Washes and presses only (T126): the hash or rosin that came out, once it was weighed.
+    outGrams: numeric("out_grams", { precision: 8, scale: 1, mode: "number" }),
     // Dry dones judged with a meter only (T89): water activity from 0 to 1, or moisture in percent.
     meterReading: numeric("meter_reading", { precision: 6, scale: 3, mode: "number" }),
     // Weighed harvests only: how the plant went on the scale, e.g. whole or with fan leaves off.
@@ -642,12 +654,12 @@ export const events = pgTable(
     check("events_loss_count_positive", sql`${t.lossCount} >= 1`),
     check(
       "events_weight_only_on_harvest_and_dry",
-      sql`CASE WHEN ${t.type}::text IN ('sample_weight', 'trimmed', 'cured') THEN ${t.weightGrams} IS NOT NULL ELSE ${t.weightGrams} IS NULL OR ${t.type}::text IN ('harvested', 'dry_done', 'jar') END`,
+      sql`CASE WHEN ${t.type}::text IN ('sample_weight', 'trimmed', 'cured', 'washed', 'pressed') THEN ${t.weightGrams} IS NOT NULL ELSE ${t.weightGrams} IS NULL OR ${t.type}::text IN ('harvested', 'frozen', 'dry_done', 'jar') END`,
     ),
     // Every weighed harvest says how it was weighed, and nothing else does.
     check(
       "events_weighed_as_on_weighed_harvest",
-      sql`(${t.weighedAs} IS NOT NULL) = (${t.type}::text = 'harvested' AND ${t.weightGrams} IS NOT NULL)`,
+      sql`(${t.weighedAs} IS NOT NULL) = (${t.type}::text IN ('harvested', 'frozen') AND ${t.weightGrams} IS NOT NULL)`,
     ),
     // Up to 100 kg, like the forms (MAX_WEIGHT_GRAMS in app/batches/limits.ts).
     check(
@@ -660,6 +672,10 @@ export const events = pgTable(
     ),
     check("events_trim_in_range", sql`${t.trimGrams} > 0 AND ${t.trimGrams} <= 100000`),
     check("events_larf_in_range", sql`${t.larfGrams} > 0 AND ${t.larfGrams} <= 100000`),
+    check(
+      "events_out_only_on_extracts",
+      sql`${t.outGrams} IS NULL OR (${t.type}::text IN ('washed', 'pressed') AND ${t.outGrams} > 0 AND ${t.outGrams} <= ${t.weightGrams})`,
+    ),
     // Never comes out as NULL, which would let a row through.
     check(
       "events_meter_reading_fits",
@@ -680,7 +696,7 @@ export const events = pgTable(
     // NULL, which would let a row through.
     check(
       "events_aspect_fits_type",
-      sql`CASE ${t.type}::text WHEN 'rating' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('vigor', 'leafiness', 'frost', 'terps', 'amber', 'density', 'stacking', 'nodes', 'branching') WHEN 'problem' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('pest', 'disease', 'deficiency', 'toxicity') WHEN 'dry_done' THEN ${t.aspect} IS NULL OR ${t.aspect} IN ('stem_snap', 'feel', 'water_activity', 'moisture_meter') WHEN 'trimmed' THEN ${t.aspect} IS NULL OR ${t.aspect} = 'more' WHEN 'jar' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('filled', 'opened', 'checked', 'emptied') ELSE ${t.aspect} IS NULL END`,
+      sql`CASE ${t.type}::text WHEN 'rating' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('vigor', 'leafiness', 'frost', 'terps', 'amber', 'density', 'stacking', 'nodes', 'branching') WHEN 'problem' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('pest', 'disease', 'deficiency', 'toxicity') WHEN 'dry_done' THEN ${t.aspect} IS NULL OR ${t.aspect} IN ('stem_snap', 'feel', 'water_activity', 'moisture_meter') WHEN 'trimmed' THEN ${t.aspect} IS NULL OR ${t.aspect} = 'more' WHEN 'jar' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('filled', 'opened', 'checked', 'emptied') WHEN 'washed' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('fresh_frozen', 'dried') WHEN 'pressed' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('hash', 'flower') ELSE ${t.aspect} IS NULL END`,
     ),
     check(
       "events_detail_fits_type",

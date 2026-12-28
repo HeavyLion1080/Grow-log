@@ -1,5 +1,6 @@
 // How the Batches page is filtered, grouped and sorted (T90). Used in the browser and on the
 // server. No server-only imports.
+import { isPutAway } from "./batch-status";
 import type { Decision } from "@/db/pheno-decisions";
 import type { EventType } from "@/db/event-types";
 import { SEX_NAMES, type PhenoSex } from "../../db/pheno-sex";
@@ -20,6 +21,7 @@ export const LISTED_STAGES = [
   "Flower",
   "Drying",
   "Dried",
+  "Frozen",
 ] as const satisfies Stage[];
 
 export const GROUPS = {
@@ -577,11 +579,11 @@ export function arrange<T extends ViewBatch>(
 ): Arranged<T> {
   const places = placesOf(rooms);
   const matches = (b: T) => matchesView(b, view, places);
-  const isMain = (b: T) => (view.stage ? b.stage === view.stage : b.stage !== "Dried");
+  const isMain = (b: T) => (view.stage ? b.stage === view.stage : !isPutAway(b.stage));
 
   const main = batches.filter((b) => isMain(b) && matches(b));
   const mainIds = new Set(main.map((b) => b.id));
-  const isDriedList = (b?: ViewBatch) => !view.stage && b?.stage === "Dried";
+  const isDriedList = (b?: ViewBatch) => !view.stage && isPutAway(b?.stage);
   const driedMatches = batches.filter((b) => isDriedList(b) && matches(b));
   const driedIds = new Set(
     // One that was only just dried stays in the main list.
@@ -628,7 +630,7 @@ export function arrange<T extends ViewBatch>(
     hidden: batches.filter((b) => !isListed(b)),
     matchCount: main.length,
     plantCount: main.reduce((sum, b) => sum + b.plantCount, 0),
-    totalCount: batches.filter((b) => (b.stage === "Dried") === (view.stage === "Dried")).length,
+    totalCount: batches.filter((b) => (isPutAway(view.stage) ? b.stage === view.stage : !isPutAway(b.stage))).length,
   };
 }
 

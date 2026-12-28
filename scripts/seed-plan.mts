@@ -741,6 +741,7 @@ export type SeedEvent = {
   weightGrams: number | null;
   trimGrams: number | null;
   larfGrams: number | null;
+  outGrams: number | null;
   meterReading: number | null;
   review: SmokeScores | null;
   reviewer: string | null;
@@ -784,7 +785,7 @@ export function dayAgo({ today }: Clock, ago: number): string {
 function newEvent(type: EventType, occurredAt: Date, rest: Partial<SeedEvent> = {}): SeedEvent {
   return {
     id: crypto.randomUUID(), type, occurredAt, isEstimated: false, zone: null, lossCount: null,
-    weightGrams: null, trimGrams: null, larfGrams: null, meterReading: null, review: null, reviewer: null, weighedAs: null, heightCm: null, aspect: null, detail: null, score: null, cloudyPercent: null, followsEventId: null, notes: null, tagIds: [], voidsEventId: null, replacesEventId: null, ...rest,
+    weightGrams: null, trimGrams: null, larfGrams: null, outGrams: null, meterReading: null, review: null, reviewer: null, weighedAs: null, heightCm: null, aspect: null, detail: null, score: null, cloudyPercent: null, followsEventId: null, notes: null, tagIds: [], voidsEventId: null, replacesEventId: null, ...rest,
   };
 }
 

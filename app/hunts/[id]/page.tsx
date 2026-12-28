@@ -1,3 +1,4 @@
+import { isPutAway } from "../../batches/batch-status";
 import { requirePageAccess } from "@/app/access/require-access";
 import { databaseBadge } from "@/app/database-badge";
 import { HomeAndBack } from "@/app/home-link";
@@ -38,7 +39,7 @@ const pick = (b: Batch): PickBatch => ({
 });
 
 /** Its plants are, or were, on their way to the chop, so a pheno without a backup can be lost. */
-const isPastVeg = (b: Batch) => b.stage === "Flower" || b.stage === "Drying" || b.stage === "Dried";
+const isPastVeg = (b: Batch) => b.stage === "Flower" || b.stage === "Drying" || isPutAway(b.stage);
 
 async function HuntDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -125,7 +126,7 @@ async function HuntDetail({ params }: { params: Promise<{ id: string }> }) {
           </p>
         )}
         <p className="flex flex-wrap gap-x-6">
-          {inHunt.some((b) => b.plantCount > 0 && b.stage !== "Drying" && b.stage !== "Dried" && b.stage !== "Archived") && (
+          {inHunt.some((b) => b.plantCount > 0 && b.stage !== "Drying" && !isPutAway(b.stage) && b.stage !== "Archived") && (
             <Link href={`/hunts/${hunt.id}/score`} className={`${tapLinkClass} self-start font-medium`}>
               Score plants
             </Link>

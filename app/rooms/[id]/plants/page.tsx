@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { requirePageAccess } from "@/app/access/require-access";
 import { loadBatches } from "@/app/batches/batch-data";
-import { isCurrent } from "@/app/batches/batch-status";
+import { isPutAway, isCurrent } from "@/app/batches/batch-status";
 import { ForgetListView } from "@/app/batches/list-link";
 import { roomGroups } from "@/app/batches/room-groups";
 import { stageGroups } from "@/app/batches/stage-groups";
@@ -67,7 +67,7 @@ async function RoomPlants({ params, searchParams }: PageProps<"/rooms/[id]/plant
   const here = roomGroups(
     stageGroups(batches).groups.flatMap((g) => g.batches),
     roomOptions,
-    batches.filter((b) => !b.isSplitUndone && !b.splitInto && b.stage === "Dried"),
+    batches.filter((b) => !b.isSplitUndone && !b.splitInto && isPutAway(b.stage)),
   ).all.find((r) => r.id === room.id);
   const shown = here?.tables.filter((t) => !onlyTable || t.id === onlyTable.id) ?? [];
   // To sex a room in one walk (T229): every pheno growing here that isn't known, once, as they stand.

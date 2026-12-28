@@ -28,6 +28,9 @@ export async function loadRooms() {
       .map((t) => ({
         id: t.id,
         name: t.name,
+        /** In feet, if the grower said (T128). */
+        lengthFt: t.lengthFt,
+        widthFt: t.widthFt,
         isHidden: t.hiddenAt !== null,
         cameFrom: cameFrom.get(t.id),
         zones: allZones

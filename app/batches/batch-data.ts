@@ -1,3 +1,4 @@
+import { batchSpaces } from "./yield-space";
 import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { batches, eventPlants, events, eventTags, phenos, plants, recipes, runs, strains, waterings } from "@/db/schema";
@@ -54,6 +55,7 @@ async function allRoomOptions(): Promise<RoomOption[]> {
         .map((t) => ({
           id: t.id,
           name: t.name,
+          ...(t.lengthFt && t.widthFt && { sqFt: t.lengthFt * t.widthFt }),
           zones: t.zones.map((z) => ({
             id: z.id,
             label: z.label,
@@ -145,6 +147,7 @@ export async function loadBatches() {
         weighedAs: events.weighedAs,
         trimGrams: events.trimGrams,
         larfGrams: events.larfGrams,
+        outGrams: events.outGrams,
         meterReading: events.meterReading,
         heightCm: events.heightCm,
         scheduleTaskId: events.scheduleTaskId,
@@ -385,6 +388,7 @@ export async function loadBatches() {
           /** Trimmed weights and dry dones only (T81, T89). */
           trimGrams: e.trimGrams,
           larfGrams: e.larfGrams,
+          outGrams: e.outGrams,
           meterReading: e.meterReading,
           /** Smoke reviews only (T29). */
           review: e.review,
@@ -496,7 +500,11 @@ export async function loadBatches() {
       );
     });
 
-  return { batches: all, roomOptions, zoneNames, stageEvents, moveEvents, sharedNotes };
+  const tableOf = new Map(roomOptions.flatMap((r) => r.tables.flatMap((t) => t.zones.map((z) => [z.id, { tableId: t.id, sqFt: t.sqFt }] as const))));
+  const spaces = batchSpaces(all.filter((b) => !b.splitInto && !b.isSplitUndone), tableOf);
+  const withSpace = all.map((b) => ({ ...b, /** Its share of the table it was cut from, in square feet (T128). */ space: spaces.get(b.id) }));
+
+  return { batches: withSpace, roomOptions, zoneNames, stageEvents, moveEvents, sharedNotes };
 }
 
 function hermOf(own: { id: string }[], history: { type: string }[], open: OpenItem[]): Herm | undefined {

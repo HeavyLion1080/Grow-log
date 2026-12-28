@@ -10,6 +10,7 @@ export const EVENT_NAMES: Record<EventType, string> = {
   flipped: "Flipped",
   flowering: "Started flowering",
   harvested: "Harvested",
+  frozen: "Fresh frozen",
   dry_done: "Dry done",
   archived: "Archived",
   loss: "Loss",
@@ -38,4 +39,7 @@ export const EVENT_NAMES: Record<EventType, string> = {
   watered: "Watered",
   // See jarTitle in jars.ts.
   jar: "Jar",
+  // And these: see extractTitle in extracts.ts.
+  washed: "Washed for hash",
+  pressed: "Pressed into rosin",
 };

@@ -44,10 +44,30 @@ export function WeightInput({
             className={`${inputClass} w-32`}
           />
         </label>
-        {type === "harvested" && <WeighedAsSelect defaultValue={defaultWeighedAs ?? undefined} />}
+        {type !== "dry_done" && <WeighedAsSelect defaultValue={defaultWeighedAs ?? undefined} />}
       </div>
       <OuncesHint typed={typed} />
     </div>
+  );
+}
+
+/** What the harvest is for (T127). Sent as "harvestFor". */
+export function HarvestFor({ value, onChange }: { value?: boolean; onChange?: (isFrozen: boolean) => void }) {
+  return (
+    <fieldset className="flex flex-col">
+      <legend className="text-sm font-medium">What is it for?</legend>
+      {([false, true] as const).map((isFrozen) => (
+        <label key={String(isFrozen)} className="flex min-h-11 items-center gap-2 text-sm">
+          <input
+            type="radio"
+            name="harvestFor"
+            value={isFrozen ? "frozen" : "dry"}
+            {...(value === undefined ? { defaultChecked: !isFrozen } : { checked: value === isFrozen, onChange: () => onChange?.(isFrozen) })}
+          />
+          {isFrozen ? "Hash, frozen fresh" : "Flower, or to dry first"}
+        </label>
+      ))}
+    </fieldset>
   );
 }
 

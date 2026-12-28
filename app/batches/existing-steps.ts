@@ -1,6 +1,6 @@
 import type { EventType } from "@/db/event-types";
 import type { Origin } from "@/db/origins";
-import { changesStage } from "./batch-status";
+import { isHarvest, changesStage } from "./batch-status";
 import { dayIn, pickedTime } from "./event-time";
 
 // Shared by the forms (browser) and the server actions. No server-only imports.
@@ -247,7 +247,7 @@ export function moveSavedWithHarvest<T extends { type: string; occurredAt: Date 
   own: T[],
   harvest: T,
 ): T | undefined {
-  if (harvest.type !== "harvested") return undefined;
+  if (!isHarvest(harvest.type)) return undefined;
   const next = own[own.indexOf(harvest) + 1];
   return next?.type === "moved" && next.occurredAt.getTime() === harvest.occurredAt.getTime()
     ? next
@@ -259,7 +259,7 @@ export function harvestSavedWithMove<T extends { type: string; occurredAt: Date 
   own: T[],
   move: T,
 ): T | undefined {
-  return own.find((e) => e.type === "harvested" && moveSavedWithHarvest(own, e) === move);
+  return own.find((e) => isHarvest(e.type) && moveSavedWithHarvest(own, e) === move);
 }
 
 /**

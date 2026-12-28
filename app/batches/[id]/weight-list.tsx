@@ -1,3 +1,4 @@
+import { perSquareFoot } from "../yield-space";
 import { WEIGHED_AS_NAMES } from "@/db/weighed-as";
 import { finishedWeights, judgedText } from "../dry";
 import { tagClass } from "../tag-class";
@@ -20,11 +21,12 @@ function weightText(weight: Weight, many: string): string {
  * The batch's wet and dry weight, and how much of the wet weight was left once dry, then its
  * trimmed and cured weights (T81) and samples (T88). Nothing before it's harvested. `events` are the ones that count, with the history from before a split.
  */
-export function WeightList({ events, startingPlantCount }: { events: Events; startingPlantCount: number }) {
-  const { wet, dry, dryShare } = batchWeights(events, startingPlantCount);
-  if (!wet && !dry) return null;
+export function WeightList({ events, startingPlantCount, space }: { events: Events; startingPlantCount: number; /** Its share of the table, in square feet (T128). */ space?: number }) {
+  const { wet, dry, frozen, dryShare } = batchWeights(events, startingPlantCount);
+  if (!wet && !dry && !frozen) return null;
   const { trimmed, cured } = finishedWeights(events, startingPlantCount);
   const judged = [...new Set(events.flatMap((e) => judgedText(e) ?? []))];
+  const perFoot = perSquareFoot([{ space, startingPlantCount, history: events }]);
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-lg font-medium">Weights</h2>
@@ -36,6 +38,19 @@ export function WeightList({ events, startingPlantCount }: { events: Events; sta
               {weightText(wet, "harvests")}
               {/* Explains a big drop from wet to dry weight. */}
               {wet.weighedAs.map((w) => (
+                <span key={w} className={tagClass}>
+                  {WEIGHED_AS_NAMES[w]}
+                </span>
+              ))}
+            </dd>
+          </div>
+        )}
+        {frozen && (
+          <div>
+            <dt className="font-medium">Fresh frozen</dt>
+            <dd className="flex flex-wrap items-center gap-x-2 text-sm">
+              {weightText(frozen, "harvests")}
+              {frozen.weighedAs.map((w) => (
                 <span key={w} className={tagClass}>
                   {WEIGHED_AS_NAMES[w]}
                 </span>
@@ -91,6 +106,18 @@ export function WeightList({ events, startingPlantCount }: { events: Events; sta
             <dd className="text-sm">
               {formatGrams(cured.grams)}
               {cured.ofTrimmed !== undefined && ` · ${cured.ofTrimmed}% of the trimmed weight`}
+            </dd>
+          </div>
+        )}
+        {perFoot.length > 0 && (
+          <div>
+            <dt className="font-medium">For the {Math.round(space! * 10) / 10} square feet it took</dt>
+            <dd className="flex flex-col text-sm">
+              {perFoot.map((p) => (
+                <span key={p.key}>
+                  {p.name}: {p.text}
+                </span>
+              ))}
             </dd>
           </div>
         )}

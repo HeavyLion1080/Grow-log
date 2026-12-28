@@ -5,15 +5,16 @@ import { MAX_WEIGHT_GRAMS } from "./limits";
 // Harvest and dry weights (T28). Shared by the forms (browser) and the server actions. A weight is
 // the whole batch's, saved on its harvested or dry done event (`weight_grams`), and optional.
 
-export type WeightType = "harvested" | "dry_done";
+export type WeightType = "harvested" | "frozen" | "dry_done";
 
 export function isWeightType(type: unknown): type is WeightType {
-  return type === "harvested" || type === "dry_done";
+  return type === "harvested" || type === "frozen" || type === "dry_done";
 }
 
 /** What the weight box is called on each form. */
 export const WEIGHT_LABELS: Record<WeightType, string> = {
   harvested: "Wet weight",
+  frozen: "Fresh frozen weight",
   dry_done: "Dry weight (end of dry)",
 };
 
@@ -44,7 +45,7 @@ export function readWeighedAs(
   grams: number | null,
   raw: unknown,
 ): { weighedAs: WeighedAs | null; error?: undefined } | { error: string } {
-  if (type !== "harvested" || grams === null) return { weighedAs: null };
+  if (type === "dry_done" || grams === null) return { weighedAs: null };
   if (!isWeighedAs(raw)) return { error: "Pick how the plant was weighed." };
   return { weighedAs: raw };
 }
@@ -124,10 +125,17 @@ export function batchWeights(history: WeighedEvent[], startingPlantCount: number
     };
   };
 
-  const wet = weightOf("harvested");
-  const dry = weightOf("dry_done");
+  const frozen = weightOf("frozen");
+  // Tops dried and the rest frozen (T127): neither is what a whole plant gives.
+  const partOf = (type: WeightType) => {
+    const weight = weightOf(type);
+    return weight && (frozen ? { ...weight, perPlant: undefined } : weight);
+  };
+  const wet = partOf("harvested");
+  const dry = partOf("dry_done");
+  if (frozen && wet) frozen.perPlant = undefined;
   const isComparable =
     wet && dry && wet.weighed === wet.events && dry.weighed === dry.events && wet.plants === dry.plants;
   const dryShare = isComparable && wet.grams > 0 ? Math.round((dry.grams / wet.grams) * 100) : undefined;
-  return { wet, dry, dryShare };
+  return { wet, dry, frozen, dryShare };
 }

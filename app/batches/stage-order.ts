@@ -7,6 +7,7 @@ const STEPS = [
   "flipped",
   "flowering",
   "harvested",
+  "frozen",
   "dry_done",
   "archived",
 ] as const satisfies readonly EventType[];
@@ -19,6 +20,7 @@ const DONE: Record<Step, string> = {
   flipped: "been flipped",
   flowering: "started flowering",
   harvested: "been harvested",
+  frozen: "been harvested",
   dry_done: "finished drying",
   archived: "been archived",
 };
@@ -27,14 +29,17 @@ export function isStep(value: unknown): value is Step {
   return STEPS.some((step) => step === value);
 }
 
-/** The steps for a strain, in order. Autoflowers start flowering by themselves instead of by a flip. */
+/** The steps for a strain, in order, with one harvest: what it's for is asked on its form (T127). Autoflowers start flowering by themselves instead of by a flip. */
 export function stepsFor(isAutoflower: boolean): Step[] {
-  return STEPS.filter((step) => step !== (isAutoflower ? "flipped" : "flowering"));
+  return STEPS.filter((step) => step !== "frozen" && step !== (isAutoflower ? "flipped" : "flowering"));
 }
+
+/** In the order of the grow, freezing is a harvest like any other. */
+const asHarvest = <T extends EventType>(type: T) => (type === "frozen" ? "harvested" : type) as Exclude<T, "frozen"> | "harvested";
 
 /** Why a step can't be logged on this kind of strain, or undefined if it can. */
 export function stepBlocker(step: Step, isAutoflower: boolean): string | undefined {
-  if (stepsFor(isAutoflower).includes(step)) return undefined;
+  if (stepsFor(isAutoflower).includes(asHarvest(step))) return undefined;
   return isAutoflower
     ? "Autoflowers aren't flipped. Log Started flowering instead."
     : "Only autoflowers log Started flowering. Log Flip instead.";
@@ -54,12 +59,14 @@ export function isLaterStep(type: EventType, step: Step): boolean {
  * rooted date). It still is if it was logged and would come after the new date.
  */
 export function orderWarning(
-  step: Step,
+  picked: Step,
   steps: Step[],
-  logged: EventType[],
-  before: EventType[],
+  loggedTypes: EventType[],
+  beforeTypes: EventType[],
   { isDateFix = false } = {},
 ): string | undefined {
+  const step = asHarvest(picked);
+  const [logged, before] = [loggedTypes.map(asHarvest), beforeTypes.map(asHarvest)] as EventType[][];
   const warnings: string[] = [];
   const index = steps.indexOf(step);
 

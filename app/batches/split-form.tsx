@@ -215,7 +215,7 @@ function SplitForm({
           {asksForHarvest(row) && (
             <fieldset className="flex flex-col gap-2 text-sm">
               <legend className="mb-1 text-amber-700 dark:text-amber-500">
-                This is a drying room. Harvest this whole new batch
+                This is where cut plants go. Harvest this whole new batch
                 {Number(row.plantCount) > 0 && ` (${plantCountLabel(Number(row.plantCount))})`}?
               </legend>
               {([true, false] as const).map((answer) => (

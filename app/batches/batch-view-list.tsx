@@ -155,7 +155,7 @@ export function BatchViewList({ batches, split, archived, rooms }: Props) {
           onClick={() => setIsDriedOpen(!isDriedOpen)}
           className={`${summaryClass} min-h-11`}
         >
-          <span aria-hidden>{isDriedOpen ? "▾" : "▸"}</span> Dried batches ({list.driedCount})
+          <span aria-hidden>{isDriedOpen ? "▾" : "▸"}</span> {list.dried.some((b) => b.stage === "Frozen") ? "Dried and frozen" : "Dried"} batches ({list.driedCount})
         </button>
       </li>
     ),

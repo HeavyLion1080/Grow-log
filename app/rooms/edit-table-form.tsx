@@ -12,7 +12,7 @@ import { OwnLabels, type TypedLabels } from "./own-labels";
 import { gridOf, type SavedZone } from "./zone-labels";
 
 const initialState: RoomState = {};
-type Table = { id: string; name: string; zones: SavedZone[]; /** The room it was carried here from (T66). */ cameFrom?: string };
+type Table = { id: string; name: string; lengthFt: number | null; widthFt: number | null; zones: SavedZone[]; /** The room it was carried here from (T66). */ cameFrom?: string };
 type Props = {
   table: Table;
   /** The other tables in its room, which can move along (T267). */
@@ -74,6 +74,19 @@ function EditTableForm({ table, others, rooms, onClose }: Props & { onClose: () 
             <OwnLabels spots={spots} zones={opened.zones} typed={typed} onType={setTyped} />
           </>
         )}
+
+        <fieldset className="flex flex-col gap-1">
+          <legend className="text-sm font-medium">Size in feet (optional)</legend>
+          <div className="flex items-end gap-3">
+            {([["lengthFt", "Length", opened.lengthFt], ["widthFt", "Width", opened.widthFt]] as const).map(([field, label, value]) => (
+              <label key={field} className="flex flex-col gap-1">
+                <span className="text-sm">{label}</span>
+                <input name={field} inputMode="decimal" autoComplete="off" defaultValue={value ?? ""} className={`${inputClass} w-24`} />
+              </label>
+            ))}
+          </div>
+          <span className="text-xs text-zinc-500">Shows what a harvest gave per square foot.</span>
+        </fieldset>
 
         <p className="text-xs text-zinc-500">
           This fixes the table, so new names show on past entries too. For a different table,

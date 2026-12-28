@@ -1,7 +1,10 @@
 import type { EventType } from "@/db/event-types";
 import { isAfterHarvest } from "./dry";
 
-export type Stage = "Seedling" | "Clone" | "Veg" | "Flower" | "Drying" | "Dried" | "Archived";
+export type Stage = "Seedling" | "Clone" | "Veg" | "Flower" | "Drying" | "Dried" | "Frozen" | "Archived";
+
+/** Out of the grow and put away, so not drying any more either (T127). */
+export const isPutAway = (stage: Stage | undefined) => stage === "Dried" || stage === "Frozen";
 
 // Events that put a batch in a new stage. The rest (rooted, moved, loss, note) don't.
 const STAGE_AFTER: Partial<Record<EventType, Stage>> = {
@@ -11,6 +14,7 @@ const STAGE_AFTER: Partial<Record<EventType, Stage>> = {
   flipped: "Flower",
   flowering: "Flower",
   harvested: "Drying",
+  frozen: "Frozen",
   dry_done: "Dried",
   archived: "Archived",
 };
@@ -20,10 +24,22 @@ export function stageAfter(type: EventType): Stage | undefined {
   return STAGE_AFTER[type];
 }
 
+/**
+ * The stage after this event for a batch in `current`. Freezing part of a harvest never takes the rest
+ * off the drying rack (T127).
+ */
+export function nextStage(current: Stage | undefined, type: EventType): Stage | undefined {
+  if (type === "frozen" && (current === "Drying" || current === "Dried")) return current;
+  return stageAfter(type) ?? current;
+}
+
 /** True if this event puts a batch in a new stage. */
 export function changesStage(type: EventType): boolean {
   return stageAfter(type) !== undefined;
 }
+
+/** Cut, to dry or for the freezer (T127). */
+export const isHarvest = (type: string): type is "harvested" | "frozen" => type === "harvested" || type === "frozen";
 
 /** True if this event started the batch. Every batch has one, or carries it on from a split. */
 export function isStart(type: EventType): type is "sown" | "cloned" {
@@ -53,6 +69,8 @@ const OBSERVATIONS: Partial<Record<EventType, string>> = {
   mother_start: "day it became a mother",
   watered: "watering",
   jar: "jar entry",
+  washed: "wash",
+  pressed: "press",
 };
 
 /**
@@ -100,6 +118,7 @@ const FIXABLE_AFTER_SPLIT: EventType[] = [
   "flipped",
   "flowering",
   "harvested",
+  "frozen",
   "dry_done",
 ];
 
@@ -142,7 +161,7 @@ export function archivedFixBlocker(
   fix?: "weight" | "text",
 ): string | undefined {
   if (stage !== "Archived" || isObservation(type) || fix === "text") return undefined;
-  if (type === "harvested" || type === "dry_done") {
+  if (isHarvest(type) || type === "dry_done") {
     return fix === "weight"
       ? undefined
       : "This batch is archived, so only its weight, notes and how dry was judged can be fixed. Unarchive it first, with the Unarchive button on its page, to change anything else.";
@@ -152,7 +171,7 @@ export function archivedFixBlocker(
 
 /** What "Fix a mistake" lists on an archived batch: its observations, harvests, dry dones and the archive itself, for its notes (T158, T162, T171). */
 export function archivedFixChoices<T extends { type: EventType }>(choices: T[]): T[] {
-  return choices.filter((e) => isObservation(e.type) || ["harvested", "dry_done", "archived"].includes(e.type));
+  return choices.filter((e) => isObservation(e.type) || ["harvested", "frozen", "dry_done", "archived"].includes(e.type));
 }
 
 /** Why an event can't get a new date, or undefined if it can. Same as voiding, except for the start. */
@@ -168,7 +187,7 @@ export function dateFixBlocker(
  * so they never carry over into new batches. `active` includes the history from before a split.
  */
 export function canBeSplit(active: { type: EventType }[]): boolean {
-  return !active.some((e) => e.type === "harvested" || e.type === "dry_done" || isAfterHarvest(e.type));
+  return !active.some((e) => isHarvest(e.type) || e.type === "dry_done" || isAfterHarvest(e.type));
 }
 
 /**
@@ -202,7 +221,7 @@ export function batchStatus(startingPlantCount: number, events: StatusEvent[]): 
   let lost = 0;
 
   for (const event of events) {
-    stage = STAGE_AFTER[event.type] ?? stage;
+    stage = nextStage(stage, event.type);
     if (event.type === "rooted") hasRooted = true;
     if (event.type === "moved") zoneId = event.zoneId ?? zoneId;
     if (event.type === "loss") lost += event.lossCount ?? 0;

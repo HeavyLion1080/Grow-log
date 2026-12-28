@@ -11,7 +11,7 @@ import { ORIGIN_LABELS } from "@/db/origins";
 import { phenos, strains } from "@/db/schema";
 import { AddButton, AddMenu } from "../add-menu";
 import { loadBatches } from "../batches/batch-data";
-import { isCurrent } from "../batches/batch-status";
+import { isPutAway, isCurrent } from "../batches/batch-status";
 import { phenoMarks } from "../batches/form-pick-labels";
 import { isMarkedCut, phenoNumbering } from "../batches/pop-numbers";
 import { loadSownPhenos } from "../batches/sown-phenos";
@@ -61,7 +61,7 @@ async function StrainList() {
     const strainPhenos = allPhenos.filter((p) => p.strainId === strain.id);
     const strainBatches = allBatches.filter((b) => b.strainId === strain.id);
     // Growing or drying now, like on Home: dried batches are done (stageGroups).
-    const growing = strainBatches.filter((b) => isCurrent(b) && b.stage !== "Dried").length;
+    const growing = strainBatches.filter((b) => isCurrent(b) && !isPutAway(b.stage)).length;
     // The Batches page only filters by a strain it lists a batch of: current, split or archived,
     // not one from an undone split.
     const hasBatches = strainBatches.some((b) => !b.isSplitUndone);

@@ -1,3 +1,4 @@
+import { extractTitle } from "./extracts";
 import type { EventType } from "@/db/event-types";
 import type { WeighedAs } from "@/db/weighed-as";
 import { isAppReason } from "./app-reasons";
@@ -21,6 +22,7 @@ type LoggedEvent = {
   /** Trimmed weights (T81) and dry dones (T89) only. */
   trimGrams?: number | null;
   larfGrams?: number | null;
+  outGrams?: number | null;
   meterReading?: number | null;
   /** Heights only (T25). */
   heightCm?: number | null;
@@ -149,6 +151,7 @@ function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixK
     // How dry was judged (T89), or a weight after the harvest (T88, T81).
     judgedText(event) !== judgedText(replacement) ||
     jarTitle(event) !== jarTitle(replacement) ||
+    extractTitle(event) !== extractTitle(replacement) ||
     (isDryWeight(event.type) && dryTitle(event) !== dryTitle(replacement))
   ) {
     return "details";

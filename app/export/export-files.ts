@@ -61,7 +61,7 @@ async function eventsFile(at: At): Promise<string> {
         at(e.occurredAt), e.isEstimated, b.strainName, b.phenoNumber, b.label,
         EVENT_NAMES[e.type], eventTitle(e, e.followsEventId ? newest.get(rootId(e.followsEventId, replaces)) : undefined) ?? (e.taskName && `${e.taskName}${e.taskSkipped ? " (skipped)" : ""}`),
         e.zoneId && zoneNames.get(e.zoneId), e.lossCount, e.score, e.weightGrams,
-        e.weighedAs && WEIGHED_AS_NAMES[e.weighedAs], e.trimGrams, e.larfGrams,
+        e.weighedAs && WEIGHED_AS_NAMES[e.weighedAs], e.trimGrams, e.larfGrams, e.outGrams,
         e.heightCm === null ? null : round(toInches(e.heightCm)),
         judgedText(e), picksText(e.review), e.tagIds?.map((id) => tags.find((t) => t.id === id)?.name).join(", "),
         e.plantCode, e.notes, voids.has(e.id), voids.get(e.id)?.notes, at(e.createdAt), b.id, e.id,
@@ -71,7 +71,7 @@ async function eventsFile(at: At): Promise<string> {
   });
   rows.sort((a, b) => +a.occurredAt - +b.occurredAt || +a.createdAt - +b.createdAt);
   return toCsv(
-    ["When", "Date is a guess", "Strain", "Pheno", "Label", "What", "Details", "Moved to", "Plants lost", "Score", "Weight (g)", "Weighed as", "Trim (g)", "Larf (g)", "Height (in)", "Dry judged by", "More on the smoke", "Tags", "Plant", "Notes", "Taken back", "Why it was taken back", "Logged at", "Batch ID", "Event ID"],
+    ["When", "Date is a guess", "Strain", "Pheno", "Label", "What", "Details", "Moved to", "Plants lost", "Score", "Weight (g)", "Weighed as", "Trim (g)", "Larf (g)", "Hash or rosin (g)", "Height (in)", "Dry judged by", "More on the smoke", "Tags", "Plant", "Notes", "Taken back", "Why it was taken back", "Logged at", "Batch ID", "Event ID"],
     rows.map((r) => r.row),
   );
 }

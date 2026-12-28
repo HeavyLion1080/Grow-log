@@ -10,7 +10,7 @@ import { dayIn } from "./event-time";
 type MotherEvent = { type: EventType; occurredAt: Date; isEstimated: boolean };
 
 const GROWING: EventType[] = ["sown", "cloned", "to_veg", "flipped", "flowering"];
-const DONE: EventType[] = ["harvested", "dry_done", "archived", "split"];
+const DONE: EventType[] = ["harvested", "frozen", "dry_done", "archived", "split"];
 
 /**
  * Since when it's a mother and for how many days, from its history, oldest first. A length of time, so

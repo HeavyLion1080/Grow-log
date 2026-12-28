@@ -1,3 +1,5 @@
+import { isExtract } from "../extracts";
+import { Extracts } from "./extracts";
 import { requirePageAccess } from "@/app/access/require-access";
 import { databaseBadge } from "@/app/database-badge";
 import { HomeAndBack } from "@/app/home-link";
@@ -432,7 +434,14 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
 
             <RunoffGraph events={batch.history.flatMap(({ id, occurredAt, watering }) => (watering ? [{ id, occurredAt, watering }] : []))} />
 
-            <WeightList events={batch.history} startingPlantCount={batch.yieldPlants} />
+            <WeightList events={batch.history} startingPlantCount={batch.yieldPlants} space={batch.space} />
+
+            {(batch.isHarvested || batch.history.some((e) => isExtract(e.type))) && !batch.splitInto && (
+              <Extracts
+                batchId={batch.id}
+                events={batch.history.map(({ id, type, occurredAt, weightGrams, outGrams, aspect }) => ({ id, type, occurredAt, weightGrams, outGrams, aspect }))}
+              />
+            )}
 
             {/* While it dries too, for a part that's done sooner. */}
             <Jars

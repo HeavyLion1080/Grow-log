@@ -1,3 +1,4 @@
+import { isPutAway } from "./batch-status";
 import type { Stage } from "./batch-status";
 
 // The home page's groups: what's growing right now, by stage.
@@ -39,7 +40,7 @@ export function stageGroups<T extends GroupBatch & { plantCount: number }>(
       },
     ];
   });
-  return { groups, driedCount: current.filter((b) => b.stage === "Dried").length };
+  return { groups, driedCount: current.filter((b) => isPutAway(b.stage)).length };
 }
 
 /**

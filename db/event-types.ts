@@ -9,6 +9,8 @@ export const EVENT_TYPES = [
   // Autoflowers only: first pistils seen. Starts flower for them, since they have no flip.
   "flowering",
   "harvested",
+  // A harvest that went into the freezer fresh, to be washed for hash (T127). Never dried, so it's put away.
+  "frozen",
   "dry_done",
   "archived",
   "loss",
@@ -63,5 +65,9 @@ export const EVENT_TYPES = [
   // A jar or bag in the cure (T314), like a note too: what was done in aspect, its name in detail (none
   // means every jar), its humidity in meter_reading, and what went in it in weight_grams.
   "jar",
+  // The two below are like a note too (T126, app/batches/extracts.ts): what went in is in weight_grams and
+  // aspect, and what came out in out_grams, which can be added later. Washed makes hash, pressed rosin.
+  "washed",
+  "pressed",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

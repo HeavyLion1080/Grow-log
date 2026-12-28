@@ -1,3 +1,4 @@
+import { isPutAway } from "../batches/batch-status";
 import { stagePeriods, daysBetween, type DayEvent } from "../batches/day-counter";
 import { dayIn } from "../batches/event-time";
 
@@ -28,7 +29,7 @@ export function longSideFor(events: DayEvent[], day: string, timeZone: string): 
     return daysBetween(dayIn(timeZone, period.startedAt), day) + 1 >= LATE_FLOWER_DAY ? undefined : 1920;
   }
   // An archived batch may have been tossed in veg, but then there's hardly a photo to save space on.
-  return period.stage === "Drying" || period.stage === "Dried" || period.stage === "Archived" ? undefined : 1280;
+  return period.stage === "Drying" || isPutAway(period.stage) || period.stage === "Archived" ? undefined : 1280;
 }
 
 /** What to draw a photo at. Never bigger than it is. */
