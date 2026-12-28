@@ -385,12 +385,12 @@ function VoidForm({
   const takesMoveHarvest =
     moveHarvest !== undefined &&
     (moveHarvestTick?.key === alsoKey ? moveHarvestTick.isTicked : !keepsExactDate && !keepsWeight);
-  // A watering can be changed or undone on every batch it's on (T283). A change starts ticked, since it
+  // A watering can be changed or undone on every batch it's on (T283, T299). A change starts ticked, since it
   // was one mix, but an undo doesn't: one batch may have been skipped. A total only makes sense whole.
-  const wateredOn = picked?.watering && (fix === "details" || fix === "void") ? picked.watering.batches : 0;
+  const wateredOn = picked?.watering && (isDateFix || fix === "details" || fix === "void") ? picked.watering.batches : 0;
   const isTotal = fix === "details" && picked?.watering?.measuredAs === "total";
   const [wholeTick, setWholeTick] = useState<{ key: string; isTicked: boolean }>();
-  const isWhole = wateredOn > 1 && (isTotal || (wholeTick?.key === alsoKey ? wholeTick.isTicked : fix === "details"));
+  const isWhole = wateredOn > 1 && (isTotal || (wholeTick?.key === alsoKey ? wholeTick.isTicked : fix !== "void"));
   // Batches listed but left out on the last save, for the message after it.
   const [leftOut, setLeftOut] = useState(0);
   // What was undone on them, since a voided event is no longer in the list after the save.
@@ -641,6 +641,9 @@ function VoidForm({
     if (isWhole && fix === "void") {
       return `The watering stays saved but no longer counts on any of the ${wateredOn} batches. This can't be undone, but you can log it again.`;
     }
+    if (isWhole && isDateFix) {
+      return `All ${wateredOn} batches get the new date, also one whose date was fixed before. What it said before stays under "Show fixes" on each batch's page. If the date doesn't work for one of them, none change.`;
+    }
     if (isWhole) {
       return `Everything here, the EC, pH and runoff too, changes on all ${wateredOn} batches. What it said before stays under "Show fixes" on each batch's page. The date and notes stay.`;
     }
@@ -699,7 +702,7 @@ function VoidForm({
 
   function buttonText() {
     if (fix === "void" && isNote) return pending ? "Removing…" : isMulti ? `Remove note from ${alsoTicked.length + 1} batches` : "Remove note";
-    if (isWhole && !pending) return fix === "void" ? `Undo it on ${wateredOn} batches` : `Change it on ${wateredOn} batches`;
+    if (isWhole && !pending && !state.warning) return fix === "void" ? `Undo it on ${wateredOn} batches` : isDateFix ? `Change date for ${wateredOn} batches` : `Change it on ${wateredOn} batches`;
     if (fix === "void" && picked && isMulti && !pending) {
       return `Undo ${EVENT_NAMES[picked.type]} on ${alsoTicked.length + 1} batches`;
     }
@@ -1021,7 +1024,7 @@ function VoidForm({
             <label className="flex items-start gap-2 py-3">
               <input type="checkbox" checked={isWhole} onChange={(e) => setWholeTick({ key: alsoKey, isTicked: e.target.checked })} />
               <span>
-                Also {fix === "void" ? "undo" : "change"} it on the {wateredOn === 2 ? "other batch" : `${wateredOn - 1} other batches`} in this watering
+                Also {fix === "void" ? "undo it" : isDateFix ? "change the date" : "change it"} on the {wateredOn === 2 ? "other batch" : `${wateredOn - 1} other batches`} in this watering
               </span>
             </label>
           )}
@@ -1264,7 +1267,7 @@ function VoidForm({
       </label>
 
       <p className="text-sm text-zinc-600 dark:text-zinc-400">{explanation()}</p>
-      {state.error && !pending && (isPopFix || isMulti || isTable || !state.blocked) && (
+      {state.error && !pending && (isPopFix || isMulti || isTable || isWhole || !state.blocked) && (
         <div className="flex flex-col gap-1 text-sm text-red-600">
           <p>{state.error}</p>
           {[...new Set(state.blocked?.map((b) => b.reason))].map((reason) => (
@@ -1280,6 +1283,8 @@ function VoidForm({
                 ? "."
                 : isMulti
                   ? ", or untick them."
+                : isWhole
+                  ? ", or untick the other batches to change only this one."
                   : ", or untick the seed pop to change only this batch."}
             </p>
           )}

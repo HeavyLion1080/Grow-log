@@ -2976,6 +2976,10 @@ async function planDateFix(
   const { others, before, after, movedStart } = placed;
   let { occurredAt } = placed;
 
+  // Like when it's logged late (T285): never once it was cut.
+  if (type === "watered" && !canWater(batchStatus(batch.startingPlantCount, before))) {
+    return { error: "It was harvested, archived or had no plants left by then. Pick a day before that." };
+  }
   // A response or "dealt with" never comes before what it's about.
   if (event.followsEventId) {
     const replaces = await readReplaces(tx, [...new Set(batch.logged.map((e) => e.batchId))]);
@@ -3132,8 +3136,11 @@ async function lockSameStep(
     eventId: string;
     alsoEventIds: string[];
     timeZone: string;
-    /** "notes" is a stage event or a plain note, and only its notes change (T179, T200). */
-    kind?: "step" | "move" | "notes";
+    /**
+     * "notes" is a stage event or a plain note, and only its notes change (T179, T200). "watering" is
+     * one watering's events, from lockWatering (T299), also ones on another day since a date fix.
+     */
+    kind?: "step" | "move" | "notes" | "watering";
     /**
      * Only the date fix passes this (T85): a harvest or dry done on a nearby day is let in too. A
      * bulk undo or zone fix never is.
@@ -3165,13 +3172,13 @@ async function lockSameStep(
   }
   const picked = pickedBatch.own.find((e) => e.id === eventId);
   if (!picked) return { error: (await missingEvent(tx, batchId, eventId)).message };
-  if (kind !== "move" && !isSharedStep(picked.type) && !(kind === "notes" && picked.type === "note")) {
+  if (kind !== "move" && !isSharedStep(picked.type) && !(kind === "notes" && picked.type === "note") && !(kind === "watering" && picked.type === "watered")) {
     return { error: "Only stage events can be changed on several batches at once." };
   }
   if (kind === "move" && picked.type !== "moved") {
     return { error: "Only moves can get another zone." };
   }
-  const window = nearby && takesNearby(picked.type) ? NEARBY_DAYS : 0;
+  const window = kind === "watering" ? Infinity : nearby && takesNearby(picked.type) ? NEARBY_DAYS : 0;
 
   const rows: { id: string; name: string; batch: LockedBatch; event: ActiveEvent }[] = [];
   const blocked: Blocked[] = [];
@@ -3202,7 +3209,7 @@ async function lockSameStep(
     }
     // An archived batch's Fix a mistake only has its notes (T158), so it's only listed for those, and
     // a form left open from before it was archived is refused, the picked batch too.
-    if (kind !== "notes" && archivedStage(batch) === "Archived") {
+    if (kind !== "notes" && kind !== "watering" && archivedStage(batch) === "Archived") {
       block("It was archived. Unarchive it first, with the Unarchive button on its page.");
       continue;
     }
@@ -3234,6 +3241,7 @@ async function fixStepOnBatches(
     reason: string | null;
     acceptedWarning: string;
     harvestMoves?: Map<string, string>;
+    kind?: "watering";
   },
 ): Promise<FixDateState> {
   const { timeZone } = ticked;
@@ -3299,7 +3307,8 @@ async function fixStepOnBatches(
  * along, and a stage event the move that was saved on its day for lack of a date. On a batch that
  * was split, only the start, stage events and notes can be fixed, and the batches split from it
  * pick up the new date by themselves. With `wholePop` on, a sown date changes for the whole seed pop.
- * With `alsoEventId`s, a stage event changes on those batches too (fixStepOnBatches).
+ * With `alsoEventId`s, a stage event changes on those batches too (fixStepOnBatches), and with
+ * `wholeWatering` a watering on every batch it's on (T299).
  */
 export async function fixEventDate(formData: FormData): Promise<FixDateState> {
   const locked = await accessError();
@@ -3326,6 +3335,13 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
   let result: FixDateState;
   try {
     result = await db.transaction(async (tx): Promise<FixDateState> => {
+      const wholeWatering = String(formData.get("wholeWatering") ?? "");
+      if (wholeWatering) {
+        const water = await lockWatering(tx, { batchId, eventId, wholeWatering });
+        if (water.error !== undefined) return { error: water.error };
+        const others = water.rows.filter((e) => e.id !== eventId).map((e) => e.id);
+        return fixStepOnBatches(tx, { batchId, eventId, alsoEventIds: others, known, timeZone, reason: notes || null, acceptedWarning, kind: "watering" });
+      }
       if (alsoEventIds.length > 0) {
         return fixStepOnBatches(tx, {
           batchId,
@@ -3384,7 +3400,7 @@ export async function fixEventDate(formData: FormData): Promise<FixDateState> {
     return { error: "Couldn't change the date. Nothing was saved. Please try again." };
   }
 
-  if (result.ok) refresh();
+  if (result.ok || result.error === CHANGED_SINCE) refresh();
   return result;
 }
 
