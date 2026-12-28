@@ -104,6 +104,7 @@ function EditPhenoMarksForm({ strainId, origin, phenos, onClose }: Props & { onC
           return;
         }
         for (const name of ["detail", "detailText"]) formData.set(name, String(typed.get(name) ?? ""));
+        for (const p of changes) formData.set(`reason-${p.id}`, String(typed.get(`reason-${p.id}`) ?? ""));
         formData.set("strainId", strainId);
         formData.set("acceptedWarning", warning ?? "");
         setIsWarningOld(false);
@@ -157,6 +158,24 @@ function EditPhenoMarksForm({ strainId, origin, phenos, onClose }: Props & { onC
           ))}
           {unticked === "dropped" && (
             <DetailPick label="Why? (optional)" empty="No reason" choices={DROP_REASONS} required={false} />
+          )}
+          {unticked === "dropped" && letGo.length > 1 && (
+            <details>
+              <summary>Another reason for some of them</summary>
+              <div className="flex flex-col gap-2 pt-1">
+                {letGo.map((p) => (
+                  <label key={p.id} className="flex items-center gap-2">
+                    <span className="w-12">#{p.number}</span>
+                    <select name={`reason-${p.id}`} className="min-w-0 rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900">
+                      <option value="">Same as above</option>
+                      {DROP_REASONS.map((r) => (
+                        <option key={r}>{r}</option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </details>
           )}
         </fieldset>
       )}

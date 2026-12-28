@@ -5,8 +5,8 @@ import { ReloadOnReturn } from "@/app/reload-on-return";
 import { tapLinkClass } from "@/app/tap-size";
 import { db } from "@/db";
 import { DECISION_NAMES } from "@/db/pheno-decisions";
-import { phenoDecisions, phenos, strains } from "@/db/schema";
-import { desc, eq } from "drizzle-orm";
+import { phenoDecisions, phenoDecisionVoids, phenos, strains } from "@/db/schema";
+import { desc, eq, getTableColumns, sql } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -38,7 +38,7 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
   await connection();
   await requirePageAccess();
   if (!UUID.test(id)) notFound();
-  const [[pheno], decisions, { batches }, sownPhenos] = await Promise.all([
+  const [[pheno], made, { batches }, sownPhenos] = await Promise.all([
     db
       .select({
         id: phenos.id,
@@ -56,12 +56,19 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
       .from(phenos)
       .innerJoin(strains, eq(phenos.strainId, strains.id))
       .where(eq(phenos.id, id)),
-    db.select().from(phenoDecisions).where(eq(phenoDecisions.phenoId, id)).orderBy(desc(phenoDecisions.createdAt)),
+    db
+      .select({ ...getTableColumns(phenoDecisions), isTakenBack: sql<boolean>`${phenoDecisionVoids.decisionId} IS NOT NULL` })
+      .from(phenoDecisions)
+      .leftJoin(phenoDecisionVoids, eq(phenoDecisionVoids.decisionId, phenoDecisions.id))
+      .where(eq(phenoDecisions.phenoId, id))
+      .orderBy(desc(phenoDecisions.createdAt)),
     loadBatches(),
     loadSownPhenos(),
   ]);
   if (!pheno) notFound();
 
+  // Without the ones taken back (T256).
+  const decisions = made.filter((d) => !d.isTakenBack);
   const latest = decisions.at(0)?.decision;
   const status = phenoStatus(pheno.isKeeper, latest);
   const isGone = isLetGo(status, latest && { latest, wasKeeper: decisions.some((d) => d.wasKeeper || d.decision === "keeper") });
@@ -147,18 +154,20 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
         )}
       </section>
 
-      {(decisions.length > 0 || pheno.isKeeper) && (
+      {(made.length > 0 || pheno.isKeeper) && (
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium">Kept or dropped</h2>
           {pheno.isKeeper && latest !== "keeper" && (
             <p className="text-sm text-zinc-600 dark:text-zinc-400">Marked as a keeper without a date or reason.</p>
           )}
           <DecisionList
-            decisions={decisions.map(({ id, decision, wasKeeper, reason, notes, createdAt }, i) => ({
+            decisions={made.map(({ id, decision, wasKeeper, reason, notes, createdAt, isTakenBack }) => ({
               id,
               decision,
+              isTakenBack,
+              isLast: id === decisions.at(0)?.id && pheno.isKeeper === (decision === "keeper"),
               // It was a keeper, but no decision here says since when.
-              isKeptBefore: wasKeeper && decisions[i + 1]?.decision !== "keeper",
+              isKeptBefore: wasKeeper && !isTakenBack && decisions[decisions.findIndex((d) => d.id === id) + 1]?.decision !== "keeper",
               reason,
               notes,
               createdAt,

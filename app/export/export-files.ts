@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { phenoDecisions, phenos, readings, reservoirs, rooms, strains } from "@/db/schema";
+import { phenoDecisions, phenoDecisionVoids, phenos, readings, reservoirs, rooms, strains } from "@/db/schema";
 import { DECISION_NAMES } from "@/db/pheno-decisions";
 import { WEIGHED_AS_NAMES } from "@/db/weighed-as";
 import { loadBatches } from "../batches/batch-data";
@@ -98,14 +98,15 @@ async function readingsFile(at: At): Promise<string> {
 
 async function decisionsFile(at: At): Promise<string> {
   const rows = await db
-    .select({ made: phenoDecisions, number: phenos.number, strain: strains.name, breeder: strains.breeder })
+    .select({ made: phenoDecisions, takenBack: phenoDecisionVoids.createdAt, number: phenos.number, strain: strains.name, breeder: strains.breeder })
     .from(phenoDecisions)
+    .leftJoin(phenoDecisionVoids, eq(phenoDecisionVoids.decisionId, phenoDecisions.id))
     .innerJoin(phenos, eq(phenos.id, phenoDecisions.phenoId))
     .innerJoin(strains, eq(strains.id, phenos.strainId))
     .orderBy(asc(phenoDecisions.createdAt));
   return toCsv(
-    ["When", "Strain", "Breeder", "Pheno", "Decision", "Why", "Notes"],
-    rows.map(({ made, number, strain, breeder }) => [at(made.createdAt), strain, breeder, number, DECISION_NAMES[made.decision], made.reason, made.notes]),
+    ["When", "Strain", "Breeder", "Pheno", "Decision", "Why", "Notes", "Taken back"],
+    rows.map(({ made, takenBack, number, strain, breeder }) => [at(made.createdAt), strain, breeder, number, DECISION_NAMES[made.decision], made.reason, made.notes, takenBack !== null]),
   );
 }
 

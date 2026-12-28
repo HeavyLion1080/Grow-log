@@ -1,18 +1,19 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import type { Decision } from "@/db/pheno-decisions";
-import { DEFAULT_USER_ID, phenoDecisions, phenos } from "@/db/schema";
+import { DEFAULT_USER_ID, phenoDecisions, phenoDecisionVoids, phenos } from "@/db/schema";
 import type { Transaction } from "../batches/saved-events";
 import type { Decided } from "./pheno-status";
 
 // Server-side only.
 
-/** What was decided on each pheno (T72), for phenoStatus. One that was never decided on isn't there. */
+/** What was decided on each pheno (T72), for phenoStatus, without what was taken back (T256). One that was never decided on isn't there. */
 export async function loadDecisions(from: Transaction | typeof db = db, phenoIds?: string[]): Promise<Map<string, Decided>> {
   const rows = await from
     .select({ phenoId: phenoDecisions.phenoId, decision: phenoDecisions.decision, wasKeeper: phenoDecisions.wasKeeper })
     .from(phenoDecisions)
-    .where(phenoIds && inArray(phenoDecisions.phenoId, phenoIds))
+    .leftJoin(phenoDecisionVoids, eq(phenoDecisionVoids.decisionId, phenoDecisions.id))
+    .where(and(isNull(phenoDecisionVoids.decisionId), phenoIds && inArray(phenoDecisions.phenoId, phenoIds)))
     .orderBy(asc(phenoDecisions.createdAt));
   const decided = new Map<string, Decided>();
   for (const { phenoId, decision, wasKeeper } of rows) {

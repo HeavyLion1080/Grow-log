@@ -235,6 +235,17 @@ export const phenoDecisions = pgTable(
   ],
 );
 
+/** Decisions the grower took back as a mistake (T256). A decision is never changed, so this says which don't count. */
+export const phenoDecisionVoids = pgTable("pheno_decision_voids", {
+  decisionId: uuid("decision_id")
+    .primaryKey()
+    .references(() => phenoDecisions.id, { onDelete: "cascade" }),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 // A list of tasks tied to day numbers, e.g. a flower plan (T17). One can be used by many runs. Past
 // ticks point at its tasks, so it's hidden (removed_at), never deleted.
 export const schedules = pgTable(

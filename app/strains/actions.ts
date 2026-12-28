@@ -21,6 +21,7 @@ import { nextPhenoNumber, phenoNumbering } from "../batches/pop-numbers";
 import { byName } from "../batches/short-list";
 import { loadSownPhenos } from "../batches/sown-phenos";
 import { loadDecisions, saveDecisions } from "../phenos/decision-data";
+import { DROP_REASONS } from "@/db/pheno-decisions";
 import { phenoStatus, readDecisionChanges, readReason } from "../phenos/pheno-status";
 import { cutWarning, readMarkChanges, sownCutError } from "./pheno-marks";
 import { insertStrain } from "./new-strain";
@@ -402,7 +403,7 @@ export type UpdatePhenoMarksState = { error?: string; ok?: boolean; warning?: st
 
 /**
  * Marks and unmarks a strain's phenos as keepers and candidates (T72), and as cuts that pops skip
- * (T216), all or nothing. Those dropped in one save get the same reason (T71).
+ * (T216), all or nothing. Those dropped in one save get the same reason (T71), but for the ones with their own (T256).
  * Not an event: events belong to a batch, and these are about the pheno. Only the boxes the grower
  * changed are sent.
  */
@@ -421,6 +422,7 @@ export async function updatePhenoMarks(formData: FormData): Promise<UpdatePhenoM
   if (ids.length === 0) return { error: "Nothing was changed." };
   const dropped = readReason("dropped", String(formData.get("detail") ?? ""), String(formData.get("detailText") ?? ""));
   if (dropped.error !== undefined) return { error: dropped.error };
+  const ownReason = (id: string) => DROP_REASONS.find((r) => r === formData.get(`reason-${id}`));
   const acceptedWarning = String(formData.get("acceptedWarning") ?? "");
 
   let result: UpdatePhenoMarksState & { isStale?: boolean };
@@ -487,7 +489,7 @@ export async function updatePhenoMarks(formData: FormData): Promise<UpdatePhenoM
         changes.map(({ id: phenoId, now: decision }) => ({
           phenoId,
           decision,
-          reason: decision === "dropped" ? dropped.reason : null,
+          reason: decision === "dropped" ? (ownReason(phenoId) ?? dropped.reason) : null,
           notes: null,
         })),
       );

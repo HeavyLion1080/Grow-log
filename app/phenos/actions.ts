@@ -1,11 +1,11 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { accessError } from "@/app/access/require-access";
 import { db } from "@/db";
 import { DECISION_NAMES } from "@/db/pheno-decisions";
-import { phenos, strains } from "@/db/schema";
+import { DEFAULT_USER_ID, phenoDecisions, phenoDecisionVoids, phenos, strains } from "@/db/schema";
 import { MAX_NOTES_LENGTH } from "../batches/limits";
 import { lockStrainsOf } from "../batches/saved-events";
 import { readFlowerTime, timeOf, toColumns } from "../strains/flower-time";
@@ -64,6 +64,49 @@ export async function decidePheno(formData: FormData): Promise<DecidePhenoState>
     // Returned instead of thrown so the form keeps what was typed.
     console.error("decidePheno failed", err);
     return { error: "Couldn't save it. Nothing was changed. Please try again." };
+  }
+  // Also after an error, so a page left open shows what it is now.
+  refresh();
+  return result;
+}
+
+/**
+ * Takes back a pheno's last decision, made by mistake (T256): it's what it was before, and the wrong one
+ * stays, hidden. Only the last one, since a later one says what it was then.
+ */
+export async function takeBackDecision(decisionId: string): Promise<DecidePhenoState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  if (typeof decisionId !== "string" || !UUID.test(decisionId)) return { error: "Reload the page and try again." };
+
+  let result: DecidePhenoState;
+  try {
+    result = await db.transaction(async (tx): Promise<DecidePhenoState> => {
+      const [made] = await tx.select().from(phenoDecisions).where(eq(phenoDecisions.id, decisionId));
+      if (!made) return { error: "That pheno doesn't exist any more." };
+      const { phenoId } = made;
+      // The strain before its phenos, like decidePheno.
+      await lockStrainsOf(tx, [phenoId]);
+      const [pheno] = await tx.select({ isKeeper: phenos.isKeeper }).from(phenos).where(eq(phenos.id, phenoId)).for("no key update");
+      const [last] = await tx
+        .select({ id: phenoDecisions.id })
+        .from(phenoDecisions)
+        .leftJoin(phenoDecisionVoids, eq(phenoDecisionVoids.decisionId, phenoDecisions.id))
+        .where(and(eq(phenoDecisions.phenoId, phenoId), isNull(phenoDecisionVoids.decisionId)))
+        .orderBy(desc(phenoDecisions.createdAt))
+        .limit(1);
+      // The tick wins over the decisions, and older code changes only that (phenoStatus).
+      if (last?.id !== made.id || pheno?.isKeeper !== (made.decision === "keeper")) {
+        return { error: "It was changed since this page opened, maybe on another device. Nothing was taken back." };
+      }
+      await tx.insert(phenoDecisionVoids).values({ decisionId, userId: DEFAULT_USER_ID });
+      await tx.update(phenos).set({ isKeeper: made.wasKeeper }).where(eq(phenos.id, phenoId));
+      return { ok: true };
+    });
+  } catch (err) {
+    console.error("takeBackDecision failed", err);
+    return { error: "Couldn't take it back. Nothing was changed. Please try again." };
   }
   // Also after an error, so a page left open shows what it is now.
   refresh();
