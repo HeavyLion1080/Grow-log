@@ -30,9 +30,12 @@ Picked by Abdul (Dec 26) for the first week of real use, in this order. The app 
 | 3. Bud scores | T306 | On its own: it changes what a rating can hold | Density, stacking and three trichome percents, and an older amber | High: a migration that changes the checks on events |
 | 4. Scoring walk | T307 | On its own. After T305 and T306 | 15 plants on a phone, one save forced to fail | Medium: many saves in a row |
 | 5. Charts, ranking and keepers | T308, T309 | Both show the same chart | A hunt by yield, by terps and by overall, then the keepers | Low: only worked out |
-| 6. No connection | T304 | On its own: every form | Each form saved with the connection off, then on | Medium: a save sent twice must save once |
+| 6. Smoke review | T313 | On its own. The chart's smoothness and potency come from it | A full and a quick review, and an older one | High: a migration that changes the checks on events |
+| 7. Jars, by hand | T314 | On its own, without the sensors | Two jars of one batch over a cure | Medium: a migration |
+| 8. Weekly questions | T310 | On its own. After T305 to T307 | A hunt with clones, plants in veg and plants in flower, then a week later | Medium: it must not ask for what's already logged |
+| 9. No connection | T304 | On its own: every form | Each form saved with the connection off, then on | Medium: a save sent twice must save once |
 
-Batches 2 to 6 are for the overnight run of Dec 27, for the harvest around Dec 31: the hunt first, T304 if there is time. T310 comes after them, for the next run. T311, T312 and T319 wait for photos (T31). T313 comes before the first cured buds of this harvest are smoked, and T314 by hand before they go in jars.
+Batches 2 to 9 are for the overnight run of Dec 27, in this order, so a hunt can be followed from its clones to the smoke review and its keepers picked, starting with the harvest around Dec 31. T311, T312 and T319 wait for photos (T31).
 
 After these come the batches below, in their own order. The ones picked above are left out of them, so their numbers have gaps.
 
