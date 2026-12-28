@@ -365,9 +365,9 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                 )}
                 {/* Also on an archived one, to bring back a plant marked male by mistake. */}
                 <EditPhenoSex
-                  strainId={batch.strainId}
                   phenos={[
                     {
+                      strainId: batch.strainId,
                       id: batch.phenoId,
                       number: batch.phenoNumber,
                       sex: batch.sex,

@@ -9,10 +9,9 @@ import { TestDatabaseNote } from "../batches/test-database";
 import { deviceTimeZone, useToday } from "../batches/use-today";
 import { bySexThenNumber, phenoAsShown, sexCounts } from "./pheno-sex";
 
-type Pheno = { id: string; number: number; sex: PhenoSex | null; hasCurrentBatch: boolean };
+type Pheno = { id: string; number: number; sex: PhenoSex | null; hasCurrentBatch: boolean; strainId: string; /** For a room: its strain and where it stands, e.g. "Table 1 · A3" (T229). */ strainName?: string; place?: string };
 type Props = {
-  strainId: string;
-  /** A strain's phenos, or only one on its batch's page. */
+  /** A strain's phenos, only one on its batch's page, or a room's in the order they stand. */
   phenos: Pheno[];
   /** From Settings: marking one male also archives its batches. */
   archivesMales: boolean;
@@ -59,7 +58,6 @@ export function EditPhenoSex(props: Props) {
 }
 
 function EditPhenoSexForm({
-  strainId,
   phenos,
   archivesMales,
   onClose,
@@ -83,7 +81,8 @@ function EditPhenoSexForm({
     initialState,
   );
   const question = isQuestionOld ? undefined : state.question;
-  const listed = bySexThenNumber(phenos);
+  const isRoom = phenos.some((p) => p.place);
+  const listed = isRoom ? phenos : bySexThenNumber(phenos);
   const unknown = listed.filter((p) => !p.sex);
   const picked = phenos.filter((p) => ticked.has(p.id));
   // Changed since they were ticked. The save is refused until the grower has seen what they are now.
@@ -108,7 +107,7 @@ function EditPhenoSexForm({
       onSubmit={(e) => {
         e.preventDefault();
         const formData = new FormData();
-        formData.set("strainId", strainId);
+        for (const id of new Set(picked.map((p) => p.strainId))) formData.append("strainId", id);
         formData.set("sex", sex ?? "");
         for (const p of picked) formData.append("pheno", ticked.get(p.id)!);
         if (asksForDay) formData.set("date", pickedDate ?? today);
@@ -151,7 +150,7 @@ function EditPhenoSexForm({
       ) : (
         <fieldset className="flex flex-col gap-1">
           <legend className="font-medium">Which phenos? ({sexCounts(phenos)})</legend>
-          <div className="flex max-h-72 flex-wrap gap-x-4 overflow-y-auto">
+          <div className={isRoom ? "flex flex-col" : "flex max-h-72 flex-wrap gap-x-4 overflow-y-auto"}>
             {listed.map((p) => (
               <label key={p.id} className="flex items-center gap-1">
                 <input
@@ -159,8 +158,11 @@ function EditPhenoSexForm({
                   checked={ticked.has(p.id)}
                   onChange={(e) => tick([p], e.target.checked)}
                 />
-                #{p.number}
-                {p.sex && ` (${p.sex})`}
+                <span>
+                  {p.strainName} #{p.number}
+                  {p.sex && ` (${p.sex})`}
+                  {p.place && <span className="text-zinc-600 dark:text-zinc-400"> · {p.place}</span>}
+                </span>
               </label>
             ))}
           </div>
@@ -213,7 +215,7 @@ function EditPhenoSexForm({
         <div role="alert" className="flex flex-col items-start gap-2 text-amber-700 dark:text-amber-500">
           <p>
             Changed since you ticked {outdated.length === 1 ? "it" : "them"}:{" "}
-            {outdated.map((p) => `#${p.number} is now ${p.sex ?? "not known"}`).join(", ")}.
+            {outdated.map((p) => `${p.strainName ?? ""} #${p.number} is now ${p.sex ?? "not known"}`).join(", ")}.
           </p>
           <button
             type="button"

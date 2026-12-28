@@ -4,7 +4,7 @@ import { archiveQuestion, bringBackQuestion, bySexThenNumber, phenoAsShown, read
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
 const batch = (phenoNumber: number, more: Partial<SexBatch> = {}): SexBatch => ({
-  name: `Gelato #${phenoNumber} (Dec)`, phenoNumber, plantCount: 1, isMother: false, isDrying: false, ...more,
+  name: `Gelato #${phenoNumber} (Dec)`, pheno: `#${phenoNumber}`, plantCount: 1, isMother: false, isDrying: false, ...more,
 });
 
 describe("the ticked phenos (T124)", () => {

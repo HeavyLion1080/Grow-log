@@ -22,6 +22,9 @@ import { loadRecipes } from "@/app/recipes/recipe-data";
 import { FedBy } from "@/app/reservoirs/fill-forms";
 import { loadFeeding, loadFills, loadLatestWater, loadReservoirs } from "@/app/reservoirs/reservoir-data";
 import { feedingNow } from "@/app/reservoirs/reservoirs";
+import { loadSettings } from "@/app/settings/load-settings";
+import { EditPhenoSex } from "@/app/strains/edit-pheno-sex-form";
+import { byLabel } from "../../zone-names";
 import { findRoom, RoomHeader, zonesOf } from "../room-header";
 
 /** What's in a room, table by table and zone by zone (T188), like Home by room. */
@@ -32,8 +35,9 @@ async function RoomPlants({ params, searchParams }: PageProps<"/rooms/[id]/plant
   await connection();
   await requirePageAccess();
   const room = await findRoom(id);
-  const [{ batches, zoneNames, roomOptions }, tags, reservoirs, feeding, fills, recipes, water] = await Promise.all([
+  const [{ batches, zoneNames, roomOptions }, settings, tags, reservoirs, feeding, fills, recipes, water] = await Promise.all([
     loadBatches(),
+    loadSettings(),
     loadTags(),
     loadReservoirs(),
     loadFeeding(),
@@ -66,6 +70,26 @@ async function RoomPlants({ params, searchParams }: PageProps<"/rooms/[id]/plant
     batches.filter((b) => !b.isSplitUndone && !b.splitInto && b.stage === "Dried"),
   ).all.find((r) => r.id === room.id);
   const shown = here?.tables.filter((t) => !onlyTable || t.id === onlyTable.id) ?? [];
+  // To sex a room in one walk (T229): every pheno growing here that isn't known, once, as they stand.
+  const unsexed = [...Map.groupBy(
+    shown.flatMap((t) => {
+      const labels = new Map(roomOptions.find((r) => r.id === room.id)?.tables.find((o) => o.id === t.id)?.zones.map((z) => [z.id, z]));
+      return t.batches
+        .filter((b) => !b.sex && b.plantCount > 0 && (b.stage === "Seedling" || b.stage === "Clone" || b.stage === "Veg" || b.stage === "Flower"))
+        .map((b) => ({ b, zone: labels.get(b.zoneId ?? "") }))
+        .toSorted((x, y) => (x.zone && y.zone ? byLabel(x.zone, y.zone) : 0))
+        .map(({ b, zone }) => ({ b, place: `${t.name}${zone ? ` · ${zone.label}` : ""}` }));
+    }),
+    ({ b }) => b.phenoId,
+  ).values()].map((its) => ({
+    id: its[0].b.phenoId,
+    number: its[0].b.phenoNumber,
+    sex: null,
+    hasCurrentBatch: true,
+    strainId: its[0].b.strainId,
+    strainName: its[0].b.strainName,
+    place: [...new Set(its.map((i) => i.place))].join(", "),
+  }));
 
   return (
     <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
@@ -84,6 +108,7 @@ async function RoomPlants({ params, searchParams }: PageProps<"/rooms/[id]/plant
             {!onlyTable && <p className="text-sm text-zinc-600 dark:text-zinc-400">
               {totals(here.batchCount, here.plantCount)} · <FreeZones tables={here.tables} isRoom />
             </p>}
+            {!room.hiddenAt && <EditPhenoSex phenos={unsexed} archivesMales={settings.archivesMales} />}
             <ul className="flex flex-col gap-4">
               {shown.map((t) => (
                 <li key={t.id}>

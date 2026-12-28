@@ -170,9 +170,9 @@ async function StrainList() {
               }))}
             />
             <EditPhenoSex
-              strainId={strain.id}
               phenos={strainPhenos.map(({ id, number, sex }) => ({
                 id,
+                strainId: strain.id,
                 number,
                 sex,
                 hasCurrentBatch: strainBatches.some((b) => b.phenoId === id && isCurrent(b)),

@@ -40,14 +40,16 @@ async function Weigh() {
         batches={batches.filter(isCurrent).map((b) => {
           // The batch's own, so a weight can be added or undone on it. voidChoices are newest first.
           const own = b.voidChoices
-            .filter((e) => isWeightType(e.type))
+            .filter((e) => isWeightType(e.type) || e.type === "trimmed" || e.type === "height")
             .toReversed()
-            .map(({ id, type, occurredAt, weightGrams, weighedAs }) => ({
+            .map(({ id, type, occurredAt, weightGrams, weighedAs, heightCm, aspect }) => ({
               id,
               type,
               occurredAt,
               weightGrams,
               weighedAs,
+              heightCm,
+              isMore: aspect === "more",
             }));
           return {
             id: b.id,
@@ -60,6 +62,8 @@ async function Weigh() {
             isStageStartEstimated: b.isStageStartEstimated,
             harvests: own.filter((e) => e.type === "harvested"),
             dryDones: own.filter((e) => e.type === "dry_done"),
+            trims: own.filter((e) => e.type === "trimmed"),
+            heights: own.filter((e) => e.type === "height"),
           };
         })}
         places={places}
@@ -79,7 +83,7 @@ export default function WeighPage() {
       <HomeLink />
       {/* E.g. harvests logged on another phone (T156). */}
       <ReloadOnReturn />
-      <h1 className="text-2xl font-semibold">Weights</h1>
+      <h1 className="text-2xl font-semibold">Weights and heights</h1>
       <Suspense fallback={<p className="text-zinc-500">Loading batches…</p>}>
         <Weigh />
       </Suspense>

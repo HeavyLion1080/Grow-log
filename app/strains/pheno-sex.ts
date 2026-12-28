@@ -45,7 +45,8 @@ export function sexCounts(phenos: { sex: PhenoSex | null }[]): string {
 /** A batch that a new sex takes off the lists, or brings back. */
 export type SexBatch = {
   name: string;
-  phenoNumber: number;
+  /** e.g. "#3", with its strain if there are several. */
+  pheno: string;
   plantCount: number;
   isMother: boolean;
   isDrying: boolean;
@@ -71,12 +72,12 @@ export function archiveQuestion(batches: SexBatch[], movedStarts: number): strin
   if (mothers.length > 0) {
     text.push(`${listed(mothers.map((b) => b.name))} ${mothers.length === 1 ? "is a mother" : "are mothers"}.`);
   }
-  const several = [...new Set(batches.map((b) => b.phenoNumber))].filter(
-    (n) => batches.filter((b) => b.phenoNumber === n).length > 1,
+  const several = [...new Set(batches.map((b) => b.pheno))].filter(
+    (name) => batches.filter((b) => b.pheno === name).length > 1,
   );
   if (several.length > 0) {
     text.push(
-      `${listed(several.map((n) => `#${n}`))} ${several.length === 1 ? "has" : "have"} more than one batch, and they all go.`,
+      `${listed(several)} ${several.length === 1 ? "has" : "have"} more than one batch, and they all go.`,
     );
   }
   const drying = batches.filter((b) => b.isDrying);

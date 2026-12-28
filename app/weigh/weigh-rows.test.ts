@@ -104,3 +104,28 @@ describe("what's left, and the step it opens on (T196)", () => {
     expect(openingStep({ harvested: 0, dry_done: 0 })).toBe("harvested");
   });
 });
+
+describe("trimmed weights and heights (T253, T249)", () => {
+  const trim = (day: number, isMore = false) => ({ id: `t${day}`, occurredAt: at(day), weightGrams: 100, isMore });
+  const rows = (step: "trimmed" | "height", list: WeighBatch[]) =>
+    weighRooms(list, places, ["flower"], { step, day: "2026-12-31", timeZone: TZ }).flatMap((r) => r.rows.map((row) => [row.batch.id, row.status]));
+
+  test("a dried batch waits for a trimmed weight until all of it is trimmed", () => {
+    expect(
+      rows("trimmed", [
+        batch("1", "Dried", "f-a2"),
+        batch("2", "Dried", "f-a2", { trims: [trim(30)] }),
+        batch("3", "Dried", "f-a2", { trims: [trim(30, true)] }),
+        batch("4", "Dried", "f-a2", { trims: [trim(30, true), trim(31)] }),
+        batch("5", "Drying", "f-a2"),
+      ]),
+    ).toEqual([["1", "to weigh"], ["3", "to weigh"], ["4", "done"]]);
+  });
+
+  test("every plant in veg or flower can be measured, once a day", () => {
+    const measured = { heights: [{ id: "h", occurredAt: at(31), weightGrams: null, heightCm: 50 }] };
+    expect(
+      rows("height", [batch("1", "Veg", "f-a2"), batch("2", "Flower", "f-a2", measured), batch("3", "Clone", "f-a2"), batch("4", "Veg", "f-a2", { plantCount: 0 }), batch("5", "Dried", "f-a2")]),
+    ).toEqual([["1", "to weigh"], ["2", "done"]]);
+  });
+});

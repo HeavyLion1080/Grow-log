@@ -2,7 +2,7 @@ import type { WeighedAs } from "@/db/weighed-as";
 import type { Stage } from "../batches/batch-status";
 import { dayIn } from "../batches/event-time";
 import { byLabel } from "../rooms/zone-names";
-import type { WeightType } from "../batches/weights";
+import { isWeightType, type WeightType } from "../batches/weights";
 
 // Which batches the weighing screen (/weigh) lists, room by room. Pure, so it runs in the browser,
 // which knows the device's day.
@@ -12,7 +12,13 @@ export type WeighedEvent = {
   occurredAt: Date;
   weightGrams: number | null;
   weighedAs?: WeighedAs | null;
+  heightCm?: number | null;
+  /** Trimmed weights only: there was more to trim. */
+  isMore?: boolean;
 };
+
+/** What the screen can go through: weights at the harvest and after the dry, trimmed weights (T253) and heights (T249). */
+export type WeighStep = WeightType | "trimmed" | "height";
 
 export type WeighBatch = {
   id: string;
@@ -23,6 +29,9 @@ export type WeighBatch = {
   /** The batch's own harvests and dry dones that still count, oldest first. */
   harvests: WeighedEvent[];
   dryDones: WeighedEvent[];
+  trims?: WeighedEvent[];
+  heights?: WeighedEvent[];
+  plantCount?: number;
 };
 
 export type ZonePlace = { roomId: string; roomName: string; tableName: string; label: string; spot?: string };
@@ -48,10 +57,22 @@ const STAGES: Record<WeightType, { before: Stage; after: Stage }> = {
 
 function rowFor<B extends WeighBatch>(
   batch: B,
-  step: WeightType,
+  step: WeighStep,
   day: string,
   timeZone: string,
 ): WeighRow<B> | undefined {
+  if (!isWeightType(step)) {
+    const events = (step === "trimmed" ? batch.trims : batch.heights) ?? [];
+    const isListed = step === "trimmed"
+      ? batch.stage === "Dried"
+      : batch.plantCount !== 0 && (batch.stage === "Seedling" || batch.stage === "Veg" || batch.stage === "Flower");
+    if (!isListed) return undefined;
+    const event = events.findLast((e) => dayIn(timeZone, e.occurredAt) === day);
+    if (event) return { batch, status: "done", event };
+    // Trimmed on another day, and that was all of it.
+    if (step === "trimmed" && events.length > 0 && !events.at(-1)!.isMore) return undefined;
+    return { batch, status: "to weigh" };
+  }
   const { before, after } = STAGES[step];
   if (batch.stage === before) return { batch, status: "to weigh" };
   if (batch.stage !== after) return undefined;
@@ -85,7 +106,7 @@ export function weighRooms<B extends WeighBatch>(
   batches: B[],
   places: Map<string, ZonePlace>,
   roomOrder: string[],
-  { step, day, timeZone }: { step: WeightType; day: string; timeZone: string },
+  { step, day, timeZone }: { step: WeighStep; day: string; timeZone: string },
 ): WeighRoom<B>[] {
   return inRooms(batches.flatMap((batch) => rowFor(batch, step, day, timeZone) ?? []), places, roomOrder);
 }

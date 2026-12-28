@@ -4232,13 +4232,14 @@ export async function updatePhenoSex(formData: FormData): Promise<UpdatePhenoSex
   const locked = await accessError();
   if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
-  const strainId = String(formData.get("strainId") ?? "");
+  // More than one for a whole room (T229).
+  const strainIds = [...new Set(formData.getAll("strainId").map(String))];
   const picked = String(formData.get("sex") ?? "");
   const shown = readPhenosAsShown(formData.getAll("pheno").map(String));
   const day = String(formData.get("date") ?? "");
   const timeZone = String(formData.get("timeZone") ?? "");
   const acceptedKey = String(formData.get("acceptedKey") ?? "");
-  if (!strainId) return { error: "Unknown strain." };
+  if (strainIds.length === 0 || !strainIds.every(isId)) return { error: "Unknown strain." };
   if (picked !== "unknown" && !isPhenoSex(picked)) return { error: "Pick male, female or not known." };
   if (typeof shown === "string") return { error: shown };
   const sex: PhenoSex | null = isPhenoSex(picked) ? picked : null;
@@ -4246,18 +4247,19 @@ export async function updatePhenoSex(formData: FormData): Promise<UpdatePhenoSex
   let result: UpdatePhenoSexState & { isStale?: boolean };
   try {
     result = await db.transaction(async (tx): Promise<typeof result> => {
-      const [strain] = await tx
-        .select({ id: strains.id })
+      const strainNames = await tx
+        .select({ id: strains.id, name: strains.name })
         .from(strains)
-        .where(eq(strains.id, strainId))
+        .where(inArray(strains.id, strainIds))
+        .orderBy(asc(strains.id))
         .for("update");
-      if (!strain) return { error: "That strain doesn't exist." };
+      if (strainNames.length < strainIds.length) return { error: "That strain doesn't exist." };
       const found = await tx
-        .select({ id: phenos.id, number: phenos.number, sex: phenos.sex })
+        .select({ id: phenos.id, number: phenos.number, sex: phenos.sex, strainId: phenos.strainId })
         .from(phenos)
         .where(
           and(
-            eq(phenos.strainId, strainId),
+            inArray(phenos.strainId, strainIds),
             inArray(
               phenos.id,
               shown.map((p) => p.id),
@@ -4281,6 +4283,8 @@ export async function updatePhenoSex(formData: FormData): Promise<UpdatePhenoSex
       if (changed.length === 0) return { error: "They're already marked that way." };
       const { archivesMales } = await lockSettings(tx, "share");
 
+      const strainOf = (p: { strainId: string }) => strainNames.find((s) => s.id === p.strainId)?.name;
+      const phenoName = (p?: (typeof found)[number]) => (p ? `${strainIds.length > 1 ? `${strainOf(p)} ` : ""}#${p.number}` : "");
       const isArchiving = sex === "male" && archivesMales;
       const from = isArchiving ? changed : changed.filter((p) => p.sex === "male");
       const ids = from.length > 0 ? await lockPhenoBatches(tx, from.map((p) => p.id)) : [];
@@ -4312,7 +4316,7 @@ export async function updatePhenoSex(formData: FormData): Promise<UpdatePhenoSex
         const about = {
           id,
           name,
-          phenoNumber: from.find((p) => p.id === row?.phenoId)?.number ?? 0,
+          pheno: phenoName(from.find((p) => p.id === row?.phenoId)),
           plantCount: status.plantCount,
           isMother: row?.isMother ?? false,
           isDrying: status.stage === "Drying" || status.stage === "Dried",
@@ -4406,7 +4410,10 @@ export async function updatePhenoSex(formData: FormData): Promise<UpdatePhenoSex
           })),
         );
       }
-      const marked = `${numberList(changed.map((p) => p.number))} marked as ${sex ?? "not known"}.`;
+      const list = [...Map.groupBy(changed, strainOf)].map(
+        ([strain, its]) => `${strainIds.length > 1 ? `${strain} ` : ""}${numberList(its.map((p) => p.number))}`,
+      );
+      const marked = `${list.join("; ")} marked as ${sex ?? "not known"}.`;
       const count = `${affected.length} ${affected.length === 1 ? "batch" : "batches"}`;
       if (affected.length === 0) return { done: marked };
       return { done: `${marked} ${isArchiving ? `Archived ${count}` : `Brought back ${count}`}.` };

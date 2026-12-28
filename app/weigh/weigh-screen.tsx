@@ -13,13 +13,16 @@ import { useDefaultWeighedAs } from "../batches/weighed-as-default";
 import { tagClass } from "../batches/tag-class";
 import { MAX_NOTES_LENGTH } from "../batches/limits";
 import { OuncesHint, WeighedAsSelect } from "../batches/weight-input";
-import { formatGrams, type WeightType } from "../batches/weights";
+import { formatGrams, isWeightType } from "../batches/weights";
+import { formatHeight } from "../batches/growth";
+import { JUDGED_BY, type JudgedBy } from "@/db/see-and-do";
 import {
   leftToWeigh,
   openingStep,
   weighRooms,
   type WeighBatch,
   type WeighRow,
+  type WeighStep,
   type ZonePlace,
 } from "./weigh-rows";
 import { tapLinkClass } from "../tap-size";
@@ -37,9 +40,12 @@ type Batch = WeighBatch & {
   isStageStartEstimated: boolean;
 };
 
-const STEPS: { step: WeightType; name: string; weight: string; done: string }[] = [
-  { step: "harvested", name: "Harvest", weight: "Wet weight", done: "Harvested" },
-  { step: "dry_done", name: "Dry done", weight: "Dry weight", done: "Dry done" },
+/** `box` is the name logEvent reads the number by. */
+const STEPS: { step: WeighStep; name: string; weight: string; done: string; box: string; undo: string; none: string }[] = [
+  { step: "harvested", name: "Harvest", weight: "Wet weight, g", done: "Harvested", box: "weight", undo: "harvest", none: "No batches in flower right now." },
+  { step: "dry_done", name: "Dry done", weight: "Dry weight, g", done: "Dry done", box: "weight", undo: "dry done", none: "No batches drying right now." },
+  { step: "trimmed", name: "Trimmed", weight: "Trimmed flower, g", done: "Trimmed", box: "dryWeight", undo: "trimmed weight", none: "Nothing dried is waiting for a trimmed weight." },
+  { step: "height", name: "Height", weight: "Height, inches", done: "Measured", box: "height", undo: "height", none: "No plants in veg or flower right now." },
 ];
 
 /**
@@ -67,7 +73,8 @@ export function WeighScreen({
   roomOrder: string[];
   isTestDatabase: boolean;
 }) {
-  const [step, setStep] = useState<WeightType>("harvested");
+  const [step, setStep] = useState<WeighStep>("harvested");
+  const [judgedBy, setJudgedBy] = useState<JudgedBy | "">("");
   const toWeigh = {
     harvested: leftToWeigh(batches, "harvested"),
     dry_done: leftToWeigh(batches, "dry_done"),
@@ -154,7 +161,7 @@ export function WeighScreen({
             className={choiceClass}
           >
             {s.name}
-            {toWeigh[s.step] > 0 && ` (${toWeigh[s.step]})`}
+            {isWeightType(s.step) && toWeigh[s.step] > 0 && ` (${toWeigh[s.step]})`}
           </button>
         ))}
       </div>
@@ -176,15 +183,28 @@ export function WeighScreen({
           <WeighedAsSelect value={weighedAs} onChange={setWeighedAs} />
         </div>
       )}
+      {step === "dry_done" && (
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">How did you judge it? (optional)</span>
+          <select value={judgedBy} onChange={(e) => setJudgedBy(e.target.value as typeof judgedBy)} className={`${inputClass} self-start`}>
+            <option value="">Not saved</option>
+            {Object.entries(JUDGED_BY).map(([value, name]) => (
+              <option key={value} value={value}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        Weighing in a bin? Zero the scale with the empty bin on it first.
+        {step === "height"
+          ? "How tall most of the batch is, from the pot to the top."
+          : "Weighing in a bin? Zero the scale with the empty bin on it first."}
       </p>
 
       {rooms.length === 0 ? (
         <p className="text-zinc-500">
-          {step === "harvested"
-            ? "No batches in flower right now."
-            : "No batches drying right now."}{" "}
+          {names.none}{" "}
           <Link href="/" className={tapLinkClass}>
             Back home
           </Link>
@@ -219,6 +239,7 @@ export function WeighScreen({
                 zone={row.batch.zoneId ? placeMap.get(row.batch.zoneId) : undefined}
                 names={names}
                 weighedAs={weighedAs}
+                judgedBy={judgedBy}
                 isTestDatabase={isTestDatabase}
                 isSavingAll={isSavingAll}
                 onTyped={onTyped}
@@ -270,17 +291,19 @@ function RowItem({
   zone,
   names,
   weighedAs,
+  judgedBy,
   isTestDatabase,
   isSavingAll,
   onTyped,
   savers,
 }: {
   row: WeighRow<Batch>;
-  step: WeightType;
+  step: WeighStep;
   day: string;
   zone?: ZonePlace;
   names: (typeof STEPS)[number];
   weighedAs: WeighedAs;
+  judgedBy: JudgedBy | "";
   isTestDatabase: boolean;
   isSavingAll: boolean;
   onTyped: (batchId: string, hasWeight: boolean) => void;
@@ -294,6 +317,9 @@ function RowItem({
   const [typed, setTyped] = useState("");
   const [state, setState] = useState<LogEventState>({});
   const [pending, setPending] = useState(false);
+  const [hasTrim, setHasTrim] = useState(false);
+  // A trimmed weight or a height can be there more than once, so a second try is told apart by its ID (T328).
+  const saveId = useRef<string>(undefined);
 
   /** Sends this row: a new weight, a weight for an event saved without one, or an undo. */
   async function send(formData: FormData): Promise<Saved> {
@@ -302,14 +328,20 @@ function RowItem({
     formData.set("type", step);
     formData.set("date", day);
     formData.set("timeZone", deviceTimeZone());
-    formData.set("weighScreen", "on");
-    formData.set("weighedAs", weighedAs);
+    if (isWeightType(step)) {
+      formData.set("weighScreen", "on");
+      formData.set("weighedAs", weighedAs);
+      formData.set("judgedBy", judgedBy);
+    } else {
+      formData.set("saveId", (saveId.current ??= crypto.randomUUID()));
+    }
     // Sends back the warning that was on screen, so a different one still gets shown.
     formData.set("acceptedWarning", state.warning ?? "");
     setPending(true);
     const action =
       row.status === "to weigh" ? logEvent : row.status === "no weight" ? fixWeight : voidEvent;
-    const result: LogEventState = await orNoAnswer(() => action(formData));
+    const result: LogEventState = await orNoAnswer(() => action(formData), !isWeightType(step));
+    if (result.ok) saveId.current = undefined;
     setState(result);
     setPending(false);
     return result.ok ? "saved" : "not saved";
@@ -360,7 +392,9 @@ function RowItem({
         {step === "harvested" && <TaggedQuestion batchIds={[batch.id]} day={day} openOnly />}
         <p className="text-sm">
           <span className="text-green-700">
-            {EVENT_NAMES[step]} · {formatGrams(row.event.weightGrams ?? 0)}
+            {EVENT_NAMES[step]} ·{" "}
+            {step === "height" ? formatHeight(row.event.heightCm ?? 0) : formatGrams(row.event.weightGrams ?? 0)}
+            {row.event.isMore && ", more to trim later"}
           </span>{" "}
           {row.event.weighedAs && (
             <span className={tagClass}>{WEIGHED_AS_NAMES[row.event.weighedAs]}</span>
@@ -369,18 +403,18 @@ function RowItem({
         {/* On their own line, wide apart, so a slip on the way to the next weight box misses them (T209). */}
         {!isUndoing ? (
           <button type="button" onClick={() => setIsUndoing(true)} className="self-start text-sm underline">
-            Undo {step === "harvested" ? "harvest" : "dry done"}
+            Undo {names.undo}
           </button>
         ) : (
           <div className="flex flex-wrap items-center gap-x-8 text-sm">
-            <span>The weight goes too.</span>
+            {isWeightType(step) && <span>The weight goes too.</span>}
             <button
               type="button"
               disabled={pending}
               onClick={() => send(new FormData())}
               className="underline"
             >
-              {pending ? "Undoing…" : `Yes, undo the ${step === "harvested" ? "harvest" : "dry done"}`}
+              {pending ? "Undoing…" : `Yes, undo the ${names.undo}`}
             </button>
             <button type="button" onClick={() => setIsUndoing(false)} className="px-3 underline">
               No
@@ -410,9 +444,9 @@ function RowItem({
       )}
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium">{names.weight}, g</span>
+          <span className="text-sm font-medium">{names.weight}</span>
           <input
-            name="weight"
+            name={names.box}
             type="text"
             inputMode="decimal"
             enterKeyHint="next"
@@ -443,7 +477,28 @@ function RowItem({
         )}
       </div>
       {/* Under the row, so the boxes and buttons beside it stay in line. */}
-      <OuncesHint typed={typed} />
+      {step !== "height" && <OuncesHint typed={typed} />}
+      {step === "dry_done" && row.status === "to weigh" && (judgedBy === "water_activity" || judgedBy === "moisture_meter") && (
+        <SmallBox name="meterReading" label={judgedBy === "water_activity" ? "Water activity, 0 to 1 (optional)" : "Moisture, % (optional)"} />
+      )}
+      {step === "trimmed" && (
+        <>
+          {hasTrim ? (
+            <div className="flex flex-wrap gap-2">
+              <SmallBox name="trim" label="Trim, g (optional)" />
+              <SmallBox name="larf" label="Larf, g (optional)" />
+            </div>
+          ) : (
+            <button type="button" onClick={() => setHasTrim(true)} className="self-start text-sm underline">
+              Add trim and larf
+            </button>
+          )}
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="moreToTrim" />
+            There&apos;s more to trim later
+          </label>
+        </>
+      )}
       {hasNote && (
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium">Notes (optional)</span>
@@ -452,11 +507,25 @@ function RowItem({
       )}
       {isTestDatabase && <p className="text-xs text-amber-700">Test database</p>}
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.heightClash && !pending && (
+        <p className="text-sm text-red-600">
+          Not saved: it has a height of {formatHeight(state.heightClash.heightCm)} that day already. Open the batch to change it.
+        </p>
+      )}
       {state.warning && !pending && (
         <p className="text-sm text-amber-700 dark:text-amber-500">
           {state.warning} Check the date, or save it anyway.
         </p>
       )}
     </form>
+  );
+}
+
+function SmallBox({ name, label }: { name: string; label: string }) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-sm font-medium">{label}</span>
+      <input name={name} type="text" inputMode="decimal" autoComplete="off" className={`${inputClass} w-32`} />
+    </label>
   );
 }
