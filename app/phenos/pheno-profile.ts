@@ -134,7 +134,7 @@ type PerPlant = { grams: number; plants: number; batches: number; weighedAs: Wei
  * Dry and trimmed flower, each only from batches where that weight is complete. Two numbers, never one,
  * since a dry weight can still have stems and leaf in it.
  */
-export function yieldsOf(batches: ProfileBatch[]): { trimmed?: PerPlant; dry?: PerPlant } {
+export function yieldsOf(batches: Pick<ProfileBatch, "history" | "startingPlantCount">[]): { trimmed?: PerPlant; dry?: PerPlant } {
   const add = (sum: PerPlant | undefined, grams: number, plants: number, weighedAs: WeighedAs[]): PerPlant => ({
     grams: (sum?.grams ?? 0) + grams,
     plants: (sum?.plants ?? 0) + plants,

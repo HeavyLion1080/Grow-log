@@ -11,7 +11,7 @@ import { Pool } from "@neondatabase/serverless";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import * as schema from "../db/schema.ts";
-import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, phenoDecisions, readings, rooms, roomTargets, runs, schedules, scheduleTasks, users } from "../db/schema.ts";
+import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, phenoDecisions, readings, rooms, roomTargets, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users } from "../db/schema.ts";
 import { dayIn } from "../app/batches/event-time.ts";
 import type { Transaction } from "../app/batches/saved-events.ts";
 import { insertRoom, insertTable } from "../app/rooms/new-room.ts";
@@ -26,6 +26,7 @@ import {
   dayAgo,
   DECIDED,
   notEmptyProblems,
+  PAST_RUN,
   readOptions,
   READINGS, TARGETS,
   ROOMS,
@@ -215,29 +216,52 @@ try {
     await saveTags(tx, [...plan.originals, ...plan.parts]);
     await saveReadings(tx, roomIds);
     await saveTargets(tx, roomIds);
-    const runId = crypto.randomUUID();
-    const since = new Date(`${dayAgo(clock, SCHEDULE.sinceAgo)}T12:00:00Z`);
+    const at = (ago: number) => new Date(`${dayAgo(clock, ago)}T12:00:00Z`);
+    const oldest = at(PAST_RUN.sinceAgo);
     const scheduleId = crypto.randomUUID();
     await tx.insert(schedules).values({ id: scheduleId, name: SCHEDULE.name });
-    const tasks = SCHEDULE.tasks.map((t) => ({ ...t, id: crypto.randomUUID(), scheduleId, countsSince: since }));
+    const tasks = SCHEDULE.tasks.map((t) => ({ ...t, id: crypto.randomUUID(), scheduleId, countsSince: oldest, createdAt: oldest }));
     await tx.insert(scheduleTasks).values(tasks);
-    await tx.insert(runs).values({ id: runId, name: RUN.name, scheduleId, scheduleSince: since });
-    await tx
-      .update(batches)
-      .set({ runId, joinedRunAt: since })
-      .where(inArray(batches.label, RUN.batches));
-    const { task, batch, ago } = SCHEDULE.ticked;
-    await tx.insert(events).values({
-      id: crypto.randomUUID(),
-      type: "task",
-      occurredAt: new Date(`${dayAgo(clock, ago)}T12:00:00Z`),
-      batchId: plan.parts.find((b) => b.label === batch)!.id,
-      userId: DEFAULT_USER_ID,
-      scheduleTaskId: tasks.find((t) => t.name === task)!.id,
-      taskName: task,
-      taskSkipped: false,
-      detail: tasks.find((t) => t.name === task)!.training,
+    const taskId = (name: string) => tasks.find((t) => t.name === name)!.id;
+    const { renamed } = PAST_RUN;
+    const [{ countsFrom, day, untilDay, everyDays, checkIn }] = tasks.filter((t) => t.name === renamed.task);
+    await tx.insert(scheduleTaskVersions).values({
+      scheduleTaskId: taskId(renamed.task), name: renamed.was, countsFrom, day, untilDay, everyDays, checkIn, usedUntil: at(renamed.ago),
     });
+    for (const { run, plan: grown } of [{ run: RUN, plan: SCHEDULE }, { run: PAST_RUN, plan: PAST_RUN }]) {
+      const runId = crypto.randomUUID();
+      const since = at(grown.sinceAgo);
+      await tx.insert(runs).values({ id: runId, name: run.name, scheduleId, scheduleSince: since });
+      await tx.update(batches).set({ runId, joinedRunAt: since }).where(inArray(batches.label, [...run.batches]));
+      const { task, batch, ago } = grown.ticked;
+      await tx.insert(events).values({
+        id: crypto.randomUUID(),
+        type: "task",
+        occurredAt: at(ago),
+        batchId: [...plan.originals, ...plan.parts].find((b) => b.label === batch)!.id,
+        userId: DEFAULT_USER_ID,
+        scheduleTaskId: taskId(task),
+        taskName: task,
+        taskSkipped: false,
+        detail: tasks.find((t) => t.name === task)!.training,
+      });
+      const { from, to, missed, skipped } = grown.checked;
+      const isIn = (days: readonly number[], n: number) => days.includes(n);
+      await tx.insert(taskChecks).values(
+        Array.from({ length: from - to + 1 }, (_, i) => from - i)
+          .filter((n) => !isIn(missed, n))
+          .map((n) => ({
+            id: crypto.randomUUID(),
+            runId,
+            scheduleTaskId: taskId(renamed.task),
+            taskName: n > renamed.ago ? renamed.was : renamed.task,
+            day: dayAgo(clock, n),
+            isSkipped: isIn(skipped, n),
+            userId: DEFAULT_USER_ID,
+            checkedAt: at(n),
+          })),
+      );
+    }
 
     const savedBatches = await tx.select().from(batches);
     const savedEvents = await tx.select().from(events).orderBy(asc(events.occurredAt), asc(events.createdAt));

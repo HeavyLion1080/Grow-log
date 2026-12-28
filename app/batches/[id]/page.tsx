@@ -40,6 +40,8 @@ import { loadTags } from "../../notes/tag-data";
 import { TagsProvider } from "../../notes/tags-provider";
 import { WeightList } from "./weight-list";
 import { harvestableNow } from "../harvest";
+import { loadPastRun, pastBatch } from "../../today/load-past";
+import { PastTasks } from "../../today/past-list";
 
 async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -102,6 +104,11 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
     notes,
   }));
   const conditions = await batchConditions(conditionHistory, roomOptions);
+  // A split original isn't in the run's lists any more, only the batches it was split into.
+  const isInRun = batch.runId && !batch.splitInto;
+  const past = isInRun
+    ? await loadPastRun(batch.runId!, batches)
+    : { id: "", tasks: [], checks: [], batches: [pastBatch(batch, new Date())] };
 
   return (
     <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
@@ -288,6 +295,8 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                 <RoomConditions history={conditionHistory} {...conditions} />
               </section>
             )}
+
+            <PastTasks run={past} batchId={batch.id} />
 
             <section className="flex flex-col gap-3">
               <h2 className="text-lg font-medium">Timeline</h2>

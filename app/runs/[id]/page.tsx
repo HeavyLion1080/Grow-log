@@ -24,6 +24,9 @@ import { RunDates, type RunDateOption } from "../run-dates";
 import { loadSchedules } from "../../schedules/schedule-data";
 import { EditRun } from "../run-form";
 import { SchedulePick } from "../schedule-pick";
+import { RunYield } from "../run-yield";
+import { loadPastRun } from "../../today/load-past";
+import { PastTasks } from "../../today/past-list";
 import { countsInRun, RunSummary } from "../run-summary";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -55,6 +58,7 @@ async function RunDetail({ params }: { params: Promise<{ id: string }> }) {
     loadSchedules(),
   ]);
   if (!run) notFound();
+  const past = await loadPastRun(run.id, batches);
 
   const counting = batches.filter(countsInRun);
   const inRun = counting.filter((b) => b.runId === run.id);
@@ -170,6 +174,9 @@ async function RunDetail({ params }: { params: Promise<{ id: string }> }) {
           />
         </section>
       )}
+
+      <RunYield batches={inRun} />
+      <PastTasks run={past} />
 
       <EditRun id={run.id} name={run.name} isEmpty={inRun.length === 0} />
     </TestDatabaseProvider>
