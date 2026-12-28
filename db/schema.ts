@@ -527,6 +527,9 @@ export const events = pgTable(
     detail: text("detail"),
     // Ratings, and a training's response: 1 to 10, or a percent for amber.
     score: smallint("score"),
+    // Trichomes only (T306): the cloudy percent, next to the amber one in score. Clear is the rest, so it
+    // isn't stored. Empty on one from before it, which only says amber.
+    cloudyPercent: smallint("cloudy_percent"),
     // Follow-ups only: the training or problem it answers. That one can be fixed since, so compare them
     // with rootId in app/batches/follow-ups.ts. A trigger (drizzle/0032_see_and_do.sql) checks it.
     followsEventId: uuid("follows_event_id").references((): AnyPgColumn => events.id),
@@ -591,7 +594,7 @@ export const events = pgTable(
     // NULL, which would let a row through.
     check(
       "events_aspect_fits_type",
-      sql`CASE ${t.type}::text WHEN 'rating' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('vigor', 'leafiness', 'frost', 'terps', 'amber') WHEN 'problem' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('pest', 'disease', 'deficiency', 'toxicity') WHEN 'dry_done' THEN ${t.aspect} IS NULL OR ${t.aspect} IN ('stem_snap', 'feel', 'water_activity', 'moisture_meter') WHEN 'trimmed' THEN ${t.aspect} IS NULL OR ${t.aspect} = 'more' ELSE ${t.aspect} IS NULL END`,
+      sql`CASE ${t.type}::text WHEN 'rating' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('vigor', 'leafiness', 'frost', 'terps', 'amber', 'density', 'stacking') WHEN 'problem' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('pest', 'disease', 'deficiency', 'toxicity') WHEN 'dry_done' THEN ${t.aspect} IS NULL OR ${t.aspect} IN ('stem_snap', 'feel', 'water_activity', 'moisture_meter') WHEN 'trimmed' THEN ${t.aspect} IS NULL OR ${t.aspect} = 'more' ELSE ${t.aspect} IS NULL END`,
     ),
     check(
       "events_detail_fits_type",
@@ -615,6 +618,10 @@ export const events = pgTable(
     check(
       "events_score_fits_type",
       sql`CASE WHEN ${t.type}::text = 'rating' AND ${t.aspect} IS NOT DISTINCT FROM 'amber' THEN ${t.score} IS NOT NULL AND ${t.score} BETWEEN 0 AND 100 WHEN ${t.type}::text = 'rating' THEN ${t.score} IS NOT NULL AND ${t.score} BETWEEN 1 AND 10 WHEN ${t.type}::text = 'follow_up' THEN ${t.score} IS NULL OR ${t.score} BETWEEN 1 AND 10 ELSE ${t.score} IS NULL END`,
+    ),
+    check(
+      "events_cloudy_only_on_trichomes",
+      sql`CASE WHEN ${t.cloudyPercent} IS NULL THEN TRUE WHEN ${t.type}::text = 'rating' AND ${t.aspect} IS NOT DISTINCT FROM 'amber' THEN ${t.score} IS NOT NULL AND ${t.cloudyPercent} BETWEEN 0 AND 100 AND ${t.score} + ${t.cloudyPercent} <= 100 ELSE FALSE END`,
     ),
     check(
       "events_follows_only_on_follow_up",

@@ -25,6 +25,8 @@ export type SeenEvent = {
   aspect?: Aspect | null;
   detail?: string | null;
   score?: number | null;
+  /** Trichomes only (T306): empty on one that only says amber. */
+  cloudyPercent?: number | null;
   followsEventId?: string | null;
   /** Weights after the harvest only (T88, T81). */
   weightGrams?: number | null;
@@ -72,6 +74,9 @@ export function eventTitle(
 ): string | undefined {
   switch (e.type) {
     case "rating":
+      if (e.aspect === "amber" && typeof e.cloudyPercent === "number" && typeof e.score === "number") {
+        return `Trichomes: ${100 - e.cloudyPercent - e.score}% clear, ${e.cloudyPercent}% cloudy, ${e.score}% amber`;
+      }
       if (e.aspect === "amber") return `${ASPECT_NAMES.amber} ${e.score}%`;
       return `${e.aspect ? ASPECT_NAMES[e.aspect] : "Rating"} ${e.score} of 10${e.detail ? `, smells like ${e.detail}` : ""}`;
     case "problem":
@@ -147,7 +152,7 @@ export function isDue(item: Pick<OpenItem, "kind" | "occurredAt">, today: string
 // ---- Reading the forms ----
 
 type Get = (name: string) => string;
-export type SeenFields = { aspect: Aspect | null; detail: string | null; score: number | null };
+export type SeenFields = { aspect: Aspect | null; detail: string | null; score: number | null; cloudyPercent?: number | null };
 type Read<T> = { value: T; error?: undefined } | { value?: undefined; error: string };
 
 /** The value of a pick list whose text box is used instead. */
@@ -165,15 +170,37 @@ function readDetail(get: Get, choices: readonly string[], ask: string): Read<str
 /** What a training was, from the log form or a schedule's task. */
 export const readTraining = (get: Get) => readDetail(get, TRAINING_CHOICES, "Pick what was done.");
 
-function readScore(text: string, aspect?: RatingAspect): Read<number> {
-  const [low, high] = aspect === "amber" ? [0, 100] : [1, 10];
-  const score = /^\d{1,3}$/.test(text.trim()) ? Number(text) : NaN;
-  if (score >= low && score <= high) return { value: score };
-  const what = aspect === "amber" ? "Amber" : aspect ? ASPECT_NAMES[aspect] : "The response";
-  return { error: `${what} must be a whole number from ${low} to ${high}${aspect === "amber" ? " percent" : ""}.` };
+/** A whole number from `low` to `high`, or undefined. */
+function readWhole(text: string, low: number, high: number): number | undefined {
+  const n = /^\d{1,3}$/.test(text.trim()) ? Number(text) : NaN;
+  return n >= low && n <= high ? n : undefined;
 }
 
-function readRating(get: Get, aspect: RatingAspect): Read<SeenFields> {
+function readScore(text: string, aspect?: RatingAspect): Read<number> {
+  const score = readWhole(text, 1, 10);
+  if (score !== undefined) return { value: score };
+  return { error: `${aspect ? ASPECT_NAMES[aspect] : "The response"} must be a whole number from 1 to 10.` };
+}
+
+const TRICHOMES = ["clear", "cloudy", "amber"] as const;
+
+/** Clear, cloudy and amber: all three, adding up to 100. Clear isn't kept, since it's the rest. */
+function readTrichomes(get: Get, isAmberAloneFine: boolean): Read<SeenFields> {
+  const [clear, cloudy, amber] = TRICHOMES.map((name) => readWhole(get(name), 0, 100));
+  if (isAmberAloneFine && amber !== undefined && !get("clear").trim() && !get("cloudy").trim()) {
+    return { value: { aspect: "amber", detail: null, score: amber, cloudyPercent: null } };
+  }
+  if (clear === undefined || cloudy === undefined || amber === undefined) {
+    return { error: "Fill in clear, cloudy and amber, each a whole number from 0 to 100 percent." };
+  }
+  if (clear + cloudy + amber !== 100) {
+    return { error: `Clear, cloudy and amber have to add up to 100. They're at ${clear + cloudy + amber} now.` };
+  }
+  return { value: { aspect: "amber", detail: null, score: amber, cloudyPercent: cloudy } };
+}
+
+function readRating(get: Get, aspect: RatingAspect, isAmberAloneFine = false): Read<SeenFields> {
+  if (aspect === "amber") return readTrichomes(get, isAmberAloneFine);
   const score = readScore(get(aspect), aspect);
   if (score.error !== undefined) return { error: score.error };
   const smell = aspect === "terps" ? get("smell").trim().replace(/\s+/g, " ") : "";
@@ -187,7 +214,8 @@ export function readSeen(type: unknown, get: Get): Read<SeenFields[]> {
     if (get("smell").trim() && !get("terps")) return { error: "Rate the terps too, or empty what they smell like." };
     const fields: SeenFields[] = [];
     for (const aspect of RATING_ASPECTS) {
-      if (!get(aspect).trim()) continue;
+      const boxes = aspect === "amber" ? TRICHOMES : [aspect];
+      if (boxes.every((name) => !get(name).trim())) continue;
       const read = readRating(get, aspect);
       if (read.error !== undefined) return { error: read.error };
       fields.push(read.value);
@@ -224,7 +252,8 @@ export function readFixedDetails(
   get: Get,
 ): Read<SeenFields> {
   const same = { aspect: e.aspect ?? null, detail: e.detail ?? null, score: e.score ?? null };
-  if (e.type === "rating") return readRating(get, e.aspect as RatingAspect);
+  // Only one that never said more can stay at amber alone.
+  if (e.type === "rating") return readRating(get, e.aspect as RatingAspect, e.cloudyPercent == null);
   if (e.type === "follow_up" && target === "training") {
     const score = readResponse(get);
     return score.error !== undefined ? { error: score.error } : { value: { ...same, score: score.value } };

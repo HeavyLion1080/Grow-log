@@ -117,6 +117,8 @@ export type VoidChoice = {
   aspect?: Aspect | null;
   detail?: string | null;
   score?: number | null;
+  /** Trichomes only (T306). */
+  cloudyPercent?: number | null;
   /** Trimmed weights and dry dones only (T81, T89). */
   trimGrams?: number | null;
   larfGrams?: number | null;

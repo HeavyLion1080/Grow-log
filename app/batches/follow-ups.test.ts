@@ -48,6 +48,8 @@ test("Home counts a training from 3 days after it, a problem at once", () => {
 
 test("eventTitle", () => {
   expect(eventTitle({ type: "rating", aspect: "amber", score: 0 })).toBe("Amber trichomes 0%");
+  expect(eventTitle({ type: "rating", aspect: "amber", score: 15, cloudyPercent: 75 })).toBe("Trichomes: 10% clear, 75% cloudy, 15% amber");
+  expect(eventTitle({ type: "rating", aspect: "amber", score: 0, cloudyPercent: 0 })).toBe("Trichomes: 100% clear, 0% cloudy, 0% amber");
   expect(eventTitle({ type: "rating", aspect: "terps", score: 9, detail: "Gas" })).toBe("Terps 9 of 10, smells like Gas");
   expect(eventTitle({ type: "problem", aspect: "pest", detail: "Thrips" })).toBe("Pest: Thrips");
   expect(eventTitle({ type: "follow_up", score: 7 }, topping)).toBe("Topping responded 7 of 10");
@@ -62,11 +64,22 @@ describe("reading the forms", () => {
       { aspect: "vigor", score: 7, detail: null },
       { aspect: "terps", score: 9, detail: "Gas" },
     ]);
-    expect(readSeen("rating", get({ amber: "0" })).value).toHaveLength(1);
-    const bads: Record<string, string>[] = [{}, { vigor: "11" }, { vigor: "0" }, { vigor: "7.5" }, { amber: "101" }, { smell: "Gas" }];
+    expect(readSeen("rating", get({ density: "6", clear: "0", cloudy: "85", amber: "15" })).value).toEqual([
+      { aspect: "density", score: 6, detail: null },
+      { aspect: "amber", score: 15, cloudyPercent: 85, detail: null },
+    ]);
+    const bads: Record<string, string>[] = [{}, { vigor: "11" }, { vigor: "0" }, { vigor: "7.5" }, { amber: "15" }, { clear: "10", cloudy: "80" }, { clear: "10", cloudy: "80", amber: "11" }, { clear: "-1", cloudy: "90", amber: "11" }, { smell: "Gas" }];
     for (const bad of bads) {
       expect(readSeen("rating", get(bad)).error).toBeTruthy();
     }
+  });
+
+  test("only a trichome rating that never said more stays at amber alone", () => {
+    const old = { type: "rating", aspect: "amber", score: 15, cloudyPercent: null } as const;
+    expect(readFixedDetails(old, undefined, get({ amber: "12" })).value).toMatchObject({ score: 12, cloudyPercent: null });
+    expect(readFixedDetails(old, undefined, get({ clear: "8", cloudy: "80", amber: "12" })).value).toMatchObject({ score: 12, cloudyPercent: 80 });
+    expect(readFixedDetails(old, undefined, get({ cloudy: "80", amber: "12" })).error).toBeTruthy();
+    expect(readFixedDetails({ ...old, cloudyPercent: 0 }, undefined, get({ amber: "12" })).error).toBeTruthy();
   });
 
   test("something typed by hand reads the same as what's on the list", () => {

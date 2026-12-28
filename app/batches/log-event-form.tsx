@@ -1,5 +1,6 @@
 "use client";
 
+import { FLOWER_ASPECTS, RATING_ASPECTS } from "@/db/see-and-do";
 import { startTransition, useActionState, useState, type MouseEvent } from "react";
 import { TagPicker } from "../notes/tag-picker";
 import { logEvent, type LogEventState } from "./actions";
@@ -374,11 +375,9 @@ function LogEventForm({
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
             For the whole batch. Rate what you want and leave the rest.
           </p>
-          <RatingInput aspect="vigor" />
-          <RatingInput aspect="leafiness" />
-          {hasFlowered && <RatingInput aspect="frost" />}
-          <RatingInput aspect="terps" />
-          {hasFlowered && <RatingInput aspect="amber" />}
+          {RATING_ASPECTS.filter((a) => hasFlowered || !FLOWER_ASPECTS.includes(a)).map((aspect) => (
+            <RatingInput key={aspect} aspect={aspect} />
+          ))}
         </>
       )}
       {type === "problem" && <ProblemInput />}

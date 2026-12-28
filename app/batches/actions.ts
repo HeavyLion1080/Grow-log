@@ -1,5 +1,6 @@
 "use server";
 
+import { FLOWER_ASPECTS } from "@/db/see-and-do";
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
 import { and, asc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
@@ -2177,7 +2178,7 @@ export async function seeBatches(formData: FormData): Promise<NoteBatchesState> 
     needsNoResponse: type === "training" && formData.get("noResponse") === "on",
     growing: type === "training" ? "Log it on its own page, or untick it." : undefined,
     // Its own form doesn't show these before flower.
-    needsFlower: seen.value.some((s) => s.aspect === "frost" || s.aspect === "amber"),
+    needsFlower: seen.value.some((s) => s.aspect && FLOWER_ASPECTS.includes(s.aspect)),
     check: async () => undefined,
   });
 }
@@ -2191,7 +2192,7 @@ async function logOnBatches(
     seen?: Partial<SeenFields>[];
     /** A training that never waits for a response (T27): that's a follow-up of its own. */
     needsNoResponse?: boolean;
-    /** Has a rating of frost or amber, which plants don't have before flower. */
+    /** Has a rating of something plants don't have before flower (FLOWER_ASPECTS). */
     needsFlower?: boolean;
     /** `growing` goes by how a batch was on that day, for one that was harvested since (T285). */
     isLateFine?: boolean;
@@ -2260,7 +2261,7 @@ async function logOnBatches(
           return refuse(batchId, `it was harvested or has no plants left. ${growing}`);
         }
         if (needsFlower && !batch.logged.some((e) => e.type === "flipped" || e.type === "flowering")) {
-          return refuse(batchId, "it hasn't been in flower yet, so it can't be rated on frost or amber. Untick it, or empty those.");
+          return refuse(batchId, "it hasn't been in flower yet, so it can't be rated on frost, density, stacking or trichomes. Untick it, or empty those.");
         }
         const place = placeAmong(batch.logged, batch.splitAt, { day, timeZone, pickedAt, what });
         if (place.error !== undefined) return refuse(batchId, place.error);
@@ -3829,10 +3830,10 @@ export async function fixDetails(formData: FormData): Promise<VoidState> {
         : [];
       const read = readFixedDetails(event, target && followable(target), get);
       if (read.error !== undefined) return { error: read.error };
-      const { detail, score } = read.value;
-      if (detail === event.detail && score === event.score) return { error: "That's what it says already." };
+      const { detail, score, cloudyPercent = null } = read.value;
+      if (detail === event.detail && score === event.score && cloudyPercent === event.cloudyPercent) return { error: "That's what it says already." };
       await replaceEvents(tx, batchId, [
-        { ...event, detail, score, reason: notes || null, keepsCreatedAt: true },
+        { ...event, detail, score, cloudyPercent, reason: notes || null, keepsCreatedAt: true },
       ]);
       return { ok: true };
     });

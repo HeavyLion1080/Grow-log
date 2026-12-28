@@ -6,6 +6,7 @@ import {
   MAX_DETAIL,
   PROBLEM_ASPECTS,
   PROBLEM_CHOICES,
+  SCORE_WORDS,
   TRAINING_CHOICES,
   type ProblemAspect,
   type RatingAspect,
@@ -23,45 +24,71 @@ import { SmokeInput } from "./smoke-inputs";
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
-const HINTS: Partial<Record<RatingAspect, string>> = {
-  vigor: "10 grows the strongest",
-  leafiness: "10 is the leafiest",
-  frost: "10 is the frostiest",
-  terps: "10 smells the strongest",
-};
+const TRICHOMES = [
+  ["clear", "Clear"],
+  ["cloudy", "Cloudy (milky)"],
+  ["amber", "Amber"],
+] as const;
+
+/** Clear, cloudy and amber in percent, which add up to 100 (T306). An older one can stay at amber alone. */
+function TrichomesInput({ amber, cloudy, isFix }: { amber?: number | null; cloudy?: number | null; isFix?: boolean }) {
+  const isFull = typeof amber === "number" && typeof cloudy === "number";
+  const [typed, setTyped] = useState({
+    clear: isFull ? String(100 - amber - cloudy) : "",
+    cloudy: isFull ? String(cloudy) : "",
+    amber: typeof amber === "number" ? String(amber) : "",
+  });
+  const filled = Object.values(typed).filter((t) => t.trim() !== "");
+  const total = filled.reduce((sum, t) => sum + Number(t), 0);
+  const isAmberAlone = isFix && !isFull && filled.length === 1 && typed.amber.trim() !== "";
+  return (
+    <fieldset className="flex flex-col gap-1">
+      <legend className="text-sm font-medium">Trichomes, in percent</legend>
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        On the buds, not the sugar leaves. Check a few, top and lower, in white light. A good guess is fine.
+      </p>
+      <div className="flex flex-wrap gap-3">
+        {TRICHOMES.map(([name, label]) => (
+          <label key={name} className="flex flex-col gap-1">
+            <span className="text-sm">{label}</span>
+            <input
+              name={name}
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={100}
+              step={1}
+              value={typed[name]}
+              onChange={(e) => setTyped({ ...typed, [name]: e.target.value })}
+              className={`${inputClass} w-24`}
+            />
+          </label>
+        ))}
+      </div>
+      <p role="status" className="text-sm text-zinc-600 empty:hidden dark:text-zinc-400">
+        {filled.length > 0 && !isAmberAlone && total !== 100 && `${total}% so far. All three add up to 100.`}
+      </p>
+    </fieldset>
+  );
+}
 
 /** How a batch rates on one thing. Terps also have what they smell like. */
-export function RatingInput({ aspect, isFix, score, smell }: {
+export function RatingInput({ aspect, isFix, score, smell, cloudy }: {
   aspect: RatingAspect;
   /** Changing a saved one, so it can't be empty. */
   isFix?: boolean;
   score?: number | null;
   smell?: string | null;
+  /** Trichomes only. */
+  cloudy?: number | null;
 }) {
-  if (aspect === "amber") {
-    return (
-      <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">{ASPECT_NAMES.amber}, in percent</span>
-        <input
-          name="amber"
-          type="number"
-          inputMode="numeric"
-          min={0}
-          max={100}
-          step={1}
-          required={isFix}
-          defaultValue={score ?? undefined}
-          className={`${inputClass} w-28`}
-        />
-      </label>
-    );
-  }
+  if (aspect === "amber") return <TrichomesInput amber={score} cloudy={cloudy} isFix={isFix} />;
   return (
     <>
       <Scores
         name={aspect}
         label={ASPECT_NAMES[aspect]}
-        hint={HINTS[aspect]}
+        words={SCORE_WORDS[aspect]}
         empty={isFix ? "Pick 1 to 10" : "Not rated"}
         required={isFix}
         defaultValue={score ? String(score) : undefined}
@@ -183,10 +210,10 @@ export function ResponseInput({ defaultValue }: { defaultValue?: string }) {
 
 /** What "Wrong choice or number" shows for the event that's picked. */
 export function DetailsInput({ event }: {
-  event: { type: string; score?: number | null; weightGrams?: number | null } & Omit<DryFields, "weightGrams"> & { review?: SmokeFields["review"] | null; reviewer?: string | null };
+  event: { type: string; score?: number | null; cloudyPercent?: number | null; weightGrams?: number | null } & Omit<DryFields, "weightGrams"> & { review?: SmokeFields["review"] | null; reviewer?: string | null };
 }) {
   const { type, aspect, detail, score } = event;
-  if (type === "rating") return <RatingInput aspect={aspect as RatingAspect} isFix score={score} smell={detail} />;
+  if (type === "rating") return <RatingInput aspect={aspect as RatingAspect} isFix score={score} smell={detail} cloudy={event.cloudyPercent} />;
   if (type === "problem") return problemPick(aspect as ProblemAspect, detail);
   if (type === "smoke_review") return <SmokeInput event={{ review: event.review ?? {}, reviewer: event.reviewer, detail }} />;
   if (type === "dry_done") return <JudgedInput event={event} />;

@@ -143,7 +143,7 @@ export function SeeSeveralForm({ batches, ...props }: Props & { startIds?: strin
             <>
               <p className="text-sm text-zinc-600 dark:text-zinc-400">
                 Every batch you tick gets the same numbers. Rate what you want and leave the rest.
-                Frost and amber are only for batches that have been in flower.
+                Frost, density, stacking and trichomes are only for batches that have been in flower.
               </p>
               {RATING_ASPECTS.map((aspect) => (
                 <RatingInput key={aspect} aspect={aspect} />

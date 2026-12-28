@@ -31,6 +31,7 @@ export async function readActiveEvents(tx: Transaction, ...batchIds: string[]) {
       aspect: events.aspect,
       detail: events.detail,
       score: events.score,
+      cloudyPercent: events.cloudyPercent,
       followsEventId: events.followsEventId,
       review: events.review,
       reviewer: events.reviewer,
@@ -240,7 +241,7 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
       .flatMap((r) => r.slice(i, i + 1))
       .map((e) => ({ ...e, newId: crypto.randomUUID() }));
     await tx.insert(events).values(
-      next.map(({ id, newId, type, occurredAt, isEstimated, batchId, zoneId, lossCount, weightGrams, weighedAs, trimGrams, larfGrams, meterReading, heightCm, scheduleTaskId, taskName, taskSkipped, aspect, detail, score, followsEventId, review, reviewer, wateringId, notes, ...e }) => ({
+      next.map(({ id, newId, type, occurredAt, isEstimated, batchId, zoneId, lossCount, weightGrams, weighedAs, trimGrams, larfGrams, meterReading, heightCm, scheduleTaskId, taskName, taskSkipped, aspect, detail, score, cloudyPercent, followsEventId, review, reviewer, wateringId, notes, ...e }) => ({
           id: newId,
           replacesEventId: id,
           type,
@@ -268,6 +269,7 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
           aspect,
           detail,
           score,
+          cloudyPercent,
           followsEventId,
           // Smoke reviews only (T29).
           review,

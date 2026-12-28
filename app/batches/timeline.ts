@@ -30,6 +30,8 @@ type LoggedEvent = {
   aspect?: Aspect | null;
   detail?: string | null;
   score?: number | null;
+  /** Trichomes only (T306). */
+  cloudyPercent?: number | null;
   followsEventId?: string | null;
   /** Smoke reviews only (T29). */
   review?: SmokeScores | null;
@@ -137,6 +139,7 @@ function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixK
   if (
     (event.detail ?? null) !== (replacement.detail ?? null) ||
     (event.score ?? null) !== (replacement.score ?? null) ||
+    (event.cloudyPercent ?? null) !== (replacement.cloudyPercent ?? null) ||
     // What a watering was (T283): its own row, so only a changed one has another ID.
     event.watering?.id !== replacement.watering?.id ||
     !sameReview(event, replacement) ||

@@ -66,6 +66,7 @@ type Later = {
   aspect?: Aspect;
   detail?: string;
   score?: number;
+  cloudyPercent?: number;
   /** Notes only (T61): names from READY_TAGS. */
   tags?: (typeof READY_TAGS)[number]["name"][];
   /** It was first logged on this day, then "Wrong date" gave it `ago`. */
@@ -418,7 +419,11 @@ export const BATCHES: SampleBatch[] = [
       { type: "rating", ago: 21, aspect: "vigor", score: 7 },
       { type: "rating", ago: 6, aspect: "frost", score: 8 },
       { type: "rating", ago: 6, aspect: "terps", score: 9, detail: "Gas, citrus" },
+      // From before T306, then a full one.
       { type: "rating", ago: 6, aspect: "amber", score: 5 },
+      { type: "rating", ago: 2, aspect: "density", score: 6 },
+      { type: "rating", ago: 2, aspect: "stacking", score: 7 },
+      { type: "rating", ago: 2, aspect: "amber", score: 10, cloudyPercent: 75 },
       { type: "training", ago: 5, detail: "Lollipopping" },
       { type: "height", ago: 26, inches: 35 },
       { type: "moved", ago: 27, zone: flower1("B2"), undone: "Moved a different batch." },
@@ -718,6 +723,7 @@ export type SeedEvent = {
   aspect: Aspect | null;
   detail: string | null;
   score: number | null;
+  cloudyPercent: number | null;
   followsEventId: string | null;
   notes: string | null;
   /** Notes only (T61). */
@@ -752,7 +758,7 @@ export function dayAgo({ today }: Clock, ago: number): string {
 function newEvent(type: EventType, occurredAt: Date, rest: Partial<SeedEvent> = {}): SeedEvent {
   return {
     id: crypto.randomUUID(), type, occurredAt, isEstimated: false, zone: null, lossCount: null,
-    weightGrams: null, trimGrams: null, larfGrams: null, meterReading: null, review: null, reviewer: null, weighedAs: null, heightCm: null, aspect: null, detail: null, score: null, followsEventId: null, notes: null, tagIds: [], voidsEventId: null, replacesEventId: null, ...rest,
+    weightGrams: null, trimGrams: null, larfGrams: null, meterReading: null, review: null, reviewer: null, weighedAs: null, heightCm: null, aspect: null, detail: null, score: null, cloudyPercent: null, followsEventId: null, notes: null, tagIds: [], voidsEventId: null, replacesEventId: null, ...rest,
   };
 }
 
@@ -786,6 +792,7 @@ function addLater(events: SeedEvent[], step: Later, clock: Clock) {
     aspect: step.aspect ?? null,
     detail: step.detail ?? null,
     score: step.score ?? null,
+    cloudyPercent: step.cloudyPercent ?? null,
     followsEventId: type === "follow_up" ? events.findLast((e) => followable(e))!.id : null,
     notes: step.notes ?? null,
     tagIds: READY_TAGS.filter((t) => step.tags?.includes(t.name)).map((t) => t.id),
