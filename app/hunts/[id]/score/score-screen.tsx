@@ -16,6 +16,7 @@ import { TestDatabaseNote } from "../../../batches/test-database";
 import { deviceTimeZone, useToday } from "../../../batches/use-today";
 import { tapLinkClass } from "../../../tap-size";
 import { inRooms, type ZonePlace } from "../../../weigh/weigh-rows";
+import { weekScoresToAsk, type WeekPlant } from "../../hunt-questions";
 import {
   askedOf,
   type Box,
@@ -41,7 +42,7 @@ const mainClass =
 const choiceClass =
   "min-h-11 rounded border border-zinc-300 px-3 py-1 text-sm aria-pressed:bg-zinc-900 aria-pressed:text-white dark:border-zinc-700 dark:aria-pressed:bg-zinc-100 dark:aria-pressed:text-zinc-900";
 
-type Plant = ScorePlant & { plantCount: number; isStageStartEstimated: boolean; isControl: boolean };
+type Plant = ScorePlant & WeekPlant & { plantCount: number; isStageStartEstimated: boolean; isControl: boolean };
 type Drafts = Record<string, Draft>;
 
 /** How many plants are scored again at the end. */
@@ -64,8 +65,10 @@ export function ScoreScreen({ huntId, plants, places, roomOrder }: {
   roomOrder: string[];
 }) {
   const today = useToday();
-  // Undefined for what fits each plant's stage. One plain list, so a link can set it later (T310).
+  // Undefined for what fits each plant's stage, or for what's left of its week.
   const [picked, setPicked] = useState<RatingAspect[]>();
+  // Opened with ?week=1 (T310): only what wasn't scored yet this week.
+  const [isWeek, setIsWeek] = useState(false);
   const [pickedDay, setPickedDay] = useState<string>();
   // Kept here and not in the boxes, so another room, a folded plant or a reload never loses them.
   const [kept, setKept] = useState<Drafts>({});
@@ -83,6 +86,23 @@ export function ScoreScreen({ huntId, plants, places, roomOrder }: {
   // Saved, but the page with the new scores isn't here yet. On a slow signal it comes after the last save.
   const [landing, setLanding] = useState<Record<string, Landing>>({});
   const isStarted = useRef(false);
+
+  // On every visit, since Next can show this page again: for the other link or on another day it starts
+  // over, and back from a batch it stays as it was.
+  const openedAs = useRef("");
+  useEffect(() => {
+    const isNow = new URLSearchParams(window.location.search).has("week");
+    const as = `${isNow} ${dayIn(deviceTimeZone(), new Date())}`;
+    if (openedAs.current === as) return;
+    openedAs.current = as;
+    queueMicrotask(() => {
+      setIsWeek(isNow);
+      setPicked(undefined);
+      setPickedDay(undefined);
+      setLook(undefined);
+      setOpenId(undefined);
+    });
+  }, []);
 
   // Also on the phone itself, since it can drop a page in the background or lose its signal.
   const storeKey = `score-walk:${huntId}`;
@@ -138,7 +158,7 @@ export function ScoreScreen({ huntId, plants, places, roomOrder }: {
     const has = (id: string) => plant.ratings.some((r) => r.id === id);
     return (added !== undefined && !has(added)) || changed.some(has);
   };
-  const asked = new Map(plants.map((p) => [p.id, askedOf(p, picked, clock)]));
+  const asked = new Map(plants.map((p) => [p.id, isWeek && !picked ? weekScoresToAsk(p, clock) : askedOf(p, picked, clock)]));
   const counted = plants.filter((p) => asked.get(p.id)!.length > 0 || kept[p.id]);
   const notAsked = plants.length - counted.length;
   const isDone = (p: Plant) => isLanding(p) || isScored(p, asked.get(p.id)!, clock);
@@ -318,11 +338,11 @@ export function ScoreScreen({ huntId, plants, places, roomOrder }: {
             </div>
             {picked ? (
               <button type="button" onClick={() => setPicked(undefined)} className="self-start text-sm underline">
-                Back to what fits each plant
+                {isWeek ? "Back to what's left this week" : "Back to what fits each plant"}
               </button>
             ) : (
               <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                Each plant is asked what fits its stage. Tap to change it for all of them.
+                {isWeek ? "Each plant is only asked what's left this week." : "Each plant is asked what fits its stage."} Tap to change it for all of them.
               </p>
             )}
           </div>
@@ -379,7 +399,17 @@ export function ScoreScreen({ huntId, plants, places, roomOrder }: {
       {plants.length === 0 && <p className="text-zinc-500">No plants in this hunt are growing right now.</p>}
       {notAsked > 0 && !again && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          {notAsked} {notAsked === 1 ? "batch isn't" : "batches aren't"} listed: {picked?.length === 0 ? "pick what to score." : "not in flower yet, so none of these scores fit."}
+          {notAsked} {notAsked === 1 ? "batch isn't" : "batches aren't"} listed:{" "}
+          {picked?.length === 0
+            ? "pick what to score."
+            : isWeek && !picked
+              ? "scored this week already, or not asked."
+              : "not in flower yet, so none of these scores fit."}{" "}
+          {isWeek && !picked && (
+            <button type="button" onClick={() => setIsWeek(false)} className="underline">
+              Show all
+            </button>
+          )}
         </p>
       )}
 

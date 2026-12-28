@@ -12,11 +12,14 @@ export async function loadHunts() {
   ]);
   const byHunt = Map.groupBy(rows, (r) => r.huntId);
   return all
-    .map(({ id, name }) => {
+    .map(({ id, name, skipped }) => {
       const own = byHunt.get(id) ?? [];
       return {
         id,
         name,
+        skipped,
+        /** Questions turned off for one batch, by its ID. */
+        skippedOn: new Map(own.filter((r) => r.skipped.length > 0).map((r) => [r.batchId, r.skipped])),
         batchIds: new Set(own.map((r) => r.batchId)),
         controlIds: new Set(own.filter((r) => r.isControl).map((r) => r.batchId)),
       };

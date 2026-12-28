@@ -11,6 +11,7 @@ import { TestDatabaseProvider } from "../../../batches/test-database";
 import { countsInRun } from "../../../runs/run-summary";
 import type { ZonePlace } from "../../../weigh/weigh-rows";
 import { loadHunts } from "../../hunt-data";
+import { weekFields } from "../../question-data";
 import { ScoreScreen } from "./score-screen";
 
 /** The plants of a hunt that are still growing, scored one after another (T307). */
@@ -58,6 +59,7 @@ async function Score({ params }: { params: Promise<{ id: string }> }) {
           plantCount: b.plantCount,
           isControl: hunt.controlIds.has(b.id),
           hasFlowered: b.hasFlowered,
+          ...weekFields(b, hunt),
           ratings: b.history
             .filter((e) => e.type === "rating" && e.score !== null)
             .map((e) => ({

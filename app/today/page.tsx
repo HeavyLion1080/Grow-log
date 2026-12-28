@@ -7,8 +7,11 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { loadBatches } from "../batches/batch-data";
 import { TestDatabaseProvider } from "../batches/test-database";
+import { loadHunts } from "../hunts/hunt-data";
+import { questionPlants } from "../hunts/question-data";
 import { tapLinkClass } from "../tap-size";
 import { loadTablePrograms } from "../programs/load-table-programs";
+import { HuntLines } from "./hunt-lines";
 import { loadDueRuns } from "./load-due";
 import { waitingOf } from "./waiting";
 import { WaitingList } from "./waiting-list";
@@ -18,9 +21,14 @@ async function Today() {
   await connection();
   await requirePageAccess();
   const { batches, roomOptions } = await loadBatches();
-  const [runs, programs] = await Promise.all([loadDueRuns(batches), loadTablePrograms(batches, roomOptions)]);
+  const [runs, programs, hunts] = await Promise.all([loadDueRuns(batches), loadTablePrograms(batches, roomOptions), loadHunts()]);
   // Also without a schedule: any batch can have a training or a problem (T27, T116).
-  const waiting = <WaitingList items={waitingOf(batches)} rooms={roomOptions} />;
+  const waiting = (
+    <>
+      <WaitingList items={waitingOf(batches)} rooms={roomOptions} />
+      <HuntLines hunts={hunts.map((h) => ({ id: h.id, name: h.name, plants: questionPlants(h, batches) }))} />
+    </>
+  );
   if (runs.length === 0 && programs.length === 0) {
     return (
       <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>

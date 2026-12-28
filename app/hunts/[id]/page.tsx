@@ -15,9 +15,11 @@ import { TestDatabaseProvider } from "../../batches/test-database";
 import { countsInRun, RunSummary } from "../../runs/run-summary";
 import { tapLinkClass } from "../../tap-size";
 import { HuntActions, type PickBatch } from "../hunt-batches";
+import { questionPlants } from "../question-data";
 import { backupsOf } from "../hunt-checks";
 import { loadHunts } from "../hunt-data";
 import { EditHunt } from "../hunt-form";
+import { ThisWeek } from "./this-week";
 
 type Batch = Awaited<ReturnType<typeof loadBatches>>["batches"][number];
 
@@ -142,6 +144,15 @@ async function HuntDetail({ params }: { params: Promise<{ id: string }> }) {
           rooms={roomOptions}
         />
       </section>
+
+      <ThisWeek
+        huntId={hunt.id}
+        plants={questionPlants(hunt, batches)}
+        skipped={hunt.skipped}
+        skippedOn={inHunt.flatMap((b) =>
+          (hunt.skippedOn.get(b.id) ?? []).map((question) => ({ batchId: b.id, name: `${b.strainName} #${b.phenoNumber}, ${b.label}`, question })),
+        )}
+      />
 
       {[...GROWING, undefined].map((stage) => {
         const inStage = inHunt.filter((b) => b.stage === stage).toSorted(byDaysInStage);

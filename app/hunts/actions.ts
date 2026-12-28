@@ -2,11 +2,12 @@
 
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { batchNames } from "@/app/batches/saved-events";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { batches, huntBatches, hunts, phenos } from "@/db/schema";
+import { isQuestion } from "./hunt-questions";
 import { controlEditText, huntEditText, huntNameError } from "./hunt-checks";
 import { deleteFromHunt, HUNT_GONE as GONE, joinHunt, lockHunt, noteHuntEdit, sortBySplit, strainQuestion } from "./save-hunt";
 
@@ -135,6 +136,42 @@ export async function setControls(formData: FormData): Promise<HuntBatchesState>
   const locked = await accessError();
   if (locked) return { error: locked };
   return changeHunt(formData, "controls");
+}
+
+/** Stops asking a weekly question, for one batch or the whole hunt, or asks it again (T310). */
+export async function skipQuestion(formData: FormData): Promise<HuntState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const huntId = String(formData.get("huntId") ?? "").toLowerCase();
+  const batchId = String(formData.get("batchId") ?? "").toLowerCase();
+  const question = formData.get("question");
+  if (!UUID.test(huntId)) return { error: GONE };
+  if (batchId && !UUID.test(batchId)) return { error: "Unknown batch." };
+  if (!isQuestion(question)) return { error: "Unknown question." };
+
+  try {
+    // Out first, so a second tap never lists it twice.
+    const change = (column: typeof hunts.skipped | typeof huntBatches.skipped) => ({
+      skipped:
+        formData.get("isSkipped") === "on"
+          ? sql`array_append(array_remove(${column}, ${question}), ${question})`
+          : sql`array_remove(${column}, ${question})`,
+    });
+    const saved = batchId
+      ? await db
+          .update(huntBatches)
+          .set(change(huntBatches.skipped))
+          .where(and(eq(huntBatches.huntId, huntId), eq(huntBatches.batchId, batchId)))
+          .returning({ id: huntBatches.huntId })
+      : await db.update(hunts).set(change(hunts.skipped)).where(eq(hunts.id, huntId)).returning({ id: hunts.id });
+    if (saved.length === 0) return { error: batchId ? "That batch isn't in this hunt any more." : GONE };
+  } catch (err) {
+    console.error("skipQuestion failed", err);
+    return { error: "Couldn't save. Nothing was changed. Please try again." };
+  }
+  refresh();
+  return { ok: true };
 }
 
 async function changeHunt(formData: FormData, change: "add" | "takeOut" | "controls"): Promise<HuntBatchesState> {
