@@ -48,18 +48,22 @@ export type ShownPhoto = {
   caption: string | null;
   width: number;
   height: number;
+  /** What it goes with (T335), by the event's first version. */
+  eventId?: string | null;
+  /** The one plant it's of (T319). */
+  plant?: { id: string; code: number };
   /** Taken before the split, on another batch. */
   loggedOn?: string;
 };
-export type PhotoGroup = { key: string; day: string; caption: string | null; takenAt: Date; photos: ShownPhoto[] };
+export type PhotoGroup = { key: string; day: string; caption: string | null; plant?: ShownPhoto["plant"]; takenAt: Date; photos: ShownPhoto[] };
 
 /** Photos of the same day with the same caption stand together, newest first, each group in the order taken. */
 export function photoGroups(photos: ShownPhoto[], timeZone: string): PhotoGroup[] {
   const groups = new Map<string, PhotoGroup>();
   for (const photo of photos.toSorted((a, b) => a.takenAt.getTime() - b.takenAt.getTime())) {
     const day = dayIn(timeZone, photo.takenAt);
-    const key = `${day} ${photo.loggedOn ?? ""} ${photo.caption ?? ""}`;
-    const group = groups.get(key) ?? { key, day, caption: photo.caption, takenAt: photo.takenAt, photos: [] };
+    const key = `${day} ${photo.loggedOn ?? ""} ${photo.plant?.id ?? ""} ${photo.caption ?? ""}`;
+    const group = groups.get(key) ?? { key, day, caption: photo.caption, plant: photo.plant, takenAt: photo.takenAt, photos: [] };
     group.photos.push(photo);
     group.takenAt = photo.takenAt;
     groups.set(key, group);

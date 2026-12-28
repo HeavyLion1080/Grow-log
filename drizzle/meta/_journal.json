@@ -512,6 +512,13 @@
       "when": 1798472551436,
       "tag": "0072_breeding",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798473542748,
+      "tag": "0073_photo_links",
+      "breakpoints": true
     }
   ]
 }

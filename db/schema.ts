@@ -55,6 +55,8 @@ export const users = pgTable("users", {
   // Home opens by room instead of by stage (T225).
   homeByRoom: boolean("home_by_room").notNull().default(false),
   // The humidity a jar should stay between in the cure, in percent (T325).
+  // Today asks for a photo of each flowering batch every week (T32).
+  asksForPhotos: boolean("asks_for_photos").notNull().default(true),
   jarLow: smallint("jar_low").notNull().default(55),
   jarHigh: smallint("jar_high").notNull().default(65),
   // What a 1, a 5 and a 10 is for this grower, only where it isn't the app's own words (SCORE_WORDS).
@@ -1468,6 +1470,10 @@ export const photos = pgTable(
     // When it was taken, picked like an event's date.
     takenAt: timestamp("taken_at", { withTimezone: true }).notNull(),
     caption: text("caption"),
+    // What it shows, e.g. a problem (T335): the first version of the event, like in event_plants.
+    eventId: uuid("event_id").references(() => events.id),
+    // The one plant it's of, if that was said (T319).
+    plantId: uuid("plant_id").references((): AnyPgColumn => plants.id),
     width: integer("width").notNull(),
     height: integer("height").notNull(),
     // Both files together, the photo and its small copy, to stay inside the free storage.
@@ -1481,11 +1487,21 @@ export const photos = pgTable(
   },
   (t) => [
     index("photos_batch_id_index").on(t.batchId),
+    index("photos_plant_id_index").on(t.plantId),
     check("photos_size", sql`${t.width} > 0 AND ${t.height} > 0 AND ${t.bytes} > 0`),
     check("photos_caption_has_text", sql`${t.caption} IS NULL OR char_length(btrim(${t.caption})) > 0`),
     check("photos_removed_by_whom", sql`(${t.removedAt} IS NULL) = (${t.removedBy} IS NULL)`),
   ],
 );
+
+/**
+ * Photos a device got links for and didn't save yet (T335). Only what's in here is ever cleaned up, so
+ * a file this database doesn't know is never touched.
+ */
+export const photoUploads = pgTable("photo_uploads", {
+  id: uuid("id").primaryKey(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+});
 export type Photo = typeof photos.$inferSelect;
 
 /**

@@ -10,11 +10,16 @@ import { TestDatabaseProvider } from "../batches/test-database";
 import { loadChores } from "../chores/chore-data";
 import { loadHunts } from "../hunts/hunt-data";
 import { questionPlants } from "../hunts/question-data";
-import { loadCornerCounts } from "../settings/load-settings";
+import { loadPhotos } from "../photos/photo-data";
+import { hasPhotos } from "../photos/storage";
+import { WaitingPhotos } from "../photos/waiting-note";
+import { WeekPhotosDue } from "../photos/week-lines";
+import { loadCornerCounts, loadSettings } from "../settings/load-settings";
 import { tapLinkClass } from "../tap-size";
 import { loadTablePrograms } from "../programs/load-table-programs";
 import { HuntLines } from "./hunt-lines";
 import { loadDueRuns } from "./load-due";
+import { isCurrent } from "../batches/batch-status";
 import { smokeDue } from "./smoke-due";
 import { SmokeLines } from "./smoke-lines";
 import { waitingOf } from "./waiting";
@@ -26,11 +31,26 @@ async function Today() {
   await requirePageAccess();
   const { batches, roomOptions } = await loadBatches();
   const [runs, programs, chores, hunts, counts] = await Promise.all([loadDueRuns(batches), loadTablePrograms(batches, roomOptions), loadChores(), loadHunts(), loadCornerCounts()]);
+  // A batch in flower asks for a photo each week (T32), if the grower wants that.
+  const inFlower = hasPhotos() && (await loadSettings()).asksForPhotos ? batches.filter((b) => isCurrent(b) && b.stage === "Flower" && !b.splitInto && b.plantCount > 0) : [];
+  const photos = await loadPhotos(inFlower, (id) => batches.find((b) => b.id === id));
+  const tables = new Map(roomOptions.flatMap((r) => r.tables.flatMap((t) => t.zones.map((z) => [z.id, { tableId: t.id, name: `${r.name} · ${t.name}` }] as const))));
   // Also without a schedule: any batch can have a training or a problem (T27, T116).
   const waiting = (
     <>
       <WaitingList items={waitingOf(batches)} rooms={roomOptions} />
       <HuntLines hunts={hunts.map((h) => ({ id: h.id, name: h.name, plants: questionPlants(h, batches) }))} />
+      <WeekPhotosDue
+        batches={inFlower.map((b) => ({
+          id: b.id,
+          name: `${b.strainName} #${b.phenoNumber}`,
+          label: b.label,
+          place: b.zoneId ? tables.get(b.zoneId) : undefined,
+          events: b.history.map(({ type, occurredAt, isEstimated, notes }) => ({ type, occurredAt, isEstimated, notes })),
+          photoTimes: (photos.get(b.id) ?? []).map((p) => p.takenAt),
+        }))}
+      />
+      <WaitingPhotos />
       <SmokeLines due={smokeDue(batches, counts)} />
     </>
   );

@@ -58,6 +58,13 @@ export async function viewUrl(id: string, isSmall: boolean): Promise<string> {
   return signed.url;
 }
 
+/** Deletes an uploaded file. One that isn't there is fine. */
+export async function deleteFile(file: string): Promise<void> {
+  const { client, urlOf } = connect();
+  const answer = await client.fetch(urlOf(file), { method: "DELETE" });
+  if (!answer.ok && answer.status !== 404) throw new Error(`Photo storage answered ${answer.status}`);
+}
+
 /** How big an uploaded file is, or undefined if it isn't there. */
 export async function fileBytes(file: string): Promise<number | undefined> {
   const { client, urlOf } = connect();

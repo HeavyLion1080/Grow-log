@@ -1,29 +1,31 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useRef, useState, useTransition } from "react";
 import { tapLinkClass } from "@/app/tap-size";
 import { Buttons, orNoAnswer, useSave } from "@/app/save-form";
 import { dayIn } from "@/app/batches/event-time";
 import { MAX_NOTES_LENGTH } from "@/app/batches/limits";
 import { deviceTimeZone, useToday } from "@/app/batches/use-today";
+import { type About, AboutSelect } from "./about";
 import { removePhoto, updatePhoto } from "./actions";
 import type { ShownPhoto } from "./photo-rules";
 
 /** Small copies of some photos (T31). A tap opens one in full, where it can be removed too. */
-export function PhotoRow({ photos, label }: { photos: ShownPhoto[]; label: string }) {
+export function PhotoRow({ photos, label, about }: { photos: ShownPhoto[]; label: string; about?: About[] }) {
   return (
     <ul className="mt-1 grid grid-cols-3 gap-2 sm:grid-cols-4">
       {photos.map((p, i) => (
         <li key={p.id}>
-          <OnePhoto photo={p} label={photos.length > 1 ? `${label}, ${i + 1} of ${photos.length}` : label} />
+          <OnePhoto photo={p} label={photos.length > 1 ? `${label}, ${i + 1} of ${photos.length}` : label} about={about} />
         </li>
       ))}
     </ul>
   );
 }
 
-function OnePhoto({ photo, label }: { photo: ShownPhoto; label: string }) {
+export function OnePhoto({ photo, label, about = [] }: { photo: ShownPhoto; label: string; about?: About[] }) {
   const ref = useRef<HTMLDialogElement>(null);
   // The full photo is only loaded once it's opened, since downloads are limited.
   const [isOpen, setIsOpen] = useState(false);
@@ -64,10 +66,13 @@ function OnePhoto({ photo, label }: { photo: ShownPhoto; label: string }) {
         {isOpen && (
           <div className="flex flex-col gap-3 p-3">
             <Image src={`/photos/${photo.id}`} alt={label} width={photo.width} height={photo.height} unoptimized className="h-auto max-h-[75dvh] w-full object-contain" />
-            <p className="text-sm">{label}</p>
+            <p className="text-sm">
+              {label}
+              {photo.plant && <> · <Link href={`/plants/${photo.plant.id}`} className={tapLinkClass}>Plant {photo.plant.code}</Link></>}
+            </p>
             {error && !pending && <p role="alert" className="text-sm text-red-600">{error}</p>}
             {isFixing ? (
-              <FixPhoto photo={photo} onClose={() => setIsFixing(false)} />
+              <FixPhoto photo={photo} about={photo.loggedOn ? [] : about} onClose={() => setIsFixing(false)} />
             ) : isAsking ? (
               <div className="flex flex-col gap-2">
                 <p className="text-sm">
@@ -98,12 +103,13 @@ function OnePhoto({ photo, label }: { photo: ShownPhoto; label: string }) {
 
 const inputClass = "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
-/** A photo's day and text (T331). */
-function FixPhoto({ photo, onClose }: { photo: ShownPhoto; onClose: () => void }) {
+/** A photo's day, text (T331) and what it goes with (T335). */
+function FixPhoto({ photo, about, onClose }: { photo: ShownPhoto; about: About[]; onClose: () => void }) {
   const today = useToday();
   const { error, pending, submit } = useSave(updatePhoto, onClose);
   // As the form opened, so an old one never writes over a newer change.
-  const [opened] = useState(() => ({ date: dayIn(deviceTimeZone(), photo.takenAt), caption: photo.caption ?? "" }));
+  const [opened] = useState(() => ({ date: dayIn(deviceTimeZone(), photo.takenAt), caption: photo.caption ?? "", eventId: photo.eventId ?? "" }));
+  const isOffered = about.length > 0 && (!opened.eventId || about.some((a) => a.id === opened.eventId));
   return (
     <form
       onSubmit={(e) => {
@@ -113,6 +119,9 @@ function FixPhoto({ photo, onClose }: { photo: ShownPhoto; onClose: () => void }
         data.set("timeZone", deviceTimeZone());
         data.set("openedDate", opened.date);
         data.set("openedCaption", opened.caption);
+        data.set("openedEventId", opened.eventId);
+        // Not asked here, e.g. on a plant's page: it stays as it is.
+        if (!isOffered) data.set("eventId", opened.eventId);
         submit(data);
       }}
       className="flex flex-col gap-3"
@@ -125,6 +134,7 @@ function FixPhoto({ photo, onClose }: { photo: ShownPhoto; onClose: () => void }
         <span className="text-sm font-medium">Text (optional)</span>
         <textarea name="caption" rows={2} maxLength={MAX_NOTES_LENGTH} defaultValue={photo.caption ?? ""} className={inputClass} />
       </label>
+      {isOffered && <AboutSelect about={about} defaultValue={opened.eventId} />}
       <Buttons error={error} pending={pending} onClose={onClose} />
     </form>
   );

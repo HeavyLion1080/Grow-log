@@ -18,6 +18,8 @@ import { HomeLink } from "@/app/home-link";
 import { TagsProvider } from "@/app/notes/tags-provider";
 import { isId } from "@/app/notes/tag-checks";
 import { loadTags } from "@/app/notes/tag-data";
+import { loadPhotos } from "@/app/photos/photo-data";
+import { hasPhotos } from "@/app/photos/storage";
 import { ReloadOnReturn } from "@/app/reload-on-return";
 import { tapLinkClass } from "@/app/tap-size";
 import { db } from "@/db";
@@ -51,6 +53,10 @@ async function PlantDetail({ params, searchParams }: PageProps<"/plants/[id]">) 
   const roots = new Set(about.map((e) => rootId(e.eventId, replaces)));
   const { items } = timelineOf(batch, (b) => byId.get(b), (z) => zoneNames.get(z), new Map(tags.map((t) => [t.id, t.name])));
   const own = items.filter((i) => !i.voided && roots.has(rootId(i.id, replaces)));
+  // Taken on any batch it was in.
+  const photos = hasPhotos()
+    ? [...(await loadPhotos(batches, () => undefined)).values()].flat().filter((p) => p.plant?.id === plant.id)
+    : [];
   const canLog = isCurrent(batch) && !plant.isGone;
   const isBack = { text: "It's still here", batchId: batch.id, isGone: false };
   const fixes = plant.isGone
@@ -110,10 +116,14 @@ async function PlantDetail({ params, searchParams }: PageProps<"/plants/[id]">) 
           </section>
         )}
 
-        {own.length > 0 && (
+        {(own.length > 0 || photos.length > 0) && (
           <section className="flex flex-col gap-3">
             <h2 className="text-lg font-medium">Logged on this plant</h2>
-            <TimelineList items={own} />
+            <TimelineList
+              items={own}
+              photos={photos}
+              history={batch.history.map(({ type, occurredAt, isEstimated, notes }) => ({ type, occurredAt, isEstimated, notes }))}
+            />
           </section>
         )}
       </TagsProvider>

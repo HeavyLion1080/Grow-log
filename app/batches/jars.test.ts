@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { humidityAdvice, jarsOf, jarTitle, olderJarsOf, onlyShown, readJar, readJars, strandedJarError, unfilledError, type JarFields } from "./jars";
+import { humidityAdvice, jarsOf, jarTitle, olderJarsOf, onlyShown, readJar, renamedJar, readJars, strandedJarError, unfilledError, type JarFields } from "./jars";
 
 const form = (fields: Record<string, string | string[]>) => {
   const data = new FormData();
@@ -18,7 +18,19 @@ it("says what was done", () => {
   expect(jarTitle({ type: "note" })).toBeUndefined();
 });
 
+it("renames a jar on every entry, but not into another one", () => {
+  const own = [jar(1, { aspect: "filled", detail: "1" }), jar(1, { aspect: "filled", detail: "2" }), jar(2, { aspect: "opened" }), jar(3, { aspect: "checked", detail: "1", meterReading: 60 })];
+  expect(renamedJar(own, "1", " Top  shelf ").events?.map((e) => [e.aspect, e.detail])).toEqual([["filled", "Top shelf"], ["checked", "Top shelf"]]);
+  expect(renamedJar(own, "1", "2").error).toContain("already");
+  expect(renamedJar(own, "3", "4").error).toContain("changed since");
+});
+
 describe("a batch's jars", () => {
+  it("doesn't count an opening logged before a late fill (T336)", () => {
+    const at = (n: number) => new Date(Date.UTC(2026, 11, 20, n));
+    const jars = jarsOf([{ ...jar(1, { aspect: "filled", detail: "1" }), savedAt: at(1) }, { ...jar(1, { aspect: "filled", detail: "2" }), savedAt: at(3) }, { ...jar(2, { aspect: "opened" }), savedAt: at(2) }, { ...jar(4, { aspect: "opened" }), savedAt: at(4) }]);
+    expect(jars.map((j) => j.opened.length)).toEqual([2, 1]);
+  });
   it("keeps each one's own humidity, in number order", () => {
     const jars = jarsOf([
       jar(1, { aspect: "filled", detail: "10" }), jar(1, { aspect: "filled", detail: "Bag a", weightGrams: 50 }), jar(1, { aspect: "filled", detail: "2" }),

@@ -15,7 +15,8 @@
     "db:reset": "node scripts/reset-db.mts",
     "db:seed": "tsx scripts/seed-dev.mts",
     "db:backup": "node scripts/backup-db.mts",
-    "db:restore-check": "node scripts/restore-check.mts"
+    "db:restore-check": "node scripts/restore-check.mts",
+    "photos:backup": "node scripts/backup-photos.mts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",

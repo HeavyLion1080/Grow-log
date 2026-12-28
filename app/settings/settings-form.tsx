@@ -74,6 +74,15 @@ export function SettingsForm({ settings }: { settings: Settings }) {
         ))}
       </fieldset>
 
+      <fieldset className="flex flex-col">
+        <legend className="font-medium">Photos</legend>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" name="asksForPhotos" defaultChecked={settings.asksForPhotos} />
+          Ask on Today for a photo each week of flower
+        </label>
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">A run&apos;s page then shows its batches next to each other, week by week.</p>
+      </fieldset>
+
       <fieldset className="flex flex-col gap-1">
         <legend className="font-medium">Humidity in a jar</legend>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">A jar outside this says what to do about it. Most guides say 55 to 65%.</p>

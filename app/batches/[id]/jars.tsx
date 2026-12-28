@@ -1,11 +1,15 @@
 "use client";
 
+import { useState } from "react";
+import { Buttons, useSave } from "../../save-form";
+import { renameJar } from "../actions";
 import { EstimatedTag } from "../estimated-tag";
 import { formatDay } from "../format-day";
 import { humidityAdvice, jarsOf, olderJarsOf, type Jar } from "../jars";
 import { AddJar } from "../log-event-form";
 import { useToday } from "../use-today";
 import { formatGrams } from "../weights";
+import { MAX_DETAIL } from "@/db/see-and-do";
 
 type Limits = { jarLow: number; jarHigh: number };
 
@@ -25,7 +29,7 @@ export function Jars({ batchId, events, limits, canAdd }: { batchId: string; eve
     <section className="flex flex-col gap-3">
       <h2 className="text-lg font-medium">Jars</h2>
       {inUse.length === 0 && canAdd && <p className="text-sm text-zinc-500">{jars.length > 0 ? "All jars are empty." : "No jars yet."}</p>}
-      {today && inUse.length > 0 && <JarList jars={inUse} limits={limits} />}
+      {today && inUse.length > 0 && <JarList jars={inUse} limits={limits} batchId={batchId} />}
       {today &&
         folded.map((f, i) => (
           <details key={i}>
@@ -41,8 +45,33 @@ export function Jars({ batchId, events, limits, canAdd }: { batchId: string; eve
   );
 }
 
+/** Another name on everything logged on a jar (T336). */
+function RenameJar({ batchId, name }: { batchId: string; name: string }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const { error, pending, submit } = useSave(renameJar, () => setIsOpen(false));
+  if (!isOpen) return <button type="button" onClick={() => setIsOpen(true)} aria-label={`Rename jar ${name}`} className="self-start underline">Rename</button>;
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        data.set("batchId", batchId);
+        data.set("jar", name);
+        submit(data);
+      }}
+      className="flex flex-col gap-2"
+    >
+      <label className="flex flex-col gap-1">
+        <span className="font-medium">New name</span>
+        <input name="name" required defaultValue={name} maxLength={MAX_DETAIL} className="rounded border border-zinc-300 px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-900" />
+      </label>
+      <Buttons error={error} pending={pending} onClose={() => setIsOpen(false)} />
+    </form>
+  );
+}
+
 /** `limits` only for jars that still have flower in them: nothing to do about the others. */
-function JarList({ jars, limits }: { jars: Jar[]; limits?: Limits }) {
+function JarList({ jars, limits, batchId }: { jars: Jar[]; limits?: Limits; batchId?: string }) {
   return (
     <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
       {jars.map(({ name, filled, readings, opened, emptied }) => {
@@ -88,6 +117,7 @@ function JarList({ jars, limits }: { jars: Jar[]; limits?: Limits }) {
                 </ul>
               </details>
             )}
+            {batchId && <RenameJar batchId={batchId} name={name} />}
           </li>
         );
       })}

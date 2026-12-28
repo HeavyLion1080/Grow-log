@@ -5,48 +5,18 @@ import type { DayEvent } from "@/app/batches/day-counter";
 import { formatCalendarDay } from "@/app/batches/format-day";
 import { MAX_NOTES_LENGTH } from "@/app/batches/limits";
 import { TestDatabaseNote } from "@/app/batches/test-database";
-import { deviceTimeZone, useToday } from "@/app/batches/use-today";
-import { orNoAnswer } from "@/app/save-form";
-import { savePhoto, startPhoto } from "./actions";
-import { longSideFor } from "./photo-rules";
-import { dayOf, drawPhoto } from "./shrink";
+import { useToday } from "@/app/batches/use-today";
+import { type About, AboutSelect } from "./about";
+import { sendPhoto } from "./send";
+import { dayOf } from "./shrink";
 
 type Pick = { id: string; file: File; day?: string; state: "waiting" | "sending" | "saved"; error?: string };
 
 const buttonClass = "min-h-12 rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700";
 const inputClass = "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
-/** Sends one photo and saves it. Safe to do again: its ID stays the same. Returns why it didn't work. */
-async function send(pick: Pick, batchId: string, day: string, caption: string, longSide?: number): Promise<string | undefined> {
-  let drawn;
-  try {
-    drawn = await drawPhoto(pick.file, longSide);
-  } catch {
-    return "This browser can't open this photo. Take a screenshot of it, or save it as a JPEG first.";
-  }
-  const start = await orNoAnswer(() => startPhoto(pick.id, batchId, drawn.photo.size, drawn.small.size), true);
-  if (start.error !== undefined) return start.error;
-  // Saved by a try whose answer got lost. Saving it again changes nothing, but loads the page's photos.
-  const isSaved = "isSaved" in start && start.isSaved;
-  if (!isSaved) {
-    if (!("url" in start) || !start.url || !start.smallUrl) return "Couldn't send the photo. Please try again.";
-    try {
-      const put = (url: string, body: Blob) => fetch(url, { method: "PUT", body, headers: { "Content-Type": "image/jpeg" } });
-      const answers = await Promise.all([put(start.url, drawn.photo), put(start.smallUrl, drawn.small)]);
-      if (!answers.every((a) => a.ok)) return "Couldn't send the photo. Please try again.";
-    } catch {
-      return "The connection dropped, so this photo wasn't saved.";
-    }
-  }
-  const data = new FormData();
-  for (const [name, value] of Object.entries({
-    id: pick.id, batchId, date: day, caption, timeZone: deviceTimeZone(), width: String(drawn.width), height: String(drawn.height),
-  })) data.set(name, value);
-  return (await orNoAnswer(() => savePhoto(data), true)).error;
-}
-
 /** Adds photos to a batch (T31): from the camera or the phone's photos, several at once. */
-export function AddPhotos({ batchId, events }: { batchId: string; events: DayEvent[] }) {
+export function AddPhotos({ batchId, events, about = [] }: { batchId: string; events: DayEvent[]; /** What a photo can go with (T335). */ about?: About[] }) {
   const [isOpen, setIsOpen] = useState(false);
   if (!isOpen) {
     return (
@@ -55,10 +25,10 @@ export function AddPhotos({ batchId, events }: { batchId: string; events: DayEve
       </button>
     );
   }
-  return <AddPhotosForm batchId={batchId} events={events} onClose={() => setIsOpen(false)} />;
+  return <AddPhotosForm batchId={batchId} events={events} about={about} onClose={() => setIsOpen(false)} />;
 }
 
-function AddPhotosForm({ batchId, events, onClose }: { batchId: string; events: DayEvent[]; onClose: () => void }) {
+function AddPhotosForm({ batchId, events, about, onClose }: { batchId: string; events: DayEvent[]; about: About[]; onClose: () => void }) {
   const [picks, setPicks] = useState<Pick[]>([]);
   const [pickedDay, setPickedDay] = useState<string>();
   const [caption, setCaption] = useState("");
@@ -81,14 +51,14 @@ function AddPhotosForm({ batchId, events, onClose }: { batchId: string; events: 
 
   const change = (id: string, to: Partial<Pick>) => setPicks((old) => old.map((p) => (p.id === id ? { ...p, ...to } : p)));
 
-  async function sendAll() {
+  async function sendAll(eventId: string) {
     setIsSending(true);
     let failed = 0;
     // One by one, since a phone can't hold many full-size photos at once.
     for (const pick of left) {
       change(pick.id, { state: "sending", error: undefined });
       const day = dayFor(pick);
-      const error = await send(pick, batchId, day, caption, longSideFor(events, day, deviceTimeZone()));
+      const error = await sendPhoto({ id: pick.id, file: pick.file, batchId, events, day, caption, eventId });
       if (error) failed++;
       change(pick.id, error ? { state: "waiting", error } : { state: "saved" });
     }
@@ -101,7 +71,7 @@ function AddPhotosForm({ batchId, events, onClose }: { batchId: string; events: 
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        void sendAll();
+        void sendAll(String(new FormData(e.currentTarget).get("eventId") ?? ""));
       }}
       className="mt-3 flex w-full flex-col gap-4 rounded border border-zinc-300 p-4 dark:border-zinc-700"
     >
@@ -134,6 +104,7 @@ function AddPhotosForm({ batchId, events, onClose }: { batchId: string; events: 
         <span className="text-sm font-medium">What is it of? (optional)</span>
         <input value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={MAX_NOTES_LENGTH} disabled={isSending} placeholder="e.g. top bud" className={inputClass} />
       </label>
+      <AboutSelect about={about} disabled={isSending} />
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Day taken</span>
         <input
@@ -169,7 +140,7 @@ function AddPhotosForm({ batchId, events, onClose }: { batchId: string; events: 
 }
 
 /** Made again each time it shows, since Next keeps a page that was left but runs its clean-up. */
-function Preview({ file, label }: { file: File; label: string }) {
+export function Preview({ file, label }: { file: Blob; label: string }) {
   const ref = useRef<HTMLImageElement>(null);
   useEffect(() => {
     const url = URL.createObjectURL(file);
@@ -181,7 +152,7 @@ function Preview({ file, label }: { file: File; label: string }) {
 }
 
 /** A file box that looks like a button. */
-function FileButton({ label, isCamera, isOff, onFiles }: { label: string; isCamera?: boolean; isOff: boolean; onFiles: (files: File[]) => void }) {
+export function FileButton({ label, isCamera, isOff, onFiles }: { label: string; isCamera?: boolean; isOff: boolean; onFiles: (files: File[]) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
     <>

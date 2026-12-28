@@ -24,6 +24,9 @@ import { RunDates, type RunDateOption } from "../run-dates";
 import { loadSchedules } from "../../schedules/schedule-data";
 import { EditRun } from "../run-form";
 import { SchedulePick } from "../schedule-pick";
+import { loadPhotos } from "../../photos/photo-data";
+import { hasPhotos } from "../../photos/storage";
+import { RunPhotos } from "../../photos/week-lines";
 import { RunYield } from "../run-yield";
 import { loadPastRun } from "../../today/load-past";
 import { LeftRun, PastTasks } from "../../today/past-list";
@@ -62,6 +65,7 @@ async function RunDetail({ params }: { params: Promise<{ id: string }> }) {
 
   const counting = batches.filter(countsInRun);
   const inRun = counting.filter((b) => b.runId === run.id);
+  const photos = hasPhotos() ? await loadPhotos(inRun, (batchId) => batches.find((b) => b.id === batchId)) : new Map();
   const growing = inRun.filter((b) => isCurrent(b) && !isPutAway(b.stage));
   const done = inRun.filter((b) => !growing.includes(b));
   const free = counting.filter((b) => isCurrent(b) && !isPutAway(b.stage) && b.runId !== run.id);
@@ -179,6 +183,15 @@ async function RunDetail({ params }: { params: Promise<{ id: string }> }) {
       )}
 
       <RunYield batches={inRun} />
+      <RunPhotos
+        batches={inRun.map((b) => ({
+          id: b.id,
+          name: `${b.strainName} #${b.phenoNumber}`,
+          label: b.label,
+          events: b.history.map(({ type, occurredAt, isEstimated, notes }) => ({ type, occurredAt, isEstimated, notes })),
+          photos: photos.get(b.id) ?? [],
+        }))}
+      />
       <LeftRun run={past} />
       <PastTasks run={past} />
 

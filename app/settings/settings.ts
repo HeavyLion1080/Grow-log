@@ -14,6 +14,8 @@ export type Settings = {
   scanOpensForm: boolean;
   /** Home opens by room instead of by stage (T225). */
   homeByRoom: boolean;
+  /** Today asks for a photo of each flowering batch every week (T32). */
+  asksForPhotos: boolean;
   /** The humidity a jar should stay between in the cure (T325). */
   jarLow: number;
   jarHigh: number;
@@ -22,7 +24,7 @@ export type Settings = {
 };
 
 /** The settings as one text. The form sends them as they were when it opened, like strainValues. */
-export const settingsValues = (s: Settings) => JSON.stringify([s.weighedAs, s.archivesMales, s.scanOpensForm, s.homeByRoom, s.jarLow, s.jarHigh, wordBoxes(s.scoreWords)]);
+export const settingsValues = (s: Settings) => JSON.stringify([s.weighedAs, s.archivesMales, s.scanOpensForm, s.homeByRoom, s.asksForPhotos, s.jarLow, s.jarHigh, wordBoxes(s.scoreWords)]);
 
 /** Every box with words, by name, with what it says now. */
 export const wordBoxes = (own: OwnScoreWords): [string, string][] =>
@@ -48,5 +50,5 @@ export function readSettings(formData: FormData): (Settings & { error?: undefine
   // Emptied goes back to what most guides say.
   const jar = { jarLow: jarLow.value ?? 55, jarHigh: jarHigh.value ?? 65 };
   if (jar.jarLow >= jar.jarHigh) return { error: "The highest humidity for a jar has to be above the lowest." };
-  return { ...jar, weighedAs, archivesMales: formData.get("archivesMales") === "on", scanOpensForm: formData.get("scanOpensForm") === "on", homeByRoom: formData.get("homeByRoom") === "yes", scoreWords };
+  return { ...jar, weighedAs, archivesMales: formData.get("archivesMales") === "on", scanOpensForm: formData.get("scanOpensForm") === "on", homeByRoom: formData.get("homeByRoom") === "yes", asksForPhotos: formData.get("asksForPhotos") === "on", scoreWords };
 }

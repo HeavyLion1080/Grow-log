@@ -13,6 +13,7 @@ import { fixCount, foldRuns, type TimelineItem } from "../timeline";
 import { deviceTimeZone, useToday } from "../use-today";
 import { photoGroups, type PhotoGroup, type ShownPhoto } from "../../photos/photo-rules";
 import { PhotoRow } from "../../photos/photo-row";
+import type { About } from "../../photos/about";
 import { formatCalendarDay } from "../format-day";
 import { daysBetween, hasDayCount, isUnknownStart, stageDayLabel, stageDayRangeLabel, stagePeriods, type NotedEvent } from "../day-counter";
 import { dayIn } from "../event-time";
@@ -21,7 +22,7 @@ import { tagClass } from "../tag-class";
 import { WEIGHED_AS_NAMES } from "@/db/weighed-as";
 
 /** Every event on a batch, newest first. Voided ones are hidden until they're asked for. */
-export function TimelineList({ items, plantOf = {}, photos = [], history = [] }: { items: TimelineItem[]; /** The plant an event was about (T113), by the event's ID. */ plantOf?: Record<string, { id: string; code: number }>; photos?: ShownPhoto[]; /** For the stage and day of each photo. */ history?: NotedEvent[] }) {
+export function TimelineList({ items, plantOf = {}, photos = [], about = [], history = [] }: { items: TimelineItem[]; /** The plant an event was about (T113), by the event's ID. */ plantOf?: Record<string, { id: string; code: number }>; photos?: ShownPhoto[]; /** What photos can go with (T335). */ about?: About[]; /** For the stage and day of each photo. */ history?: NotedEvent[] }) {
   const [showVoided, setShowVoided] = useState(false);
   // Empty on the server, which doesn't know the device's time zone, so dates are filled in later.
   const today = useToday();
@@ -29,12 +30,18 @@ export function TimelineList({ items, plantOf = {}, photos = [], history = [] }:
   // The grower's own fixes only (T54): what the app changed along with them shows, uncounted.
   const ownFixes = fixCount(items);
   // Photos go by day on this device, so they show once that's known.
-  const groups = today ? photoGroups(photos, deviceTimeZone()) : [];
+  // One that goes with something shown here stands under it (T335), the rest by day.
+  const rootOf = new Map(about.map((a) => [a.eventId, a.id]));
+  const roots = new Set(items.flatMap((i) => (i.voided ? [] : (rootOf.get(i.id) ?? []))));
+  const isUnder = (p: ShownPhoto) => !!p.eventId && roots.has(p.eventId);
+  const under = today ? Map.groupBy(photos.filter(isUnder), (p) => p.eventId!) : new Map<string, ShownPhoto[]>();
+  const photosOf = (item: TimelineItem) => (item.voided ? undefined : under.get(rootOf.get(item.id) ?? ""));
+  const groups = today ? photoGroups(photos.filter((p) => !isUnder(p)), deviceTimeZone()) : [];
   const shown = items.filter((item) => showVoided || !item.voided);
   // Each group of photos goes before the first entry that's older.
   const before = (item: TimelineItem | undefined, newer: TimelineItem | undefined) =>
     groups.filter((g) => (!item || g.takenAt >= item.occurredAt) && (!newer || g.takenAt < newer.occurredAt));
-  const rows = foldRuns(shown, (item, newer) => before(item, newer).length > 0);
+  const rows = foldRuns(shown, (item, newer) => before(item, newer).length > 0 || !!photosOf(item) || (!!newer && !!photosOf(newer)));
 
   return (
     <div className="flex flex-col gap-3">
@@ -51,10 +58,10 @@ export function TimelineList({ items, plantOf = {}, photos = [], history = [] }:
         {rows.map((row, i) => (
           <Fragment key={row[0].id}>
             {before(row[0], rows[i - 1]?.at(-1)).map((g) => (
-              <PhotoItem key={g.key} group={g} history={history} />
+              <PhotoItem key={g.key} group={g} history={history} about={about} />
             ))}
             {row.length === 1 ? (
-              <Entry item={row[0]} today={today} plant={plantOf[row[0].id]} />
+              <Entry item={row[0]} today={today} plant={plantOf[row[0].id]} photos={photosOf(row[0])} about={about} />
             ) : (
               <li className="border-l-2 border-zinc-300 pl-3 text-sm dark:border-zinc-700">
                 <details>
@@ -75,7 +82,7 @@ export function TimelineList({ items, plantOf = {}, photos = [], history = [] }:
           </Fragment>
         ))}
         {before(undefined, shown.at(-1)).map((g) => (
-          <PhotoItem key={g.key} group={g} history={history} />
+          <PhotoItem key={g.key} group={g} history={history} about={about} />
         ))}
       </ol>
     </div>
@@ -88,7 +95,7 @@ function daySpan(row: TimelineItem[]): string {
   return from === to ? to : `${from} to ${to}`;
 }
 
-function Entry({ item, today, plant }: { item: TimelineItem; today: string; plant?: { id: string; code: number } }) {
+function Entry({ item, today, plant, photos, about }: { photos?: ShownPhoto[]; about?: About[]; item: TimelineItem; today: string; plant?: { id: string; code: number } }) {
   return (
     <li
       className="border-l-2 border-zinc-300 pl-3 text-sm dark:border-zinc-700"
@@ -141,6 +148,7 @@ function Entry({ item, today, plant }: { item: TimelineItem; today: string; plan
           {item.voided.reason && `: ${item.voided.reason}`}
         </p>
       )}
+      {photos && <PhotoRow photos={photos} label={`Photo of ${photoTitle(item)}`} about={about} />}
       {item.loggedOn && item.type !== "split" && (
         <p className="text-zinc-500">Before the split, on {item.loggedOn.label}</p>
       )}
@@ -148,20 +156,22 @@ function Entry({ item, today, plant }: { item: TimelineItem; today: string; plan
   );
 }
 
+const photoTitle = (item: TimelineItem) => item.title ?? item.task?.name ?? EVENT_NAMES[item.type];
+
 /** The photos of one day (T31), e.g. "Photos: top bud · Dec 3, 2026 · Flower day 45". */
-function PhotoItem({ group, history }: { group: PhotoGroup; history: NotedEvent[] }) {
-  const { day, caption, photos } = group;
+function PhotoItem({ group, history, about }: { group: PhotoGroup; history: NotedEvent[]; about: About[] }) {
+  const { day, caption, plant, photos } = group;
   const timeZone = deviceTimeZone();
   const period = stagePeriods(history.filter((e) => dayIn(timeZone, e.occurredAt) <= day)).at(-1);
   const isUnknown = period && isUnknownStart(period.start);
-  const title = `${photos.length === 1 ? "Photo" : "Photos"}${caption ? `: ${caption}` : ""}`;
+  const title = `${photos.length === 1 ? "Photo" : "Photos"}${caption ? `: ${caption}` : ""}${plant ? ` of Plant ${plant.code}` : ""}`;
   return (
     <li className="border-l-2 border-zinc-300 pl-3 text-sm dark:border-zinc-700">
       <span className="font-medium">{title}</span> · {formatCalendarDay(day)}
       {period &&
         ` · ${isUnknown ? stageDayRangeLabel(period.stage, []) : stageDayLabel(period.stage, daysBetween(dayIn(timeZone, period.startedAt), day) + 1)}`}
       {period && !isUnknown && hasDayCount(period.stage) && period.isEstimated && <EstimatedTag />}
-      <PhotoRow photos={photos} label={`${title}, ${formatCalendarDay(day)}`} />
+      <PhotoRow photos={photos} label={`${title}, ${formatCalendarDay(day)}`} about={about} />
       {photos[0].loggedOn && <p className="text-zinc-500">Before the split, on {photos[0].loggedOn}</p>}
     </li>
   );

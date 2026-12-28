@@ -65,7 +65,9 @@ import { toHarvestBatch } from "../harvest-time";
 import { timeText } from "../../strains/flower-time";
 import { loadPastRun, pastBatch } from "../../today/load-past";
 import { AddPhotos } from "../../photos/add-photos";
-import { loadBatchPhotos } from "../../photos/photo-data";
+import { EVENT_NAMES } from "../event-names";
+import { rootId } from "../follow-ups";
+import { loadPhotos } from "../../photos/photo-data";
 import { hasPhotos } from "../../photos/storage";
 import { loadSprays } from "../../programs/spray-data";
 import { SprayList, SprayProvider } from "../../programs/spray-views";
@@ -171,18 +173,17 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
     loadPlants((otherId) => batchesById.get(otherId)),
     batchConditions(conditionHistory, roomOptions),
     hasPhotos()
-      ? loadBatchPhotos(
-          batch,
-          (otherId) => batchesById.get(otherId),
-          (partId) => {
-            const part = batchesById.get(partId);
-            const original = part?.splitFrom && batchesById.get(part.splitFrom.id);
-            return original?.logged.find((e) => e.id === part?.splitEventId)?.occurredAt;
-          },
-        )
+      ? loadPhotos([batch], (otherId) => batchesById.get(otherId)).then((all) => all.get(batch.id))
       : undefined,
   ]);
   const dayEvents = batch.history.map(asDay);
+  const replaces = new Map(batch.logged.map((e) => [e.id, e.replacesEventId]));
+  const savedAt = new Map(batch.logged.map((e) => [e.id, e.createdAt]));
+  const about = photos
+    ? items.flatMap((i) => (i.voided || i.loggedOn ? [] : [{
+        id: rootId(i.id, replaces), eventId: i.id, text: i.title ?? i.task?.name ?? EVENT_NAMES[i.type], occurredAt: i.occurredAt, isProblem: i.type === "problem",
+      }]))
+    : [];
   // A split original isn't in the run's lists any more, only the batches it was split into.
   const isInRun = batch.runId && !batch.splitInto;
   const past = isInRun
@@ -303,7 +304,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                     />
                     {/* A shortcut to Log event's note, since notes are logged most. */}
                     <AddNote batchId={batch.id} />
-                    {photos && <AddPhotos batchId={batch.id} events={dayEvents} />}
+                    {photos && <AddPhotos batchId={batch.id} events={dayEvents} about={about} />}
                     {batch.plantCount >= 2 && !batch.isHarvested && (
                       <SplitBatch
                         batchId={batch.id}
@@ -323,7 +324,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                     <Unarchive batchId={batch.id} />
                     {/* E.g. how the cure went, without unarchiving (T155). */}
                     <AddNote batchId={batch.id} />
-                    {photos && <AddPhotos batchId={batch.id} events={dayEvents} />}
+                    {photos && <AddPhotos batchId={batch.id} events={dayEvents} about={about} />}
                     {/* The trim and the cure often end after it's archived (T81). */}
                     {batch.isHarvested && <LogWeight batchId={batch.id} />}
                     {/* Its notes and weights only, e.g. a cure note or a forgotten tare, without unarchiving (T158, T162). */}
@@ -462,7 +463,8 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
             {/* While it dries too, for a part that's done sooner. */}
             <Jars
               batchId={batch.id}
-              events={batch.history.map(({ type, occurredAt, isEstimated, aspect, detail, meterReading, weightGrams }) => ({
+              events={batch.history.map(({ id, type, occurredAt, isEstimated, aspect, detail, meterReading, weightGrams }) => ({
+                savedAt: savedAt.get(rootId(id, replaces)),
                 type, occurredAt, isEstimated, aspect, detail, meterReading, weightGrams,
               }))}
               limits={{ jarLow: settings.jarLow, jarHigh: settings.jarHigh }}
@@ -492,7 +494,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
 
             <section className="flex flex-col gap-3">
               <h2 className="text-lg font-medium">Timeline</h2>
-              <TimelineList items={items} plantOf={plantOf} photos={photos} history={dayEvents} />
+              <TimelineList items={items} plantOf={plantOf} photos={photos} about={about} history={dayEvents} />
               {lossesOn.length > 0 && (
                 <p className="text-sm text-zinc-500">
                   Losses before the split are on{" "}

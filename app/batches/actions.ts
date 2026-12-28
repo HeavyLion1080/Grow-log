@@ -133,7 +133,7 @@ import {
   passesWeightError,
   readDry,
 } from "./dry";
-import { onlyShown, readJar, readJars, strandedJarError, unfilledError, type JarFields } from "./jars";
+import { onlyShown, readJar, readJars, renamedJar, strandedJarError, unfilledError, type JarFields } from "./jars";
 import { readSmoke, sameReview } from "./smoke";
 import { followable, readFixedDetails, readResponse, readSeen, rootId, type SeenFields } from "./follow-ups";
 import {
@@ -4213,6 +4213,32 @@ export async function fixHeight(formData: FormData): Promise<VoidState> {
     return { error: "Couldn't change the height. Nothing was saved. Please try again." };
   }
 
+  if (result.ok) refresh();
+  return result;
+}
+
+/** Gives a jar another name on everything logged on it since the harvest (T336). */
+export async function renameJar(formData: FormData): Promise<VoidState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const get = (name: string) => String(formData.get(name) ?? "");
+  const batchId = get("batchId");
+  if (!isId(batchId)) return { error: "Pick a batch." };
+  let result: VoidState;
+  try {
+    result = await db.transaction(async (tx): Promise<VoidState> => {
+      const batch = await lockBatch(tx, batchId);
+      if (batch.error !== undefined) return { error: batch.error };
+      const renamed = renamedJar(batch.own, get("jar"), get("name"));
+      if (renamed.error !== undefined) return { error: renamed.error };
+      await replaceEvents(tx, batchId, renamed.events.map((e) => ({ ...e, reason: "Jar renamed", keepsCreatedAt: true })));
+      return { ok: true };
+    });
+  } catch (err) {
+    console.error("renameJar failed", err);
+    return { error: "Couldn't rename it. Nothing was saved. Please try again." };
+  }
   if (result.ok) refresh();
   return result;
 }

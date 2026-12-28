@@ -16,6 +16,8 @@ type JarEvent = {
   detail?: string | null;
   meterReading?: number | null;
   weightGrams?: number | null;
+  /** When it was first logged, also once it was fixed since. */
+  savedAt?: Date;
 };
 
 const isAction = (aspect: unknown): aspect is JarAction => typeof aspect === "string" && Object.hasOwn(JAR_ACTIONS, aspect);
@@ -62,16 +64,19 @@ export function olderJarsOf(history: HistoryEvent[]): Jar[][] {
 
 function jarsIn(events: HistoryEvent[]): Jar[] {
   const jars = new Map<string, Jar>();
+  const savedAt = new Map<string, number>();
   for (const e of events) {
     if (e.type !== "jar") continue;
     const at = { occurredAt: e.occurredAt, isEstimated: e.isEstimated };
     if (!e.detail) {
-      for (const jar of jars.values()) if (!jar.emptied) jar.opened.push(at);
+      // A fill logged after it wasn't on the list that was opened (T336).
+      for (const [key, jar] of jars) if (!jar.emptied && !(e.savedAt && (savedAt.get(key) ?? 0) > e.savedAt.getTime())) jar.opened.push(at);
       continue;
     }
     const key = keyOf(e.detail);
     const jar = jars.get(key) ?? { name: e.detail, readings: [], opened: [] };
     if (e.aspect === "filled") {
+      if (e.savedAt) savedAt.set(key, e.savedAt.getTime());
       const filled = { ...at, grams: e.weightGrams ?? undefined };
       // Filled again: what was read before was other flower, or wetter. A first fill can come after what's
       // from the same day, once its date was fixed.
@@ -137,6 +142,21 @@ export function unfilledError(rows: Pick<JarEvent, "aspect" | "detail">[], other
     if (detail && !filled.has(keyOf(detail))) return `Jar "${detail}" wasn't filled by that day, or was emptied before it. Log filling it first, or pick another day.`;
   }
   return undefined;
+}
+
+/**
+ * A batch's jar under a new name on every entry since the batch was last in flower (T336), or why not.
+ * A name another jar had in this cure would mix the two up.
+ */
+export function renamedJar<T extends JarEvent>(own: T[], from: string, to: string): { events: T[]; error?: undefined } | { events?: undefined; error: string } {
+  const [old, name] = [readName(from), readName(to)];
+  if (!name) return { error: "Type the new name." };
+  if (name.length > MAX_DETAIL) return { error: `The name can't be longer than ${MAX_DETAIL} characters.` };
+  if (name === old) return { error: "That's its name already." };
+  const inCure = own.slice(own.findLastIndex(isInFlower) + 1).filter((e) => e.type === "jar" && e.detail);
+  if (keyOf(name) !== keyOf(old) && inCure.some((e) => keyOf(e.detail!) === keyOf(name))) return { error: `There's a jar "${name}" already. Pick another name.` };
+  const events = inCure.filter((e) => keyOf(e.detail!) === keyOf(old)).map((e) => ({ ...e, detail: name }));
+  return events.length > 0 ? { events } : { error: "This jar was changed since you opened it, maybe on another device." };
 }
 
 function readHumidity(text: string): { value: number | null; error?: undefined } | { error: string } {

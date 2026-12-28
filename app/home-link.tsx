@@ -16,6 +16,7 @@ const PAGES = [
   ["/batches", "Batches"],
   ["/rooms", "Rooms"],
   ["/weigh", "Weights and heights"],
+  ["/photos", "Photos"],
   ["/notes", "Notes"],
   ["/strains", "Strains"],
   ["/phenos/keepers", "Keepers"],
