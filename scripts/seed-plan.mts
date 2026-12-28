@@ -602,7 +602,7 @@ export const RESERVOIRS: {
   name: string;
   gallons: number;
   feeds: { room: string; table: string; ago: number }[];
-  readings: { ago: number; ec: number; ph: number; tempF: number }[];
+  readings: { ago: number; ec: number; ph: number; tempF: number; fill?: { kind: "fill" | "top_up"; gallons: number; recipe?: string } }[];
 }[] = [
   {
     name: "Reservoir 1",
@@ -612,11 +612,20 @@ export const RESERVOIRS: {
       { room: "Flower room 1", table: "Table 2", ago: 20 },
     ],
     readings: [
-      { ago: 8, ec: 2.2, ph: 5.8, tempF: 67 },
+      { ago: 15, ec: 2.1, ph: 5.8, tempF: 67, fill: { kind: "fill", gallons: 50, recipe: "Bloom, week 3" } },
+      { ago: 8, ec: 2.4, ph: 5.8, tempF: 67, fill: { kind: "fill", gallons: 50, recipe: "Bloom, week 4" } },
+      { ago: 3, ec: 2.3, ph: 5.7, tempF: 68, fill: { kind: "top_up", gallons: 10 } },
       { ago: 1, ec: 2.4, ph: 5.9, tempF: 68.5 },
     ],
   },
   { name: "Reservoir 2", gallons: 50, feeds: [{ room: "Flower room 1", table: "Table 2", ago: 60 }], readings: [] },
+];
+
+/** Recipes (T23). Week 3 was hidden since, but its fill keeps it. */
+export const RECIPES: { name: string; isHidden?: boolean; products: [string, number, "g" | "ml"][] }[] = [
+  { name: "Bloom, week 3", isHidden: true, products: [["Core", 1.8, "g"], ["Bloom", 3, "g"], ["Cleanse", 0.5, "ml"]] },
+  { name: "Bloom, week 4", products: [["Core", 2, "g"], ["Bloom", 3.4, "g"], ["Cleanse", 0.5, "ml"]] },
+  { name: "Veg", products: [["Core", 1.5, "g"], ["Grow", 2.5, "g"]] },
 ];
 
 /** The sample run (T15): batches in flower on different days, one flip a guess, one split since, and two still in veg. */

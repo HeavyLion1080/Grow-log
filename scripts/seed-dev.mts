@@ -11,7 +11,7 @@ import { Pool } from "@neondatabase/serverless";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import * as schema from "../db/schema.ts";
-import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, phenoDecisions, readings, reservoirs, roomLights, rooms, roomTargets, tableReservoirs, tables, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users, zones } from "../db/schema.ts";
+import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, phenoDecisions, readings, recipeProducts, recipes, reservoirFills, reservoirs, roomLights, rooms, roomTargets, tableReservoirs, tables, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users, zones } from "../db/schema.ts";
 import { dayIn } from "../app/batches/event-time.ts";
 import type { Transaction } from "../app/batches/saved-events.ts";
 import { insertRoom, insertTable } from "../app/rooms/new-room.ts";
@@ -28,7 +28,7 @@ import {
   notEmptyProblems,
   PAST_RUN,
   readOptions,
-  LIGHTS, READINGS, RESERVOIRS, TARGETS,
+  LIGHTS, READINGS, RECIPES, RESERVOIRS, TARGETS,
   ROOMS,
   RUN,
   SCHEDULE,
@@ -166,9 +166,18 @@ async function saveReadings(tx: Transaction, roomIds: Map<string, string>) {
   );
 }
 
-/** The reservoirs, their readings and what they fed from when (T20). */
+/** The recipes, and the reservoirs with their readings, fills and what they fed from when (T20, T23). */
 async function saveReservoirs(tx: Transaction, roomIds: Map<string, string>) {
   const allTables = await tx.select().from(tables);
+  const recipeIds = new Map(RECIPES.map((r) => [r.name, crypto.randomUUID()]));
+  await tx.insert(recipes).values(
+    RECIPES.map((r) => ({ id: recipeIds.get(r.name)!, name: r.name, hiddenAt: r.isHidden ? new Date() : null })),
+  );
+  await tx.insert(recipeProducts).values(
+    RECIPES.flatMap((r) =>
+      r.products.map(([product, perGallon, unit], position) => ({ recipeId: recipeIds.get(r.name)!, position, product, perGallon, unit })),
+    ),
+  );
   for (const r of RESERVOIRS) {
     const reservoirId = crypto.randomUUID();
     await tx.insert(reservoirs).values({ id: reservoirId, name: r.name, capacityGallons: r.gallons, createdAt: sql`clock_timestamp()` });
@@ -181,9 +190,10 @@ async function saveReservoirs(tx: Transaction, roomIds: Map<string, string>) {
       })),
     );
     if (r.readings.length === 0) continue;
+    const water = r.readings.map((w) => ({ ...w, id: crypto.randomUUID() }));
     await tx.insert(readings).values(
-      r.readings.map(({ ago, ec, ph, tempF }) => ({
-        id: crypto.randomUUID(),
+      water.map(({ id, ago, ec, ph, tempF }) => ({
+        id,
         reservoirId,
         kind: "spot" as const,
         takenAt: new Date(`${dayAgo(clock, ago)}T18:00:00Z`),
@@ -192,6 +202,24 @@ async function saveReservoirs(tx: Transaction, roomIds: Map<string, string>) {
         waterTempC: fToC(tempF),
         userId: DEFAULT_USER_ID,
       })),
+    );
+    await tx.insert(reservoirFills).values(
+      water.flatMap(({ id, ago, fill }) =>
+        fill
+          ? [
+              {
+                id: crypto.randomUUID(),
+                reservoirId,
+                filledAt: new Date(`${dayAgo(clock, ago)}T18:00:00Z`),
+                kind: fill.kind,
+                gallons: fill.gallons,
+                recipeId: fill.recipe ? recipeIds.get(fill.recipe)! : null,
+                readingId: id,
+                userId: DEFAULT_USER_ID,
+              },
+            ]
+          : [],
+      ),
     );
   }
 }

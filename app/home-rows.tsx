@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import type { loadBatches } from "./batches/batch-data";
 import { HarvestExpected } from "./batches/harvest-expected";
@@ -87,19 +88,25 @@ export function TableView({
   t,
   isOpen,
   zoneNames,
+  fedBy,
 }: {
   t: TableGroup<HomeBatch>;
   isOpen: boolean;
   zoneNames: ZoneNames;
+  /** Its reservoir and last fill (T23), under its name. */
+  fedBy?: ReactNode;
 }) {
   if (t.batches.length === 0) {
     return (
+      <>
       <p data-level={`location:${t.id}`} className="text-sm text-zinc-500">
         {t.name} ·{" "}
         {t.hasDried
           ? `only dried batches · ${freeText(t)}`
           : `empty · ${counted(t.zoneCount, "zone", "zones")}`}
       </p>
+      {fedBy}
+      </>
     );
   }
   return (
@@ -111,6 +118,7 @@ export function TableView({
         </span>
         <StageRanges batches={t.batches} />
       </summary>
+      {fedBy}
       <ul className="mt-2 ml-3 flex flex-col gap-2 border-l-2 border-zinc-200 pl-3 dark:border-zinc-800">
         {t.zones.map((z) =>
           z.kind === "empty" ? (

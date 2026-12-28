@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { formatCalendarDay, formatDayTime } from "../batches/format-day";
 import { dayIn } from "../batches/event-time";
 import { deviceTimeZone, useToday } from "../batches/use-today";
@@ -9,52 +9,11 @@ import { readingAgeText } from "../rooms/readings";
 import { RemoveButton } from "../rooms/remove-button";
 import { targetsKey } from "../rooms/targets";
 import { inputClass } from "../rooms/table-fields";
-import { type ReservoirState, saveFeeding, saveReservoir } from "./reservoir-actions";
+import { Buttons, useSave } from "../save-form";
+import { saveFeeding, saveReservoir } from "./reservoir-actions";
 import { type Feeding, feedingNow, type Reservoir, reservoirValues, type WaterReading, waterText } from "./reservoirs";
 
 const buttonClass = "self-start rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700";
-
-/** Sends a form, and keeps what was typed if it doesn't save. */
-function useSave(save: (data: FormData) => Promise<ReservoirState>, onSaved: () => void) {
-  const [error, setError] = useState<string>();
-  const [pending, startTransition] = useTransition();
-  const submit = (data: FormData) =>
-    startTransition(async () => {
-      try {
-        const result = await save(data);
-        setError(result.error);
-        // In a transition of its own, so the form closes together with the page's new data.
-        if (result.ok) startTransition(onSaved);
-      } catch {
-        setError("Couldn't save. Check the connection and try again.");
-      }
-    });
-  return { error, pending, submit };
-}
-
-function Buttons({ error, pending, onClose }: { error?: string; pending: boolean; onClose: () => void }) {
-  return (
-    <>
-      {error && !pending && (
-        <p role="alert" className="text-sm text-red-600">
-          {error}
-        </p>
-      )}
-      <div className="flex gap-2">
-        <button
-          type="submit"
-          disabled={pending}
-          className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-        >
-          {pending ? "Saving…" : "Save"}
-        </button>
-        <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
-          Cancel
-        </button>
-      </div>
-    </>
-  );
-}
 
 /** "Add reservoir", or "Edit" for one, that opens the form for its name and size. */
 export function ReservoirForm({ reservoir }: { reservoir?: Reservoir }) {
@@ -224,7 +183,7 @@ export function LatestWater({ reading, withEc }: { reading?: WaterReading; withE
 }
 
 /** A reservoir's readings, newest first, each with a Remove button. */
-export function WaterList({ readings }: { readings: WaterReading[] }) {
+export function WaterList({ readings, ofFills }: { readings: WaterReading[]; ofFills: string[] }) {
   // The times follow the device, which the server doesn't know.
   const today = useToday();
   if (!today || readings.length === 0) return null;
@@ -239,7 +198,11 @@ export function WaterList({ readings }: { readings: WaterReading[] }) {
           </span>
           <RemoveButton
             what="reading"
-            confirmText="It's hidden, not deleted, and can be typed again."
+            confirmText={
+              ofFills.includes(r.id)
+                ? "It was logged with a fill. The fill stays, but without its EC, pH and water temp, and they can't be added to it again."
+                : "It's hidden, not deleted, and can be typed again."
+            }
             remove={() => {
               const data = new FormData();
               data.set("id", r.id);
