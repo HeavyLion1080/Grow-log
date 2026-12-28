@@ -9,7 +9,7 @@ import { tapLinkClass } from "../tap-size";
 import { newestRecipe, type Amount } from "../programs/programs";
 import { formatDay } from "./format-day";
 import { useToday } from "./use-today";
-import { gallonsToMix, readAmount, type SameAgain } from "./watering";
+import { gallonsToMix, readAmount, type SameAgain, type WateringInfo, type WateringValues } from "./watering";
 
 const inputClass = "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
@@ -79,6 +79,10 @@ export const amountState = (start?: Amount): AmountState => ({
   measuredAs: start?.measuredAs ?? "per_plant",
 });
 
+/** The three are saved together or not at all. */
+const savedAmount = ({ amount, unit, measuredAs }: Pick<WateringValues, "amount" | "unit" | "measuredAs">): Amount | undefined =>
+  amount !== null && unit && measuredAs ? { amount, unit, measuredAs } : undefined;
+
 /** How much of each product goes in, or per gallon while the amount isn't known. */
 export function Mix({ recipe, gallons, empty }: { recipe: Recipe; gallons?: number; empty?: string }) {
   return (
@@ -99,11 +103,11 @@ export function Mix({ recipe, gallons, empty }: { recipe: Recipe; gallons?: numb
  * What one watering was (T117). With a recipe and an amount it says how much to mix for the ticked
  * plants. For a program's turn (T24) it starts on the planned amount, and the recipe is the step's.
  */
-export function WaterFields({ recipes = [], plants, again, turn }: { recipes?: Recipe[]; plants: number; again?: SameAgain; turn?: { amount?: Amount; recipe?: Recipe; isFeeding: boolean } }) {
-  const [amount, setAmount] = useState(() => amountState(turn?.amount));
-  const [recipeId, setRecipeId] = useState("");
+export function WaterFields({ recipes = [], plants, again, turn, saved }: { recipes?: Recipe[]; plants?: number; again?: SameAgain; /** A saved one that's being fixed (T283). */ saved?: WateringInfo; turn?: { amount?: Amount; recipe?: Recipe; isFeeding: boolean } }) {
+  const [amount, setAmount] = useState(() => amountState(turn?.amount ?? (saved && savedAmount(saved))));
+  const [recipeId, setRecipeId] = useState(saved?.recipeId ?? "");
   const recipe = turn ? turn.recipe : recipes.find((r) => r.id === recipeId);
-  const gallons = gallonsOf(amount, plants);
+  const gallons = plants === undefined ? 0 : gallonsOf(amount, plants);
   // Mixed as it is now, if it was changed since.
   const newest = again?.recipeId ? newestRecipe(recipes, again.recipeId) : undefined;
   // Days follow the device, which the server doesn't know.
@@ -114,7 +118,7 @@ export function WaterFields({ recipes = [], plants, again, turn }: { recipes?: R
         <button
           type="button"
           onClick={() => {
-            setAmount(again.amount === null ? amountState() : amountState({ amount: again.amount, unit: again.unit!, measuredAs: again.measuredAs! }));
+            setAmount(amountState(savedAmount(again)));
             setRecipeId(newest?.id ?? "");
           }}
           className="self-start rounded border border-zinc-300 px-3 py-2 text-left text-sm dark:border-zinc-700"
@@ -131,7 +135,7 @@ export function WaterFields({ recipes = [], plants, again, turn }: { recipes?: R
         <select name="recipeId" value={recipeId} onChange={(e) => setRecipeId(e.target.value)} className={inputClass}>
           <option value="">None</option>
           {recipes
-            .filter((r) => !r.isHidden || r.id === recipeId)
+            .filter((r) => !r.isHidden || r.id === recipeId || r.id === saved?.recipeId)
             .map((r) => (
               <option key={r.id} value={r.id}>
                 {r.name}
@@ -140,32 +144,32 @@ export function WaterFields({ recipes = [], plants, again, turn }: { recipes?: R
             ))}
         </select>
       </label>
-      {recipes.every((r) => r.isHidden) && (
+      {!saved && recipes.every((r) => r.isHidden) && (
         <Link href="/recipes" className={`${tapLinkClass} self-start text-sm`}>
           Add a recipe
         </Link>
       )}
         </>
       )}
-      {recipe && (
+      {recipe && !saved && (
         <Mix recipe={recipe} gallons={gallons} empty={readAmount(amount.amount).value ? "Tick the batches to see how much to mix" : "Type how much to see what to mix"} />
       )}
       {(!turn || turn.isFeeding) && (
-      <details>
+      <details open={saved && [saved.ec, saved.ph, saved.runoffEc, saved.runoffPh].some((n) => n !== null)}>
         <summary className="text-sm font-medium">EC, pH and runoff (optional)</summary>
         <div className="flex flex-col gap-3 pt-1">
           <fieldset>
             <legend className="mb-1 text-sm">Going in</legend>
             <div className="flex flex-wrap gap-3">
-              <NumberField name="ec" label="EC" unit="mS/cm" />
-              <NumberField name="ph" label="pH" />
+              <NumberField name="ec" label="EC" unit="mS/cm" defaultValue={saved?.ec ?? undefined} />
+              <NumberField name="ph" label="pH" defaultValue={saved?.ph ?? undefined} />
             </div>
           </fieldset>
           <fieldset>
             <legend className="mb-1 text-sm">Runoff, from a few pots is fine</legend>
             <div className="flex flex-wrap gap-3">
-              <NumberField name="runoffEc" label="Runoff EC" unit="mS/cm" />
-              <NumberField name="runoffPh" label="Runoff pH" />
+              <NumberField name="runoffEc" label="Runoff EC" unit="mS/cm" defaultValue={saved?.runoffEc ?? undefined} />
+              <NumberField name="runoffPh" label="Runoff pH" defaultValue={saved?.runoffPh ?? undefined} />
             </div>
           </fieldset>
         </div>

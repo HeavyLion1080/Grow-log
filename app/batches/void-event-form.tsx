@@ -36,6 +36,9 @@ import { StepDateField } from "./existing-fields";
 import { harvestSavedWithMove, moveSavedOnStage, moveSavedWithHarvest, splitNotes } from "./existing-steps";
 import { formatHeight, toInches } from "./growth";
 import { DetailsInput } from "./see-inputs";
+import type { Recipe } from "../recipes/recipes";
+import { WaterFields } from "./water-fields";
+import type { WateringInfo } from "./watering";
 import { HeightInput } from "./height-input";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { formatDay, formatTime, shortDay } from "./format-day";
@@ -121,6 +124,8 @@ export type VoidChoice = {
   /** Smoke reviews only (T29). */
   review?: SmokeScores | null;
   reviewer?: string | null;
+  /** Waterings only (T117). */
+  watering?: WateringInfo;
   follows?: "training" | "problem";
   /** Tasks only (T18): what it was. */
   taskName?: string;
@@ -184,6 +189,8 @@ type Props = {
   moveEvents?: MoveOption[];
   /** Notes that several batches share a line of, to fix it on all of them at once (T200). */
   sharedNotes?: NoteOption[];
+  /** For fixing a watering (T283), hidden ones too. */
+  recipes?: Recipe[];
   /** The batch was split, so it can't take new events. */
   isSplit?: boolean;
   /** The batch this one was split from, where its earlier events are. */
@@ -222,6 +229,7 @@ function VoidForm({
   stageEvents = [],
   moveEvents = [],
   sharedNotes = [],
+  recipes,
   isSplit = false,
   splitFrom,
   isArchived = false,
@@ -377,6 +385,12 @@ function VoidForm({
   const takesMoveHarvest =
     moveHarvest !== undefined &&
     (moveHarvestTick?.key === alsoKey ? moveHarvestTick.isTicked : !keepsExactDate && !keepsWeight);
+  // A watering can be changed or undone on every batch it's on (T283). A change starts ticked, since it
+  // was one mix, but an undo doesn't: one batch may have been skipped. A total only makes sense whole.
+  const wateredOn = picked?.watering && (fix === "details" || fix === "void") ? picked.watering.batches : 0;
+  const isTotal = fix === "details" && picked?.watering?.measuredAs === "total";
+  const [wholeTick, setWholeTick] = useState<{ key: string; isTicked: boolean }>();
+  const isWhole = wateredOn > 1 && (isTotal || (wholeTick?.key === alsoKey ? wholeTick.isTicked : fix === "details"));
   // Batches listed but left out on the last save, for the message after it.
   const [leftOut, setLeftOut] = useState(0);
   // What was undone on them, since a voided event is no longer in the list after the save.
@@ -478,7 +492,7 @@ function VoidForm({
     return (
       <div className="mt-3 flex w-full flex-col gap-2 text-sm">
         <p className="text-green-700">
-          {fix === "void" ? "Note removed from" : fix === "tags" ? "Tags changed on" : "Notes changed on"}{" "}
+          {fix === "details" ? "Watering changed on" : fix === "void" ? "Note removed from" : fix === "tags" ? "Tags changed on" : "Notes changed on"}{" "}
           {batchCount(state.batchesFixed)}.
         </p>
         {leftOut > 0 && <p>{leftOut === 1 ? "1 other batch was" : `${leftOut} other batches were`} left alone.</p>}
@@ -624,6 +638,12 @@ function VoidForm({
       const along = isSplit ? " The batches split from this one show it too." : "";
       return `Goes under ${isNote ? "the note's text" : "the notes"}, which stay as they are, and keeps the date, zone and weight. The timeline says it was added to, and the version before stays under "Show fixes".${along}`;
     }
+    if (isWhole && fix === "void") {
+      return `The watering stays saved but no longer counts on any of the ${wateredOn} batches. This can't be undone, but you can log it again.`;
+    }
+    if (isWhole) {
+      return `Everything here, the EC, pH and runoff too, changes on all ${wateredOn} batches. What it said before stays under "Show fixes" on each batch's page. The date and notes stay.`;
+    }
     if (fix === "details") {
       return "What it said before stays saved but no longer counts. The same event is logged with the right choice or number, and keeps its date and notes.";
     }
@@ -679,6 +699,7 @@ function VoidForm({
 
   function buttonText() {
     if (fix === "void" && isNote) return pending ? "Removing…" : isMulti ? `Remove note from ${alsoTicked.length + 1} batches` : "Remove note";
+    if (isWhole && !pending) return fix === "void" ? `Undo it on ${wateredOn} batches` : `Change it on ${wateredOn} batches`;
     if (fix === "void" && picked && isMulti && !pending) {
       return `Undo ${EVENT_NAMES[picked.type]} on ${alsoTicked.length + 1} batches`;
     }
@@ -909,7 +930,9 @@ function VoidForm({
       )}
 
       {/* Starts over with what the event that's picked says. */}
-      {fix === "details" && picked && <DetailsInput key={picked.id} event={picked} />}
+      {fix === "details" && picked && (picked.watering
+        ? <WaterFields key={picked.id} recipes={recipes} saved={picked.watering} />
+        : <DetailsInput key={picked.id} event={picked} />)}
 
       {fix === "text" && picked && (
         <label className="flex flex-col gap-1">
@@ -987,6 +1010,22 @@ function VoidForm({
               Includes {wholePop.otherGuesses} with a guessed sown date on another day.
             </p>
           )}
+        </div>
+      )}
+
+      {wateredOn > 1 && (
+        <div className="text-sm">
+          {isTotal ? (
+            <p>The amount is for all {wateredOn} batches together, so it changes on all of them.</p>
+          ) : (
+            <label className="flex items-start gap-2 py-3">
+              <input type="checkbox" checked={isWhole} onChange={(e) => setWholeTick({ key: alsoKey, isTicked: e.target.checked })} />
+              <span>
+                Also {fix === "void" ? "undo" : "change"} it on the {wateredOn === 2 ? "other batch" : `${wateredOn - 1} other batches`} in this watering
+              </span>
+            </label>
+          )}
+          {isWhole && <input type="hidden" name="wholeWatering" value={wateredOn} />}
         </div>
       )}
 

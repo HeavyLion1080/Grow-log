@@ -2331,6 +2331,63 @@ export async function undoNotes(eventIds: string[]): Promise<VoidState> {
   return result;
 }
 
+/**
+ * A watering's events that still count, for fixing or undoing it on every batch at once (T283).
+ * `wholeWatering` is how many batches the form said it's on, so one changed since is refused. Without
+ * it, only the picked batch's own. Locks the batches, in ID order. Archived and split ones go along,
+ * like for a note, since a watering never changes anything else.
+ */
+async function lockWatering(tx: Transaction, { batchId, eventId, wholeWatering }: { batchId: string; eventId: string; wholeWatering: string }) {
+  const [picked] = isId(eventId)
+    ? await tx.select({ wateringId: events.wateringId }).from(events).where(and(eq(events.id, eventId), eq(events.batchId, batchId)))
+    : [];
+  if (!picked?.wateringId) return { error: "That watering doesn't exist." };
+  const { wateringId } = picked;
+  const on = await tx.selectDistinct({ id: events.batchId }).from(events).where(eq(events.wateringId, wateringId));
+  const batchIds = on.map((b) => b.id).sort();
+  await tx.select({ id: batches.id }).from(batches).where(inArray(batches.id, batchIds)).orderBy(asc(batches.id)).for("update");
+  // Read after the lock, so a save this one waited for is counted.
+  const all = (await readActiveEvents(tx, ...batchIds)).filter((e) => e.wateringId === wateringId);
+  const own = all.find((e) => e.id === eventId);
+  if (!own) return { error: (await missingEvent(tx, batchId, eventId)).message };
+  if (wholeWatering && String(all.length) !== wholeWatering) return { error: CHANGED_SINCE };
+  return { wateringId, own, all, rows: wholeWatering ? all : [own] };
+}
+
+/**
+ * Changes what a watering was (T283), on the picked batch or every batch it's on. `waterings` is never
+ * edited, so the right one is a new row, and the events are logged again pointing to it.
+ */
+async function fixWatering(tx: Transaction, formData: FormData): Promise<VoidState> {
+  const get = (name: string) => String(formData.get(name) ?? "");
+  const read = readWatering(get);
+  if (read.error !== undefined) return { error: read.error };
+  const recipeId = get("recipeId") || null;
+  if (recipeId && !isId(recipeId)) return { error: "Reload the page and try again." };
+  const locked = await lockWatering(tx, { batchId: get("batchId"), eventId: get("eventId"), wholeWatering: get("wholeWatering") });
+  if (locked.error !== undefined) return { error: locked.error };
+  const { rows, all } = locked;
+
+  const [saved] = await tx.select().from(waterings).where(eq(waterings.id, locked.wateringId));
+  const { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh } = read;
+  const values = { amount, unit, measuredAs, recipeId, ec, ph, runoffEc, runoffPh };
+  if ((Object.keys(values) as (keyof typeof values)[]).every((k) => values[k] === saved[k])) {
+    return { error: "That's what it says already." };
+  }
+  // One batch's share of a total isn't known, so both waterings would count the whole amount.
+  if (saved.measuredAs === "total" && rows.length < all.length) {
+    return { error: "That amount is for all its batches together, so change it on all of them. Reload the page and try again." };
+  }
+  if (recipeId) {
+    const [recipe] = await tx.select({ id: recipes.id }).from(recipes).where(eq(recipes.id, recipeId));
+    if (!recipe) return { error: "That recipe doesn't exist anymore. Nothing was saved." };
+  }
+  const wateringId = crypto.randomUUID();
+  await tx.insert(waterings).values({ id: wateringId, ...values, userId: DEFAULT_USER_ID });
+  await replaceInBatches(tx, rows.map((e) => [{ ...e, wateringId, reason: get("notes").trim() || null, keepsCreatedAt: true }]));
+  return { ok: true, batchesFixed: rows.length > 1 ? rows.length : undefined };
+}
+
 /** Voids what logOnBatches saved together, all or nothing. Locks their batches, in ID order. */
 async function voidLogged(tx: Transaction, ids: string[]): Promise<VoidState> {
   const rows = await tx
@@ -2352,7 +2409,7 @@ async function voidLogged(tx: Transaction, ids: string[]): Promise<VoidState> {
   if (fixed.length > 0) {
     const names = await batchNames(tx, fixed.map((f) => f.batchId));
     return {
-      error: `Nothing was undone. It was changed since on ${[...names.values()].sort().join(", ")}. Remove it with "Fix a mistake" on each batch instead.`,
+      error: `Nothing was undone. It was changed since on ${[...names.values()].sort().join(", ")}. Use "Fix a mistake" on a batch's page instead.`,
     };
   }
   // The answer can be on a batch it was split into since. Saving one locks this batch too.
@@ -2605,7 +2662,8 @@ function harvestMoveToUndo(
 
 /**
  * Voids one event, so it no longer counts towards the batch's stage, zone or plant count. With
- * `alsoEventId`s, a stage event is voided on those batches too (voidStepOnBatches).
+ * `alsoEventId`s, a stage event is voided on those batches too (voidStepOnBatches). With
+ * `wholeWatering`, so is a watering on every batch it's on (T283).
  */
 export async function voidEvent(formData: FormData): Promise<VoidState> {
   const locked = await accessError();
@@ -2626,6 +2684,13 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
   let result: VoidState;
   try {
     result = await db.transaction(async (tx): Promise<VoidState> => {
+      const wholeWatering = String(formData.get("wholeWatering") ?? "");
+      if (wholeWatering) {
+        const water = await lockWatering(tx, { batchId, eventId, wholeWatering });
+        if (water.error !== undefined) return { error: water.error };
+        await insertVoids(tx, water.rows.map((e) => ({ ...e, reason: notes || null })));
+        return { ok: true, batchesUndone: water.rows.length };
+      }
       if (alsoEventIds.length > 0) {
         const timeZone = String(formData.get("timeZone") ?? "");
         const [picked] = isId(eventId) ? await tx.select({ type: events.type }).from(events).where(eq(events.id, eventId)) : [];
@@ -2680,7 +2745,8 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
     return { error: "Couldn't void the event. Please try again." };
   }
 
-  if (result.ok) refresh();
+  // Reopened after "changed since", the form has to show what it is now.
+  if (result.ok || result.error === CHANGED_SINCE) refresh();
   return result;
 }
 
@@ -3690,6 +3756,9 @@ export async function fixDetails(formData: FormData): Promise<VoidState> {
   let result: VoidState;
   try {
     result = await db.transaction(async (tx): Promise<VoidState> => {
+      // Before the batch is locked: a watering locks all of its batches, in ID order (T283).
+      const [water] = isId(eventId) ? await tx.select({ id: events.wateringId }).from(events).where(eq(events.id, eventId)) : [];
+      if (water?.id) return fixWatering(tx, formData);
       const batch = await lockBatch(tx, batchId, { allowSplit: true });
       if (batch.error !== undefined) return { error: batch.error };
       const event = batch.own.find((e) => e.id === eventId);
@@ -3732,7 +3801,8 @@ export async function fixDetails(formData: FormData): Promise<VoidState> {
     return { error: "Couldn't change it. Nothing was saved. Please try again." };
   }
 
-  if (result.ok) refresh();
+  // Reopened after "changed since", the form has to show what it is now.
+  if (result.ok || result.error === CHANGED_SINCE) refresh();
   return result;
 }
 

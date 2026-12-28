@@ -183,11 +183,13 @@ export async function loadBatches() {
   const wateringsById = new Map(savedWaterings.map((w) => [w.watering.id, w]));
   // On how many batches each still counts.
   const watered = Map.groupBy(activeEvents(savedEvents).filter((e) => e.wateringId), (e) => e.wateringId);
+  // One that counts on none, e.g. changed on all of them since, says how many it was for.
+  const everWatered = Map.groupBy(savedEvents.filter((e) => e.wateringId && !watered.has(e.wateringId)), (e) => e.wateringId);
   const wateringOf = (id: string | null): WateringInfo | undefined => {
     const saved = wateringsById.get(id ?? "");
     if (!saved) return undefined;
     const { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh } = saved.watering;
-    return { id: saved.watering.id, recipeId: saved.watering.recipeId, amount, unit, measuredAs, ec, ph, runoffEc, runoffPh, recipe: saved.recipe ?? undefined, batches: watered.get(id)?.length ?? 0 };
+    return { id: saved.watering.id, recipeId: saved.watering.recipeId, amount, unit, measuredAs, ec, ph, runoffEc, runoffPh, recipe: saved.recipe ?? undefined, batches: watered.get(id)?.length ?? new Set(everWatered.get(id)?.map((e) => e.batchId)).size };
   };
   const allEvents = savedEvents.map((e) => ({
     ...e,
@@ -354,6 +356,8 @@ export async function loadBatches() {
           taskName: e.taskName ?? undefined,
           /** Ratings, problems, trainings and follow-ups (T116, T26, T27). */
           title: eventTitle(e, targetOf(e)),
+          /** Waterings only (T117). */
+          watering: e.watering,
           aspect: e.aspect,
           detail: e.detail,
           score: e.score,

@@ -116,6 +116,22 @@ describe("timelineOf", () => {
     expect(became("flip-2")).toBeUndefined();
   });
 
+  test("a changed watering says what was changed, and another date is only a date (T283)", () => {
+    const watering = (id: string) => ({ id, recipeId: null, amount: 20, unit: "gal" as const, measuredAs: "total" as const, ec: null, ph: null, runoffEc: null, runoffPh: null, batches: 2 });
+    const fixOf = (day: number, id: string) =>
+      timeline({
+        id: "watered",
+        label: "Watered",
+        logged: [
+          event("old", "watered", 2, { watering: watering("w1") }),
+          event("new", "watered", day, { watering: watering(id), replacesEventId: "old" }),
+          event("void", "voided", 9, { voidsEventId: "old" }),
+        ],
+      }).items.find((i) => i.id === "old")?.voided?.fix;
+    expect(fixOf(2, "w2")).toBe("details");
+    expect(fixOf(3, "w1")).toBe("date");
+  });
+
   test("a note shows its text, also from before a split and after its date was fixed", () => {
     const original: TimelineBatch = {
       id: "original",

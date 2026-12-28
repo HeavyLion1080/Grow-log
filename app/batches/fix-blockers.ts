@@ -39,7 +39,8 @@ export function fixBlocker(fix: Fix, e: FixChoice): string | undefined {
       // A rating, which pest, what training, or a response. Like the text, also on an archived batch.
       if (e.follows === "problem") return "This only says it cleared up. If it wasn't, pick Didn't happen.";
       // How dry done was judged, the weights after the harvest and smoke reviews too (T89, T88, T81, T29).
-      return e.type === "rating" || e.follows || followable(e) || e.type === "dry_done" || isAfterHarvest(e.type)
+      // What a watering was, too (T283).
+      return e.type === "watered" || e.type === "rating" || e.follows || followable(e) || e.type === "dry_done" || isAfterHarvest(e.type)
         ? undefined
         : "This event has no choice or number to change.";
     case "text":
