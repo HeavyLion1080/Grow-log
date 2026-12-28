@@ -11,12 +11,17 @@ const batch = (change: Partial<BackupBatch>): BackupBatch => ({
   ...change,
 });
 const isBackup = (change: Partial<BackupBatch>, inHunt: string[] = []) =>
-  backupsOf("p1", [batch(change)], new Set(inHunt)).length === 1;
+  backupsOf({ id: "asked", phenoId: "p1" }, [batch(change)], new Set(inHunt)).length === 1;
 
 describe("backupsOf", () => {
   it("counts clones, in the hunt or not", () => {
     expect(isBackup({})).toBe(true);
     expect(isBackup({}, ["other"])).toBe(true);
+  });
+  it("never counts the batch itself, unless it's a mother", () => {
+    expect(isBackup({ id: "asked" })).toBe(false);
+    expect(isBackup({ id: "asked", stage: "Veg" })).toBe(false);
+    expect(isBackup({ id: "asked", stage: "Veg", isMother: true })).toBe(true);
   });
   it("counts veg outside the hunt, but in it only a mother", () => {
     expect(isBackup({ stage: "Veg" })).toBe(true);

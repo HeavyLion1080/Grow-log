@@ -99,6 +99,8 @@ export function BatchForm({
   const [state, save, pending] = useActionState(
     async (_prev: CreateBatchState, formData: FormData) => {
       const result = await createBatch(formData);
+      // The next batch is asked about again.
+      if (result.ok) accepted.current = { sentFor: "", warning: "" };
       if (result.ok && onClose) {
         onClose(true);
       } else if (result.ok) {
@@ -305,7 +307,7 @@ export function BatchForm({
         </label>
       )}
 
-      {hunts && <HuntPick key={`hunt ${savedCount}`} hunts={hunts} />}
+      {hunts && <HuntPick key={`hunt ${savedCount}`} hunts={hunts} onChange={() => setSentFor("")} />}
 
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
       {state.ok && !pending && !isFromLink && <p className="text-sm text-green-700">Batch added.</p>}

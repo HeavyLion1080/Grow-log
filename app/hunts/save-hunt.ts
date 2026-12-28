@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import type { Transaction } from "@/app/batches/saved-events";
+import { readActiveEvents, type Transaction } from "@/app/batches/saved-events";
 import { batches, DEFAULT_USER_ID, events, huntBatches, hunts, phenos, strains } from "@/db/schema";
 import { huntEditText, huntNameError, mixedStrainsQuestion } from "./hunt-checks";
 
@@ -18,17 +18,44 @@ export async function lockHunt(tx: Transaction, huntId: string) {
 
 /** The question if these strains bring a new one into a hunt, or undefined if there's nothing to ask. */
 export async function strainQuestion(tx: Transaction, huntId: string, strainIds: string[]): Promise<string | undefined> {
-  const inHunt = await tx
-    .selectDistinct({ id: strains.id, name: strains.name })
+  const rows = await tx
+    .select({ id: batches.id, splitEventId: batches.splitEventId, strainId: strains.id, name: strains.name })
     .from(huntBatches)
     .innerJoin(batches, eq(batches.id, huntBatches.batchId))
     .innerJoin(phenos, eq(phenos.id, batches.phenoId))
     .innerJoin(strains, eq(strains.id, phenos.strainId))
     .where(eq(huntBatches.huntId, huntId));
-  const added = [...new Set(strainIds)].filter((id) => !inHunt.some((s) => s.id === id));
+  // Only what the hunt's page lists.
+  const { listed: inHunt } = await sortBySplit(tx, rows);
+  const added = [...new Set(strainIds)].filter((id) => !inHunt.some((b) => b.strainId === id));
   if (added.length === 0) return undefined;
   const names = await tx.select({ name: strains.name }).from(strains).where(inArray(strains.id, added));
   return mixedStrainsQuestion([...inHunt, ...names].map((s) => s.name));
+}
+
+/** Which of these batches were split up, which came from a split that was undone, and which a page lists. */
+export async function sortBySplit<T extends { id: string; splitEventId: string | null }>(tx: Transaction, rows: T[]) {
+  if (rows.length === 0) return { splitUp: new Set<string>(), undone: new Set<string>(), listed: [] as T[] };
+  const own = await readActiveEvents(tx, ...rows.map((b) => b.id));
+  const splitUp = new Set(own.filter((e) => e.type === "split").map((e) => e.batchId));
+  const undone = new Set<string>();
+  // A split whose notes were fixed (T171) is voided too, but a newer version of it still counts.
+  let left = rows.flatMap((b) => (b.splitEventId ? [{ batchId: b.id, splitId: b.splitEventId }] : []));
+  while (left.length > 0) {
+    const splitIds = left.map((b) => b.splitId);
+    const voids = await tx.select({ id: events.voidsEventId }).from(events).where(inArray(events.voidsEventId, splitIds));
+    const newer = await tx
+      .select({ id: events.id, replaces: events.replacesEventId })
+      .from(events)
+      .where(and(eq(events.type, "split"), inArray(events.replacesEventId, splitIds)));
+    const voided = left.filter((b) => voids.some((v) => v.id === b.splitId));
+    left = voided.flatMap(({ batchId, splitId }) => {
+      const next = newer.find((e) => e.replaces === splitId);
+      if (!next) undone.add(batchId);
+      return next ? [{ batchId, splitId: next.id }] : [];
+    });
+  }
+  return { splitUp, undone, listed: rows.filter((b) => !splitUp.has(b.id) && !undone.has(b.id)) };
 }
 
 /** Puts batches that aren't in the hunt yet in it, and says so on each one's timeline. */

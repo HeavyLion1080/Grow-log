@@ -395,6 +395,12 @@ export const BATCHES: SampleBatch[] = [
     expect: { kind: "current", stage: "Flower", day: 29, isEstimated: true, plants: 4, zone: flower1("A4") },
   },
   {
+    // A cut someone gave, in flower with no clone of it left, so its hunt says it has no backup (T305).
+    label: "Gifted cut", strain: HUNT, pheno: 1700, plants: 2, origin: "clone", zone: flower1("A3"),
+    start: { existing: "Flower", flower: { guessWeeks: 3 } },
+    expect: { kind: "current", stage: "Flower", day: 22, isEstimated: true, plants: 2, zone: flower1("A3") },
+  },
+  {
     label: "Late flower", cutFrom: "Cookies mother", strain: CUT, pheno: 1700, plants: 4, origin: "clone", zone: cloneTray("A3"), start: { new: 95 },
     then: [
       { type: "rooted", ago: 84 },
@@ -684,10 +690,10 @@ export const PAST_RUN = {
   renamed: { task: "Check pH and EC", was: "Check pH", ago: 60 },
 } as const;
 
-/** The sample hunt (T305): three strains, a control, and Auto 1 in flower with no backup. */
+/** The sample hunt (T305): three strains, a control, and Gifted cut in flower with no backup. */
 export const SAMPLE_HUNT = {
   name: "Winter hunt",
-  batches: ["Fixed flip", "Guessed flip", "Late flower", "Auto 1"],
+  batches: ["Fixed flip", "Guessed flip", "Late flower", "Gifted cut", "Auto 1"],
   controls: ["Late flower"],
 };
 

@@ -3,12 +3,12 @@
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { batchNames, readActiveEvents, type Transaction } from "@/app/batches/saved-events";
+import { batchNames } from "@/app/batches/saved-events";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
-import { batches, events, huntBatches, hunts, phenos } from "@/db/schema";
+import { batches, huntBatches, hunts, phenos } from "@/db/schema";
 import { controlEditText, huntEditText, huntNameError } from "./hunt-checks";
-import { deleteFromHunt, HUNT_GONE as GONE, joinHunt, lockHunt, noteHuntEdit, strainQuestion } from "./save-hunt";
+import { deleteFromHunt, HUNT_GONE as GONE, joinHunt, lockHunt, noteHuntEdit, sortBySplit, strainQuestion } from "./save-hunt";
 
 // Pheno hunts (T305): their name, and which batches are in them. Always lock the hunt before its batches.
 
@@ -213,29 +213,4 @@ async function changeHunt(formData: FormData, change: "add" | "takeOut" | "contr
   // Also after a refusal, since the page was out of date. Not for a question: nothing changed.
   if (!result.question) refresh();
   return result;
-}
-
-/** Which of these batches were split up, which came from a split that was undone, and which a page lists. */
-async function sortBySplit(tx: Transaction, rows: { id: string; splitEventId: string | null }[]) {
-  if (rows.length === 0) return { splitUp: new Set<string>(), undone: new Set<string>(), listed: [] };
-  const own = await readActiveEvents(tx, ...rows.map((b) => b.id));
-  const splitUp = new Set(own.filter((e) => e.type === "split").map((e) => e.batchId));
-  const undone = new Set<string>();
-  // A split whose notes were fixed (T171) is voided too, but a newer version of it still counts.
-  let left = rows.flatMap((b) => (b.splitEventId ? [{ batchId: b.id, splitId: b.splitEventId }] : []));
-  while (left.length > 0) {
-    const splitIds = left.map((b) => b.splitId);
-    const voids = await tx.select({ id: events.voidsEventId }).from(events).where(inArray(events.voidsEventId, splitIds));
-    const newer = await tx
-      .select({ id: events.id, replaces: events.replacesEventId })
-      .from(events)
-      .where(and(eq(events.type, "split"), inArray(events.replacesEventId, splitIds)));
-    const voided = left.filter((b) => voids.some((v) => v.id === b.splitId));
-    left = voided.flatMap(({ batchId, splitId }) => {
-      const next = newer.find((e) => e.replaces === splitId);
-      if (!next) undone.add(batchId);
-      return next ? [{ batchId, splitId: next.id }] : [];
-    });
-  }
-  return { splitUp, undone, listed: rows.filter((b) => !splitUp.has(b.id) && !undone.has(b.id)) };
 }

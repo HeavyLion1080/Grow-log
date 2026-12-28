@@ -177,7 +177,7 @@ export function PopSeedsForm({
         </label>
       )}
 
-      {hunts && <HuntPick key={`hunt ${savedCount}`} hunts={hunts} />}
+      {hunts && <HuntPick key={`hunt ${savedCount}`} hunts={hunts} onChange={() => setSentStrain("")} />}
 
       {strain && numbers && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">

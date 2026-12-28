@@ -49,11 +49,11 @@ async function HuntDetail({ params }: { params: Promise<{ id: string }> }) {
   const counting = batches.filter(countsInRun);
   const inHunt = counting.filter((b) => hunt.batchIds.has(b.id));
   const strains = [...new Set(inHunt.map((b) => b.strainName))].sort((a, b) => a.localeCompare(b));
-  // No use for a backup of a male, or of one that was let go.
-  const needsBackup = (b: Batch) => b.sex !== "male" && b.phenoStatus !== "dropped";
+  // No use for a backup of a male, of one that was let go, or of an autoflower: its clones are as old as it is.
+  const needsBackup = (b: Batch) => !b.isAutoflower && b.sex !== "male" && b.phenoStatus !== "dropped";
   // The safest first: a mother, then what's in veg, then cuts that rooted.
   const safety = (b: Batch) => (b.isMother ? 0 : b.stage === "Veg" ? 1 : b.isRooted ? 2 : 3);
-  const backups = (b: Batch) => backupsOf(b.phenoId, counting, hunt.batchIds).toSorted((x, y) => safety(x) - safety(y));
+  const backups = (b: Batch) => backupsOf(b, counting, hunt.batchIds).toSorted((x, y) => safety(x) - safety(y));
   const phenosAtRisk = Map.groupBy(inHunt.filter((b) => isPastVeg(b) && needsBackup(b)), (b) => b.phenoId);
   const missing = [...phenosAtRisk.values()].filter(([b]) => backups(b).length === 0).length;
 
@@ -76,8 +76,11 @@ async function HuntDetail({ params }: { params: Promise<{ id: string }> }) {
         </span>
       );
     }
+    const isMotherInFlower = counting.some((m) => m.phenoId === b.phenoId && m.isMother && m.stage === "Flower");
     return isPastVeg(b) ? (
-      <span className="text-sm text-amber-700 dark:text-amber-500">No backup</span>
+      <span className="text-sm text-amber-700 dark:text-amber-500">
+        No backup{isMotherInFlower && " (its mother is in flower)"}
+      </span>
     ) : (
       <span className="text-sm text-zinc-500">No backup yet</span>
     );
@@ -116,12 +119,12 @@ async function HuntDetail({ params }: { params: Promise<{ id: string }> }) {
         {missing > 0 && (
           <p className="text-sm text-amber-700 dark:text-amber-500">
             {missing} of {phenosAtRisk.size} {phenosAtRisk.size === 1 ? "pheno" : "phenos"} in flower or harvested{" "}
-            {missing === 1 ? "has" : "have"} no backup: no clone or mother still growing.
+            {missing === 1 ? "has" : "have"} no backup.
           </p>
         )}
         <HuntActions
           huntId={hunt.id}
-          canAdd={counting.filter((b) => !hunt.batchIds.has(b.id) && b.stage !== "Archived").map(pick)}
+          canAdd={counting.filter((b) => !hunt.batchIds.has(b.id)).map(pick)}
           inHunt={inHunt.map(pick)}
           controlIds={inHunt.filter((b) => hunt.controlIds.has(b.id)).map((b) => b.id)}
           rooms={roomOptions}

@@ -8,7 +8,7 @@ export type HuntOption = { id: string; name: string };
 const inputClass = "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
 /** Puts what a form adds in a hunt, or starts one with it (T305). Optional, so it starts on "None". */
-export function HuntPick({ hunts }: { hunts: HuntOption[] }) {
+export function HuntPick({ hunts, onChange }: { hunts: HuntOption[]; /** So a question about the last one goes away. */ onChange: () => void }) {
   const [picked, setPicked] = useState("");
   return (
     <>
@@ -18,7 +18,10 @@ export function HuntPick({ hunts }: { hunts: HuntOption[] }) {
           name="huntId"
           autoComplete="off"
           value={picked}
-          onChange={(e) => setPicked(e.target.value)}
+          onChange={(e) => {
+            setPicked(e.target.value);
+            onChange();
+          }}
           className={inputClass}
         >
           <option value="">None</option>
