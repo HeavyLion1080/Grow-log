@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import type { Strain } from "@/db/schema";
 import { BatchNames } from "../batches/batch-names";
 import { TestDatabaseNote } from "../batches/test-database";
@@ -33,7 +34,7 @@ function EditStrainForm({ strain, onClose }: { strain: Strain; onClose: () => vo
   const [opened] = useState(strain);
   // A warning is only about the checkbox as it was then.
   const [isWarningOld, setIsWarningOld] = useState(false);
-  const [state, save, pending] = useActionState(
+  const [state, save, pending] = useSaveAction(
     async (_prev: UpdateStrainState, formData: FormData) => {
       const result = await updateStrain(formData);
       if (result.ok) onClose();

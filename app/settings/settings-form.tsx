@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState } from "react";
+import { startTransition } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { WEIGHED_AS, WEIGHED_AS_NAMES } from "@/db/weighed-as";
 import { updateSettings, type UpdateSettingsState } from "./actions";
 import { settingsValues, type Settings } from "./settings";
@@ -9,7 +10,7 @@ const initialState: UpdateSettingsState = {};
 
 /** Drawn anew when the saved settings change, so it never shows or sends old ones. */
 export function SettingsForm({ settings }: { settings: Settings }) {
-  const [state, save, pending] = useActionState(
+  const [state, save, pending] = useSaveAction(
     async (_prev: UpdateSettingsState, formData: FormData) => updateSettings(formData),
     initialState,
   );

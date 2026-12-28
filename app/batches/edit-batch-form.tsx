@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { batchValues } from "./batch-edit";
 import type { StrainOption } from "./batch-form";
 import { updateBatch, type UpdateBatchState } from "./edit-actions";
@@ -65,7 +66,7 @@ function EditBatchForm({ batch, strains, mothers, onClose }: Props & { onClose: 
   const [motherId, setMotherId] = useState(opened.motherBatchId ?? "");
   // An error or warning is only about the form as it was then.
   const [isResultOld, setIsResultOld] = useState(false);
-  const [latest, save, pending] = useActionState(
+  const [latest, save, pending] = useSaveAction(
     async (_prev: UpdateBatchState, formData: FormData) => {
       const result = await updateBatch(formData);
       if (result.ok) onClose();

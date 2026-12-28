@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import type { StrainOption } from "./batch-form";
 import { movePop, type MovePopState } from "./edit-actions";
 import { FormPick, strainChoices } from "./form-pick";
@@ -36,7 +37,7 @@ function MovePopForm({ batchId, strainId, strainName, strains, onClose }: Props 
   const [toId, setToId] = useState("");
   // An error or warning is only about the form as it was then.
   const [isResultOld, setIsResultOld] = useState(false);
-  const [latest, save, pending] = useActionState(
+  const [latest, save, pending] = useSaveAction(
     async (_prev: MovePopState, formData: FormData) => movePop(formData),
     initialState,
   );

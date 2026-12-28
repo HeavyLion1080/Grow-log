@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { orNoAnswer } from "../save-form";
 import { formatCalendarDay } from "../batches/format-day";
 import { deviceTimeZone, useToday } from "../batches/use-today";
 import { RemoveButton } from "./remove-button";
@@ -84,22 +85,18 @@ function TargetForm({
     data.set("opened", opened.key);
     data.set("timeZone", deviceTimeZone());
     startTransition(async () => {
-      try {
-        const result = await saveTarget(data);
-        setState(result);
-        if (!result.ok) return;
-        const from = formatCalendarDay(String(data.get("fromDay")));
-        // In a transition of its own, so it shows together with the page's new target.
-        startTransition(() =>
-          onSaved(
-            result.until
-              ? `Target saved from ${from}. It counts until ${formatCalendarDay(result.until)}, when the next one starts.`
-              : `Target saved from ${from}.`,
-          ),
-        );
-      } catch {
-        setState({ error: "Couldn't save. Check the connection and try again." });
-      }
+      const result: TargetState = await orNoAnswer(() => saveTarget(data), true);
+      setState(result);
+      if (!result.ok) return;
+      const from = formatCalendarDay(String(data.get("fromDay")));
+      // In a transition of its own, so it shows together with the page's new target.
+      startTransition(() =>
+        onSaved(
+          result.until
+            ? `Target saved from ${from}. It counts until ${formatCalendarDay(result.until)}, when the next one starts.`
+            : `Target saved from ${from}.`,
+        ),
+      );
     });
   }
 

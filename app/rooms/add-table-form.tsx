@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { createTable, type RoomState } from "./actions";
 import { NewTableList } from "./new-table-list";
 
@@ -34,7 +35,7 @@ export function AddTable(props: Props) {
 /** One or more new tables for a room, all saved together. */
 function AddTableForm({ roomId, roomTables, lastGrid, onClose }: Props & { onClose: () => void }) {
   const [count, setCount] = useState(0);
-  const [state, save, pending] = useActionState(async (_prev: RoomState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (_prev: RoomState, formData: FormData) => {
     const result = await createTable(formData);
     if (result.ok) onClose();
     return result;

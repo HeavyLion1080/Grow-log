@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import type { Origin } from "@/db/origins";
 import { DROP_REASONS, type Decision } from "@/db/pheno-decisions";
 import { DetailPick } from "../batches/see-inputs";
@@ -62,7 +63,7 @@ function EditPhenoMarksForm({ strainId, origin, phenos, onClose }: Props & { onC
     return now ? [{ ...p, now }] : [];
   });
   const letGo = changes.filter((p) => p.now === "dropped" || p.now === "undecided");
-  const [state, save, pending] = useActionState(
+  const [state, save, pending] = useSaveAction(
     async (_prev: UpdatePhenoMarksState, formData: FormData) => {
       const result = await updatePhenoMarks(formData);
       if (result.ok) onClose();

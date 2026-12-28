@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { CancelAdd, useAddForm } from "../add-menu";
 import { createSchedule, removeSchedule, renameSchedule, type ScheduleState } from "./actions";
 import { MAX_SCHEDULE_NAME } from "./task-checks";
@@ -15,7 +16,7 @@ const quietClass = "rounded border border-zinc-300 px-3 py-1 text-sm dark:border
 export function ScheduleForm({ schedules }: { schedules: { id: string; name: string }[] }) {
   const router = useRouter();
   const add = useAddForm();
-  const [state, save, pending] = useActionState(async (_prev: ScheduleState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (_prev: ScheduleState, formData: FormData) => {
     const result = await createSchedule(formData);
     if (result.id) {
       // Next keeps this page, so Back would show the form with the old name.
@@ -77,7 +78,7 @@ export function EditSchedule({ id, name, isUsed }: { id: string; name: string; i
   const [open, setOpen] = useState<"rename" | "remove">();
   // The name when the form opened, so a rename on another phone isn't overwritten unseen.
   const [opened, setOpened] = useState(name);
-  const [state, save, pending] = useActionState(async (_prev: ScheduleState, formData: FormData | undefined) => {
+  const [state, save, pending] = useSaveAction(async (_prev: ScheduleState, formData: FormData | undefined) => {
     const result = await (formData ? renameSchedule(formData) : removeSchedule(id));
     if (result.ok) {
       setOpen(undefined);

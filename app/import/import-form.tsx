@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import Link from "next/link";
 import { KeepInView } from "../batches/form-bar";
 import { TestDatabaseNote } from "../batches/test-database";
@@ -26,7 +27,7 @@ export function ImportForm({ takenText }: { takenText?: string }) {
   const latestPick = useRef(0);
   // An answer is about the file that was sent. Another file drops it.
   const [checked, setChecked] = useState<File>();
-  const [state, send, pending] = useActionState(
+  const [state, send, pending] = useSaveAction(
     async (_prev: ImportState, formData: FormData) => {
       try {
         return await importSheet(formData);

@@ -1,13 +1,14 @@
 "use client";
 
-import { startTransition, useActionState } from "react";
+import { startTransition } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { unarchiveBatch, type VoidState } from "./actions";
 
 const initialState: VoidState = {};
 
 /** Brings an archived batch back to the stage it had before. */
 export function Unarchive({ batchId }: { batchId: string }) {
-  const [state, unarchive, pending] = useActionState(
+  const [state, unarchive, pending] = useSaveAction(
     () => unarchiveBatch(batchId),
     initialState,
   );

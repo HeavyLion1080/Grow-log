@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { flipBatches, type FlipBatchesState } from "../batches/actions";
 import { BatchChecklist, BatchRow, MotherNote, tickedWith } from "../batches/batch-checklist";
 import { batchAndPlantCount, batchCount, plantTotal } from "../batches/batch-count";
@@ -54,7 +55,7 @@ export function FlipForm({
     })
     .filter((r) => r.count > 0 || r.mothers > 0);
 
-  const [state, save, pending] = useActionState(async (_prev: FlipBatchesState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (_prev: FlipBatchesState, formData: FormData) => {
     const left = batches.length - ticked.size;
     const result = await flipBatches(formData);
     if (result.saved) {

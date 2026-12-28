@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import type { WeighedAs } from "@/db/weighed-as";
 import { useDefaultWeighedAs } from "./weighed-as-default";
 import { splitBatch, type SplitInput, type SplitState } from "./actions";
@@ -111,7 +112,7 @@ function SplitForm({
   const [notes, setNotes] = useState("");
   const today = useToday();
 
-  const [state, save, pending] = useActionState(async (_prev: SplitState, input: SplitInput) => {
+  const [state, save, pending] = useSaveAction(async (_prev: SplitState, input: SplitInput) => {
     const result = await splitBatch(input);
     if (result.ok) onClose();
     return result;

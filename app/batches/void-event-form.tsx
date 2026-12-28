@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { orNoAnswer, useSaveAction } from "@/app/save-form";
 import type { EventType } from "@/db/event-types";
 import type { Aspect } from "@/db/see-and-do";
 import { WEIGHED_AS_NAMES, type WeighedAs } from "@/db/weighed-as";
@@ -398,7 +399,7 @@ function VoidForm({
   // What was undone on them, since a voided event is no longer in the list after the save.
   const [undoneName, setUndoneName] = useState("");
   const pickedKey = [fix, picked?.id, fix === "zone" && (isTable ? rightTableId : pickedZoneId)].join(" ");
-  const [latest, save, pending] = useActionState(
+  const [latest, save, pending] = useSaveAction(
     async (_prev: FixState, formData: FormData): Promise<FixState> => {
       const action = {
         date: fixEventDate,
@@ -411,7 +412,8 @@ function VoidForm({
         add: fixNoteText,
         void: voidEvent,
       }[fix];
-      const result: FixState = await action(formData);
+      // Caught here, since an answer without `pickedFor` isn't shown.
+      const result: FixState = await orNoAnswer(() => action(formData));
       // Stay open if there's more to say than that it worked.
       if (
         result.ok &&

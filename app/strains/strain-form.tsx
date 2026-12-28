@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import type { Origin } from "@/db/origins";
 import { Added, CancelAdd, useAddForm } from "../add-menu";
 import { createStrain, type CreateStrainState } from "./actions";
@@ -18,7 +19,7 @@ export function StrainForm({ isSetup = false }: { isSetup?: boolean }) {
   // From the Strains page's menu (T303), what it says after a save takes the form's place.
   const add = useAddForm();
   const [isAdded, setIsAdded] = useState(false);
-  const [state, save, pending] = useActionState(async (prev: CreateStrainState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (prev: CreateStrainState, formData: FormData) => {
     const result = await createStrain(prev, formData);
     if (result.ok && add) {
       add.saved();

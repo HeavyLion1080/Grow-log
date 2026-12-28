@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { orNoAnswer } from "../save-form";
 import { fixWeight, logEvent, voidEvent, type LogEventState } from "../batches/actions";
 import { EVENT_NAMES } from "../batches/event-names";
 import { StageDay } from "../batches/stage-day";
@@ -305,18 +306,12 @@ function RowItem({
     // Sends back the warning that was on screen, so a different one still gets shown.
     formData.set("acceptedWarning", state.warning ?? "");
     setPending(true);
-    try {
-      const action =
-        row.status === "to weigh" ? logEvent : row.status === "no weight" ? fixWeight : voidEvent;
-      const result = await action(formData);
-      setState(result);
-      return result.ok ? "saved" : "not saved";
-    } catch {
-      setState({ error: "Couldn't save. Check the connection and try again." });
-      return "not saved";
-    } finally {
-      setPending(false);
-    }
+    const action =
+      row.status === "to weigh" ? logEvent : row.status === "no weight" ? fixWeight : voidEvent;
+    const result: LogEventState = await orNoAnswer(() => action(formData));
+    setState(result);
+    setPending(false);
+    return result.ok ? "saved" : "not saved";
   }
 
   const sendForm = () => (formRef.current ? send(new FormData(formRef.current)) : undefined);

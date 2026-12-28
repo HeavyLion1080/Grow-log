@@ -1,7 +1,8 @@
 "use client";
 
 import { FLOWER_ASPECTS, RATING_ASPECTS } from "@/db/see-and-do";
-import { startTransition, useActionState, useState, type MouseEvent } from "react";
+import { startTransition, useState, type MouseEvent } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { TagPicker } from "../notes/tag-picker";
 import { logEvent, type LogEventState } from "./actions";
 import type { Stage } from "./batch-status";
@@ -259,7 +260,7 @@ function LogEventForm({
   const startSeveral = useSeveralStart();
   const otherSeeds = type === "sprouted" ? popUnsprouted.filter((s) => s.batchId !== batchId) : [];
 
-  const [state, save, pending] = useActionState(
+  const [state, save, pending] = useSaveAction(
     async (_prev: LogEventState, formData: FormData) => {
       const result = await logEvent(formData);
       if (result.ok) onSaved?.();

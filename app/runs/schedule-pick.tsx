@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { tapLinkClass } from "../tap-size";
 import { setRunSchedule, type RunState } from "./actions";
 
@@ -16,7 +17,7 @@ export function SchedulePick({
   schedules: { id: string; name: string }[];
 }) {
   const [opened, setOpened] = useState<string>();
-  const [state, save, pending] = useActionState(async (_prev: RunState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (_prev: RunState, formData: FormData) => {
     const result = await setRunSchedule(formData);
     if (result.ok) setOpened(undefined);
     return result;

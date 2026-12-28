@@ -2,7 +2,8 @@
 
 import type { Decision } from "@/db/pheno-decisions";
 import type { PhenoSex } from "@/db/pheno-sex";
-import { startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { ORIGIN_LABELS, ORIGINS, type Origin } from "@/db/origins";
 import type { RoomType } from "@/db/room-types";
 import { createBatch, type CreateBatchState } from "./actions";
@@ -96,7 +97,7 @@ export function BatchForm({
   const accepted = useRef({ sentFor: "", warning: "" });
   const today = useToday();
 
-  const [state, save, pending] = useActionState(
+  const [state, save, pending] = useSaveAction(
     async (_prev: CreateBatchState, formData: FormData) => {
       const result = await createBatch(formData);
       // The next batch is asked about again.

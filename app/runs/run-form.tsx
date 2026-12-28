@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { CancelAdd, useAddForm } from "../add-menu";
 import { createRun, removeRun, renameRun, type RunState } from "./actions";
 import { MAX_RUN_NAME } from "./run-checks";
@@ -16,7 +17,7 @@ const quietClass = "rounded border border-zinc-300 px-3 py-1 text-sm dark:border
 export function RunForm() {
   const router = useRouter();
   const add = useAddForm();
-  const [state, save, pending] = useActionState(async (_prev: RunState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (_prev: RunState, formData: FormData) => {
     const result = await createRun(formData);
     if (result.id) {
       // Next keeps this page, so Back would show the form with the old name.
@@ -81,7 +82,7 @@ export function EditRun({ id, name, isEmpty }: { id: string; name: string; isEmp
 function RenameRun({ id, name, onClose }: { id: string; name: string; onClose: () => void }) {
   // The name when the form opened, so a rename on another phone isn't overwritten unseen.
   const [opened] = useState(name);
-  const [state, save, pending] = useActionState(async (_prev: RunState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (_prev: RunState, formData: FormData) => {
     const result = await renameRun(formData);
     if (result.ok) onClose();
     return result;
@@ -120,7 +121,7 @@ function RenameRun({ id, name, onClose }: { id: string; name: string; onClose: (
 
 function RemoveRun({ id, name, onClose }: { id: string; name: string; onClose: () => void }) {
   const router = useRouter();
-  const [state, remove, pending] = useActionState(async () => {
+  const [state, remove, pending] = useSaveAction(async () => {
     const result: RunState = await removeRun(id);
     if (result.ok) router.replace("/runs");
     return result;

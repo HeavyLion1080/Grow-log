@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { startTransition, useActionState } from "react";
+import { startTransition } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { WEIGHED_AS, WEIGHED_AS_NAMES } from "@/db/weighed-as";
 import { updateSettings, type UpdateSettingsState } from "../settings/actions";
 import { settingsValues, type Settings } from "../settings/settings";
@@ -9,7 +10,7 @@ import { settingsValues, type Settings } from "../settings/settings";
 /** Only the way of weighing (T80), saved with the Settings page's own action. */
 export function WeighStep({ settings, nextHref }: { settings: Settings; nextHref: string }) {
   const router = useRouter();
-  const [state, save, pending] = useActionState(
+  const [state, save, pending] = useSaveAction(
     async (_prev: UpdateSettingsState, formData: FormData) => {
       const result = await updateSettings(formData);
       if (result.ok) router.push(nextHref);

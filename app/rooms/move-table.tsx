@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { moveTable, type MoveTableState } from "../batches/actions";
 import { TestDatabaseNote } from "../batches/test-database";
 import { deviceTimeZone, useToday } from "../batches/use-today";
@@ -35,7 +36,7 @@ function MoveTableForm({ table, rooms, onClose }: Props & { onClose: () => void 
   const [how, setHow] = useState("");
   // An error or warning is only about the form as it was then.
   const [isResultOld, setIsResultOld] = useState(false);
-  const [latest, save, pending] = useActionState(async (_prev: MoveTableState, formData: FormData) => {
+  const [latest, save, pending] = useSaveAction(async (_prev: MoveTableState, formData: FormData) => {
     const result = await moveTable(formData);
     if (result.ok) onClose();
     return result;

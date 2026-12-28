@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { undoSplit, type VoidState } from "./actions";
 
 const initialState: VoidState = {};
@@ -11,7 +12,7 @@ const initialState: VoidState = {};
  */
 export function UndoSplit({ batchId, splitInto = [] }: { batchId: string; splitInto?: string[] }) {
   const [isAsking, setIsAsking] = useState(false);
-  const [state, undo, pending] = useActionState(() => undoSplit(batchId), initialState);
+  const [state, undo, pending] = useSaveAction(() => undoSplit(batchId), initialState);
 
   if (!isAsking) {
     return (

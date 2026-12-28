@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { CHECK_IN_NAMES, CHECK_INS } from "@/db/schedule-types";
 import { TrainingPick } from "../batches/see-inputs";
 import { KeepInView } from "../batches/form-bar";
@@ -39,7 +40,7 @@ export function AddTask({ scheduleId, runNames }: { scheduleId: string; runNames
 /** One task on the schedule's page, with Edit and Remove. */
 export function TaskRow({ scheduleId, task, runNames }: { scheduleId: string; task: Task; runNames: string[] }) {
   const [open, setOpen] = useState<"edit" | "remove">();
-  const [state, remove, pending] = useActionState(
+  const [state, remove, pending] = useSaveAction(
     async (): Promise<ScheduleState> => removeTask(scheduleId, task.id),
     {} as ScheduleState,
   );
@@ -115,7 +116,7 @@ function TaskForm({
   // The task when the form opened, so a change on another phone isn't overwritten unseen.
   const [opened] = useState(task);
   const [repeats, setRepeats] = useState(opened ? opened.everyDays !== null : false);
-  const [state, save, pending] = useActionState(async (_prev: ScheduleState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (_prev: ScheduleState, formData: FormData) => {
     const result = await saveTask(formData);
     if (result.ok) onSaved(String(formData.get("name") ?? "").trim());
     return result;

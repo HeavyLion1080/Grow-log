@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { removePhenos, type RemovePhenosState } from "./actions";
 import { numberList } from "./pheno-range";
 
@@ -22,7 +23,7 @@ export function RemovePhenosForm({
   keepers: number[];
 }) {
   const [ticked, setTicked] = useState<string[]>([]);
-  const [state, save, pending] = useActionState(
+  const [state, save, pending] = useSaveAction(
     async (_prev: RemovePhenosState, formData: FormData) => {
       const result = await removePhenos(formData);
       if (result.removed) setTicked([]);

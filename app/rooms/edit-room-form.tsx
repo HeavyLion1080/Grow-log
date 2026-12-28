@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { ROOM_TYPES } from "@/db/room-types";
 import { removeRoom, type RoomState, updateRoom } from "./actions";
 import { HideButton } from "./hide-button";
@@ -32,7 +33,7 @@ export function EditRoom({ room }: { room: Room }) {
 function EditRoomForm({ room, onClose }: { room: Room; onClose: () => void }) {
   // As it was when the form opened. The page can load a newer room while it's open.
   const [opened] = useState(room);
-  const [state, save, pending] = useActionState(async (_prev: RoomState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (_prev: RoomState, formData: FormData) => {
     const result = await updateRoom(formData);
     if (result.ok) onClose();
     return result;

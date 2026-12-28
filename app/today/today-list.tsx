@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { CHECK_IN_NAMES, CHECK_INS } from "@/db/schedule-types";
 import { tickTask, undoTicks, type TickTaskState } from "../batches/actions";
 import { BatchChecklist, BatchRow, tickedWith } from "../batches/batch-checklist";
@@ -155,13 +156,13 @@ export function TodayList({ runs, programs, rooms }: { runs: DueRun<TaskBatch>[]
 
 /** Takes ticks (events) or checks back. */
 function useUndo(onDone: () => void) {
-  const [error, run, pending] = useActionState(
-    async (_prev: string | undefined, { kind, ids }: { kind: Item["kind"]; ids: string[] }) => {
+  const [{ error }, run, pending] = useSaveAction(
+    async (_prev: { error?: string }, { kind, ids }: { kind: Item["kind"]; ids: string[] }) => {
       const result = await (kind === "run" ? undoChecks(ids) : undoTicks(ids));
       if (result.ok) onDone();
-      return result.error;
+      return { error: result.error };
     },
-    undefined,
+    {},
   );
   return [
     { error, run: (kind: Item["kind"], ids: string[]) => startTransition(() => run({ kind, ids })) },
@@ -196,7 +197,7 @@ function TaskCard({
   onSaved: (last: Last) => void;
 }) {
   const [isPicking, setIsPicking] = useState(false);
-  const [state, save, pending] = useActionState(async (_prev: TickTaskState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (_prev: TickTaskState, formData: FormData) => {
     formData.set("runId", item.runId);
     formData.set("taskId", item.taskId);
     formData.set("timeZone", deviceTimeZone());

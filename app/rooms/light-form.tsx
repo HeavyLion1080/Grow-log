@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { orNoAnswer } from "../save-form";
 import { batchCount } from "../batches/batch-count";
 import { daysBetween } from "../batches/day-counter";
 import { formatCalendarDay } from "../batches/format-day";
@@ -128,22 +129,18 @@ function LightForm({
     data.set("opened", opened);
     data.set("timeZone", deviceTimeZone());
     startTransition(async () => {
-      try {
-        const result = await saveLights(data);
-        setState(result);
-        if (!result.ok) return;
-        const from = formatCalendarDay(String(data.get("fromDay")));
-        // In a transition of its own, so it shows together with the page's new schedule.
-        startTransition(() =>
-          onSaved(
-            result.until
-              ? `Lights saved from ${from}. They count until ${formatCalendarDay(result.until)}, when the next change starts.`
-              : `Lights saved from ${from}.`,
-          ),
-        );
-      } catch {
-        setState({ error: "Couldn't save. Check the connection and try again." });
-      }
+      const result: LightState = await orNoAnswer(() => saveLights(data), true);
+      setState(result);
+      if (!result.ok) return;
+      const from = formatCalendarDay(String(data.get("fromDay")));
+      // In a transition of its own, so it shows together with the page's new schedule.
+      startTransition(() =>
+        onSaved(
+          result.until
+            ? `Lights saved from ${from}. They count until ${formatCalendarDay(result.until)}, when the next change starts.`
+            : `Lights saved from ${from}.`,
+        ),
+      );
     });
   }
 

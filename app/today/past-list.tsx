@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState } from "react";
+import { startTransition } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { EstimatedTag } from "../batches/estimated-tag";
 import { formatCalendarDay } from "../batches/format-day";
 import { deviceTimeZone, useToday } from "../batches/use-today";
@@ -108,9 +109,9 @@ function EntryRow({
   isOnBatch: boolean;
   canFix: boolean;
 }) {
-  const [error, save, pending] = useActionState(
-    async (_prev: string | undefined, change: "done" | "skipped" | "undo") => {
-      if (change === "undo") return (await undoChecks([entry.checkId!])).error;
+  const [{ error }, save, pending] = useSaveAction(
+    async (_prev: { error?: string }, change: "done" | "skipped" | "undo") => {
+      if (change === "undo") return { error: (await undoChecks([entry.checkId!])).error };
       const formData = new FormData();
       formData.set("id", crypto.randomUUID());
       formData.set("runId", runId);
@@ -119,9 +120,9 @@ function EntryRow({
       formData.set("timeZone", deviceTimeZone());
       if (change === "skipped") formData.set("skipped", "on");
       // Ticked meanwhile on another phone: the page shows that one now.
-      return (await checkTurn(formData)).error;
+      return { error: (await checkTurn(formData)).error };
     },
-    undefined,
+    {},
   );
   const run = (change: "done" | "skipped" | "undo") => startTransition(() => save(change));
   const day = formatCalendarDay(entry.date);

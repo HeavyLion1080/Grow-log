@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { logFollowUps, type VoidState } from "./actions";
 import { BatchChecklist, tickedWith } from "./batch-checklist";
 import { batchCount } from "./batch-count";
@@ -60,7 +61,7 @@ function FollowUpForm({ items, rooms, onClose }: { items: Item[]; rooms: RoomOpt
   const valueOf = (i: Item) => `${i.batchId}:${i.eventId}`;
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(items.map(valueOf)));
   const count = items.filter((i) => ticked.has(valueOf(i))).length;
-  const [state, save, pending] = useActionState(async (_prev: VoidState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (_prev: VoidState, formData: FormData) => {
     const result = await logFollowUps(formData);
     if (result.ok) onClose();
     return result;

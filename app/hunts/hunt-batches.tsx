@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { BatchChecklist, BatchRow, tickedWith, type RowBatch } from "../batches/batch-checklist";
 import { batchAndPlantCount, batchCount, plantTotal } from "../batches/batch-count";
 import type { RoomOption } from "../batches/batch-form";
@@ -117,7 +118,7 @@ function HuntBatchesForm({
   const sendsFor = [...ticked].sort().join(" ");
   const text = TEXT[change];
 
-  const [state, save, pending] = useActionState(async (_prev: HuntBatchesState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (_prev: HuntBatchesState, formData: FormData) => {
     const result = await SAVES[change](formData);
     if (result.changed !== undefined) {
       const count = batchCount(result.changed);

@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import Link from "next/link";
 import { moveBatches, type MoveBatchesState } from "./actions";
 import { BatchChecklist, BatchRow, MotherNote, tickedWith, type RowBatch } from "./batch-checklist";
@@ -79,7 +80,7 @@ export function MoveSeveralForm({
   const tickedCount = ticked.length;
   const hiddenCount = batches.filter((b) => tickedIds.has(b.id)).length - tickedCount;
 
-  const [state, save, pending] = useActionState(
+  const [state, save, pending] = useSaveAction(
     async (_prev: FormState, formData: FormData): Promise<FormState> => ({
       ...(await moveBatches(formData)),
       hiddenCount,

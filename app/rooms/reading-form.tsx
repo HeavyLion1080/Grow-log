@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { orNoAnswer } from "../save-form";
 import { formatCalendarDay } from "../batches/format-day";
 import { deviceTimeZone } from "../batches/use-today";
 import { DayField, MomentFields, NumberField, pickedMoment, WaterFields } from "./moment-fields";
@@ -78,25 +79,18 @@ function ReadingForm({
       saved = `Low and high saved for ${formatCalendarDay(String(data.get("day")))}.`;
     }
     startTransition(async () => {
-      try {
-        const result = await save();
-        if (result.ok) {
-          setIds(newIds());
-          setNow(new Date());
-          for (const input of form.querySelectorAll<HTMLInputElement>(
-            "input[inputmode=decimal]",
-          )) {
-            input.value = "";
-          }
-          setState({ saved });
-        } else {
-          setState(result);
+      const result: ReadingState = await orNoAnswer(save, true);
+      if (result.ok) {
+        setIds(newIds());
+        setNow(new Date());
+        for (const input of form.querySelectorAll<HTMLInputElement>(
+          "input[inputmode=decimal]",
+        )) {
+          input.value = "";
         }
-      } catch {
-        // The connection dropped. What was typed stays, and trying again saves it once.
-        setState({
-          error: "Couldn't save. Check the connection and try again.",
-        });
+        setState({ saved });
+      } else {
+        setState(result);
       }
     });
   }

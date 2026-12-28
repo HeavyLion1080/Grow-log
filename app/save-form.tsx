@@ -1,23 +1,58 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { unstable_isUnrecognizedActionError, unstable_rethrow } from "next/navigation";
+import { useActionState, useState, useTransition } from "react";
 
 type SaveState = { error?: string; ok?: boolean };
 
-/** Sends a form, and keeps what was typed if it doesn't save. */
+/**
+ * What a save says, or why there was no answer (T304). Without a connection the call throws, and a throw
+ * takes the form off the page with everything typed in it. Offline is only sure if it was so before and
+ * after: a save can get through and only its answer get lost. `isSafeToRepeat` is for a save that sends an
+ * ID from the device, or sets the same thing again, so the same form sent twice counts once.
+ */
+export async function orNoAnswer<T extends object>(send: () => Promise<T>, isSafeToRepeat = false): Promise<T | { error: string }> {
+  const wasOffline = !navigator.onLine;
+  try {
+    return await send();
+  } catch (err) {
+    // Next's own, e.g. a redirect.
+    unstable_rethrow(err);
+    // The page is from before an update, so trying again never works.
+    if (unstable_isUnrecognizedActionError(err)) {
+      return { error: "The app was updated, so this wasn't saved. Copy what you typed, then reload the page." };
+    }
+    return {
+      error:
+        wasOffline && !navigator.onLine
+          ? "No connection, so nothing was saved. Try again when you're back online."
+          : isSafeToRepeat
+            ? "No answer from the app, so it may be saved already. Save it again just as it is: that never saves it twice."
+            : "No answer from the app, so it may be saved already. Check before you save again.",
+    };
+  }
+}
+
+/** useActionState for a save: with no answer the form stays, with what was typed and why. */
+export function useSaveAction<S extends { error?: string }>(save: () => Promise<S>, initial: S): [S, () => void, boolean];
+export function useSaveAction<S extends { error?: string }, P>(save: (prev: S, payload: P) => Promise<S>, initial: S): [S, (payload: P) => void, boolean];
+export function useSaveAction<S extends { error?: string }, P>(save: (prev: S, payload: P) => Promise<S>, initial: S) {
+  return useActionState(
+    async (prev: S, payload: P): Promise<S> => ({ ...initial, ...(await orNoAnswer(() => save(prev, payload))) }),
+    initial as Awaited<S>,
+  );
+}
+
+/** Sends a form, and keeps what was typed if it doesn't save. Only for a save that's safe to repeat (`orNoAnswer`). */
 export function useSave(save: (data: FormData) => Promise<SaveState>, onSaved: () => void) {
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
   const submit = (data: FormData) =>
     startTransition(async () => {
-      try {
-        const result = await save(data);
-        setError(result.error);
-        // In a transition of its own, so the form closes together with the page's new data.
-        if (result.ok) startTransition(onSaved);
-      } catch {
-        setError("Couldn't save. Check the connection and try again.");
-      }
+      const result: SaveState = await orNoAnswer(() => save(data), true);
+      setError(result.error);
+      // In a transition of its own, so the form closes together with the page's new data.
+      if (result.ok) startTransition(onSaved);
     });
   return { error, pending, submit };
 }

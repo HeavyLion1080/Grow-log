@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { fixEventDate, type FixDateState } from "../batches/actions";
 import { BatchChecklist, tickedWith } from "../batches/batch-checklist";
 import { batchCount } from "../batches/batch-count";
@@ -130,7 +131,7 @@ function WrongDate({
   const outside = picked.reduce((n, d) => n + (d.outside ?? 0), 0);
   // Like the row above: a split original counts as the batches that follow its date.
   const count = picked.reduce((n, d) => n + (d.followers ?? 1), 0);
-  const [state, save, pending] = useActionState(async (_prev: FixDateState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (_prev: FixDateState, formData: FormData) => {
     const result = await fixEventDate(formData);
     if (result.ok) {
       const moved = result.withMovedStart ?? (result.startMovedTo ? 1 : 0);

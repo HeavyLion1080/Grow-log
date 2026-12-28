@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { removeTable, type RoomState, updateTable } from "./actions";
 import { MoveTable, type OtherRoom } from "./move-table";
 import { RemoveButton } from "./remove-button";
@@ -31,7 +32,7 @@ function EditTableForm({ table, rooms, onClose }: { table: Table; rooms: OtherRo
   // As it was when the form opened. The page can load a newer table while it's open.
   const [opened] = useState(table);
   const [typed, setTyped] = useState<TypedLabels>({});
-  const [state, save, pending] = useActionState(async (_prev: RoomState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (_prev: RoomState, formData: FormData) => {
     const result = await updateTable(formData);
     if (result.ok) onClose();
     return result;

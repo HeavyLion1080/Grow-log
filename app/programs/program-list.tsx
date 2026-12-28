@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useState, useTransition } from "react";
+import { startTransition, useState, useTransition } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { KIND_NAMES } from "@/db/program-kinds";
 import { skipProgram, tickProgram, undoProgramTick, type TickProgramState } from "../batches/actions";
 import { batchAndPlantCount, plantTotal } from "../batches/batch-count";
@@ -125,7 +126,7 @@ function TurnCard({ p, due, today }: Due & { today: string }) {
   const amount = p.kind === "pest" && !next.recipe ? undefined : p.amount;
   const [asked, setAsked] = useState<FormData>();
   const [unanswered, setUnanswered] = useState<{ formData: FormData; send: Send }>();
-  const [state, save, pending] = useActionState(async (_prev: TickProgramState, { formData, send }: { formData: FormData; send: Send }): Promise<TickProgramState> => {
+  const [state, save, pending] = useSaveAction(async (_prev: TickProgramState, { formData, send }: { formData: FormData; send: Send }): Promise<TickProgramState> => {
     try {
       const result = await send(formData);
       setUnanswered(undefined);

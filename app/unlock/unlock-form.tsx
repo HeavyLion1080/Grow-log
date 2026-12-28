@@ -1,17 +1,40 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { unstable_isUnrecognizedActionError, unstable_rethrow } from "next/navigation";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { unlock, type UnlockState } from "./actions";
 
 const initialState: UnlockState = {};
 
 /** One password field. Shown with a toggle, since it's often typed on a phone in the grow room. */
 export function UnlockForm({ next }: { next: string }) {
-  const [state, action, pending] = useActionState(unlock, initialState);
+  const [state, action, pending] = useSaveAction(async (prev: UnlockState, formData: FormData): Promise<UnlockState> => {
+    try {
+      return await unlock(prev, formData);
+    } catch (err) {
+      // Unlocking ends in a redirect, which comes as an error too.
+      unstable_rethrow(err);
+      // Caught here for words that fit unlocking. The page is from before an update, and an app on the home
+      // screen has no reload button.
+      if (unstable_isUnrecognizedActionError(err)) return { error: "The app was updated. Close it and open it again." };
+      return { error: "Couldn't reach the app. Check the connection and try again." };
+    }
+  }, initialState);
   const [shown, setShown] = useState(false);
 
   return (
-    <form action={action} className="flex flex-col gap-3">
+    <form
+      // Also for a tap before the page is ready: without it the password would go in the link.
+      action={action}
+      // React clears the form after an action, even a failed one, but not after this.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const formData = new FormData(e.currentTarget);
+        startTransition(() => action(formData));
+      }}
+      className="flex flex-col gap-3"
+    >
       <input type="hidden" name="next" value={next} />
       {/* A username the password manager can save it under; never sent anywhere. */}
       <input

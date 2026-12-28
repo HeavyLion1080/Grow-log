@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { MAX_PHENOS_PER_ADD } from "../strains/pheno-range";
 import { popSeeds, type PopSeedsState } from "./actions";
 import type { RoomOption } from "./batch-form";
@@ -60,7 +61,7 @@ export function PopSeedsForm({
   const [sentStrain, setSentStrain] = useState("");
   const today = useToday();
 
-  const [state, save, pending] = useActionState(
+  const [state, save, pending] = useSaveAction(
     async (_prev: PopSeedsState, formData: FormData) => {
       const result = await popSeeds(formData);
       if (result.added && onClose) onClose(result.added);

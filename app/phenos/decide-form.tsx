@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { DECISION_NAMES, DECISIONS, type Decision } from "@/db/pheno-decisions";
 import { MAX_NOTES_LENGTH } from "../batches/limits";
 import { DetailPick } from "../batches/see-inputs";
@@ -36,7 +37,7 @@ function DecideForm({ phenoId, status, onClose }: { phenoId: string; status: Dec
   // What it was when the form opened, so a change on another device since isn't overwritten.
   const [was] = useState(status);
   const [decision, setDecision] = useState(status);
-  const [state, save, pending] = useActionState(async (_prev: DecidePhenoState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (_prev: DecidePhenoState, formData: FormData) => {
     const result = await decidePheno(formData);
     if (result.ok) onClose();
     return result;

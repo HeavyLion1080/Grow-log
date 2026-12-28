@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { moveBatch, type MoveBatchState } from "./actions";
 import type { RoomOption } from "./batch-form";
 import { guessedFlowerLater, pageHarvestQuestion, type Harvestable } from "./harvest";
@@ -89,7 +90,7 @@ function MoveForm({
   offersSeveral: boolean;
   onClose: () => void;
 }) {
-  const [state, save, pending] = useActionState(
+  const [state, save, pending] = useSaveAction(
     async (_prev: MoveBatchState, formData: FormData) => {
       const result = await moveBatch(formData);
       // Stay open if a later move still decides the location, to say why the zone didn't change,

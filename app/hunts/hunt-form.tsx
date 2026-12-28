@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { CancelAdd, useAddForm } from "../add-menu";
 import { createHunt, removeHunt, renameHunt, type HuntState } from "./actions";
 import { MAX_HUNT_NAME } from "./hunt-checks";
@@ -24,7 +25,7 @@ function ErrorLine({ state, pending }: { state: HuntState; pending: boolean }) {
 export function HuntForm() {
   const router = useRouter();
   const add = useAddForm();
-  const [state, save, pending] = useActionState(async (_prev: HuntState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (_prev: HuntState, formData: FormData) => {
     const result = await createHunt(formData);
     if (result.id) {
       // Next keeps this page, so Back would show the form with the old name.
@@ -81,7 +82,7 @@ export function EditHunt({ id, name, isEmpty }: { id: string; name: string; isEm
 function RenameHunt({ id, name, onClose }: { id: string; name: string; onClose: () => void }) {
   // The name when the form opened, so a rename on another phone isn't overwritten unseen.
   const [opened] = useState(name);
-  const [state, save, pending] = useActionState(async (_prev: HuntState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (_prev: HuntState, formData: FormData) => {
     const result = await renameHunt(formData);
     if (result.ok) onClose();
     return result;
@@ -116,7 +117,7 @@ function RenameHunt({ id, name, onClose }: { id: string; name: string; onClose: 
 
 function RemoveHunt({ id, name, onClose }: { id: string; name: string; onClose: () => void }) {
   const router = useRouter();
-  const [state, remove, pending] = useActionState(async () => {
+  const [state, remove, pending] = useSaveAction(async () => {
     const result: HuntState = await removeHunt(id);
     if (result.ok) router.replace("/hunts");
     return result;

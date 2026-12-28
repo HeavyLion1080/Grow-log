@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { ROOM_TYPES } from "@/db/room-types";
 import { Added, CancelAdd, useAddForm } from "../add-menu";
 import { createRoom, type RoomState } from "./actions";
@@ -19,7 +20,7 @@ export function RoomForm() {
   const add = useAddForm();
   const [isAdded, setIsAdded] = useState(false);
 
-  const [state, save, pending] = useActionState(async (_prev: SavedState, formData: FormData): Promise<SavedState> => {
+  const [state, save, pending] = useSaveAction(async (_prev: SavedState, formData: FormData): Promise<SavedState> => {
     const result = await createRoom(formData);
     if (!result.ok) return result;
     setSavedCount((n) => n + 1);

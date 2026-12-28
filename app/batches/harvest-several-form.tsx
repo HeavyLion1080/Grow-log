@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { orNoAnswer, useSaveAction } from "@/app/save-form";
 import { harvestBatches, type HarvestBatchesState } from "./actions";
 import {
   BatchChecklist,
@@ -99,9 +100,10 @@ export function HarvestSeveralForm({
   const tick = (ids: string[], isTicked: boolean) =>
     setTickedIds((prev) => tickedWith(prev, ids, isTicked));
 
-  const [state, save, pending] = useActionState(
+  const [state, save, pending] = useSaveAction(
     async (_prev: FormState, formData: FormData): Promise<FormState> => ({
-      ...(await harvestBatches(formData)),
+      // Caught here, since an answer without its room isn't shown.
+      ...(await orNoAnswer(() => harvestBatches(formData))),
       roomId,
       roomName: String(formData.get("roomName") ?? ""),
       day: String(formData.get("date") ?? ""),

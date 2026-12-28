@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useState, type ReactNode } from "react";
+import { startTransition, useState, type ReactNode } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { addPhenos, type AddPhenosState } from "./actions";
 import { PHENO_SEXES, SEX_NAMES } from "@/db/pheno-sex";
 import { exampleRange, nextPhenoNumber, type PhenoNumbering } from "../batches/pop-numbers";
@@ -41,7 +42,7 @@ export function AddPhenosForm({
   const [typed, setTyped] = useState("");
   const [isCut, setIsCut] = useState(false);
   const [sex, setSex] = useState("");
-  const [state, save, pending] = useActionState(
+  const [state, save, pending] = useSaveAction(
     async (_prev: AddPhenosState, formData: FormData) => {
       const result = await addPhenos(_prev, formData);
       if (result.added) {

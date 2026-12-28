@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { TestDatabaseNote } from "../batches/test-database";
 import type { FlowerTime } from "../strains/flower-time";
 import { FlowerTimeInput } from "../strains/flower-time-input";
@@ -27,7 +28,7 @@ export function PhenoTime(props: Props) {
 function TimeForm({ phenoId, isAutoflower, own, onClose }: Props & { onClose: () => void }) {
   // As it was when the form opened, so a change on another device since isn't overwritten.
   const [opened] = useState({ isAutoflower, own });
-  const [state, save, pending] = useActionState(async (_prev: PhenoTimeState, formData: FormData) => {
+  const [state, save, pending] = useSaveAction(async (_prev: PhenoTimeState, formData: FormData) => {
     const result = await savePhenoTime(formData);
     if (result.ok) onClose();
     return result;

@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useState } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { PHENO_SEXES, SEX_NAMES, type PhenoSex } from "@/db/pheno-sex";
 import { updatePhenoSex, type UpdatePhenoSexState } from "../batches/actions";
 import { BatchNames } from "../batches/batch-names";
@@ -73,7 +74,7 @@ function EditPhenoSexForm({
   const today = useToday();
   // The question is about what was sent: any change drops it.
   const [isQuestionOld, setIsQuestionOld] = useState(false);
-  const [state, save, pending] = useActionState(
+  const [state, save, pending] = useSaveAction(
     async (_prev: UpdatePhenoSexState, formData: FormData) => {
       const result = await updatePhenoSex(formData);
       if (result.done) onClose(result.done);

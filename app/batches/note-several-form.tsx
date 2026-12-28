@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useRef, useState, useTransition, type ReactNode } from "react";
+import { startTransition, useRef, useState, useTransition, type ReactNode } from "react";
+import { useSaveAction } from "@/app/save-form";
 import { TagPicker } from "../notes/tag-picker";
 import type { Recipe } from "../recipes/recipes";
 import { tapLinkClass } from "../tap-size";
@@ -214,7 +215,7 @@ function LogSeveralForm({
   // are never saved twice, and nothing can be changed until there's an answer.
   const lastSent = useRef<FormData>(undefined);
 
-  const [state, save, pending] = useActionState(
+  const [state, save, pending] = useSaveAction(
     async (_prev: FormState, formData: FormData): Promise<FormState> => ({
       ...(await send(formData).catch(() => ({
         error: `No answer from the app, so the ${words.what} may be saved already. Try again: that never saves it twice.`,

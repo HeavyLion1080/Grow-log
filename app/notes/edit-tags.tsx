@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, type FormEvent } from "react";
+import { orNoAnswer } from "@/app/save-form";
 import { MAX_TAG_NAME } from "@/db/note-tags";
 import { addTag, renameTag, setTagHidden, type TagState } from "./actions";
 import type { Tag } from "./tag-checks";
@@ -49,7 +50,7 @@ function useSave() {
   const [pending, startTransition] = useTransition();
   const save = (action: () => Promise<TagState>, onDone?: (result: TagState) => void) =>
     startTransition(async () => {
-      const result = await action();
+      const result = await orNoAnswer<TagState>(action);
       startTransition(() => {
         setState(result);
         if (!result.error) onDone?.(result);
