@@ -51,7 +51,9 @@ async function HuntDetail({ params }: { params: Promise<{ id: string }> }) {
   const strains = [...new Set(inHunt.map((b) => b.strainName))].sort((a, b) => a.localeCompare(b));
   // No use for a backup of a male, or of one that was let go.
   const needsBackup = (b: Batch) => b.sex !== "male" && b.phenoStatus !== "dropped";
-  const backups = (b: Batch) => backupsOf(b.phenoId, counting, hunt.batchIds);
+  // The safest first: a mother, then what's in veg, then cuts that rooted.
+  const safety = (b: Batch) => (b.isMother ? 0 : b.stage === "Veg" ? 1 : b.isRooted ? 2 : 3);
+  const backups = (b: Batch) => backupsOf(b.phenoId, counting, hunt.batchIds).toSorted((x, y) => safety(x) - safety(y));
   const phenosAtRisk = Map.groupBy(inHunt.filter((b) => isPastVeg(b) && needsBackup(b)), (b) => b.phenoId);
   const missing = [...phenosAtRisk.values()].filter(([b]) => backups(b).length === 0).length;
 
@@ -63,12 +65,14 @@ async function HuntDetail({ params }: { params: Promise<{ id: string }> }) {
         <span className="text-sm text-zinc-600 dark:text-zinc-400">
           Backup:{" "}
           {found
+            .slice(0, 2)
             .map((f) => {
               const what = f.isMother ? "mother" : f.stage === "Clone" ? "clone" : "in veg";
               const rooting = f.stage === "Clone" && !f.isMother && !f.isRooted ? ", not rooted yet" : "";
               return `${f.id === b.id ? "itself" : f.label} (${what}, ${plantCountLabel(f.plantCount)}${rooting})`;
             })
             .join(", ")}
+          {found.length > 2 && ` and ${found.length - 2} more`}
         </span>
       );
     }
