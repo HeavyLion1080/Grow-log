@@ -21,6 +21,7 @@ import { leftBehindError } from "./dry";
 import { popSprouts } from "./growth";
 import { eventTitle, followable, openItems, rootId } from "./follow-ups";
 import { moveSavedWithHarvest, splitNotes } from "./existing-steps";
+import { timeOf } from "../strains/flower-time";
 import { isSharedStep, type MoveOption, type NoteOption, type StageEventOption, withSharedLines } from "./same-day";
 import { isMarkedCut } from "./pop-numbers";
 import type { Herm } from "./sex-tags";
@@ -122,6 +123,8 @@ export async function loadBatches() {
         breeder: strains.breeder,
         nicknames: strains.nicknames,
         isAutoflower: strains.isAutoflower,
+        phenoTime: { flowerDaysMin: phenos.flowerDaysMin, flowerDaysMax: phenos.flowerDaysMax, flowerDaysFromSeed: phenos.flowerDaysFromSeed },
+        strainTime: { flowerDaysMin: strains.flowerDaysMin, flowerDaysMax: strains.flowerDaysMax, flowerDaysFromSeed: strains.flowerDaysFromSeed },
       })
       .from(batches)
       .innerJoin(phenos, eq(batches.phenoId, phenos.id))
@@ -268,6 +271,7 @@ export async function loadBatches() {
     const original = originalOf(b);
     const status = batchStatus(b.startingPlantCount, history);
     const phenoStatusNow = phenoStatus(b.isKeeper, decided.get(b.phenoId)?.latest);
+    const ownTime = timeOf(b.phenoTime, b.isAutoflower);
     const rooted = status.isRooted ? history.find((e) => e.type === "rooted") : undefined;
     return {
       ...b,
@@ -289,6 +293,9 @@ export async function loadBatches() {
       stageStart: currentStageStart(history),
       isStageStartEstimated: isStageStartEstimated(history),
       sown: b.isAutoflower ? ageStart(history) : undefined,
+      /** When it's ready (T47): its pheno's own time, or else the strain's. */
+      flowerTime: ownTime ?? timeOf(b.strainTime, b.isAutoflower),
+      isOwnFlowerTime: ownTime !== undefined,
       /** When each batch of its seed pop was sown, if it came from one. */
       pop: b.seedPopId ? popStarts.get(b.seedPopId) : undefined,
       popSprouts: b.seedPopId ? popSprouting.get(b.seedPopId)?.sprouts : undefined,

@@ -1,5 +1,6 @@
 import { isOrigin, type Origin } from "../../db/origins";
 import type { PhenoSex } from "../../db/pheno-sex";
+import { readFlowerTime, toColumns, type TimeColumns } from "./flower-time";
 import { MAX_PHENOS_PER_ADD, phenoNumberError } from "./pheno-range";
 
 // The checks for a new strain and its phenos. Pure, so the server actions and the Import page
@@ -13,7 +14,7 @@ export type StrainFields = {
   isAutoflower: boolean;
   /** Other names a search finds it by (T165). A sheet has none. */
   nicknames?: string[];
-};
+} & Partial<TimeColumns>;
 
 export const MAX_NICKNAMES = 10;
 export const MAX_NICKNAME_LENGTH = 50;
@@ -44,7 +45,9 @@ export function checkStrainFields(typed: {
   origin: unknown;
   isAutoflower: boolean;
   nicknames?: string;
-}): (StrainFields & { nicknames: string[]; error?: undefined }) | { error: string } {
+  /** How long until it's ready (T47). A sheet has none. */
+  flowerTime?: string;
+}): (StrainFields & TimeColumns & { nicknames: string[]; error?: undefined }) | { error: string } {
   const name = typed.name.trim();
   const breeder = typed.breeder.trim();
   const cross = typed.cross.trim() || null;
@@ -55,11 +58,13 @@ export function checkStrainFields(typed: {
   if (!isOrigin(origin)) return { error: "Pick seed or clone." };
   const nicknames = readNicknames(typed.nicknames ?? "", name);
   if (typeof nicknames === "string") return { error: nicknames };
-  return { name, breeder, cross, origin, isAutoflower, nicknames };
+  const read = readFlowerTime(typed.flowerTime ?? "", isAutoflower);
+  if (read.error !== undefined) return { error: read.error };
+  return { name, breeder, cross, origin, isAutoflower, nicknames, ...toColumns(read.time) };
 }
 
 /** `isCut`: an outside cut on a strain that also has seeds (T216). */
-export type PhenoRow = { number: number; isKeeper: boolean; isCut?: boolean; sex?: PhenoSex };
+export type PhenoRow = { number: number; isKeeper: boolean; isCut?: boolean; sex?: PhenoSex } & Partial<TimeColumns>;
 
 /** Checks the pheno numbers typed for a new strain. Blank ones are left out. */
 export function checkPhenoRows(

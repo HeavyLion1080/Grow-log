@@ -38,6 +38,8 @@ import { loadTags } from "../notes/tag-data";
 import { TagsProvider } from "../notes/tags-provider";
 import { tapLinkClass } from "../tap-size";
 import { harvestableNow } from "./harvest";
+import { HarvestExpected } from "./harvest-expected";
+import { toHarvestBatch } from "./harvest-time";
 
 type PageParams = Record<string, string | string[] | undefined>;
 
@@ -204,6 +206,7 @@ async function BatchList() {
       {b.sown && (
         <AutoflowerAge sownAt={b.sown.occurredAt} isEstimated={b.sown.isEstimated} />
       )}
+      <HarvestExpected batch={toHarvestBatch(b)} />
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
         {b.plantCount} {b.plantCount === 1 ? "plant" : "plants"} ·{" "}
         {(b.zoneId && zoneNames.get(b.zoneId)) ?? "No zone yet"}

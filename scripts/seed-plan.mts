@@ -165,15 +165,18 @@ export const ROOMS: SampleRoom[] = [
 const phenos = (from: number, to: number, keeper?: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => ({ number: from + i, isKeeper: from + i === keeper }));
 
+/** When it's ready (T47). The hunt and the autoflower have one, and the cut has its own on its pheno. */
+const ready = (flowerDaysMin: number, flowerDaysMax: number, flowerDaysFromSeed = false) => ({ flowerDaysMin, flowerDaysMax, flowerDaysFromSeed });
+
 /** #2 was a male, #3 hermed later, and the seedlings (#5 to #10) aren't known yet (T124). */
 const HUNT_SEXES: Record<number, PhenoSex | undefined> = { 1: "female", 2: "male", 3: "female", 4: "female" };
 
 export const STRAINS: SampleStrain[] = [
   // A pheno hunt: #1 to #4 were popped first, #5 to #10 are seedlings now. #1700 is an outside cut, so
   // the next pop starts at #11 (T216).
-  { name: HUNT, breeder: "Sample Seeds", cross: "Sunset x Sherb", origin: "seed", isAutoflower: false, nicknames: ["SunSherb"], phenos: [...phenos(1, 10, 4).map((p) => ({ ...p, sex: HUNT_SEXES[p.number] })), { number: 1700, isKeeper: false, isCut: true }] },
-  { name: CUT, breeder: "Sample Cuts", cross: null, origin: "clone", isAutoflower: false, phenos: phenos(1700, 1700, 1700) },
-  { name: AUTO, breeder: "Sample Autos", cross: null, origin: "seed", isAutoflower: true, phenos: phenos(1, 2) },
+  { name: HUNT, breeder: "Sample Seeds", cross: "Sunset x Sherb", origin: "seed", isAutoflower: false, nicknames: ["SunSherb"], ...ready(56, 63), phenos: [...phenos(1, 10, 4).map((p) => ({ ...p, sex: HUNT_SEXES[p.number] })), { number: 1700, isKeeper: false, isCut: true }] },
+  { name: CUT, breeder: "Sample Cuts", cross: null, origin: "clone", isAutoflower: false, phenos: phenos(1700, 1700, 1700).map((p) => ({ ...p, ...ready(53, 53) })) },
+  { name: AUTO, breeder: "Sample Autos", cross: null, origin: "seed", isAutoflower: true, ...ready(75, 85, true), phenos: phenos(1, 2) },
   // Harvested before, nothing growing now.
   { name: PAST, breeder: "Sample Seeds", cross: null, origin: "seed", isAutoflower: false, phenos: phenos(1, 1) },
   // Never grown, like a new pack of seeds.

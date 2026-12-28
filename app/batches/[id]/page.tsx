@@ -44,6 +44,9 @@ import { WeightList } from "./weight-list";
 import { motherOptions } from "../mothers";
 import { CutFrom, MotherInfo } from "./mother-info";
 import { harvestableNow } from "../harvest";
+import { HarvestExpected } from "../harvest-expected";
+import { toHarvestBatch } from "../harvest-time";
+import { timeText } from "../../strains/flower-time";
 import { loadPastRun, pastBatch } from "../../today/load-past";
 import { PastTasks } from "../../today/past-list";
 
@@ -163,6 +166,10 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                   {batch.sown && (
                     <AutoflowerAge sownAt={batch.sown.occurredAt} isEstimated={batch.sown.isEstimated} />
                   )}
+                  <HarvestExpected
+                    batch={toHarvestBatch(batch)}
+                    note={batch.flowerTime && `${batch.isOwnFlowerTime ? "This pheno is" : "The strain is"} ready on ${timeText(batch.flowerTime)}`}
+                  />
                   <p className="text-sm text-zinc-600 dark:text-zinc-400">
                     {batch.plantCount} {batch.plantCount === 1 ? "plant" : "plants"} ·{" "}
                     {(batch.zoneId && zoneNames.get(batch.zoneId)) ?? "No zone yet"}

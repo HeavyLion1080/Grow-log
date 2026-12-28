@@ -1,5 +1,8 @@
 import { ORIGIN_LABELS, ORIGINS, type Origin } from "@/db/origins";
 import type { Strain } from "@/db/schema";
+import { useState } from "react";
+import { timeOf } from "./flower-time";
+import { FlowerTimeInput } from "./flower-time-input";
 
 const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
@@ -15,6 +18,8 @@ export function StrainFields({
   strain?: Strain;
   onOriginChange?: (origin: Origin) => void;
 }) {
+  // A time for the other kind counts from something else, so the box starts over with the checkbox (T47).
+  const [isAutoflower, setIsAutoflower] = useState(strain?.isAutoflower ?? false);
   return (
     <>
       <label className="flex flex-col gap-1">
@@ -83,9 +88,20 @@ export function StrainFields({
       </fieldset>
 
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="isAutoflower" defaultChecked={strain?.isAutoflower} />
+        <input
+          type="checkbox"
+          name="isAutoflower"
+          defaultChecked={strain?.isAutoflower}
+          onChange={(e) => setIsAutoflower(e.target.checked)}
+        />
         Autoflower (flowers by age, no flip to 12/12)
       </label>
+
+      <FlowerTimeInput
+        key={String(isAutoflower)}
+        isAutoflower={isAutoflower}
+        saved={strain && timeOf(strain, isAutoflower)}
+      />
     </>
   );
 }
