@@ -14,17 +14,33 @@ import { RoomForm } from "./room-form";
 import { HideButton } from "./hide-button";
 import { gridOf } from "./zone-labels";
 import { tapLinkClass } from "../tap-size";
+import { loadBatches } from "../batches/batch-data";
+import { roomGroups } from "../batches/room-groups";
+import { stageGroups } from "../batches/stage-groups";
+import { FreeZones } from "../home-rows";
 
 async function RoomList() {
   await connection();
   await requirePageAccess();
 
-  const [all, latest, targets] = await Promise.all([loadRooms(), loadLatestReadings(), loadTargets()]);
+  const [all, latest, targets, { batches, roomOptions }] = await Promise.all([
+    loadRooms(),
+    loadLatestReadings(),
+    loadTargets(),
+    // For the free zones (T177).
+    loadBatches(),
+  ]);
 
   if (all.length === 0) {
     return <p className="text-zinc-500">No rooms yet.</p>;
   }
   const rooms = all.filter((r) => !r.isHidden);
+  const inRooms = roomGroups(
+    stageGroups(batches).groups.flatMap((g) => g.batches),
+    roomOptions,
+    batches.filter((b) => !b.isSplitUndone && !b.splitInto && b.stage === "Dried"),
+  ).all;
+  const tablesOf = (id: string) => inRooms.find((r) => r.id === id)?.tables;
 
   return (
     <>
@@ -38,6 +54,11 @@ async function RoomList() {
             <span className="text-sm text-zinc-500">{room.type}</span>
             <EditRoom room={room} />
           </div>
+          {tablesOf(room.id) && (
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              <FreeZones tables={tablesOf(room.id)!} isRoom />
+            </p>
+          )}
           <LatestReading readings={latest.get(room.id) ?? []} targets={targets.filter((t) => t.roomId === room.id)} isDrying={room.type === "drying"} />
           {!room.tables.some((t) => !t.isHidden) && <p className="text-sm text-zinc-500">No tables</p>}
           {room.tables.filter((t) => !t.isHidden).map((table) => (

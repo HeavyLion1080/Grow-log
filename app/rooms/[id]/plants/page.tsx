@@ -9,7 +9,7 @@ import { stageGroups } from "@/app/batches/stage-groups";
 import { TestDatabaseProvider } from "@/app/batches/test-database";
 import { databaseBadge } from "@/app/database-badge";
 import { HomeAndBack } from "@/app/home-link";
-import { counted, TableView, totals } from "@/app/home-rows";
+import { FreeZones, TableView, totals } from "@/app/home-rows";
 import { loadTags } from "@/app/notes/tag-data";
 import { TagsProvider } from "@/app/notes/tags-provider";
 import { ReloadOnReturn } from "@/app/reload-on-return";
@@ -28,7 +28,6 @@ async function RoomPlants({ params }: PageProps<"/rooms/[id]/plants">) {
     roomOptions,
     batches.filter((b) => !b.isSplitUndone && !b.splitInto && b.stage === "Dried"),
   ).all.find((r) => r.id === room.id);
-  const free = here?.tables.reduce((sum, t) => sum + t.freeZones, 0) ?? 0;
 
   return (
     <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
@@ -44,7 +43,7 @@ async function RoomPlants({ params }: PageProps<"/rooms/[id]/plants">) {
         ) : (
           <section className="flex flex-col gap-3">
             <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              {totals(here.batchCount, here.plantCount)} · {counted(free, "zone", "zones")} free
+              {totals(here.batchCount, here.plantCount)} · <FreeZones tables={here.tables} isRoom />
             </p>
             <ul className="flex flex-col gap-4">
               {here.tables.map((t) => (
