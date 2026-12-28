@@ -111,6 +111,44 @@ export async function lockLines(tx: Transaction, batchIds: string[]) {
     .for("update");
 }
 
+/**
+ * Locks every batch of these phenos, in ID order, and returns their IDs. Looks again until there are
+ * none new, since a split it waited for can have made more.
+ */
+export async function lockPhenoBatches(tx: Transaction, phenoIds: string[]): Promise<string[]> {
+  let ids: string[] = [];
+  for (;;) {
+    const rows = await tx
+      .select({ id: batches.id })
+      .from(batches)
+      .where(inArray(batches.phenoId, phenoIds))
+      .orderBy(asc(batches.id))
+      .for("update");
+    if (rows.length === ids.length) return ids;
+    ids = rows.map((b) => b.id);
+  }
+}
+
+/**
+ * Keeps the strains of these phenos from changing until the save is done. A pheno can go to another
+ * strain while this waits (T62), so it looks again until the strains it locked are still theirs.
+ * Before any batch is locked. A second look can lock out of ID order, only while a pop moves: at worst
+ * Postgres refuses one of the saves, and it says to try again.
+ */
+export async function lockStrainsOf(tx: Transaction, phenoIds: string[]) {
+  const read = async () =>
+    phenoIds.length === 0
+      ? []
+      : (await tx.selectDistinct({ id: phenos.strainId }).from(phenos).where(inArray(phenos.id, phenoIds))).map((p) => p.id);
+  const locked = new Set<string>();
+  for (;;) {
+    const next = (await read()).filter((id) => !locked.has(id));
+    if (next.length === 0) return;
+    await tx.select({ id: strains.id }).from(strains).where(inArray(strains.id, next)).orderBy(asc(strains.id)).for("share");
+    for (const id of next) locked.add(id);
+  }
+}
+
 export type ActiveEvent = Awaited<ReturnType<typeof readActiveEvents>>[number];
 
 /** An event to log again. It still has the ID of the one it replaces, and why that was voided. */

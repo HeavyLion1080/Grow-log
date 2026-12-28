@@ -32,6 +32,7 @@ import { batchConditions } from "../../rooms/reading-data";
 import { TimelineList } from "./timeline-list";
 import { WeighedAsProvider } from "../weighed-as-default";
 import { loadSettings } from "../../settings/load-settings";
+import { MovePop } from "../move-pop-form";
 import { EditPhenoSex } from "../../strains/edit-pheno-sex-form";
 import { SexTags } from "../sex-tags";
 import { ZoneUseProvider } from "../zone-use-provider";
@@ -245,6 +246,15 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                   }}
                   strains={strains.options}
                 />
+                {/* Also from a clone or a split batch, since they're the same plant. */}
+                {batches.some((b) => b.phenoId === batch.phenoId && b.isPopsPheno) && (
+                  <MovePop
+                    batchId={batch.id}
+                    strainId={batch.strainId}
+                    strainName={batch.strainName}
+                    strains={strains.allStrains.map(({ id, name, breeder, nicknames, isAutoflower }) => ({ id, name, breeder, nicknames, isAutoflower, phenos: [] }))}
+                  />
+                )}
                 {/* Also on an archived one, to bring back a plant marked male by mistake. */}
                 <EditPhenoSex
                   strainId={batch.strainId}

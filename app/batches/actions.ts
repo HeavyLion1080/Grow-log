@@ -117,6 +117,8 @@ import {
   type ActiveEvent,
   type Replacement,
   type Transaction,
+  lockPhenoBatches,
+  lockStrainsOf,
 } from "./saved-events";
 import { insertBatches } from "./new-batches";
 import { phenoNumbering, popAdded, popNumbers, popPreview } from "./pop-numbers";
@@ -400,12 +402,12 @@ async function lockBatch(tx: Transaction, batchId: string, { allowSplit = false 
  * updateStrain locks the strain first, so the two could wait on each other.
  */
 async function readIsAutoflower(tx: Transaction, phenoId: string, { lockStrain = false } = {}) {
-  const query = tx
+  if (lockStrain) await lockStrainsOf(tx, [phenoId]);
+  const [strain] = await tx
     .select({ isAutoflower: strains.isAutoflower })
     .from(phenos)
     .innerJoin(strains, eq(phenos.strainId, strains.id))
     .where(eq(phenos.id, phenoId));
-  const [strain] = await (lockStrain ? query.for("share", { of: strains }) : query);
   return strain?.isAutoflower;
 }
 
@@ -1255,18 +1257,13 @@ export async function flipBatches(formData: FormData): Promise<FlipBatchesState>
   try {
     result = await db.transaction(async (tx): Promise<FlipBatchesState> => {
       // The strains first, then the run, then the batches. A strain can't become an autoflower halfway.
+      const flipped = await tx.selectDistinct({ id: batches.phenoId }).from(batches).where(inArray(batches.id, batchIds));
+      await lockStrainsOf(tx, flipped.map((p) => p.id));
       const kinds = await tx
         .select({ phenoId: phenos.id, isAutoflower: strains.isAutoflower })
         .from(phenos)
         .innerJoin(strains, eq(phenos.strainId, strains.id))
-        .where(
-          inArray(
-            phenos.id,
-            tx.select({ id: batches.phenoId }).from(batches).where(inArray(batches.id, batchIds)),
-          ),
-        )
-        .orderBy(asc(strains.id))
-        .for("share", { of: strains });
+        .where(inArray(phenos.id, flipped.map((p) => p.id)));
       const isAutoflower = new Map(kinds.map((k) => [k.phenoId, k.isAutoflower]));
       const [run] = await tx.select().from(runs).where(eq(runs.id, runId)).for("no key update");
       if (!run) return { error: "That run doesn't exist any more. Nothing was flipped." };
@@ -3594,24 +3591,6 @@ export type UpdatePhenoSexState = {
   /** Not saved: the batches the archive doesn't fit on, and why. */
   blocked?: { id: string; name: string; reason: string }[];
 };
-
-/**
- * Locks every batch of these phenos, in ID order, and returns their IDs. Looks again until there are
- * none new, since a split it waited for can have made more.
- */
-async function lockPhenoBatches(tx: Transaction, phenoIds: string[]): Promise<string[]> {
-  let ids: string[] = [];
-  for (;;) {
-    const rows = await tx
-      .select({ id: batches.id })
-      .from(batches)
-      .where(inArray(batches.phenoId, phenoIds))
-      .orderBy(asc(batches.id))
-      .for("update");
-    if (rows.length === ids.length) return ids;
-    ids = rows.map((b) => b.id);
-  }
-}
 
 /**
  * Marks phenos as male or female, or as not known again (T124), all or nothing. Marking one male

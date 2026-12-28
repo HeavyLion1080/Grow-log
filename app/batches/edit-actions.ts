@@ -9,9 +9,16 @@ import { batches, DEFAULT_USER_ID, events, phenos, strains } from "@/db/schema";
 import { BATCH_NO_LONGER_AUTOFLOWER, BATCH_NOW_AUTOFLOWER } from "./app-reasons";
 import { batchValues, editText, editWarning, originalCounts, phenoNames } from "./batch-edit";
 import { batchStatus } from "./batch-status";
-import { changeFlowerEvents } from "./flower-event";
+import { changeFlowerEvents, flowerWarning } from "./flower-event";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
+import { nextPhenoNumber, numberList, phenoNumbering } from "./pop-numbers";
+import { isPopsPheno } from "./pop-own";
+import { movedNumbers, moveQuestion, numberChange } from "./pop-move";
+import { loadSownPhenos } from "./sown-phenos";
 import {
+  batchNames,
+  lockPhenoBatches,
+  lockStrainsOf,
   readActiveEvents,
   replaceInBatches,
   type ActiveEvent,
@@ -120,6 +127,7 @@ async function lockFamily(tx: Transaction, batchId: string): Promise<Member[] | 
 
 /** Reads phenos with their strain, and keeps the strains from changing until the save is done. */
 async function lockPhenos(tx: Transaction, phenoIds: string[]) {
+  await lockStrainsOf(tx, phenoIds);
   return tx
     .select({
       id: phenos.id,
@@ -131,9 +139,7 @@ async function lockPhenos(tx: Transaction, phenoIds: string[]) {
     })
     .from(phenos)
     .innerJoin(strains, eq(phenos.strainId, strains.id))
-    .where(inArray(phenos.id, phenoIds))
-    .orderBy(asc(strains.id))
-    .for("share", { of: strains });
+    .where(inArray(phenos.id, phenoIds));
 }
 
 /**
@@ -349,5 +355,158 @@ export async function updateBatch(formData: FormData): Promise<UpdateBatchState>
   }
 
   if (result.ok || result.isStale) refresh();
+  return result;
+}
+
+export type MovePopState = {
+  error?: string;
+  /** What was changed, to read after saving. */
+  done?: string;
+  /** The numbers that changed, one per plant, e.g. "#11 → #4". */
+  tags?: string[];
+  /** Not saved: send it back as acceptedWarning to save. */
+  warning?: string;
+};
+
+/**
+ * Changes a whole seed pop to another strain (T62), all or nothing: the phenos the pop made go to the
+ * new strain, so their batches, clones, split batches, sexes and keeper marks follow with every
+ * event as it was. Only flips change, if the new strain is the other kind. Always asks first.
+ * `batchId` is any batch on one of those phenos, also a clone.
+ */
+export async function movePop(formData: FormData): Promise<MovePopState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const [batchId, fromId, toId] = ["batchId", "fromStrainId", "toStrainId"].map((n) => String(formData.get(n) ?? "").toLowerCase());
+  const reason = String(formData.get("notes") ?? "").trim() || null;
+  if (!UUID.test(batchId) || !UUID.test(fromId)) return { error: "Unknown batch." };
+  if (!UUID.test(toId)) return { error: "Pick the right strain." };
+  if (fromId === toId) return { error: "That's the strain it has already." };
+  if (reason && reason.length > MAX_NOTES_LENGTH) {
+    return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  let result: MovePopState & { isStale?: boolean };
+  try {
+    result = await db.transaction(async (tx): Promise<typeof result> => {
+      // Both strains first, so no pop, new pheno or new batch can use a number meanwhile.
+      const bothStrains = await tx.select().from(strains).where(inArray(strains.id, [fromId, toId])).orderBy(asc(strains.id)).for("update");
+      const from = bothStrains.find((s) => s.id === fromId);
+      const to = bothStrains.find((s) => s.id === toId);
+      if (!from || !to) return { error: "That strain doesn't exist." };
+
+      // The pheno's batch from the pop says which pop it was. A clone or split batch has no pop itself.
+      const [picked] = await tx
+        .select({ strainId: phenos.strainId, phenoId: batches.phenoId })
+        .from(batches)
+        .innerJoin(phenos, eq(batches.phenoId, phenos.id))
+        .where(eq(batches.id, batchId));
+      if (!picked) return { error: "That batch doesn't exist." };
+      if (picked.strainId !== fromId) {
+        return { error: "This batch's strain was changed after you opened this form. Nothing was saved. Cancel, then try again.", isStale: true };
+      }
+      const [popBatch] = await tx
+        .select({ popId: batches.seedPopId })
+        .from(batches)
+        .innerJoin(phenos, eq(batches.phenoId, phenos.id))
+        .where(and(eq(batches.phenoId, picked.phenoId), isPopsPheno));
+      if (!popBatch?.popId) return { error: "This plant isn't linked to a seed pop. Change its strain with Edit." };
+      const popRows = await tx
+        .select({ batchId: batches.id, phenoId: phenos.id, isOwn: sql<boolean>`${isPopsPheno} AND ${phenos.strainId} = ${fromId}` })
+        .from(batches)
+        .innerJoin(phenos, eq(batches.phenoId, phenos.id))
+        .where(eq(batches.seedPopId, popBatch.popId));
+      const phenoIds = [...new Set(popRows.filter((r) => r.isOwn).map((r) => r.phenoId))];
+      // Not FOR UPDATE: a split holds its batch while it points a new one to its pheno.
+      const moving = await tx.select().from(phenos).where(inArray(phenos.id, phenoIds)).orderBy(asc(phenos.id)).for("no key update");
+      const batchIds = await lockPhenoBatches(tx, phenoIds);
+
+      const onNew = await tx.select({ id: phenos.id, number: phenos.number, isCut: phenos.isCut }).from(phenos).where(eq(phenos.strainId, toId));
+      const numbers = movedNumbers(
+        moving.map((p) => p.number),
+        phenoNumbering(to.origin, onNew, await loadSownPhenos(tx, toId)),
+      );
+      if (typeof numbers === "string") return { error: numbers };
+      const staying = await tx.select({ id: phenos.id, number: phenos.number, isCut: phenos.isCut }).from(phenos).where(and(eq(phenos.strainId, fromId), notInArray(phenos.id, phenoIds)));
+      const nextOnOld = nextPhenoNumber(phenoNumbering(from.origin, staying, await loadSownPhenos(tx, fromId)));
+      const newNumber = new Map(numbers.map((n) => [n.from, n.to]));
+
+      const active = Map.groupBy(await readActiveEvents(tx, ...batchIds), (e) => e.batchId);
+      const rows = await tx
+        .select({ id: batches.id, label: batches.label, phenoId: batches.phenoId, splitEventId: batches.splitEventId })
+        .from(batches)
+        .where(inArray(batches.id, batchIds))
+        .orderBy(asc(batches.id));
+      // A batch from an undone split doesn't count, but its flips change too, like updateStrain does.
+      const splits = new Set([...active.values()].flat().filter((e) => e.type === "split").map((e) => e.id));
+      const counting = rows.filter((b) => !b.splitEventId || splits.has(b.splitEventId));
+      const archived = counting.filter((b) => batchStatus(0, active.get(b.id) ?? []).stage === "Archived");
+      const flowerChanges = rows
+        .map((b) => ({
+          batch: b,
+          events: changeFlowerEvents(active.get(b.id) ?? [], to.isAutoflower, to.isAutoflower ? BATCH_NOW_AUTOFLOWER : BATCH_NO_LONGER_AUTOFLOWER),
+        }))
+        .filter((c) => c.events.length > 0);
+      const names = await batchNames(tx, popRows.filter((r) => !r.isOwn).map((r) => r.batchId));
+
+      const question = [
+        moveQuestion({
+          to: to.name === from.name ? `${to.name} (${to.breeder})` : to.name,
+          numbers,
+          batchCount: counting.length,
+          archivedCount: archived.length,
+          nextOnOld,
+          left: [...names.values()].sort(),
+        }),
+        ...(flowerChanges.length > 0
+          ? [
+              flowerWarning(to.isAutoflower, {
+                count: flowerChanges.length,
+                archived: flowerChanges.filter((c) => archived.includes(c.batch)).length,
+                split: flowerChanges.filter((c) => active.get(c.batch.id)?.some((e) => e.type === "split")).length,
+              }),
+            ]
+          : []),
+      ].join(" ");
+      // Returning saves whatever was written, so this has to come before any change.
+      if (question !== String(formData.get("acceptedWarning") ?? "")) return { warning: question };
+
+      // In one statement. Every new number is free on the new strain, so none can clash halfway.
+      const values = sql.join(moving.map((p) => sql`(${p.id}::uuid, ${newNumber.get(p.number)!}::integer)`), sql`, `);
+      await tx.execute(sql`UPDATE phenos SET strain_id = ${toId}, number = moved.number FROM (VALUES ${values}) AS moved (id, number) WHERE phenos.id = moved.id`);
+      await replaceInBatches(tx, flowerChanges.map((c) => c.events));
+      const oldNumber = new Map(moving.map((p) => [p.id, p.number]));
+      await tx.insert(events).values(
+        counting.map((b) => {
+          const number = oldNumber.get(b.phenoId)!;
+          const pheno = phenoNames(
+            { strainId: fromId, strain: from.name, breeder: from.breeder, number },
+            { strainId: toId, strain: to.name, breeder: to.breeder, number: newNumber.get(number)! },
+          );
+          return {
+            id: crypto.randomUUID(),
+            type: "edited" as const,
+            occurredAt: new Date(),
+            batchId: b.id,
+            userId: DEFAULT_USER_ID,
+            notes: editText({ pheno }, { isWholePop: true, reason: b.id === batchId ? reason : null }),
+            // The real clock, not now(), which is from before any wait for the locks above.
+            createdAt: sql`clock_timestamp()`,
+          };
+        }),
+      );
+      const isSame = numbers.every((n) => n.from === n.to);
+      return isSame
+        ? { done: `The pop is ${to.name} now, with the same numbers: ${numberList(numbers.map((n) => n.to))}.` }
+        : { done: `The pop is ${to.name} now. New numbers for the tags:`, tags: numbers.map(numberChange) };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("movePop failed", err);
+    return { error: "Couldn't change the pop. Nothing was changed. Please try again." };
+  }
+
+  if (result.done || result.isStale) refresh();
   return result;
 }

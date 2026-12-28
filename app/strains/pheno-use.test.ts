@@ -73,3 +73,8 @@ describe("the question before removing a number a batch was edited away from (T2
     expect(editQuestion("E", [5], edits)).toMatch(/^A batch was saved on E #5 /);
   });
 });
+
+it("reads a number that went away with its whole seed pop (T62)", () => {
+  const text = editText({ pheno: { from: "Gelato #4", to: "Runtz #6" } }, { isWholePop: true, reason: "Mixed up." });
+  expect(editsAwayFrom(4, [text])).toEqual([{ from: "Gelato #4", to: "Runtz #6" }]);
+});
