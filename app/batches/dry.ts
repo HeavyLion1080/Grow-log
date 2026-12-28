@@ -6,13 +6,20 @@ import { batchWeights, formatGrams, parseWeight } from "./weights";
 
 // What's weighed after the harvest: samples during the dry (T88), then the trimmed flower, trim and
 // larf, and the flower after the cure (T81). Also how dry done was judged (T89). The wet and dry
-// weight are in weights.ts, and none of these ever change them.
+// weight are in weights.ts, and none of these ever change them. Smoke reviews (T29) keep the same place after
+// the harvest, but what they say is in smoke.ts.
 
 export const DRY_WEIGHTS = ["sample_weight", "trimmed", "cured"] as const;
 export type DryWeight = (typeof DRY_WEIGHTS)[number];
 export function isDryWeight(type: unknown): type is DryWeight {
   return DRY_WEIGHTS.some((t) => t === type);
 }
+
+/** What only a harvested batch has: these weights, and a smoke review (T29). */
+export function isAfterHarvest(type: EventType): boolean {
+  return isDryWeight(type) || type === "smoke_review";
+}
+const afterHarvestName = (e: { type: EventType }) => (e.type === "smoke_review" ? "smoke review" : "sample, trimmed or cured weight");
 
 type DryEvent = {
   type: EventType;
@@ -139,7 +146,7 @@ export function beforeHarvestError(others: DryEvent[], day: string, timeZone: st
 }
 
 /**
- * Why a harvest or dry done can't be undone: weights taken after it would be from before the harvest,
+ * Why a harvest or dry done can't be undone: weights and smoke reviews from after it would be from before the harvest,
  * or on a batch without one. `active` is what counts on the batch, oldest first. Without a time zone,
  * like on the server when a page loads, only a full day apart counts.
  */
@@ -147,7 +154,7 @@ export function leftBehindError(active: (DryEvent & { id: string })[], undone: {
   const event = active.find((e) => e.id === undone.id);
   if (!event || !isCut(event)) return undefined;
   const cut = active.find((e) => isCut(e) && e.id !== undone.id);
-  const weighed = active.find((e) => isDryWeight(e.type));
+  const weighed = active.find((e) => isAfterHarvest(e.type));
   if (!weighed) return undefined;
   const isBefore =
     cut &&
@@ -155,17 +162,17 @@ export function leftBehindError(active: (DryEvent & { id: string })[], undone: {
       ? dayIn(timeZone, cut.occurredAt) <= dayIn(timeZone, weighed.occurredAt)
       : +cut.occurredAt - +weighed.occurredAt < 86_400_000);
   if (isBefore) return undefined;
-  return "The batch has a sample, trimmed or cured weight from after it. Undo that first.";
+  return `The batch has a ${afterHarvestName(weighed)} from after it. Undo that first.`;
 }
 
-/** Why a harvest or dry done can't move to this day: it would pass a weight taken after it. */
+/** Why a harvest or dry done can't move to this day: it would pass a weight or smoke review from after it. */
 export function passesWeightError(others: DryEvent[], day: string, timeZone: string): string | undefined {
-  const weighed = others.find((e) => isDryWeight(e.type));
+  const weighed = others.find((e) => isAfterHarvest(e.type));
   if (!weighed) return undefined;
   const weighedDay = dayIn(timeZone, weighed.occurredAt);
   const cut = others.find(isCut);
   if (day <= weighedDay || (cut && dayIn(timeZone, cut.occurredAt) <= weighedDay)) return undefined;
-  return `The batch has a sample, trimmed or cured weight from ${formatCalendarDay(weighedDay)}. Pick that day or earlier, or fix that date first.`;
+  return `The batch has a ${afterHarvestName(weighed)} from ${formatCalendarDay(weighedDay)}. Pick that day or earlier, or fix that date first.`;
 }
 
 /**

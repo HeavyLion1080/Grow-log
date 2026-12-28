@@ -33,6 +33,7 @@ export function toProfile({ id, startingPlantCount, isAutoflower, isMother, hist
       aspect: e.aspect,
       detail: e.detail,
       score: e.score,
+      review: e.review,
     })),
   };
 }

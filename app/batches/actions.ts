@@ -94,11 +94,13 @@ import {
   beforeHarvestError,
   DRY_WEIGHTS,
   heavierWarning,
+  isAfterHarvest,
   isDryWeight,
   leftBehindError,
   passesWeightError,
   readDry,
 } from "./dry";
+import { readSmoke, sameReview } from "./smoke";
 import { followable, readFixedDetails, readResponse, readSeen, rootId } from "./follow-ups";
 import {
   batchName,
@@ -1439,7 +1441,7 @@ function noteWarning(day: string, movedStart: Replacement[], what: string): stri
 }
 
 /** What logEvent takes, next to the stage events. */
-const LOGGED_HERE = ["loss", "note", "herm", "height", "first_pistils", "sprouted", "rating", "problem", "training", ...DRY_WEIGHTS] as const;
+const LOGGED_HERE = ["loss", "note", "herm", "height", "first_pistils", "sprouted", "rating", "problem", "training", "smoke_review", ...DRY_WEIGHTS] as const;
 const isLoggedHere = (type: unknown): type is (typeof LOGGED_HERE)[number] =>
   LOGGED_HERE.some((t) => t === type);
 
@@ -1546,6 +1548,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   const seen = readSeen(type, (name) => String(formData.get(name) ?? ""));
   // A weight after the harvest, or how a dry done was judged (T88, T81, T89).
   const dry = readDry(type, (name) => String(formData.get(name) ?? ""));
+  const smoke = type === "smoke_review" ? readSmoke((name) => String(formData.get(name) ?? "")) : undefined;
   // Training only: it never waits for a response (T27).
   const needsNoResponse = type === "training" && formData.get("noResponse") === "on";
   const [heightAnswer, answeredId] = String(formData.get("heightAnswer") ?? "").split(":");
@@ -1559,6 +1562,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   if (height?.error !== undefined) return { error: height.error };
   if (seen.error !== undefined) return { error: seen.error };
   if (dry.error !== undefined) return { error: dry.error };
+  if (smoke?.error !== undefined) return { error: smoke.error };
   if (lossCount !== null && (!Number.isInteger(lossCount) || lossCount < 1)) {
     return { error: "Plants lost must be a whole number of 1 or more." };
   }
@@ -1615,7 +1619,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
 
       const tagError = await checkTags(tx, tagIds);
       if (tagError) return { error: tagError };
-      if (isDryWeight(type)) {
+      if (isAfterHarvest(type)) {
         const blocker = beforeHarvestError(logged, day, timeZone);
         if (blocker) return { error: blocker };
       }
@@ -1700,6 +1704,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
           weighedAs: weighed.weighedAs,
           heightCm: height?.cm,
           ...dry.value,
+          ...smoke?.value,
           // Only once, on the first of several ratings.
           notes: i === 0 ? notes || null : null,
           // The real clock, not now(), which is from before any wait for the lock above.
@@ -2369,8 +2374,8 @@ async function planDateFix(
     if (first && occurredAt >= first.occurredAt) occurredAt = new Date(first.occurredAt.getTime() - 1);
   }
 
-  // Weights after the harvest stay after it, whichever of them moves (T88, T81).
-  const dryError = isDryWeight(type)
+  // Weights and smoke reviews stay after the harvest, whichever of them moves (T88, T81, T29).
+  const dryError = isAfterHarvest(type)
     ? beforeHarvestError(others, day, timeZone)
     : isWeightType(type)
       ? passesWeightError(others, day, timeZone)
@@ -3065,7 +3070,7 @@ export async function fixHeight(formData: FormData): Promise<VoidState> {
 
 /**
  * Changes what a rating, problem, training or response says (T26, T116, T27), e.g. another number or
- * pest, how a dry done was judged (T89), or a weight after the harvest (T88, T81): voids it and logs it again. Its date, notes, "estimated" tag and place stay, and so does what
+ * pest, how a dry done was judged (T89), a weight after the harvest (T88, T81), or a smoke review (T29): voids it and logs it again. Its date, notes, "estimated" tag and place stay, and so does what
  * answers it. Also on an archived batch or a split original, like a note's text.
  */
 export async function fixDetails(formData: FormData): Promise<VoidState> {
@@ -3090,6 +3095,13 @@ export async function fixDetails(formData: FormData): Promise<VoidState> {
       const event = batch.own.find((e) => e.id === eventId);
       if (!event) return { error: (await missingEvent(tx, batchId, eventId)).message };
       const get = (name: string) => String(formData.get(name) ?? "");
+      if (event.type === "smoke_review") {
+        const smoke = readSmoke(get);
+        if (smoke.error !== undefined) return { error: smoke.error };
+        if (sameReview(event, smoke.value)) return { error: "That's what it says already." };
+        await replaceEvents(tx, batchId, [{ ...event, ...smoke.value, reason: notes || null, keepsCreatedAt: true }]);
+        return { ok: true };
+      }
       if (event.type === "dry_done" || isDryWeight(event.type)) {
         const dry = readDry(event.type, get);
         if (dry.error !== undefined) return { error: dry.error };

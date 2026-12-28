@@ -52,5 +52,8 @@ export const EVENT_TYPES = [
   "trimmed",
   // The flower after the cure (T81). The latest one counts.
   "cured",
+  // How the flower smokes (T29), like a note too: the scores in review, who by in reviewer, and what it
+  // tastes like in detail. A second one later in the cure is another event.
+  "smoke_review",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

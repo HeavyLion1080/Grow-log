@@ -1,5 +1,5 @@
 import type { EventType } from "@/db/event-types";
-import { isDryWeight } from "./dry";
+import { isAfterHarvest, isDryWeight } from "./dry";
 import { followable } from "./follow-ups";
 import { isWeightType } from "./weights";
 
@@ -39,8 +39,8 @@ export function fixBlocker(fix: Fix, e: FixChoice): string | undefined {
     case "details":
       // A rating, which pest, what training, or a response. Like the text, also on an archived batch.
       if (e.follows === "problem") return "This only says it cleared up. If it wasn't, pick Didn't happen.";
-      // How dry done was judged, and the weights after the harvest too (T89, T88, T81).
-      return e.type === "rating" || e.follows || followable(e) || e.type === "dry_done" || isDryWeight(e.type)
+      // How dry done was judged, the weights after the harvest and smoke reviews too (T89, T88, T81, T29).
+      return e.type === "rating" || e.follows || followable(e) || e.type === "dry_done" || isAfterHarvest(e.type)
         ? e.textFixBlocker
         : "This event has no choice or number to change.";
     case "text":

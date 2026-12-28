@@ -5,6 +5,7 @@
 // Every batch says what the app should show for it (`expect`). The tests and the script both check
 // that with the app's own functions (seedProblems). When a ticket adds a stage, an event type or a
 // table, add a sample of it here.
+import type { SmokeScores } from "../db/smoke-review.ts";
 import type { Aspect } from "../db/see-and-do.ts";
 import { followable } from "../app/batches/follow-ups.ts";
 import type { Decision } from "../db/pheno-decisions.ts";
@@ -54,6 +55,9 @@ type Later = {
   trimGrams?: number;
   larfGrams?: number;
   meterReading?: number;
+  /** Smoke reviews only (T29). */
+  review?: SmokeScores;
+  reviewer?: string;
   weighedAs?: WeighedAs;
   /** Heights only (T25). */
   inches?: number;
@@ -485,6 +489,9 @@ export const BATCHES: SampleBatch[] = [
       { type: "sample_weight", ago: 11, grams: 29.5, detail: "Top" },
       { type: "dry_done", ago: 10, grams: 473, aspect: "water_activity", meterReading: 0.58 },
       { type: "trimmed", ago: 8, grams: 340, trimGrams: 74, larfGrams: 31 },
+      // Two smoke reviews (T29): fresh off the rack, then after a week in the jar.
+      { type: "smoke_review", ago: 9, reviewer: "Sam", detail: "Hay, garlic", review: { structure: 8, look: 9, bud_smell: 6, broken_smell: 7, smoothness: 4, potency: 8 }, notes: "Too fresh." },
+      { type: "smoke_review", ago: 2, reviewer: "Alex", detail: "Garlic, gas", review: { bud_smell: 8, broken_smell: 9, taste: 8, smoothness: 7, ash: 8, potency: 8 }, notes: "Heavy, lasts about 3 hours." },
     ],
     expect: { kind: "current", stage: "Dried", plants: 4, zone: rack("A5") },
   },
@@ -619,6 +626,8 @@ export type SeedEvent = {
   trimGrams: number | null;
   larfGrams: number | null;
   meterReading: number | null;
+  review: SmokeScores | null;
+  reviewer: string | null;
   weighedAs: WeighedAs | null;
   heightCm: number | null;
   aspect: Aspect | null;
@@ -657,7 +666,7 @@ export function dayAgo({ today }: Clock, ago: number): string {
 function newEvent(type: EventType, occurredAt: Date, rest: Partial<SeedEvent> = {}): SeedEvent {
   return {
     id: crypto.randomUUID(), type, occurredAt, isEstimated: false, zone: null, lossCount: null,
-    weightGrams: null, trimGrams: null, larfGrams: null, meterReading: null, weighedAs: null, heightCm: null, aspect: null, detail: null, score: null, followsEventId: null, notes: null, tagIds: [], voidsEventId: null, replacesEventId: null, ...rest,
+    weightGrams: null, trimGrams: null, larfGrams: null, meterReading: null, review: null, reviewer: null, weighedAs: null, heightCm: null, aspect: null, detail: null, score: null, followsEventId: null, notes: null, tagIds: [], voidsEventId: null, replacesEventId: null, ...rest,
   };
 }
 
@@ -684,6 +693,8 @@ function addLater(events: SeedEvent[], step: Later, clock: Clock) {
     trimGrams: step.trimGrams ?? null,
     larfGrams: step.larfGrams ?? null,
     meterReading: step.meterReading ?? null,
+    review: step.review ?? null,
+    reviewer: step.reviewer ?? null,
     weighedAs: step.weighedAs ?? null,
     heightCm: step.inches === undefined ? null : Math.round(step.inches * 254) / 100,
     aspect: step.aspect ?? null,

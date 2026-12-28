@@ -9,6 +9,7 @@ import { DryWeightInput, JudgedInput } from "./dry-inputs";
 import { formatHeight } from "./growth";
 import { HeightInput } from "./height-input";
 import { ProblemInput, RatingInput, TrainingPick } from "./see-inputs";
+import { SmokeInput } from "./smoke-inputs";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { MovedStartNote } from "./moved-start-note";
 import { SproutedToo, type Seed } from "./sprouted-too";
@@ -26,7 +27,7 @@ const actionButtonClass =
 const submitClass =
   "rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900";
 
-type Choice = Step | "sample_weight" | "trimmed" | "cured" | "rating" | "problem" | "training" | "sprouted" | "first_pistils" | "height" | "loss" | "herm" | "note";
+type Choice = Step | "sample_weight" | "trimmed" | "cured" | "smoke_review" | "rating" | "problem" | "training" | "sprouted" | "first_pistils" | "height" | "loss" | "herm" | "note";
 const LABELS: Record<Choice, string> = {
   rooted: "Rooted",
   to_veg: "To veg",
@@ -47,6 +48,7 @@ const LABELS: Record<Choice, string> = {
   sample_weight: "Weigh a sample",
   trimmed: "Trimmed weight",
   cured: "Weight after the cure",
+  smoke_review: "Smoke review",
 };
 
 type BatchProps = {
@@ -112,6 +114,8 @@ export function LogEvent({
     ...(stage === "Drying" ? (["sample_weight"] as const) : []),
     ...(stage === "Drying" || stage === "Dried" ? (["trimmed"] as const) : []),
     ...(stage === "Dried" ? (["cured"] as const) : []),
+    // During the dry too, for a quick-dried bud (T29).
+    ...(stage === "Drying" || stage === "Dried" ? (["smoke_review"] as const) : []),
     // Past seedling it's only to fill in a missed date, so it goes last.
     ...(canSprout && stage === "Seedling" ? (["sprouted"] as const) : []),
     ...stepsFor(isAutoflower).filter((step) => step !== "rooted" || isClone),
@@ -148,6 +152,17 @@ export function LogWeight({ batchId }: { batchId: string }) {
       {LABELS[c]}
     </button>
   ));
+}
+
+/** A button that opens the smoke review form right away (T29), for a batch's own page. */
+export function AddSmokeReview({ batchId }: { batchId: string }) {
+  const [isOpen, setIsOpen] = useState(false);
+  if (isOpen) return <LogEventForm batchId={batchId} type="smoke_review" onClose={() => setIsOpen(false)} />;
+  return (
+    <button type="button" onClick={() => setIsOpen(true)} className={`self-start ${actionButtonClass}`}>
+      Add smoke review
+    </button>
+  );
 }
 
 /** An Add note button that opens the note form right away, for a batch's own page. */
@@ -342,6 +357,7 @@ function LogEventForm({
       {isWeightType(type) && <WeightInput type={type} />}
       {type === "dry_done" && <JudgedInput />}
       {isDryWeight(type) && <DryWeightInput type={type} />}
+      {type === "smoke_review" && <SmokeInput />}
 
       {type === "note" && (
         <label className="flex flex-col gap-1">
@@ -379,7 +395,9 @@ function LogEventForm({
               ? "Reason (optional)"
               : type === "rating"
                 ? "Notes (optional, saved with the first rating)"
-                : "Notes (optional)"}
+                : type === "smoke_review"
+                  ? "Notes (optional), e.g. how it hits and how long it lasts"
+                  : "Notes (optional)"}
           </span>
           <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
         </label>
