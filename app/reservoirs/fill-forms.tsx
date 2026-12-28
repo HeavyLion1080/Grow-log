@@ -12,8 +12,8 @@ import { RemoveButton } from "../rooms/remove-button";
 import { inputClass } from "../rooms/table-fields";
 import { Buttons, useSave } from "../save-form";
 import { tapLinkClass } from "../tap-size";
-import { removeFill, saveFill } from "./fill-actions";
-import { agoText, type Fill, lastFill, mixText } from "./fills";
+import { measureFill, removeFill, saveFill } from "./fill-actions";
+import { adjustedText, agoText, type Fill, lastFill, mixText } from "./fills";
 import { LatestWater } from "./reservoir-forms";
 import { type WaterReading, waterText } from "./reservoirs";
 
@@ -170,6 +170,7 @@ function FillForm({ reservoirId, capacity, recipes, onClose }: FormProps & { onC
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium">In the tank after mixing (optional)</legend>
         <WaterFields />
+        <AdjusterFields />
       </fieldset>
       <MomentFields now={now} />
       <label className="flex flex-col gap-1">
@@ -177,6 +178,60 @@ function FillForm({ reservoirId, capacity, recipes, onClose }: FormProps & { onC
         <textarea name="notes" rows={2} className={inputClass} />
       </label>
       <Buttons error={timeError ?? error} pending={pending} onClose={onClose} />
+    </form>
+  );
+}
+
+function AdjusterFields() {
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <label className="flex flex-col gap-1 text-sm">
+        pH up or down added, ml
+        <input name="phMl" inputMode="decimal" autoComplete="off" className={`${inputClass} w-24`} />
+      </label>
+      <select name="phAdjuster" aria-label="pH up or down" defaultValue="down" className={inputClass}>
+        <option value="down">pH down</option>
+        <option value="up">pH up</option>
+      </select>
+    </div>
+  );
+}
+
+/** For who lets it mix for an hour before measuring (T282). Only what the fill doesn't have yet. */
+function MeasureFill({ fill }: { fill: Fill }) {
+  const [now, setNow] = useState<Date>();
+  const [readingId, setReadingId] = useState(() => crypto.randomUUID());
+  const [timeError, setTimeError] = useState<string>();
+  const { error, pending, submit } = useSave(measureFill, () => setNow(undefined));
+  if (!now) {
+    return (
+      <button type="button" onClick={() => setNow(new Date())} className="self-start underline">
+        {fill.water ? "Add pH up or down" : fill.phAdjuster ? "Add EC and pH" : "Add EC, pH or pH down"}
+      </button>
+    );
+  }
+  return (
+    <form
+      onChange={() => {
+        if (error) setReadingId(crypto.randomUUID());
+      }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        const at = fill.water ? new Date() : pickedMoment(data, now);
+        setTimeError(at ? undefined : "Pick a valid date and time.");
+        if (!at) return;
+        data.set("takenAt", at.toISOString());
+        data.set("id", fill.id);
+        data.set("readingId", readingId);
+        submit(data);
+      }}
+      className="flex flex-col gap-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
+    >
+      {!fill.water && <WaterFields />}
+      {!fill.phAdjuster && <AdjusterFields />}
+      {!fill.water && <MomentFields now={now} />}
+      <Buttons error={timeError ?? error} pending={pending} onClose={() => setNow(undefined)} />
     </form>
   );
 }
@@ -200,6 +255,7 @@ export function FillList({ fills, recipes }: { fills: Fill[]; recipes: Recipes }
                 <br />
                 {formatDayTime(f.filledAt)}
                 {f.water && ` · ${waterText(f.water)}`}
+                {f.phAdjuster && ` · ${adjustedText(f)}`}
               </span>
               <RemoveButton
                 what="fill"
@@ -211,6 +267,7 @@ export function FillList({ fills, recipes }: { fills: Fill[]; recipes: Recipes }
                 }}
               />
             </div>
+            {(!f.water || !f.phAdjuster) && <MeasureFill fill={f} />}
             {f.notes && <p className="whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">{f.notes}</p>}
             {recipe && (
               <details>

@@ -12,6 +12,9 @@ export type Fill = {
   gallons: number | null;
   recipeId: string | null;
   notes: string | null;
+  /** pH up or down that went in (T282). */
+  phAdjuster: "up" | "down" | null;
+  phMl: number | null;
   /** After mixing, unless it wasn't measured or that reading was removed. */
   water: (Water & { readingId: string }) | null;
 };
@@ -33,3 +36,6 @@ export function agoText(day: string, today: string): string {
 /** "50 gallons · Bloom" */
 export const mixText = (fill: Pick<Fill, "gallons">, recipe: string | undefined) =>
   [fill.gallons !== null && gallonsText(fill.gallons), recipe].filter(Boolean).join(" · ");
+
+/** "30 ml pH down" */
+export const adjustedText = ({ phAdjuster, phMl }: Pick<Fill, "phAdjuster" | "phMl">) => (phAdjuster ? `${phMl!.toLocaleString("en-US")} ml pH ${phAdjuster}` : undefined);

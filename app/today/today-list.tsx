@@ -18,7 +18,7 @@ import { deviceTimeZone, useToday } from "../batches/use-today";
 import { ChoreList } from "../chores/chore-list";
 import { dueChores, type Chore } from "../chores/chores";
 import { ProgramList } from "../programs/program-list";
-import { dueOn, type TableProgram } from "../programs/programs";
+import { dueOn, type LoadedProgram, withNext } from "../programs/programs";
 import { countedDay } from "../schedules/task-checks";
 import { tapLinkClass } from "../tap-size";
 import { checkTurn, undoChecks } from "./actions";
@@ -33,13 +33,14 @@ const buttonClass = "rounded border border-zinc-300 px-3 py-1 text-sm dark:borde
 const inputClass = "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
 /** What's late, what's due today by part of the day, what's done, and what's coming up (T18, T19). */
-export function TodayList({ runs, programs, chores, rooms }: { runs: DueRun<TaskBatch>[]; programs: TableProgram[]; chores: Chore[]; rooms: RoomOption[] }) {
+export function TodayList({ runs, programs: loaded, chores, rooms }: { runs: DueRun<TaskBatch>[]; programs: LoadedProgram[]; chores: Chore[]; rooms: RoomOption[] }) {
   // Empty on the server, which doesn't know which day it is here.
   const today = useToday();
   const [last, setLast] = useState<Last>();
   const [undo, undoPending] = useUndo(() => setLast(undefined));
   if (!today) return <p className="text-zinc-500">Loading tasks…</p>;
 
+  const programs = loaded.map((p) => withNext(p, { today, timeZone: deviceTimeZone() }));
   const items = runs.flatMap((run) => dueItems(run, { today, timeZone: deviceTimeZone() })).toSorted(byDue);
   const by = (status: Item["status"]) => items.filter((i) => i.status === status);
   const [late, due, done, upcoming] = [by("overdue"), by("due"), by("done"), by("upcoming")];

@@ -16,7 +16,7 @@ const inputClass = "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-70
 type AmountState = { amount: string; unit: WaterUnit; measuredAs: WateredAs };
 
 /** How much, in what, and for each plant or all together. The total is under it. */
-export function AmountFields({ value, onChange, plants, label = "How much? (optional)" }: { value: AmountState; onChange: (next: AmountState) => void; plants?: number; label?: string }) {
+export function AmountFields({ value, onChange, plants, label = "How much? (optional)", isTank = false }: { value: AmountState; onChange: (next: AmountState) => void; plants?: number; label?: string; /** For a whole reservoir, never by the plant. */ isTank?: boolean }) {
   const gallons = plants === undefined ? 0 : gallonsOf(value, plants);
   return (
     <fieldset className="flex flex-col gap-2">
@@ -44,7 +44,7 @@ export function AmountFields({ value, onChange, plants, label = "How much? (opti
             </option>
           ))}
         </select>
-        <select
+        {isTank ? <input type="hidden" name="measuredAs" value="total" /> : <select
           name="measuredAs"
           aria-label="For each plant or in total"
           value={value.measuredAs}
@@ -53,7 +53,7 @@ export function AmountFields({ value, onChange, plants, label = "How much? (opti
         >
           <option value="per_plant">for each plant</option>
           <option value="total">for all of them together</option>
-        </select>
+        </select>}
       </div>
       {/* Catches 500 typed as ml while it still says gal. */}
       {gallons > 0 && (
@@ -103,7 +103,7 @@ export function Mix({ recipe, gallons, empty }: { recipe: Recipe; gallons?: numb
  * What one watering was (T117). With a recipe and an amount it says how much to mix for the ticked
  * plants. For a program's turn (T24) it starts on the planned amount, and the recipe is the step's.
  */
-export function WaterFields({ recipes = [], plants, again = [], turn, saved }: { recipes?: Recipe[]; plants?: number; again?: SameAgain[]; /** A saved one that's being fixed (T283). */ saved?: WateringInfo; turn?: { amount?: Amount; recipe?: Recipe; isFeeding: boolean } }) {
+export function WaterFields({ recipes = [], plants, again = [], turn, saved }: { recipes?: Recipe[]; plants?: number; again?: SameAgain[]; /** A saved one that's being fixed (T283). */ saved?: WateringInfo; turn?: { amount?: Amount; recipe?: Recipe; isFeeding: boolean; isTank?: boolean } }) {
   const [amount, setAmount] = useState(() => amountState(turn?.amount ?? (saved && savedAmount(saved))));
   const [recipeId, setRecipeId] = useState(saved?.recipeId ?? "");
   const recipe = turn ? turn.recipe : recipes.find((r) => r.id === recipeId);
@@ -131,7 +131,7 @@ export function WaterFields({ recipes = [], plants, again = [], turn, saved }: {
             </button>
           );
         })}
-      <AmountFields value={amount} onChange={setAmount} plants={plants} />
+      <AmountFields value={amount} onChange={setAmount} plants={plants} isTank={turn?.isTank} />
       {!turn && (
         <>
       <label className="flex flex-col gap-1">
@@ -158,7 +158,7 @@ export function WaterFields({ recipes = [], plants, again = [], turn, saved }: {
       {recipe && !saved && (
         <Mix recipe={recipe} gallons={gallons} empty={readAmount(amount.amount).value ? "Tick the batches to see how much to mix" : "Type how much to see what to mix"} />
       )}
-      {(!turn || turn.isFeeding) && (
+      {(!turn || (turn.isFeeding && !turn.isTank)) && (
       <details open={saved && [saved.ec, saved.ph, saved.runoffEc, saved.runoffPh, saved.runoffPercent].some((n) => n !== null)}>
         <summary className="text-sm font-medium">EC, pH and runoff (optional)</summary>
         <div className="flex flex-col gap-3 pt-1">

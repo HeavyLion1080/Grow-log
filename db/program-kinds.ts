@@ -9,3 +9,4 @@ export const KIND_NAMES: Record<ProgramKind, string> = { feeding: "Feeding", pes
 export const MAX_PROGRAM_NAME = 60;
 export const MAX_STEP_NAME = 100;
 export const MAX_STEP_DAYS = 60;
+export const MAX_FLOWER_DAY = 200;

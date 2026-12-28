@@ -15,6 +15,8 @@ import { isOrigin, type Origin } from "@/db/origins";
 import type { RoomType } from "@/db/room-types";
 import type { WeighedAs } from "@/db/weighed-as";
 import {
+  reservoirFills,
+  readings,
   batches,
   DEFAULT_USER_ID,
   eventPlants,
@@ -43,7 +45,7 @@ import { beforeStageError, flipCheck } from "../runs/run-checks";
 import { endFeeding, feedingRows } from "@/app/reservoirs/feeding";
 import { feedingNow } from "@/app/reservoirs/reservoirs";
 import { newestRecipe } from "../programs/programs";
-import { claimTurn, endPrograms, lastTurn, programsOn } from "../programs/turns";
+import { latestVersions, claimTurn, endPrograms, lastTurn, programsOn } from "../programs/turns";
 import { perGallonText } from "../recipes/recipes";
 import { READY_TAGS } from "@/db/note-tags";
 import { amountOver, canWater, readWatering } from "./watering";
@@ -2743,7 +2745,7 @@ export async function tickProgram(formData: FormData): Promise<TickProgramState>
     wateringId: isFeeding ? wateringId : undefined,
     growing: "The page is up to date again, so check the table and tick it again.",
     check: async (tx) => {
-      const claimed = await claimTurn(tx, { id, tableProgramId, turn, stepId, stepName: get("stepName"), day: get("date") });
+      const claimed = await claimTurn(tx, { id, tableProgramId, turn, stepId, stepName: get("stepName"), day: get("date"), timeZone: get("timeZone") });
       if (claimed.isSaved) return undefined;
       wasTicked = claimed.wasTicked ?? false;
       if (claimed.error !== undefined || !claimed.step) return claimed.error ?? "This was ticked already.";
@@ -2753,6 +2755,7 @@ export async function tickProgram(formData: FormData): Promise<TickProgramState>
       if ((claimed.program.kind === "feeding") !== isFeeding || !isSameRecipe) {
         return "The program was changed, so nothing was saved. The page is up to date again.";
       }
+      if (!claimed.tableId) return "This program is on a reservoir. Reload the page and try again.";
       const error = await onTableError(tx, claimed.tableId, batchIds);
       if (error) return error;
       if (!isFeeding) {
@@ -2817,7 +2820,7 @@ export async function skipProgram(formData: FormData): Promise<TickProgramState>
   let result: TickProgramState;
   try {
     result = await db.transaction(async (tx): Promise<TickProgramState> => {
-      const claimed = await claimTurn(tx, { id, tableProgramId, turn, stepId, stepName: get("stepName"), day });
+      const claimed = await claimTurn(tx, { id, tableProgramId, turn, stepId, stepName: get("stepName"), day, timeZone: get("timeZone") });
       const saved = { saved: { eventIds: [], batches: 0, plants: 0, movedStarts: 0 } };
       if (claimed.isSaved) return saved;
       if (claimed.wasTicked) return { wasTicked: true };
@@ -2848,12 +2851,19 @@ export async function undoProgramTick(id: string): Promise<VoidState> {
       if (!check) return { error: "That doesn't exist." };
       // The batches first, like a tick. What it logged never changes, so reading it before the lock is fine.
       if (check.eventIds.length > 0 && !check.removedAt) {
-        const undone = await voidLogged(tx, check.eventIds);
+        // As they are now, so a watering whose date or amount was fixed since goes too (T290).
+        const latest = await latestVersions(tx, check.eventIds);
+        const undone = await voidLogged(tx, check.eventIds.map((id) => latest.get(id)?.id ?? id));
         if (undone.error) return undone;
       }
       await tx.select({ id: tablePrograms.id }).from(tablePrograms).where(eq(tablePrograms.id, check.tableProgramId)).for("update");
       const last = await lastTurn(tx, check.tableProgramId);
       if (last && last.turn > check.turn) throw new LaterTurn();
+      if (check.fillId && !check.removedAt) {
+        const removed = { removedAt: new Date(), removedBy: DEFAULT_USER_ID };
+        const [fill] = await tx.update(reservoirFills).set(removed).where(and(eq(reservoirFills.id, check.fillId), isNull(reservoirFills.removedAt))).returning({ readingId: reservoirFills.readingId });
+        if (fill?.readingId) await tx.update(readings).set(removed).where(and(eq(readings.id, fill.readingId), isNull(readings.removedAt)));
+      }
       await tx.update(programChecks).set({ removedAt: new Date(), removedBy: DEFAULT_USER_ID }).where(and(eq(programChecks.id, id), isNull(programChecks.removedAt)));
       return { ok: true };
     });

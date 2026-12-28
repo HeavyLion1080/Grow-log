@@ -8,6 +8,10 @@ import { loadedFrom, readRange } from "@/app/rooms/climate-chart";
 import { loadRooms } from "@/app/rooms/room-data";
 import { loadRecipes } from "@/app/recipes/recipe-data";
 import { tapLinkClass } from "@/app/tap-size";
+import { loadBatches } from "@/app/batches/batch-data";
+import { loadTablePrograms } from "@/app/programs/load-table-programs";
+import { loadPrograms } from "@/app/programs/program-data";
+import { TablePrograms } from "@/app/programs/table-programs";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import Link from "next/link";
@@ -41,6 +45,8 @@ async function ReservoirDetail({ params, searchParams }: PageProps<"/reservoirs/
     loadRecipes(),
   ]);
   const now = feedingNow(feeding);
+  const { batches, roomOptions } = await loadBatches();
+  const [programs, onTables] = await Promise.all([loadPrograms(), loadTablePrograms(batches, roomOptions)]);
   // Nothing is fed in a drying room, unless its type was changed later.
   const tables = rooms
     .filter((r) => !r.isHidden)
@@ -66,6 +72,15 @@ async function ReservoirDetail({ params, searchParams }: PageProps<"/reservoirs/
           <LastFill fills={fills} recipes={recipes} />
         </p>
         {!reservoir.isHidden && <LogFill reservoirId={reservoir.id} capacity={reservoir.capacityGallons} recipes={recipes} />}
+        {!reservoir.isHidden && (
+          <TablePrograms
+            tableId={reservoir.id}
+            tableName={reservoir.name}
+            on={onTables.filter((p) => p.isReservoir && p.tableId === reservoir.id)}
+            programs={programs.filter((p) => !p.isHidden && p.kind === "feeding")}
+            isReservoir
+          />
+        )}
         <Link href="/recipes" className={`${tapLinkClass} self-start text-sm`}>
           Recipes
         </Link>

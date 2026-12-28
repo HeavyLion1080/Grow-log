@@ -1,13 +1,15 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { KIND_NAMES, MAX_PROGRAM_NAME, MAX_STEP_DAYS, MAX_STEP_NAME, PROGRAM_KINDS, type ProgramKind } from "@/db/program-kinds";
+import { KIND_NAMES, MAX_FLOWER_DAY, MAX_PROGRAM_NAME, MAX_STEP_DAYS, MAX_STEP_NAME, PROGRAM_KINDS, type ProgramKind } from "@/db/program-kinds";
 import type { Recipe } from "../recipes/recipes";
 import { HideButton } from "../rooms/hide-button";
 import { inputClass } from "../rooms/table-fields";
 import { Buttons, useSave } from "../save-form";
 import { saveProgram } from "./program-actions";
-import { daysText, MAX_STEPS, newestRecipe, type Program, stepValues, type StepValues } from "./programs";
+import { AmountFields, amountState } from "../batches/water-fields";
+import { amountOver } from "../batches/watering";
+import { amountOfStep, daysText, flowerDaysText, MAX_STEPS, newestRecipe, type Program, stepValues, type StepValues } from "./programs";
 
 const buttonClass = "self-start rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700";
 const cardClass = "flex flex-col gap-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800";
@@ -34,7 +36,9 @@ export function ProgramCard({ program, recipes }: { program: Program; recipes: R
       <ol className="flex list-decimal flex-col gap-1 pl-5 text-sm">
         {program.steps.map((s) => (
           <li key={s.id} className="wrap-anywhere">
-            {s.name ?? newestRecipe(recipes, s.recipeId!)?.name}, next step {daysText(s.days)} later
+            {s.name ?? newestRecipe(recipes, s.recipeId!)?.name}
+            {flowerDaysText(s) && ` (${flowerDaysText(s)})`}
+            {amountOfStep(s) && `, ${amountOver(amountOfStep(s)!, 1)}`}, next step {daysText(s.days)} later
           </li>
         ))}
       </ol>
@@ -104,7 +108,7 @@ function ProgramForm({ program, recipes, onClose }: { program?: Program; recipes
       </label>
       <fieldset className="flex flex-col gap-3">
         <legend className="text-sm font-medium">Steps, in order</legend>
-        <p className="text-xs text-zinc-500">After the last step it starts again at the first one.</p>
+        <p className="text-xs text-zinc-500">After the last step it starts again at the first one. A step for some days of flower only comes up on those days. After the last week you give, that week&apos;s steps go on until harvest.</p>
         {rows.map(({ key, step }, i) => (
           <StepRow
             key={key}
@@ -135,6 +139,8 @@ function ProgramForm({ program, recipes, onClose }: { program?: Program; recipes
 
 function StepRow({ n, step, kind, recipes, onRemove }: { n: number; step?: StepValues & { id: string }; kind: ProgramKind; recipes: Recipe[]; onRemove?: () => void }) {
   const [recipeId, setRecipeId] = useState(step?.recipeId ? (newestRecipe(recipes, step.recipeId)?.id ?? TYPED) : TYPED);
+  const [when, setWhen] = useState(step?.toDay == null ? "any" : step.toDay === 0 ? "veg" : "flower");
+  const [amount, setAmount] = useState(() => amountState(step && amountOfStep(step)));
   return (
     <div className="flex flex-col gap-2 border-b border-zinc-200 pb-3 dark:border-zinc-800">
       <input type="hidden" name="stepId" value={step?.id ?? ""} />
@@ -163,6 +169,28 @@ function StepRow({ n, step, kind, recipes, onRemove }: { n: number; step?: StepV
         defaultValue={step?.name ?? ""}
         className={inputClass}
       />
+      <details open={!!step && (step.toDay != null || step.amount != null)}>
+        <summary className="text-sm">Which part of the grow, and how much (optional)</summary>
+        <div className="flex flex-col gap-3 pt-1">
+          <label className="flex flex-col gap-1 text-sm">
+            When
+            <select name="when" value={when} onChange={(e) => setWhen(e.target.value)} className={inputClass}>
+              <option value="any">Any time</option>
+              <option value="veg">Before flower</option>
+              <option value="flower">On some days of flower</option>
+            </select>
+          </label>
+          <div className={when === "flower" ? "flex flex-wrap gap-2" : "hidden"}>
+            {(["fromDay", "toDay"] as const).map((name) => (
+              <label key={name} className="flex flex-col gap-1 text-sm">
+                {name === "fromDay" ? "From flower day" : "To flower day"}
+                <input name={name} inputMode="numeric" autoComplete="off" maxLength={String(MAX_FLOWER_DAY).length} defaultValue={step?.[name] || ""} className={`${inputClass} w-24`} />
+              </label>
+            ))}
+          </div>
+          <AmountFields value={amount} onChange={setAmount} label="How much, if not the table's own amount" />
+        </div>
+      </details>
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-sm">
           Days until the next step

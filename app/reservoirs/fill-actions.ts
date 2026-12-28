@@ -7,7 +7,7 @@ import { MAX_NOTES_LENGTH } from "@/app/batches/limits";
 import { readNumber, readTakenAt } from "@/app/rooms/readings";
 import { db } from "@/db";
 import { MAX_GALLONS } from "@/db/readings";
-import { FILL_KINDS } from "@/db/recipe-units";
+import { FILL_KINDS, PH_ADJUSTERS } from "@/db/recipe-units";
 import { DEFAULT_USER_ID, readings, recipes, reservoirFills, reservoirs } from "@/db/schema";
 import { readWater } from "./reservoirs";
 
@@ -38,6 +38,8 @@ export async function saveFill(formData: FormData): Promise<FillState> {
   const typed = ["ec", "ph", "waterTempF"].map((n) => field(formData, n));
   const water = typed.some((v) => v.trim()) ? readWater(typed[0], typed[1], typed[2]) : undefined;
   if (water?.error !== undefined) return { error: water.error };
+  const adjusted = readAdjuster(formData);
+  if (adjusted.error !== undefined) return { error: adjusted.error };
   const notes = field(formData, "notes").trim();
   if (notes.length > MAX_NOTES_LENGTH) return { error: `Notes can't be longer than ${MAX_NOTES_LENGTH} characters.` };
 
@@ -63,6 +65,7 @@ export async function saveFill(formData: FormData): Promise<FillState> {
         gallons: gallons.value,
         recipeId: recipeId || null,
         readingId: water ? readingId : null,
+        ...adjusted.value,
         notes: notes || null,
       });
       return { ok: true };
@@ -71,6 +74,59 @@ export async function saveFill(formData: FormData): Promise<FillState> {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("saveFill failed", err);
     return { error: "Couldn't save the fill. Nothing was saved. Please try again." };
+  }
+  if (result.ok) refresh();
+  return result;
+}
+
+/** pH up or down that went in, and how much of it. */
+function readAdjuster(formData: FormData): { value: { phAdjuster: (typeof PH_ADJUSTERS)[number] | null; phMl: number | null }; error?: undefined } | { error: string } {
+  const ml = readNumber(field(formData, "phMl"), "pH up or down", 0.1, 10000, " ml");
+  if (ml.error !== undefined) return { error: ml.error };
+  if (ml.value === null) return { value: { phAdjuster: null, phMl: null } };
+  const phAdjuster = PH_ADJUSTERS.find((a) => a === field(formData, "phAdjuster"));
+  return phAdjuster ? { value: { phAdjuster, phMl: ml.value } } : { error: "Pick pH up or pH down." };
+}
+
+/** Adds what was measured or put in once a fill had mixed (T282), so it shows as one with the fill. */
+export async function measureFill(formData: FormData): Promise<FillState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const [id, readingId] = ["id", "readingId"].map((n) => field(formData, n));
+  if (!UUID.test(id) || !UUID.test(readingId)) return { error: "Reload the page and try again." };
+  const time = readTakenAt(field(formData, "takenAt"));
+  if (time.error !== undefined) return { error: time.error };
+  const typed = ["ec", "ph", "waterTempF"].map((n) => field(formData, n));
+  const water = typed.some((v) => v.trim()) ? readWater(typed[0], typed[1], typed[2]) : undefined;
+  if (water?.error !== undefined) return { error: water.error };
+  const adjusted = readAdjuster(formData);
+  if (adjusted.error !== undefined) return { error: adjusted.error };
+  if (!water && adjusted.value.phMl === null) return { error: "Type at least one of them." };
+
+  let result: FillState;
+  try {
+    result = await db.transaction(async (tx): Promise<FillState> => {
+      const [fill] = await tx.select().from(reservoirFills).where(eq(reservoirFills.id, id)).for("no key update");
+      if (!fill || fill.removedAt) return { error: "That fill was removed. Reload the page." };
+      // Sent again after the first one saved.
+      if (fill.readingId === readingId) return { ok: true };
+      if (time.takenAt < fill.filledAt) return { error: "That's before the fill. Pick when you measured it." };
+      if (water && fill.readingId) {
+        const [old] = await tx.select({ removedAt: readings.removedAt }).from(readings).where(eq(readings.id, fill.readingId));
+        if (!old.removedAt) return { error: "This fill has its EC and pH already. Reload the page." };
+      }
+      if (adjusted.value.phMl !== null && fill.phMl !== null) return { error: "This fill has its pH up or down already. Reload the page." };
+      if (water) await tx.insert(readings).values({ id: readingId, reservoirId: fill.reservoirId, userId: DEFAULT_USER_ID, takenAt: time.takenAt, kind: "spot", ...water });
+      await tx
+        .update(reservoirFills)
+        .set({ ...(water && { readingId }), ...(adjusted.value.phMl !== null && adjusted.value) })
+        .where(eq(reservoirFills.id, id));
+      return { ok: true };
+    });
+  } catch (err) {
+    console.error("measureFill failed", err);
+    return { error: "Couldn't save it. Nothing was saved. Please try again." };
   }
   if (result.ok) refresh();
   return result;

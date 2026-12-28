@@ -80,7 +80,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 empty:hidden">
         <DueLine
           chores={chores}
-          programs={programs.map(({ next, batches: here }) => ({ next: { ...next, recipe: undefined }, batches: here }))}
+          programs={programs.map((p) => ({ ...p, steps: p.steps.map((s) => ({ ...s, recipe: undefined })) }))}
           // Only what the count needs, not each batch's name and place.
           runs={dueRuns.map((run) => ({
             ...run,

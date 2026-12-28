@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { agoText, type Fill, lastFill, mixText } from "./fills";
 
 const fill = (id: string, day: number, kind: Fill["kind"] = "fill"): Fill => ({
-  id, reservoirId: "r", filledAt: new Date(Date.UTC(2026, 11, day, 18)), kind, gallons: null, recipeId: null, notes: null, water: null,
+  id, reservoirId: "r", filledAt: new Date(Date.UTC(2026, 11, day, 18)), kind, gallons: null, recipeId: null, notes: null, phAdjuster: null, phMl: null, water: null,
 });
 
 it("finds the last full fill and the top-ups since", () => {

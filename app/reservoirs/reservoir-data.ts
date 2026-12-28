@@ -74,6 +74,8 @@ export async function loadFills(reservoirId?: string): Promise<Fill[]> {
     gallons: fill.gallons,
     recipeId: fill.recipeId,
     notes: fill.notes,
+    phAdjuster: fill.phAdjuster,
+    phMl: fill.phMl,
     water: reading && { readingId: reading.id, ec: reading.ec, ph: reading.ph, waterTempC: reading.waterTempC },
   }));
 }

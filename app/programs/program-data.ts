@@ -17,7 +17,7 @@ export async function loadPrograms(): Promise<Program[]> {
       isHidden: p.hiddenAt !== null,
       steps: steps
         .filter((s) => s.programId === p.id)
-        .map(({ id, position, recipeId, name, days }) => ({ id, position, recipeId, name, days })),
+        .map(({ id, position, recipeId, name, days, fromDay, toDay, amount, unit, measuredAs }) => ({ id, position, recipeId, name, days, fromDay, toDay, amount, unit, measuredAs })),
     }))
     .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
 }

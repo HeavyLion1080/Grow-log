@@ -5,7 +5,7 @@ import { refresh } from "next/cache";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
-import { DEFAULT_USER_ID, programs, programSteps, recipes, rooms, sprayLabels, tablePrograms, tables } from "@/db/schema";
+import { DEFAULT_USER_ID, programs, programSteps, recipes, reservoirs, rooms, sprayLabels, tablePrograms, tables } from "@/db/schema";
 import { readAmountFields } from "../batches/watering";
 import { readProgram, stepValues } from "./programs";
 import { readLabels } from "./sprays";
@@ -30,7 +30,9 @@ export async function saveProgram(formData: FormData): Promise<ProgramState> {
   if (!UUID.test(id) || ![...recipeIds, ...stepIds].every((v) => !v || UUID.test(v))) return { error: "Reload the page and try again." };
   const read = readProgram(
     { name: field(formData, "name"), kind: field(formData, "kind") },
-    { ids: stepIds, recipeIds, names: formData.getAll("stepName").map(String), days: formData.getAll("days").map(String) },
+    { ids: stepIds, recipeIds, names: formData.getAll("stepName").map(String), days: formData.getAll("days").map(String),
+      whens: formData.getAll("when").map(String), fromDays: formData.getAll("fromDay").map(String), toDays: formData.getAll("toDay").map(String),
+      amounts: formData.getAll("amount").map(String), units: formData.getAll("unit").map(String), measuredAs: formData.getAll("measuredAs").map(String) },
   );
   if (read.error !== undefined) return { error: read.error };
   const { name, kind, steps } = read;
@@ -57,6 +59,10 @@ export async function saveProgram(formData: FormData): Promise<ProgramState> {
         const isStale = stepValues(oldSteps) !== field(formData, "was") || new Set(kept).size < kept.length || !kept.every((k) => oldSteps.some((s) => s.id === k));
         if (isStale && !isSame) {
           return { error: "This program changed since this form opened, maybe on another device. Close the form and open it again. This change wasn't saved." };
+        }
+        if (kind !== "feeding") {
+          const [tank] = await tx.select({ name: reservoirs.name }).from(tablePrograms).innerJoin(reservoirs, eq(tablePrograms.reservoirId, reservoirs.id)).where(and(eq(tablePrograms.programId, id), isNull(tablePrograms.removedAt))).limit(1);
+          if (tank) return { error: `It's on ${tank.name}, and only a feeding program can be on a reservoir. Take it off there first.` };
         }
         await tx.update(programs).set({ name, kind }).where(eq(programs.id, id));
         if (isSame) return { ok: true };
@@ -102,6 +108,12 @@ export async function setProgramHidden({ id, isHidden }: { id: string; isHidden:
           .innerJoin(rooms, eq(tables.roomId, rooms.id))
           .where(and(eq(tablePrograms.programId, id), isNull(tablePrograms.removedAt), isNull(tables.hiddenAt), isNull(rooms.hiddenAt)))
           .orderBy(asc(rooms.name), asc(tables.name));
+        const tanks = await tx
+          .select({ name: reservoirs.name })
+          .from(tablePrograms)
+          .innerJoin(reservoirs, eq(tablePrograms.reservoirId, reservoirs.id))
+          .where(and(eq(tablePrograms.programId, id), isNull(tablePrograms.removedAt), isNull(reservoirs.hiddenAt)));
+        if (tanks.length > 0) return { error: `It's still on ${tanks.map((t) => t.name).join(", ")}. Take it off there first, on the reservoir's page.` };
         if (on.length > 0) return { error: `It's still on ${on.map((t) => `${t.room} · ${t.table}`).join(", ")}. Take it off there first, on the room's Plants page.` };
       }
       await tx.update(programs).set({ hiddenAt: isHidden === true ? new Date() : null }).where(eq(programs.id, id));
@@ -118,13 +130,14 @@ export async function setProgramHidden({ id, isHidden }: { id: string; isHidden:
   return result;
 }
 
-/** Puts a program on a table. The ID comes from the device, so sending it twice saves it once. */
+/** Puts a program on a table, or on a reservoir (T286). The ID comes from the device, so sending it twice saves it once. */
 export async function addTableProgram(formData: FormData): Promise<ProgramState> {
   const locked = await accessError();
   if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const [id, tableId, programId, startsOn] = ["id", "tableId", "programId", "startsOn"].map((n) => field(formData, n));
-  if (!UUID.test(id) || !UUID.test(tableId)) return { error: "Reload the page and try again." };
+  const reservoirId = field(formData, "reservoirId");
+  if (!UUID.test(id) || !UUID.test(reservoirId || tableId)) return { error: "Reload the page and try again." };
   if (!UUID.test(programId)) return { error: "Pick a program." };
   if (!/^20\d\d-\d\d-\d\d$/.test(startsOn) || Number.isNaN(Date.parse(startsOn))) return { error: "Pick a valid date." };
   const amount = readAmountFields((n) => field(formData, n));
@@ -133,14 +146,19 @@ export async function addTableProgram(formData: FormData): Promise<ProgramState>
   let result: ProgramState;
   try {
     result = await db.transaction(async (tx): Promise<ProgramState> => {
-      const [table] = await tx.select().from(tables).where(eq(tables.id, tableId)).for("no key update");
-      if (!table || table.hiddenAt) return { error: "That table isn't used any more. Reload the page." };
+      const [place] = reservoirId
+        ? await tx.select({ hiddenAt: reservoirs.hiddenAt }).from(reservoirs).where(eq(reservoirs.id, reservoirId)).for("no key update")
+        : await tx.select({ hiddenAt: tables.hiddenAt }).from(tables).where(eq(tables.id, tableId)).for("no key update");
+      if (!place || place.hiddenAt) return { error: `That ${reservoirId ? "reservoir" : "table"} isn't used any more. Reload the page.` };
       const [program] = await tx.select().from(programs).where(eq(programs.id, programId)).for("share");
       if (!program || program.hiddenAt) return { error: "That program was hidden since. Reload the page and pick another." };
-      await tx.insert(tablePrograms).values({ id, tableId, programId, startsOn, ...values, userId: DEFAULT_USER_ID }).onConflictDoNothing({ target: tablePrograms.id });
+      if (reservoirId && program.kind !== "feeding") return { error: "Only a feeding program can be on a reservoir." };
+      if (reservoirId && values.measuredAs === "per_plant") return { error: TANK_AMOUNT };
+      await tx.insert(tablePrograms).values({ id, ...(reservoirId ? { reservoirId } : { tableId }), programId, startsOn, ...values, userId: DEFAULT_USER_ID }).onConflictDoNothing({ target: tablePrograms.id });
       return { ok: true };
     });
   } catch (err) {
+    if (isUniqueViolation(err, "table_programs_once_per_reservoir")) return { error: "That program is on this reservoir already." };
     if (isUniqueViolation(err, "table_programs_once_per_table")) return { error: "That program is on this table already." };
     console.error("addTableProgram failed", err);
     return { error: "Couldn't save it. Nothing was saved. Please try again." };
@@ -148,6 +166,8 @@ export async function addTableProgram(formData: FormData): Promise<ProgramState>
   if (result.ok) refresh();
   return result;
 }
+
+const TANK_AMOUNT = "A reservoir's amount is for the whole tank. Pick \"for all of them together\".";
 
 /** Changes how much a table gets each time. What it got before stays as it was logged. */
 export async function changeTableAmount(formData: FormData): Promise<ProgramState> {
@@ -158,6 +178,8 @@ export async function changeTableAmount(formData: FormData): Promise<ProgramStat
   if (!UUID.test(id)) return { error: "Reload the page and try again." };
   const amount = readAmountFields((n) => field(formData, n));
   if (amount.error !== undefined) return { error: amount.error };
+  const [on] = await db.select({ reservoirId: tablePrograms.reservoirId }).from(tablePrograms).where(eq(tablePrograms.id, id));
+  if (on?.reservoirId && amount.measuredAs === "per_plant") return { error: TANK_AMOUNT };
   return changeTableProgram(id, { amount: amount.amount, unit: amount.unit, measuredAs: amount.measuredAs });
 }
 
@@ -168,6 +190,30 @@ export async function takeOffProgram(id: string): Promise<ProgramState> {
   // TODO: check the logged-in user once logins exist.
   if (!UUID.test(String(id))) return { error: "Reload the page and try again." };
   return changeTableProgram(id, { removedAt: new Date(), removedBy: DEFAULT_USER_ID });
+}
+
+/** Starts a table's program again at step 1 on a day (T290), e.g. for a new crop. What it logged stays. */
+export async function restartProgram(id: string, day: string): Promise<ProgramState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  if (!UUID.test(String(id)) || !/^20\d\d-\d\d-\d\d$/.test(String(day)) || Number.isNaN(Date.parse(day))) return { error: "Reload the page and try again." };
+  let result: ProgramState;
+  try {
+    result = await db.transaction(async (tx): Promise<ProgramState> => {
+      // Taken off and put on again, so its old turns stay with the old one.
+      const [old] = await tx.update(tablePrograms).set({ removedAt: new Date(), removedBy: DEFAULT_USER_ID }).where(and(eq(tablePrograms.id, id), isNull(tablePrograms.removedAt))).returning();
+      if (!old) return { error: "That program was changed just now. The page is up to date again." };
+      const { tableId, reservoirId, programId, amount, unit, measuredAs } = old;
+      await tx.insert(tablePrograms).values({ id: crypto.randomUUID(), tableId, reservoirId, programId, amount, unit, measuredAs, startsOn: day, userId: DEFAULT_USER_ID });
+      return { ok: true };
+    });
+  } catch (err) {
+    console.error("restartProgram failed", err);
+    return { error: "Couldn't start it again. Nothing was changed. Please try again." };
+  }
+  refresh();
+  return result;
 }
 
 async function changeTableProgram(id: string, values: Partial<typeof tablePrograms.$inferInsert>): Promise<ProgramState> {
