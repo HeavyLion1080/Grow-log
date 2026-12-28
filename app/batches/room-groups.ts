@@ -102,7 +102,7 @@ export function zoneLines<T>(
  * zone isn't on a room, or with no move yet, go in `noZone`. `empty` names the rooms with nothing
  * on Home, since that's where the next batch can go. `dried` are the current dried batches, which
  * Home leaves out but are still in their zones (T169): a zone, table or room with only those isn't
- * free, so it's marked `hasDried`.
+ * free, so it's marked `hasDried`. `all` has every room, also with nothing on Home (T188).
  *
  * Each table also says how many of its zones are free (T176): a zone is used while a batch on Home
  * or a dried batch is in it now (its latest move). A batch with no plants left doesn't use one,
@@ -112,7 +112,7 @@ export function roomGroups<T extends RoomBatch>(
   onHome: T[],
   allRooms: RoomOption[],
   dried: { zoneId?: string | null; plantCount: number }[] = [],
-): { rooms: RoomGroup<T>[]; noZone: T[]; empty: (Named & { hasDried: boolean })[] } {
+): { rooms: RoomGroup<T>[]; all: RoomGroup<T>[]; noZone: T[]; empty: (Named & { hasDried: boolean })[] } {
   // A hidden zone isn't free space (T65), but a batch that's back in one, e.g. unarchived, still shows.
   const rooms = pickable(allRooms, new Set([...onHome, ...dried].flatMap((b) => b.zoneId ?? [])));
   const places = placesOf(rooms);
@@ -131,7 +131,7 @@ export function roomGroups<T extends RoomBatch>(
   for (const list of byZone.values()) list.sort((a, b) => byStage(a, b) || byDaysInStage(a, b));
   const inZone = (id: string) => byZone.get(id) ?? [];
 
-  const groups: RoomGroup<T>[] = rooms.flatMap((room) => {
+  const all = rooms.map((room): RoomGroup<T> => {
     const tables = room.tables.map((t): TableGroup<T> => {
       const batches = t.zones.toSorted(byLabel).flatMap((z) => inZone(z.id));
       return {
@@ -146,14 +146,15 @@ export function roomGroups<T extends RoomBatch>(
       };
     });
     const batchCount = tables.reduce((sum, t) => sum + t.batches.length, 0);
-    if (batchCount === 0) return [];
     const plantCount = tables.reduce((sum, t) => sum + t.plantCount, 0);
-    return [{ id: room.id, name: room.name, tables, batchCount, plantCount }];
+    return { id: room.id, name: room.name, tables, batchCount, plantCount };
   });
+  const groups = all.filter((r) => r.batchCount > 0);
 
   const full = new Set(groups.map((g) => g.id));
   return {
     rooms: groups,
+    all,
     noZone: onHome
       .filter((b) => !isPlaced(b))
       .sort((a, b) => byStage(a, b) || byDaysInStage(a, b)),

@@ -64,7 +64,7 @@ export function HarvestSeveralForm({
   // Every batch listed in the room when it was picked. One that gets there later, e.g. moved in on another
   // phone or hidden by the filter until then, stays unticked, so it's never harvested unseen.
   const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(() => new Set(start?.batchIds));
-  const [isFromBatch, setIsFromBatch] = useState(start !== undefined);
+  const [isFromBatch, setIsFromBatch] = useState(start !== undefined && !start.isWholeRoom);
   const [strainsOpen, setStrainsOpen] = useState<boolean>();
   const [pickedDate, setPickedDate] = useState(start?.day);
   const today = useToday();

@@ -1,0 +1,80 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useSeveralStart } from "@/app/batches/several-start";
+
+const buttonClass =
+  "min-h-11 rounded border border-zinc-300 px-3 py-1 text-left text-sm dark:border-zinc-700";
+
+/**
+ * The room's name and its three-dot menu (T188). Both choices open the Batches page's own forms with
+ * everything that's in flower here ticked, so nothing is saved until the grower has seen the list.
+ */
+export function RoomMenu({
+  roomId,
+  name,
+  isHidden,
+  toHarvest,
+  hasDryingRoom,
+}: {
+  roomId: string;
+  name: string;
+  isHidden: boolean;
+  /** The batches here that can be harvested now. */
+  toHarvest: string[];
+  hasDryingRoom: boolean;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const open = useSeveralStart();
+  // Next keeps the page when it's left, so the menu would still be open on the way back.
+  useEffect(() => () => setIsOpen(false), []);
+
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-2xl font-semibold">{name}</h1>
+        {!isHidden && (
+          <button
+            type="button"
+            aria-label="Harvest this room"
+            aria-expanded={isOpen}
+            onClick={() => setIsOpen(!isOpen)}
+            className="size-12 rounded border border-zinc-300 text-xl dark:border-zinc-700"
+          >
+            <span aria-hidden>⋮</span>
+          </button>
+        )}
+      </div>
+      {isOpen && (
+        <div className="flex flex-col gap-2">
+          {toHarvest.length === 0 ? (
+            <p className="text-sm text-zinc-500">Nothing in flower here to harvest.</p>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => open({ kind: "harvest", batchIds: toHarvest, roomId, isWholeRoom: true })}
+                className={buttonClass}
+              >
+                Harvest room
+              </button>
+              {hasDryingRoom ? (
+                <button
+                  type="button"
+                  onClick={() => open({ kind: "move", batchIds: toHarvest, isHarvest: true })}
+                  className={buttonClass}
+                >
+                  Move and harvest room
+                </button>
+              ) : (
+                <p className="text-sm text-zinc-500">
+                  To move and harvest in one go, add a drying room on the Rooms page first.
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
