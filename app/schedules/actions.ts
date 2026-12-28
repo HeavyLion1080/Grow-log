@@ -49,8 +49,8 @@ export async function createSchedule(formData: FormData): Promise<ScheduleState>
           .where(and(eq(scheduleTasks.scheduleId, copyId), isNull(scheduleTasks.removedAt)));
         if (tasks.length > 0) {
           await tx.insert(scheduleTasks).values(
-            tasks.map(({ name, countsFrom, day, untilDay, everyDays, checkIn, training }) => ({
-              id: crypto.randomUUID(), scheduleId: id, name, countsFrom, day, untilDay, everyDays, checkIn, training,
+            tasks.map(({ name, countsFrom, day, untilDay, everyDays, checkIn, training, onBatches }) => ({
+              id: crypto.randomUUID(), scheduleId: id, name, countsFrom, day, untilDay, everyDays, checkIn, training, onBatches,
             })),
           );
         }

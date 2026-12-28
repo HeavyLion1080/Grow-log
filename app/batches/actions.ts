@@ -1,11 +1,12 @@
 "use server";
 
+import { copyPastRuns } from "../runs/past-runs";
 import { readExtract, isExtract, EXTRACTS } from "./extracts";
 import { isHarvestRoom } from "../../db/room-types";
 import { FLOWER_ASPECTS } from "@/db/see-and-do";
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
-import { and, asc, eq, inArray, isNotNull, isNull, notInArray, or, sql, TransactionRollbackError } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql, TransactionRollbackError } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { CHANGED_SINCE, missingEventMessage } from "./stale-event";
 import { lockPlants } from "@/app/plants/check-plants";
@@ -15,6 +16,7 @@ import { isOrigin, type Origin } from "@/db/origins";
 import type { RoomType } from "@/db/room-types";
 import type { WeighedAs } from "@/db/weighed-as";
 import {
+  taskChecks,
   reservoirFills,
   readings,
   batches,
@@ -44,6 +46,7 @@ import { isId, readTagIds, sameTags } from "../notes/tag-checks";
 import { beforeStageError, flipCheck } from "../runs/run-checks";
 import { endFeeding, feedingRows } from "@/app/reservoirs/feeding";
 import { feedingNow } from "@/app/reservoirs/reservoirs";
+import type { CheckState } from "@/app/today/actions";
 import { newestRecipe } from "../programs/programs";
 import { latestVersions, claimTurn, endPrograms, lastTurn, programsOn } from "../programs/turns";
 import { perGallonText } from "../recipes/recipes";
@@ -1675,11 +1678,13 @@ export async function tickTask(formData: FormData): Promise<TickTaskState> {
           .innerJoin(strains, eq(phenos.strainId, strains.id))
           .where(eq(batches.id, batchId));
         const status = batchStatus(batch.startingPlantCount, batch.logged);
+        // Before the harvest (T240) it only has to be growing. When it's due is the page's work.
+        const from = task.countsFrom === "harvest" ? (kind.isAutoflower ? "sown" : "flower") : task.countsFrom;
         // Missed, and ticked later (T257): the picked day decides which veg or flower it was for, also
         // for a plant that's in its second flower now.
-        const start = isLate ? undefined : countStart(task.countsFrom, { ...status, ...kind, history: batch.logged });
+        const start = isLate ? undefined : countStart(from, { ...status, ...kind, history: batch.logged }, timeZone);
         const past = isLate
-          ? periodsOf(task.countsFrom, { ...kind, startingPlantCount: batch.startingPlantCount, history: batch.logged }, timeZone)
+          ? periodsOf(from, { ...kind, startingPlantCount: batch.startingPlantCount, history: batch.logged }, timeZone)
           : undefined;
         const period = past?.find((p) => day >= p.dayOne && (!p.endDay || day < p.endDay));
         if (!start && !period) {
@@ -2427,9 +2432,9 @@ export async function seeBatches(formData: FormData): Promise<NoteBatchesState> 
 async function logOnBatches(
   formData: FormData,
   { type, seen = [{}], needsNoResponse = false, needsFlower = false, isLateFine = false, wateringId, growing = type === "watered" ? "Untick it." : undefined, check, before, write }: {
-    type: "note" | "watered" | "rating" | "problem" | "training";
+    type: "note" | "watered" | "rating" | "problem" | "training" | "task";
     /** What each batch gets: one event for each. Only the first has the notes. */
-    seen?: Partial<SeenFields>[];
+    seen?: Partial<SeenFields & { scheduleTaskId: string; taskName: string; taskSkipped: boolean }>[];
     /** A training that never waits for a response (T27): that's a follow-up of its own. */
     needsNoResponse?: boolean;
     /** Has a rating of something plants don't have before flower (FLOWER_ASPECTS). */
@@ -2655,11 +2660,86 @@ async function fixWatering(tx: Transaction, formData: FormData): Promise<VoidSta
 }
 
 /** Voids what logOnBatches saved together, all or nothing. Locks their batches, in ID order. */
+/**
+ * Checks a turn of a repeating task that's also noted on each batch (T243), e.g. a weekly spray. The
+ * check says the run did it, the events say it on the timelines. Skipping one is checkTurn's.
+ */
+export async function checkTurnOnBatches(formData: FormData): Promise<CheckState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const [id, runId, taskId] = ["id", "runId", "taskId"].map((n) => String(formData.get(n) ?? ""));
+  const day = String(formData.get("day") ?? "");
+  if (![id, runId, taskId].every(isId) || formData.get("date") !== day) return { error: "Reload the page and try again." };
+  const [task] = await db.select().from(scheduleTasks).where(eq(scheduleTasks.id, taskId));
+  const [own] = await db.select({ id: taskChecks.id }).from(taskChecks).where(eq(taskChecks.id, id));
+  // The same one sent twice, e.g. after a lost connection, is saved.
+  if (own) return { ok: true };
+  const changed = "The schedule was changed, so nothing was saved. The page is up to date again.";
+  if (!task) return { error: changed };
+  let wasTicked = false;
+  const { error, warning } = await logOnBatches(formData, {
+    type: "task",
+    seen: [{ scheduleTaskId: taskId, taskName: task.name, taskSkipped: false }],
+    check: async (tx) => {
+      const [now] = await tx
+        .select({ task: scheduleTasks, scheduleId: runs.scheduleId })
+        .from(scheduleTasks)
+        .innerJoin(runs, and(eq(runs.id, runId), eq(runs.scheduleId, scheduleTasks.scheduleId)))
+        .where(eq(scheduleTasks.id, taskId));
+      if (!now || now.task.removedAt || !now.task.onBatches || now.task.name !== task.name) return changed;
+      const batchIds = formData.getAll("note").map((pair) => String(pair).split(":")[0]);
+      const outside = await tx.select({ id: batches.id }).from(batches).where(and(inArray(batches.id, batchIds), or(isNull(batches.runId), ne(batches.runId, runId))));
+      if (outside.length > 0) return "A batch isn't in this run any more. Nothing was saved. The page is up to date again.";
+      const [other] = await tx.select({ id: taskChecks.id }).from(taskChecks).where(and(eq(taskChecks.runId, runId), eq(taskChecks.scheduleTaskId, taskId), eq(taskChecks.day, day), isNull(taskChecks.removedAt)));
+      wasTicked = !!other;
+      return other && "It was ticked already.";
+    },
+    write: async (tx, rows) => {
+      // Two at the same moment: the second one fails here, so its notes don't stay either.
+      await tx.insert(taskChecks).values({ id, runId, scheduleTaskId: taskId, taskName: task.name, day, eventIds: rows.map((r) => r.id), userId: DEFAULT_USER_ID });
+    },
+  });
+  refresh();
+  if (wasTicked) return { ok: true, wasTicked };
+  if (warning) return { error: "That day is before a batch's guessed start. Fix its start date first." };
+  return error ? { error } : { ok: true };
+}
+
+/** Takes checks of repeating tasks back by hiding them, with what they noted on the batches (T243). */
+export async function undoChecks(ids: string[]): Promise<CheckState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  if (!Array.isArray(ids) || ids.length === 0 || !ids.every((v) => isId(String(v)))) {
+    return { error: "Reload the page and try again." };
+  }
+  let result: CheckState;
+  try {
+    result = await db.transaction(async (tx): Promise<CheckState> => {
+      const checks = await tx.select({ eventIds: taskChecks.eventIds }).from(taskChecks).where(and(inArray(taskChecks.id, ids), isNull(taskChecks.removedAt))).for("update");
+      const eventIds = checks.flatMap((c) => c.eventIds);
+      if (eventIds.length > 0) {
+        const latest = await latestVersions(tx, eventIds);
+        const undone = await voidLogged(tx, eventIds.map((id) => latest.get(id)?.id ?? id));
+        if (undone.error) return { error: undone.error };
+      }
+      await tx.update(taskChecks).set({ removedAt: new Date(), removedBy: DEFAULT_USER_ID }).where(and(inArray(taskChecks.id, ids), isNull(taskChecks.removedAt)));
+      return { ok: true };
+    });
+  } catch (err) {
+    console.error("undoChecks failed", err);
+    return { error: "Couldn't undo it. Nothing was changed. Please try again." };
+  }
+  refresh();
+  return result;
+}
+
 async function voidLogged(tx: Transaction, ids: string[]): Promise<VoidState> {
   const rows = await tx
     .select({ id: events.id, batchId: events.batchId })
     .from(events)
-    .where(and(inArray(events.id, ids), inArray(events.type, ["note", "watered", "rating", "problem", "training", "follow_up"])));
+    .where(and(inArray(events.id, ids), inArray(events.type, ["note", "watered", "rating", "problem", "training", "follow_up", "task"])));
   if (rows.length !== ids.length) return { error: "Those don't exist." };
   const batchIds = [...new Set(rows.map((r) => r.batchId))].sort();
   await tx
@@ -4868,6 +4948,7 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
       );
       // The same for its hunts (T305).
       await copyHunts(tx, batchId, newBatches.map((b) => b.id));
+      await copyPastRuns(tx, batchId, newBatches.map((b) => b.id));
       // On the new batch only, never the original. At the same time as its move but saved before it,
       // like "Harvest and move" (T79), so the two are found as a pair (`moveSavedWithHarvest`).
       const harvested = newBatches.filter((b) => b.harvest);

@@ -2,12 +2,12 @@
 
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { isPutAway, batchStatus } from "@/app/batches/batch-status";
 import { batchNames, readActiveEvents, type Transaction } from "@/app/batches/saved-events";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
-import { batches, DEFAULT_USER_ID, events, runPastSchedules, runs, schedules, taskChecks } from "@/db/schema";
+import { batches, batchPastRuns, DEFAULT_USER_ID, events, runPastSchedules, runs, schedules, taskChecks } from "@/db/schema";
 import { runEditText, runNameError } from "./run-checks";
 
 // Runs (T15): their name, and which batches are in them. The flip is flipBatches in
@@ -156,8 +156,9 @@ export async function removeRun(runId: string): Promise<RunState> {
       if (rows.length > 0) {
         await setRun(tx, rows.map((b) => b.id), null, runEditText({ from: run.name }));
       }
-      // Nothing was grown or ticked in it, so its past schedules say nothing.
+      // Nothing was ticked on the run itself, so its past schedules and batches say nothing.
       await tx.delete(runPastSchedules).where(eq(runPastSchedules.runId, runId));
+      await tx.delete(batchPastRuns).where(eq(batchPastRuns.runId, runId));
       await tx.delete(runs).where(eq(runs.id, runId));
       return { ok: true };
     });
@@ -268,6 +269,11 @@ async function countingBatches<T extends { splitEventId: string | null }>(tx: Tr
 
 /** Changes the batches' run and says so on each one's timeline, like any other edit. */
 async function setRun(tx: Transaction, batchIds: string[], runId: string | null, text: string) {
+  // The run they were in until now keeps them, for what it asked for back then.
+  const from = await tx.select().from(batches).where(and(inArray(batches.id, batchIds), isNotNull(batches.runId)));
+  if (from.length > 0) {
+    await tx.insert(batchPastRuns).values(from.map((b) => ({ batchId: b.id, runId: b.runId!, joinedAt: b.joinedRunAt!, leftAt: new Date() })));
+  }
   await tx
     .update(batches)
     .set({ runId, joinedRunAt: runId ? new Date() : null })

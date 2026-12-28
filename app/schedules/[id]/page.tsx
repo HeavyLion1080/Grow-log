@@ -11,7 +11,7 @@ import { loadSchedules } from "../schedule-data";
 import { EditSchedule } from "../schedule-form";
 import { AddTask, TaskRow } from "../task-form";
 
-const HEADINGS: Record<CountsFrom, string> = { veg: "Veg", flower: "Flower", sown: "Since sown (autoflowers)" };
+const HEADINGS: Record<CountsFrom, string> = { veg: "Veg", flower: "Flower", sown: "Since sown (autoflowers)", clone: "Clones", drying: "Drying", dried: "After dry done", harvest: "Before harvest" };
 
 async function ScheduleDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -41,16 +41,18 @@ async function ScheduleDetail({ params }: { params: Promise<{ id: string }> }) {
       </section>
       {COUNTS_FROM.map((from) => {
         const tasks = schedule.tasks.filter((t) => t.countsFrom === from);
+        // In the order they come up.
+        if (from === "harvest") tasks.reverse();
         if (tasks.length === 0) return null;
         return (
           <section key={from}>
             <h2 className="text-lg font-medium">{HEADINGS[from]}</h2>
             <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
-              {tasks.map(({ id, name, countsFrom, day, untilDay, everyDays, checkIn, training }) => (
+              {tasks.map(({ id, name, countsFrom, day, untilDay, everyDays, checkIn, training, onBatches }) => (
                 <TaskRow
                   key={id}
                   scheduleId={schedule.id}
-                  task={{ id, name, countsFrom, day, untilDay, everyDays, checkIn, training }}
+                  task={{ id, name, countsFrom, day, untilDay, everyDays, checkIn, training, onBatches }}
                   runNames={runNames}
                 />
               ))}

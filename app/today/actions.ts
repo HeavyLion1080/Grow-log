@@ -2,12 +2,13 @@
 
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
-import { and, asc, eq, gte, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, gte } from "drizzle-orm";
 import { pickedTime } from "@/app/batches/event-time";
 import { db } from "@/db";
 import { DEFAULT_USER_ID, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks } from "@/db/schema";
 
-// Repeating tasks (T18): one check per run and turn. One-time tasks are events on each batch, so
+// Repeating tasks (T18): one check per run and turn. One that's also noted on each batch (T243) is
+// checked with checkTurnOnBatches there, and undoChecks takes both back. One-time tasks are events on each batch, so
 // they're saved with tickTask in app/batches/actions.ts.
 
 export type CheckState = {
@@ -78,25 +79,4 @@ export async function checkTurn(formData: FormData): Promise<CheckState> {
   }
   refresh();
   return result;
-}
-
-/** Takes checks back by hiding them. */
-export async function undoChecks(ids: string[]): Promise<CheckState> {
-  const locked = await accessError();
-  if (locked) return { error: locked };
-  // TODO: check the logged-in user once logins exist.
-  if (!Array.isArray(ids) || ids.length === 0 || !ids.every((v) => UUID.test(String(v)))) {
-    return { error: "Reload the page and try again." };
-  }
-  try {
-    await db
-      .update(taskChecks)
-      .set({ removedAt: new Date(), removedBy: DEFAULT_USER_ID })
-      .where(and(inArray(taskChecks.id, ids), isNull(taskChecks.removedAt)));
-  } catch (err) {
-    console.error("undoChecks failed", err);
-    return { error: "Couldn't undo it. Nothing was changed. Please try again." };
-  }
-  refresh();
-  return { ok: true };
 }

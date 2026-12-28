@@ -20,6 +20,8 @@ export type TaskFields = TaskDays & { name: string;
   checkIn: CheckIn;
   /** One-time tasks only, if ticking it is a training (T27): what's done. */
   training: string | null;
+  /** Repeating tasks only, not daily: ticking it is also noted on each batch (T243). */
+  onBatches: boolean;
 };
 
 export function scheduleNameError(name: string): string | undefined {
@@ -47,6 +49,8 @@ export function readTask(get: (name: string) => string): { task: TaskFields; err
   const until = get("untilDay").trim();
   if (repeats && !until) return { error: "Say until which day it repeats." };
   const untilDay = until ? whole(until) : null;
+  // Back from the harvest it runs from the higher number to the lower one (T240).
+  if (from === "harvest" && untilDay !== null && untilDay >= 1 && untilDay < day) return readTask((n) => (n === "day" ? until : n === "untilDay" ? String(day) : get(n)));
   if (untilDay !== null && !(untilDay >= day && untilDay <= MAX_TASK_DAY)) {
     return { error: `The last day must be a whole number from ${day} to ${MAX_TASK_DAY}.` };
   }
@@ -58,7 +62,9 @@ export function readTask(get: (name: string) => string): { task: TaskFields; err
   // Only a one-time task is ticked on each batch.
   const training = !repeats && get("detail") ? readTraining(get) : { value: null, error: undefined };
   if (training.error !== undefined) return { error: training.error };
-  return { task: { name, training: training.value, countsFrom: from, checkIn, day, untilDay: untilDay === day ? null : untilDay, everyDays } };
+  const onBatches = repeats && get("onBatches") === "on";
+  if (onBatches && everyDays === 1) return { error: "A daily task isn't noted on each batch, or their timelines fill up. Untick that, or repeat it less often." };
+  return { task: { name, onBatches, training: training.value, countsFrom: from, checkIn, day, untilDay: untilDay === day ? null : untilDay, everyDays } };
 }
 
 /** True if a changed task comes due on other days, so what it missed before doesn't count (T19). */
@@ -69,13 +75,32 @@ export function daysChanged(a: TaskDays, b: TaskDays): boolean {
 }
 
 /** The task as it was when a form opened, to refuse a save if it changed since. */
-export function taskValues({ name, countsFrom, checkIn, day, untilDay, everyDays, training }: TaskFields): string {
-  return JSON.stringify([name, countsFrom, checkIn, day, untilDay, everyDays, training]);
+export function taskValues({ name, countsFrom, checkIn, day, untilDay, everyDays, training, onBatches }: TaskFields): string {
+  return JSON.stringify([name, countsFrom, checkIn, day, untilDay, everyDays, training, onBatches]);
 }
 
-/** "Flower day 21", or "Day 21 since sown", like the rest of the app says it. */
-export function countedDay(from: CountsFrom, day: number): string {
-  return from === "sown" ? `Day ${day} since sown` : `${from === "veg" ? "Veg" : "Flower"} day ${day}`;
+/**
+ * A task that counts back from the harvest, with its days counted up instead, from 301 days before the
+ * expected harvest (T240), so everything else works them out like any other. Mirroring it again gives
+ * the task as it was. The day itself is 302.
+ */
+export const HARVEST_DAY = 302;
+export function mirrored<T extends TaskDays>(task: T): T {
+  if (task.countsFrom !== "harvest") return task;
+  return { ...task, day: HARVEST_DAY - (task.untilDay ?? task.day), untilDay: task.untilDay === null ? null : HARVEST_DAY - task.day };
+}
+
+const STAGE_WORDS: Record<Exclude<CountsFrom, "sown" | "harvest">, string> = { veg: "Veg", flower: "Flower", clone: "Clone", drying: "Drying", dried: "Dried" };
+
+/** "Flower day 21 to 23", "Day 21 since sown" or "7 days before harvest". A harvest's days are mirrored ones. */
+export function countedDays(from: CountsFrom, low: number, high = low): string {
+  if (from === "harvest") {
+    const [first, last] = [HARVEST_DAY - low, HARVEST_DAY - high];
+    if (first <= 0) return first === 0 && last === 0 ? "Expected harvest day" : "Past the expected harvest";
+    return `${first}${last < first ? ` to ${Math.max(last, 0)}` : ""} ${first === 1 ? "day" : "days"} before harvest`;
+  }
+  const days = `${low}${high > low ? ` to ${high}` : ""}`;
+  return from === "sown" ? `Day ${days} since sown` : `${STAGE_WORDS[from]} day ${days}`;
 }
 
 /** When a task is due, e.g. "Flower day 18 to 24 (weeks 3 to 4)" or "Every day, flower day 1 to 63". */
@@ -85,7 +110,9 @@ export function taskWhen({ countsFrom, day, untilDay, everyDays }: TaskDays): st
   const weeks = first === last ? `week ${first}` : `weeks ${first} to ${last}`;
   const range = to === day ? `day ${day}` : `day ${day} to ${to}`;
   const text =
-    countsFrom === "sown" ? `${range} since sown (${weeks})` : `${countsFrom} ${range} (${weeks})`;
+    countsFrom === "harvest"
+      ? `${to === day ? "" : `${to} to `}${day} ${to === 1 ? "day" : "days"} before harvest`
+      : countsFrom === "sown" ? `${range} since sown (${weeks})` : `${countsFrom} ${range} (${weeks})`;
   if (everyDays !== null) return `Every ${everyDays === 1 ? "day" : `${everyDays} days`}, ${text}`;
   return text[0].toUpperCase() + text.slice(1);
 }

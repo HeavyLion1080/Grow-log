@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { daysChanged, readTask, taskWhen, type TaskFields } from "./task-checks";
+import { countedDays, daysChanged, HARVEST_DAY, mirrored, readTask, taskWhen, type TaskFields } from "./task-checks";
 
 const read = (fields: Record<string, string>) =>
   readTask((n) => ({ name: "Defoliate", countsFrom: "flower", checkIn: "garden", repeats: "once", day: "21", ...fields })[n] ?? "");
@@ -29,7 +29,24 @@ it("says when a task is due", () => {
 });
 
 it("only counts a change of days as other days", () => {
-  const task: TaskFields = { name: "A", countsFrom: "flower", day: 21, untilDay: null, everyDays: null, checkIn: "garden", training: null };
+  const task: TaskFields = { name: "A", countsFrom: "flower", day: 21, untilDay: null, everyDays: null, checkIn: "garden", training: null, onBatches: false };
   expect(daysChanged(task, { ...task })).toBe(false);
   expect(daysChanged(task, { ...task, day: 22 })).toBe(true);
+});
+
+it("counts back from the harvest (T240)", () => {
+  const back = read({ countsFrom: "harvest", day: "14", untilDay: "10" }).task!;
+  expect(back).toMatchObject({ day: 10, untilDay: 14 });
+  expect(taskWhen(back)).toBe("14 to 10 days before harvest");
+  expect(taskWhen({ ...back, day: 1, untilDay: null })).toBe("1 day before harvest");
+  expect(mirrored(back)).toMatchObject({ day: HARVEST_DAY - 14, untilDay: HARVEST_DAY - 10 });
+  expect(mirrored(mirrored(back))).toEqual(back);
+  expect([countedDays("harvest", HARVEST_DAY - 7), countedDays("harvest", HARVEST_DAY), countedDays("harvest", HARVEST_DAY + 2)]).toEqual(["7 days before harvest", "Expected harvest day", "Past the expected harvest"]);
+});
+
+it("doesn't note a daily task on each batch (T243)", () => {
+  const spray = { repeats: "repeat", untilDay: "63", day: "1", onBatches: "on" };
+  expect(read({ ...spray, everyDays: "7" }).task?.onBatches).toBe(true);
+  expect(read({ ...spray, everyDays: "1" }).error).toMatch(/daily/);
+  expect(read({ day: "1", onBatches: "on" }).task?.onBatches).toBe(false);
 });

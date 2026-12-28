@@ -38,6 +38,7 @@ export async function loadDueRuns(
 
   return allRuns.flatMap((run) => {
     if (!run.scheduleId || !run.scheduleSince) return [];
+    const isForDried = tasks.some((t) => t.scheduleId === run.scheduleId && t.countsFrom === "dried");
     return [
       {
         id: run.id,
@@ -46,7 +47,7 @@ export async function loadDueRuns(
         tasks: tasks.filter((t) => t.scheduleId === run.scheduleId),
         checks: checks.filter((c) => c.runId === run.id),
         batches: batches
-          .filter((b) => b.runId === run.id && countsInRun(b) && b.stage !== "Archived" && !isPutAway(b.stage))
+          .filter((b) => b.runId === run.id && countsInRun(b) && b.stage !== "Archived" && (!isPutAway(b.stage) || (b.stage === "Dried" && isForDried)))
           .map((b) => ({
             id: b.id,
             zoneId: b.zoneId,
@@ -59,6 +60,7 @@ export async function loadDueRuns(
             isMother: b.isMother,
             isAutoflower: b.isAutoflower,
             plantCount: b.plantCount,
+            flowerTime: b.flowerTime,
             joinedRunAt: b.joinedRunAt ?? run.scheduleSince!,
             // Only what the due days come from.
             history: b.history

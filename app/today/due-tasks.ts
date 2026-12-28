@@ -3,7 +3,9 @@ import type { EventType } from "../../db/event-types";
 import type { Stage } from "../batches/batch-status";
 import { type Clock, daysBetween, isUnknownStart, stagePeriods, stageStartedAt } from "../batches/day-counter";
 import { dayIn } from "../batches/event-time";
-import type { TaskDays } from "../schedules/task-checks";
+import { expectedHarvest } from "../batches/harvest-time";
+import { HARVEST_DAY, mirrored, type TaskDays } from "../schedules/task-checks";
+import type { FlowerTime } from "../strains/flower-time";
 
 // What a run's schedule asks for today (T18, T19). Worked out from each batch's events, never stored.
 // Used in the browser, since days follow the device's calendar.
@@ -12,7 +14,7 @@ import type { TaskDays } from "../schedules/task-checks";
 // ticked with an event on each. A repeating one is one job for the whole run, counted from the batch
 // that's furthest along, and is ticked with one check per turn.
 
-export type DueTask = TaskDays & { id: string; name: string; checkIn: CheckIn; countsSince: Date };
+export type DueTask = TaskDays & { id: string; name: string; checkIn: CheckIn; countsSince: Date; onBatches?: boolean };
 export type DueEvent = {
   id: string;
   type: EventType;
@@ -29,6 +31,8 @@ export type DueBatch = {
   isAutoflower: boolean;
   plantCount: number;
   joinedRunAt: Date;
+  /** Its pheno's or strain's, for tasks before the harvest (T240). */
+  flowerTime?: FlowerTime;
   /** Every event that counts, with those from before a split. Oldest first. */
   history: DueEvent[];
 };
@@ -53,6 +57,8 @@ export type DueItem<B> = {
   name: string;
   checkIn: CheckIn;
   countsFrom: CountsFrom;
+  /** "run" only: ticking it is also noted on each batch (T243). */
+  onBatches: boolean;
   /** The day numbers of its batches today, lowest and highest. */
   days: [number, number];
   isEstimated: boolean;
@@ -74,7 +80,10 @@ export function addDays(day: string, days: number): string {
   return new Date(Date.parse(day) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
-const STAGE_OF = { veg: "Veg", flower: "Flower" } as const;
+export const STAGE_OF = { veg: "Veg", flower: "Flower", clone: "Clone", drying: "Drying", dried: "Dried" } as const;
+
+/** Day 1 of a harvest task's mirrored days, so the expected harvest is day HARVEST_DAY. */
+export const harvestDayOne = (harvestDay: string) => addDays(harvestDay, 1 - HARVEST_DAY);
 
 /**
  * Where a batch's day 1 is for this kind of task, or undefined if the task isn't for it now: it's in
@@ -83,7 +92,8 @@ const STAGE_OF = { veg: "Veg", flower: "Flower" } as const;
  */
 export function countStart(
   from: CountsFrom,
-  b: Pick<DueBatch, "stage" | "isMother" | "isAutoflower" | "plantCount" | "history">,
+  b: Pick<DueBatch, "stage" | "isMother" | "isAutoflower" | "plantCount" | "history" | "flowerTime">,
+  timeZone: string,
 ): { startedAt: Date; isEstimated: boolean; ticksFrom?: Date } | undefined {
   if (b.plantCount === 0) return undefined;
   if (from === "sown") {
@@ -91,6 +101,16 @@ export function countStart(
     if (!b.isAutoflower || (b.stage !== "Seedling" && b.stage !== "Veg" && b.stage !== "Flower")) return undefined;
     const sown = b.history.find((e) => e.type === "sown");
     return sown && !isUnknownStart(sown) ? { startedAt: sown.occurredAt, isEstimated: sown.isEstimated } : undefined;
+  }
+  if (from === "harvest") {
+    const sown = b.history.find((e) => e.type === "sown");
+    const flower = countStart("flower", b, timeZone);
+    const ready = expectedHarvest(
+      { ...b, stageStartedAt: flower?.startedAt, isStageStartEstimated: flower?.isEstimated ?? false, sown: sown && !isUnknownStart(sown) ? sown : undefined },
+      timeZone,
+    );
+    // Noon UTC, like any day that was picked.
+    return ready && { startedAt: new Date(`${harvestDayOne(ready.from)}T12:00:00Z`), isEstimated: ready.isEstimated, ticksFrom: flower?.ticksFrom };
   }
   const stage = STAGE_OF[from];
   if (b.stage !== stage || (from === "veg" && b.isMother)) return undefined;
@@ -122,8 +142,16 @@ export function tickOf<E extends DueEvent>(taskId: string, history: E[], ticksFr
   );
 }
 
+/**
+ * A check from up to half a round before a turn was for that turn too (T259): the days shift when the
+ * batch furthest along is harvested, and the same job isn't asked twice. Later in the round it is asked,
+ * or a spray would wait almost two rounds.
+ */
+export const isCheckFor = (checkDay: string, turn: string, everyDays: number): boolean =>
+  checkDay < addDays(turn, everyDays) && checkDay >= addDays(turn, -Math.floor(everyDays / 2));
+
 export function dueItems<B extends DueBatch>(run: DueRun<B>, clock: Clock): DueItem<B>[] {
-  return run.tasks.flatMap((task) =>
+  return run.tasks.map(mirrored).flatMap((task) =>
     task.everyDays === null ? oneTime(run, task, clock) : repeating(run, task, task.everyDays, clock),
   );
 }
@@ -135,7 +163,7 @@ function latest(timeZone: string, ...moments: Date[]): string {
 function oneTime<B extends DueBatch>(run: DueRun<B>, task: DueTask, { today, timeZone }: Clock): DueItem<B>[] {
   const items = new Map<string, DueItem<B>>();
   for (const batch of run.batches) {
-    const start = countStart(task.countsFrom, batch);
+    const start = countStart(task.countsFrom, batch, timeZone);
     if (!start) continue;
     const dayOne = dayIn(timeZone, start.startedAt);
     const dayNow = daysBetween(dayOne, today) + 1;
@@ -191,7 +219,7 @@ function repeating<B extends DueBatch>(
   { today, timeZone }: Clock,
 ): DueItem<B>[] {
   const counted = run.batches.flatMap((batch) => {
-    const start = countStart(task.countsFrom, batch);
+    const start = countStart(task.countsFrom, batch, timeZone);
     return start ? [{ batch, dayOne: dayIn(timeZone, start.startedAt), isEstimated: start.isEstimated }] : [];
   });
   if (counted.length === 0) return [];
@@ -202,7 +230,9 @@ function repeating<B extends DueBatch>(
     counted.filter((c) => dayOn(c.dayOne, date) >= task.day && dayOn(c.dayOne, date) <= last);
   const dayOnes = counted.map((c) => c.dayOne);
   const isTurn = (date: string) => isTurnOn(task, dayOnes, date);
-  const checkOf = (turn: string) => run.checks.find((c) => c.taskId === task.id && c.day >= turn && c.day < addDays(turn, every));
+  // One from before its days were changed only counts for the turn it was ticked for.
+  const countsSince = dayIn(timeZone, task.countsSince);
+  const checkOf = (turn: string) => run.checks.find((c) => c.taskId === task.id && isCheckFor(c.day, turn, every) && (c.day >= turn || c.day >= countsSince));
 
   const item = (turn: string, status: DueItem<B>["status"], check?: DueCheck): DueItem<B> => {
     const some = wanted(turn);
@@ -257,6 +287,7 @@ function about(run: DueRun<DueBatch>, task: DueTask) {
     name: task.name,
     checkIn: task.checkIn,
     countsFrom: task.countsFrom,
+    onBatches: task.onBatches === true,
   };
 }
 
@@ -278,4 +309,10 @@ export function unknownSown({ tasks, batches }: Pick<DueRun<DueBatch>, "tasks" |
       (b.stage === "Seedling" || b.stage === "Veg" || b.stage === "Flower") &&
       b.history.some((e) => e.type === "sown" && isUnknownStart(e)),
   ).length;
+}
+
+/** How many batches in flower get no "before harvest" tasks since nobody said how long they flower (T240). */
+export function unknownHarvest({ tasks, batches }: Pick<DueRun<DueBatch>, "tasks" | "batches">): number {
+  if (!tasks.some((t) => t.countsFrom === "harvest")) return 0;
+  return batches.filter((b) => b.stage === "Flower" && b.plantCount > 0 && !b.flowerTime).length;
 }

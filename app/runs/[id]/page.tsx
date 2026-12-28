@@ -26,7 +26,7 @@ import { EditRun } from "../run-form";
 import { SchedulePick } from "../schedule-pick";
 import { RunYield } from "../run-yield";
 import { loadPastRun } from "../../today/load-past";
-import { PastTasks } from "../../today/past-list";
+import { LeftRun, PastTasks } from "../../today/past-list";
 import { countsInRun, RunSummary } from "../run-summary";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -179,6 +179,7 @@ async function RunDetail({ params }: { params: Promise<{ id: string }> }) {
       )}
 
       <RunYield batches={inRun} />
+      <LeftRun run={past} />
       <PastTasks run={past} />
 
       <EditRun id={run.id} name={run.name} isEmpty={inRun.length === 0} />

@@ -1,8 +1,9 @@
 import type { CountsFrom } from "../../db/schedule-types";
 import { type Clock, daysBetween, isUnknownStart, stagePeriods } from "../batches/day-counter";
 import { dayIn } from "../batches/event-time";
-import { daysChanged, type TaskDays } from "../schedules/task-checks";
-import { addDays, type DueCheck, type DueEvent, isTurnOn } from "./due-tasks";
+import { daysChanged, mirrored, type TaskDays } from "../schedules/task-checks";
+import type { FlowerTime } from "../strains/flower-time";
+import { addDays, type DueCheck, type DueEvent, harvestDayOne, isCheckFor, isTurnOn, STAGE_OF } from "./due-tasks";
 
 // What a run's schedule asked for so far, and what was done, skipped or missed (T241, T244). Worked
 // out from each batch's events and what the schedule said back then, never stored. Used in the browser,
@@ -22,6 +23,7 @@ export type PastTask = {
   scheduleName: string;
   /** Still on the run's schedule, so a day can be ticked later. */
   isOpen: boolean;
+  onBatches?: boolean;
   /** Oldest first, at least one. */
   windows: PastWindow[];
 };
@@ -33,6 +35,9 @@ export type PastBatch = {
   isAutoflower: boolean;
   startingPlantCount: number;
   joinedRunAt: Date;
+  /** Taken out of the run then (T258). What came after isn't the run's. */
+  leftRunAt?: Date;
+  flowerTime?: FlowerTime;
   /** Every event that counts, with those from before a split. Oldest first. */
   history: PastEvent[];
 };
@@ -66,6 +71,8 @@ export type PastRow = {
   planned?: TaskDays;
   kind: "batches" | "run";
   isOpen: boolean;
+  /** Ticking it is also noted on each batch (T243). */
+  onBatches?: boolean;
   /** Newest first. */
   entries: PastEntry[];
 };
@@ -97,6 +104,8 @@ export function taskWindows(
 
 type Period = {
   dayOne: string;
+  /** Its first day, if that isn't day 1: a harvest's days count from long before (T240). */
+  startDay?: string;
   /** The day the next stage started, which isn't part of this one. */
   endDay?: string;
   /** Ticks from before that belong to an earlier flower or veg (a reveg). */
@@ -105,14 +114,17 @@ type Period = {
   isEstimated: boolean;
 };
 
-const STAGE_OF = { veg: "Veg", flower: "Flower" } as const;
-
 /** When the batch was in the stage a task counts from: twice for a reveg. Never from a day nobody knows. */
 export function periodsOf(
   from: CountsFrom,
-  batch: Pick<PastBatch, "isMother" | "isAutoflower" | "startingPlantCount"> & { history: Pick<PastEvent, "type" | "occurredAt" | "isEstimated" | "notes" | "lossCount">[] },
+  batch: Pick<PastBatch, "isMother" | "isAutoflower" | "startingPlantCount" | "flowerTime"> & { history: Pick<PastEvent, "type" | "occurredAt" | "isEstimated" | "notes" | "lossCount">[] },
   timeZone: string,
 ): Period[] {
+  if (from === "harvest") {
+    const { flowerTime } = batch;
+    if (!flowerTime) return [];
+    return periodsOf(flowerTime.isFromSeed ? "sown" : "flower", batch, timeZone).map((p) => ({ ...p, startDay: p.dayOne, dayOne: harvestDayOne(addDays(p.dayOne, flowerTime.min - 1)) }));
+  }
   const { history } = batch;
   let left = batch.startingPlantCount;
   const gone = history.find((e) => (left -= e.lossCount ?? 0) <= 0)?.occurredAt;
@@ -147,13 +159,14 @@ export function periodsOf(
 }
 
 const dayOn = (dayOne: string, date: string) => daysBetween(dayOne, date) + 1;
-const daysOnly = ({ countsFrom, day, untilDay, everyDays }: TaskDays): TaskDays => ({ countsFrom, day, untilDay, everyDays });
-const isInPeriod = (p: Period, date: string) => date >= p.dayOne && (!p.endDay || date < p.endDay);
+const daysOnly = ({ countsFrom, day, untilDay, everyDays }: TaskDays): TaskDays => mirrored({ countsFrom, day, untilDay, everyDays });
+const isInPeriod = (p: Period, date: string) => date >= (p.startDay ?? p.dayOne) && (!p.endDay || date < p.endDay);
 
 /** One batch's one-time task: what was ticked, and what was missed in each veg or flower. */
 function oneTime(task: PastTask, batch: PastBatch, { today, timeZone }: Clock): PastEntry[] {
   const day = (moment: Date) => dayIn(timeZone, moment);
-  const ticks = batch.history.filter((e) => e.type === "task" && e.scheduleTaskId === task.id);
+  const { leftRunAt } = batch;
+  const ticks = batch.history.filter((e) => e.type === "task" && e.scheduleTaskId === task.id && (!leftRunAt || e.occurredAt < leftRunAt));
   const listed = new Set<string>();
   const entries: PastEntry[] = [];
   const base = { batches: [batch], name: task.windows.at(-1)!.name };
@@ -196,14 +209,14 @@ function oneTime(task: PastTask, batch: PastBatch, { today, timeZone }: Clock): 
         // Cut short, e.g. chopped halfway its window.
         if (endDay && last >= endDay) last = addDays(endDay, -1);
         // Not over yet, or from before the batch joined, or taken off or changed before it was over.
-        if (last >= today || last < day(batch.joinedRunAt) || (w.until && last >= day(w.until))) break;
+        if (last >= today || last < day(batch.joinedRunAt) || (leftRunAt && last >= day(leftRunAt)) || (w.until && last >= day(w.until))) break;
         if (last < day(w.since)) continue;
         const n = dayOn(dayOne, last);
         entries.push({
           ...base,
           key: `${task.id} ${batch.id} ${last}`,
           name: w.name,
-          status: !endDay && task.isOpen && !w.until ? "late" : "missed",
+          status: !endDay && task.isOpen && !w.until && !leftRunAt ? "late" : "missed",
           date: last,
           days: { countsFrom: from, low: n, high: n },
           isEstimated: period.isEstimated,
@@ -227,13 +240,13 @@ function repeating(task: PastTask, run: PastRun, { today, timeZone }: Clock): Pa
     [...new Set(windows.map((w) => w.countsFrom))].map((from) => [
       from,
       run.batches.flatMap((batch) =>
-        periodsOf(from, batch, timeZone).map((period) => ({ batch, period, joined: day(batch.joinedRunAt) })),
+        periodsOf(from, batch, timeZone).map((period) => ({ batch, period, joined: day(batch.joinedRunAt), left: batch.leftRunAt && day(batch.leftRunAt) })),
       ),
     ]),
   );
   /** The batches in that stage, and in the run, on that day. */
   const there = (from: CountsFrom, date: string) =>
-    periods.get(from)!.filter((c) => c.joined <= date && isInPeriod(c.period, date));
+    periods.get(from)!.filter((c) => c.joined <= date && (!c.left || date < c.left) && isInPeriod(c.period, date));
   const entry = (date: string, window: PastWindow | undefined): Omit<PastEntry, "key" | "status"> => {
     const wanted = window
       ? there(window.countsFrom, date).filter((c) => {
@@ -266,6 +279,9 @@ function repeating(task: PastTask, run: PastRun, { today, timeZone }: Clock): Pa
     .map((check): PastEntry => {
       const turn = turns.findLast((t) => t.date <= check.day);
       if (turn && check.day < addDays(turn.date, turn.window.everyDays ?? 1)) checked.add(turn.date);
+      // Also the next one, if the days shifted since (T259).
+      const next = turns.find((t) => t.date > check.day);
+      if (next && next.window === windowOn(check.day) && isCheckFor(check.day, next.date, next.window.everyDays ?? 1)) checked.add(next.date);
       const tickedOn = day(check.checkedAt);
       return {
         ...entry(check.day, windowOn(check.day)),
@@ -291,7 +307,7 @@ const newestFirst = (a: PastEntry, b: PastEntry) => b.date.localeCompare(a.date)
  * `batchId`, only what was for that batch, also what was ticked on it in a run it was in before.
  */
 export function pastRows(run: PastRun, clock: Clock, batchId?: string): PastRow[] {
-  const rows = run.tasks.map((task): PastRow => {
+  const rows = run.tasks.map((t) => ({ ...t, windows: t.windows.map(mirrored) })).map((task): PastRow => {
     const last = task.windows.at(-1)!;
     const isOneTime = last.everyDays === null;
     const entries = isOneTime
@@ -304,6 +320,7 @@ export function pastRows(run: PastRun, clock: Clock, batchId?: string): PastRow[
       planned: daysOnly(last),
       kind: isOneTime ? "batches" : "run",
       isOpen: task.isOpen,
+      onBatches: task.onBatches,
       entries: entries.toSorted(newestFirst),
     };
   });

@@ -2,7 +2,7 @@
 
 import { startTransition, useState } from "react";
 import { useSaveAction } from "@/app/save-form";
-import { CHECK_IN_NAMES, CHECK_INS } from "@/db/schedule-types";
+import { CHECK_IN_NAMES, CHECK_INS, type CountsFrom } from "@/db/schedule-types";
 import { TrainingPick } from "../batches/see-inputs";
 import { KeepInView } from "../batches/form-bar";
 import { tagClass } from "../batches/tag-class";
@@ -115,6 +115,8 @@ function TaskForm({
 }) {
   // The task when the form opened, so a change on another phone isn't overwritten unseen.
   const [opened] = useState(task);
+  const [from, setFrom] = useState<CountsFrom>(opened?.countsFrom ?? "flower");
+  const isBack = from === "harvest";
   const [repeats, setRepeats] = useState(opened ? opened.everyDays !== null : false);
   const [state, save, pending] = useSaveAction(async (_prev: ScheduleState, formData: FormData) => {
     const result = await saveTask(formData);
@@ -158,26 +160,41 @@ function TaskForm({
       )}
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Counts from</span>
-        <select name="countsFrom" defaultValue={opened?.countsFrom ?? "flower"} className={inputClass}>
+        <select name="countsFrom" value={from} onChange={(e) => setFrom(e.target.value as CountsFrom)} className={inputClass}>
           <option value="flower">Flower day 1</option>
           <option value="veg">Veg day 1</option>
           <option value="sown">The day it was sown (autoflowers only)</option>
+          <option value="clone">The day it was cloned, until it goes to veg</option>
+          <option value="drying">Drying day 1</option>
+          <option value="dried">The day the dry was done, e.g. burping jars</option>
+          <option value="harvest">Back from the expected harvest</option>
         </select>
       </label>
       {repeats && <DayBox name="everyDays" label="Every how many days?" max={MAX_EVERY_DAYS} defaultValue={opened?.everyDays ?? 1} />}
       <div className="flex flex-wrap gap-4">
-        <DayBox name="day" label={repeats ? "From day" : "Day"} max={MAX_TASK_DAY} defaultValue={opened?.day} />
+        <DayBox name="day" label={isBack ? "Days before harvest" : repeats ? "From day" : "Day"} max={MAX_TASK_DAY} defaultValue={isBack ? (opened?.untilDay ?? opened?.day) : opened?.day} />
         <DayBox
           name="untilDay"
-          label={repeats ? "Until day" : "Until day (optional)"}
+          label={`${isBack ? "Until days before" : "Until day"}${repeats ? "" : " (optional)"}`}
           max={MAX_TASK_DAY}
-          defaultValue={opened?.untilDay ?? undefined}
+          defaultValue={(isBack ? opened?.untilDay && opened.day : opened?.untilDay) ?? undefined}
           isOptional={!repeats}
         />
       </div>
+      {isBack && (
+        <p className="text-xs text-zinc-500">
+          Only for batches with a flowering time on their strain or pheno, since the expected harvest comes from that.
+        </p>
+      )}
+      {repeats && (
+        <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" name="onBatches" defaultChecked={opened?.onBatches} />
+          Also note it on each batch, e.g. a weekly spray. Not for daily ones.
+        </label>
+      )}
       <p className="text-xs text-zinc-500">
         {repeats
-          ? "Ticked once for the whole run each time, e.g. checking pH. It doesn't show on each batch, so add a spray or defoliation as its own task that happens once."
+          ? "Ticked once for the whole run each time, e.g. checking pH."
           : "Saved on each batch, e.g. defoliating. With an until day, it's only late after that."}
       </p>
       {!repeats && (

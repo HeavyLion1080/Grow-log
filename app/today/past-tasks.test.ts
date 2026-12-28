@@ -189,3 +189,22 @@ describe("taskWindows", () => {
     expect(taskWindows(now, versions.slice(0, 1), [{ since: ago(200) }]).map((w) => w.since)).toEqual([ago(100), ago(100)]);
   });
 });
+
+it("keeps a batch that left the run until that day (T258)", () => {
+  // Flower day 21 was 59 days ago.
+  const b = grown(80, 20);
+  expect(got(run([task(said())], [{ ...b, leftRunAt: ago(60) }]))).toEqual([]);
+  expect(got(run([task(said())], [{ ...b, leftRunAt: ago(50) }]))).toEqual([`missed ${dateAgo(60)} d21`]);
+  // Ticked in the next run, with the same schedule.
+  expect(got(run([task(said())], [{ ...grown(80, 20, tick(40)), leftRunAt: ago(50) }]))).toEqual([`missed ${dateAgo(60)} d21`]);
+  expect(got(run([task(daily())], [{ ...grown(5, undefined), leftRunAt: ago(3) }]))).toEqual([`missed ${dateAgo(4)} d2`, `missed ${dateAgo(5)} d1`]);
+});
+
+it("counts back from the harvest for a batch that was chopped (T240)", () => {
+  const flowerTime = { min: 56, max: 63, isFromSeed: false } as never;
+  const feed = task(said({ name: "Last feed", countsFrom: "harvest", day: 7 }));
+  // Day 49 of a flower that started 60 days ago.
+  const [entry] = pastRows(run([feed], [{ ...grown(60, 5), flowerTime }]), clock)[0].entries;
+  expect(entry).toMatchObject({ status: "missed", date: dateAgo(12), planned: { day: 7, untilDay: null } });
+  expect(got(run([feed], [grown(60, 5)]))).toEqual([]);
+});

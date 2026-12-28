@@ -84,8 +84,8 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
           // Only what the count needs, not each batch's name and place.
           runs={dueRuns.map((run) => ({
             ...run,
-            batches: run.batches.map(({ id, stage, isMother, isAutoflower, plantCount, joinedRunAt, history }) => ({
-              id, stage, isMother, isAutoflower, plantCount, joinedRunAt, history,
+            batches: run.batches.map(({ id, stage, isMother, isAutoflower, plantCount, joinedRunAt, flowerTime, history }) => ({
+              id, stage, isMother, isAutoflower, plantCount, joinedRunAt, flowerTime, history,
             })),
           }))}
         />

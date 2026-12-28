@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Stage } from "../batches/batch-status";
-import { dueItems, unknownSown, type DueBatch, type DueCheck, type DueEvent, type DueRun, type DueTask } from "./due-tasks";
+import { dueItems, unknownHarvest, unknownSown, type DueBatch, type DueCheck, type DueEvent, type DueRun, type DueTask } from "./due-tasks";
 
 const timeZone = "America/New_York";
 const today = "2026-12-26";
@@ -123,4 +123,34 @@ it("keeps skipped apart from done", () => {
   const skipped = { ...tick(0), taskSkipped: true };
   const items = dueItems(run([task()], [flowering(21, {}, tick(0)), flowering(21, {}, skipped)]), clock);
   expect(items.map((i) => i.isSkipped).toSorted()).toEqual([false, true]);
+});
+
+describe("outside veg and flower (T240)", () => {
+  it("counts from the dry done, e.g. burping jars", () => {
+    const burp = daily({ countsFrom: "dried", untilDay: 14 });
+    const dried = (days: number) => batch("Dried", [event("cloned", 100), event("flipped", 70), event("harvested", 20), event("dry_done", days)]);
+    expect(got(run([burp], [dried(0)], [], { scheduleSince: ago(0) }))).toEqual([`due ${today} x1`]);
+    expect(got(run([burp], [dried(14)], [check(dateAgo(1))]))).toEqual([]);
+    expect(got(run([burp], [flowering(5)]))).toEqual([]);
+  });
+  const flowerTime = { min: 56, max: 63, isFromSeed: false } as never;
+  it("counts back from the expected harvest", () => {
+    // Ready on flower day 56: day 49 is 7 days before that.
+    const last = task({ name: "Last feed", countsFrom: "harvest", day: 7 });
+    expect(got(run([last], [flowering(49, { flowerTime }), flowering(47, { flowerTime }), flowering(50, { flowerTime }), flowering(49)]))).toEqual([
+      `due ${today} x1`, "upcoming 2026-12-28 x1", `overdue ${dateAgo(1)} 1 late x1`,
+    ]);
+    expect(unknownHarvest({ tasks: [last], batches: [flowering(49), flowering(49, { flowerTime })] })).toBe(1);
+    // From 14 to 10 days before: due the whole time, late after that.
+    const [item] = dueItems(run([task({ countsFrom: "harvest", day: 10, untilDay: 14 })], [flowering(44, { flowerTime })]), clock);
+    expect(item).toMatchObject({ status: "due", untilDate: "2026-12-28" });
+  });
+});
+
+it("doesn't ask a turn again when the batch furthest along is chopped (T259)", () => {
+  const every4 = daily({ everyDays: 4 });
+  // Checked yesterday on the chopped one's days. By the other one it would be today's turn.
+  expect(got(run([every4], [flowering(21)], [check(dateAgo(1), ago(1))]))).toEqual([`done ${today} x1`, "upcoming 2026-12-30 x1"]);
+  // Checked 3 of 4 days ago: skipping today would leave it for a week.
+  expect(got(run([every4], [flowering(21)], [check(dateAgo(3), ago(3))]))).toEqual([`due ${today} x1`, "upcoming 2026-12-30 x1"]);
 });

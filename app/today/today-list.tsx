@@ -4,7 +4,7 @@ import Link from "next/link";
 import { startTransition, useState } from "react";
 import { useSaveAction } from "@/app/save-form";
 import { CHECK_IN_NAMES, CHECK_INS } from "@/db/schedule-types";
-import { tickTask, undoTicks, type TickTaskState } from "../batches/actions";
+import { checkTurnOnBatches, tickTask, undoChecks, undoTicks, type TickTaskState } from "../batches/actions";
 import { BatchChecklist, BatchRow, tickedWith } from "../batches/batch-checklist";
 import { batchAndPlantCount, batchCount, plantTotal } from "../batches/batch-count";
 import type { RoomOption } from "../batches/batch-form";
@@ -19,10 +19,11 @@ import { ChoreList } from "../chores/chore-list";
 import { dueChores, type Chore } from "../chores/chores";
 import { ProgramList } from "../programs/program-list";
 import { dueOn, type LoadedProgram, withNext } from "../programs/programs";
-import { countedDay } from "../schedules/task-checks";
+import { countedDays } from "../schedules/task-checks";
 import { tapLinkClass } from "../tap-size";
-import { checkTurn, undoChecks } from "./actions";
-import { byDue, dueItems, unknownSown, type DueItem, type DueRun } from "./due-tasks";
+import { checkTurn } from "./actions";
+import { onBatchesForm } from "./on-batches";
+import { byDue, dueItems, unknownHarvest, unknownSown, type DueItem, type DueRun } from "./due-tasks";
 import type { TaskBatch } from "./load-due";
 
 type Item = DueItem<TaskBatch>;
@@ -45,6 +46,7 @@ export function TodayList({ runs, programs: loaded, chores, rooms }: { runs: Due
   const by = (status: Item["status"]) => items.filter((i) => i.status === status);
   const [late, due, done, upcoming] = [by("overdue"), by("due"), by("done"), by("upcoming")];
   const unknown = runs.reduce((n, r) => n + unknownSown(r), 0);
+  const noTime = runs.reduce((n, r) => n + unknownHarvest(r), 0);
   const isChoreDue = dueChores(chores, today).due.length > 0;
   const isTurnDue = programs.some((p) => (dueOn(p, deviceTimeZone()) ?? "9") <= today);
   const cards = (some: Item[]) => (
@@ -136,6 +138,11 @@ export function TodayList({ runs, programs: loaded, chores, rooms }: { runs: Due
           {batchCount(unknown)} of autoflowers {unknown === 1 ? "has" : "have"} no known sown date, so tasks by days since sown don&apos;t show for {unknown === 1 ? "it" : "them"}. Give {unknown === 1 ? "it" : "them"} one with &quot;Fix a mistake&quot;.
         </p>
       )}
+      {noTime > 0 && (
+        <p className="text-sm text-zinc-500">
+          {batchCount(noTime)} in flower {noTime === 1 ? "has" : "have"} no flowering time, so tasks before the harvest don&apos;t show for {noTime === 1 ? "it" : "them"}. Add one on the strain or pheno.
+        </p>
+      )}
       {/* At the bottom of the screen, so ticking one task after the other never moves the list. */}
       {(last || undo.error) && (
         <div className="sticky bottom-0 z-10 -mx-3 flex items-center justify-between gap-3 border-t border-zinc-200 bg-background px-3 py-2 text-sm dark:border-zinc-800">
@@ -183,8 +190,7 @@ function About({ item }: { item: Item }) {
       <Link href={`/runs/${item.runId}`} className={tapLinkClass}>
         {item.runName}
       </Link>{" "}
-      · {countedDay(item.countsFrom, low)}
-      {high > low && ` to ${high}`}
+      · {countedDays(item.countsFrom, low, high)}
       {item.isEstimated && <EstimatedTag />} · {batchAndPlantCount(item.batches.length, plantTotal(item.batches))}
     </>
   );
@@ -211,7 +217,7 @@ function TaskCard({
       const id = crypto.randomUUID();
       formData.set("id", id);
       formData.set("day", item.date);
-      const { error, wasTicked } = await checkTurn(formData);
+      const { error, wasTicked } = await (item.onBatches && word === "done" ? checkTurnOnBatches(onBatchesForm(formData, item.batches)) : checkTurn(formData));
       if (!error) {
         onSaved(
           wasTicked

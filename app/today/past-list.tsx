@@ -3,17 +3,17 @@
 import Link from "next/link";
 import { startTransition, useState } from "react";
 import { useSaveAction } from "@/app/save-form";
-import { tickTask, undoTicks } from "../batches/actions";
+import { checkTurnOnBatches, tickTask, undoChecks, undoTicks } from "../batches/actions";
 import { EstimatedTag } from "../batches/estimated-tag";
-import { formatCalendarDay } from "../batches/format-day";
+import { formatCalendarDay, formatDay } from "../batches/format-day";
 import { deviceTimeZone, useToday } from "../batches/use-today";
-import { taskWhen } from "../schedules/task-checks";
+import { countedDays, taskWhen } from "../schedules/task-checks";
 import { tapLinkClass } from "../tap-size";
-import { checkTurn, undoChecks } from "./actions";
+import { checkTurn } from "./actions";
+import { onBatchesForm } from "./on-batches";
 import { type PastEntry, type PastRow, pastRows, type PastRun } from "./past-tasks";
 
 const STATUS: Record<PastEntry["status"], string> = { done: "Done", skipped: "Skipped", missed: "Missed", late: "Late" };
-const FROM = { veg: "veg day", flower: "flower day", sown: "day" } as const;
 const buttonClass = "rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700";
 
 /** "36 done, 1 skipped, 3 missed" */
@@ -28,7 +28,30 @@ function counts(entries: PastEntry[]): string {
 
 /** "flower day 21", "flower day 20 to 23" or "day 14 since sown". */
 function daysText({ countsFrom, low, high }: NonNullable<PastEntry["days"]>): string {
-  return `${FROM[countsFrom]} ${low}${high > low ? ` to ${high}` : ""}${countsFrom === "sown" ? " since sown" : ""}`;
+  const text = countedDays(countsFrom, low, high);
+  return text[0].toLowerCase() + text.slice(1);
+}
+
+/** Batches that were taken out of the run (T258). What was asked of them until then is still under Past tasks. */
+export function LeftRun({ run }: { run: PastRun }) {
+  const today = useToday();
+  const left = run.batches.filter((b) => b.leftRunAt);
+  if (!today || left.length === 0) return null;
+  return (
+    <details>
+      <summary>Left this run ({left.length})</summary>
+      <ul className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
+        {left.map((b) => (
+          <li key={b.id} className="py-1">
+            <Link href={`/batches/${b.id}`} className={tapLinkClass}>
+              {b.name}
+            </Link>
+            , on {formatDay(b.leftRunAt!)}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
 }
 
 /**
@@ -189,6 +212,7 @@ function EntryRow({
       formData.set("day", entry.date);
       formData.set("timeZone", deviceTimeZone());
       if (change === "skipped") formData.set("skipped", "on");
+      else if (row.onBatches) return { error: (await checkTurnOnBatches(onBatchesForm(formData, entry.batches))).error };
       // Ticked meanwhile on another phone: the page shows that one now.
       return { error: (await checkTurn(formData)).error };
     },

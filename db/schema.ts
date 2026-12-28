@@ -297,6 +297,8 @@ export const scheduleTasks = pgTable(
     checkIn: checkIn("check_in").notNull(),
     // One-time tasks only, if ticking it is a training (T27): what's done, e.g. "Defoliation".
     training: text("training"),
+    // Repeating tasks only, and never daily ones: a tick is also an event on each batch (T243).
+    onBatches: boolean("on_batches").notNull().default(false),
     // When it was added, or its days last changed. What was due before that is never overdue.
     countsSince: timestamp("counts_since", { withTimezone: true }).notNull().defaultNow(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -312,6 +314,7 @@ export const scheduleTasks = pgTable(
       "schedule_tasks_repeats_until",
       sql`${t.everyDays} IS NULL OR (${t.everyDays} BETWEEN 1 AND 60 AND ${t.untilDay} IS NOT NULL)`,
     ),
+    check("schedule_tasks_on_batches_not_daily", sql`NOT ${t.onBatches} OR (${t.everyDays} IS NOT NULL AND ${t.everyDays} > 1)`),
     check("schedule_tasks_training_only_once", sql`${t.training} IS NULL OR ${t.everyDays} IS NULL`),
     check("schedule_tasks_training_length", sql`char_length(btrim(${t.training})) BETWEEN 1 AND 60`),
   ],
@@ -401,6 +404,8 @@ export const taskChecks = pgTable(
     // The day it was due, on the grower's device.
     day: date("day", { mode: "string" }).notNull(),
     isSkipped: boolean("is_skipped").notNull().default(false),
+    // What it logged on the batches (T243), to take back with it.
+    eventIds: uuid("event_ids").array().notNull().default([]),
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id),
@@ -1503,3 +1508,21 @@ export type NewReading = typeof readings.$inferInsert;
 // Named GrowEvent because Event is already a browser type.
 export type GrowEvent = typeof events.$inferSelect;
 export type NewGrowEvent = typeof events.$inferInsert;
+
+// Runs a batch was in before (T258), from when until when. Added when it goes out of one, never changed.
+// The run it's in now is on the batch itself. A split copies them to its new batches.
+export const batchPastRuns = pgTable(
+  "batch_past_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => batches.id),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => runs.id),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull(),
+    leftAt: timestamp("left_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("batch_past_runs_run_id_index").on(t.runId), index("batch_past_runs_batch_id_index").on(t.batchId)],
+);
