@@ -1,5 +1,6 @@
 "use client";
 
+import { TaggedQuestion } from "../plants/tagged-question";
 import { FLOWER_ASPECTS, RATING_ASPECTS } from "@/db/see-and-do";
 import { startTransition, useEffect, useState, type MouseEvent } from "react";
 import { useSaveAction } from "@/app/save-form";
@@ -368,6 +369,7 @@ function LogEventForm({
           }}
         />
       )}
+      {type === "harvested" && <TaggedQuestion batchIds={[batchId]} />}
       {type === "flowering" && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           Pick the day most of the plants showed their first pistils. That&apos;s flower day 1.

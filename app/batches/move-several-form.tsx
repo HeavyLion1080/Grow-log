@@ -10,6 +10,7 @@ import type { RoomOption } from "./batch-form";
 import { BatchNames } from "./batch-names";
 import type { FilterBatch, PhenoRef } from "./batch-view";
 import { FormBar, KeepInView } from "./form-bar";
+import { TaggedQuestion } from "../plants/tagged-question";
 import { askedBatchIds, harvestCheck, pageHarvestSeveral } from "./harvest";
 import {
   addHarvestAnswer,
@@ -271,6 +272,7 @@ export function MoveSeveralForm({
         )}
 
         {question && weighedName && <AskedWeight question={question} name={weighedName} />}
+        {question && <TaggedQuestion batchIds={askedBatchIds(question)} />}
 
         <FormBar
           buttons={

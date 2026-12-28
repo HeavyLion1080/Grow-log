@@ -414,6 +414,13 @@
       "when": 1798463604967,
       "tag": "0058_room_chores",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798463974295,
+      "tag": "0059_plant_choices",
+      "breakpoints": true
     }
   ]
 }

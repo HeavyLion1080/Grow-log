@@ -61,6 +61,8 @@ import { loadPastRun, pastBatch } from "../../today/load-past";
 import { AddPhotos } from "../../photos/add-photos";
 import { loadBatchPhotos } from "../../photos/photo-data";
 import { hasPhotos } from "../../photos/storage";
+import { TaggedProvider, TaggedQuestion } from "../../plants/tagged-question";
+import { taggedBatches } from "../../plants/tagged-batches";
 import { PlantList } from "../../plants/plant-list";
 import { loadPlants, loadPlantsOnEvents } from "../../plants/plant-data";
 import { batchPlants } from "../../plants/plants";
@@ -182,6 +184,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
         <WeighedAsProvider value={settings.weighedAs}>
         <ScoreWordsProvider own={settings.scoreWords}>
           <ZoneUseProvider value={zoneUse(batches)}>
+          <TaggedProvider batches={taggedBatches([batch])}>
             <section className="flex flex-col gap-1">
               {title}
               {batch.splitInto ? (
@@ -379,6 +382,8 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
             {isCurrent(batch) && <OpenItems batchId={batch.id} items={batch.openItems.filter((i) => stillMatters(i, batch.stage))} />}
 
             <PlantList batchId={batch.id} plants={batchPlants(plants, batch, (otherId) => batchesById.get(otherId))} canChange={isCurrent(batch)} />
+            {/* Before the harvest, its form asks. */}
+            {batch.isHarvested && !batch.splitInto && <TaggedQuestion batchIds={[batch.id]} />}
 
             <MotherInfo
               batchId={batch.id}
@@ -413,7 +418,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               isAutoflower={batch.isAutoflower}
             />
 
-            <WeightList events={batch.history} startingPlantCount={batch.startingPlantCount} />
+            <WeightList events={batch.history} startingPlantCount={batch.yieldPlants} />
 
             {/* While it dries too, for a part that's done sooner. */}
             {(batch.history.some((e) => e.type === "jar") ||
@@ -463,6 +468,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                 </p>
               )}
             </section>
+          </TaggedProvider>
           </ZoneUseProvider>
         </ScoreWordsProvider>
         </WeighedAsProvider>

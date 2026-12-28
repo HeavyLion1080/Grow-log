@@ -38,6 +38,8 @@ import { loadTags } from "../notes/tag-data";
 import { TagsProvider } from "../notes/tags-provider";
 import { tapLinkClass } from "../tap-size";
 import { harvestableNow } from "./harvest";
+import { taggedBatches } from "../plants/tagged-batches";
+import { TaggedProvider } from "../plants/tagged-question";
 import { pollenMarks } from "./pollen";
 import { HarvestExpected } from "./harvest-expected";
 import { toHarvestBatch } from "./harvest-time";
@@ -277,6 +279,7 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
         <WeighedAsProvider value={settings.weighedAs}>
         <ScoreWordsProvider own={settings.scoreWords}>
           <ZoneUseProvider value={zoneUse(batches)}>
+          <TaggedProvider batches={taggedBatches(current)}>
             <RememberListView>
               <BatchForms
                 popStrains={popStrains}
@@ -319,6 +322,7 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
                 )}
               </BatchForms>
             </RememberListView>
+          </TaggedProvider>
           </ZoneUseProvider>
         </ScoreWordsProvider>
         </WeighedAsProvider>

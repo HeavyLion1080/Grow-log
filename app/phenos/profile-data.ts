@@ -12,10 +12,10 @@ export function batchesOfPheno(batches: Batch[], phenoId: string): Batch[] {
 }
 
 /** Only what the averages need, not the whole batch. */
-export function toProfile({ id, startingPlantCount, isAutoflower, isMother, history }: Batch): ProfileBatch {
+export function toProfile({ id, yieldPlants, isAutoflower, isMother, history }: Batch): ProfileBatch {
   return {
     id,
-    startingPlantCount,
+    startingPlantCount: yieldPlants,
     isAutoflower,
     isMother,
     history: history.map((e) => ({

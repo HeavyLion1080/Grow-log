@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { TaggedQuestion } from "../plants/tagged-question";
 import { startTransition, useState } from "react";
 import { orNoAnswer, useSaveAction } from "@/app/save-form";
 import { harvestBatches, type HarvestBatchesState } from "./actions";
@@ -269,6 +270,7 @@ export function HarvestSeveralForm({
               ticked={ticked}
               onTick={tick}
             />
+            <TaggedQuestion batchIds={[...ticked]} />
           </fieldset>
         )}
 

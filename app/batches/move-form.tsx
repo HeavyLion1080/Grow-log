@@ -1,5 +1,6 @@
 "use client";
 
+import { TaggedQuestion } from "../plants/tagged-question";
 import { startTransition, useState } from "react";
 import { useSaveAction } from "@/app/save-form";
 import { moveBatch, type MoveBatchState } from "./actions";
@@ -179,6 +180,7 @@ function MoveForm({
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
 
       {question && <HarvestQuestionText question={question} />}
+      {question && <TaggedQuestion batchIds={[batchId]} />}
       {guessedLater && <GuessedFlowerNote startedAt={guessedLater} />}
 
       <TestDatabaseNote />

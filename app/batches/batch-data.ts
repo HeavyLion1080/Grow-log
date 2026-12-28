@@ -32,6 +32,7 @@ import { loadSownPhenos } from "./sown-phenos";
 import { wasZoneFixed } from "./timeline";
 import { pickable } from "./zone-search";
 import { loadDecisions } from "../phenos/decision-data";
+import { loadTagged } from "../plants/tagged-data";
 import { isLetGo, phenoStatus } from "../phenos/pheno-status";
 
 // Server-side only. Every page that shows batches loads them here, so their numbers always match.
@@ -172,6 +173,7 @@ export async function loadBatches() {
     loadDecisions(),
     // What each watering by hand was (T117), with its recipe's name back then.
     db.select({ watering: waterings, recipe: recipes.name }).from(waterings).leftJoin(recipes, eq(recipes.id, waterings.recipeId)),
+    loadTagged(),
   ]);
   let loaded = await read();
   // The queries aren't one snapshot: a split saved in between can have batches before its event.
@@ -180,7 +182,7 @@ export async function loadBatches() {
     return found.some((b) => b.splitEventId && !ids.has(b.splitEventId));
   };
   if (isSplitMissing(loaded)) loaded = await read();
-  const [savedRows, savedEvents, roomOptions, savedTags, decided, savedWaterings] = loaded;
+  const [savedRows, savedEvents, roomOptions, savedTags, decided, savedWaterings, taggedByBatch] = loaded;
   const tagsByEvent = Map.groupBy(savedTags, (t) => t.eventId);
   const wateringsById = new Map(savedWaterings.map((w) => [w.watering.id, w]));
   // On how many batches each still counts.
@@ -292,10 +294,15 @@ export async function loadBatches() {
     const ownTime = timeOf(b.phenoTime, b.isAutoflower);
     const lastWatered = history.findLast((e) => e.type === "watered");
     const earlierWatered = earlierWatering(history);
+    const tagged = taggedByBatch.get(b.id) ?? [];
     const rooted = status.isRooted ? history.find((e) => e.type === "rooted") : undefined;
     return {
       ...b,
       ...status,
+      /** Its plants that are different from the rest, and what a harvest does with them (T114). */
+      tagged,
+      /** The plants its weights are for: a plant left out is weighed apart. */
+      yieldPlants: b.startingPlantCount - tagged.filter((p) => p.choice === "leave_out").length,
       /** The batch it was cut from (T63), which only the first batch before a split has. */
       motherBatchId: firstOf(b).motherBatchId,
       firstBatchId: firstOf(b).id,

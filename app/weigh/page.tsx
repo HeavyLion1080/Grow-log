@@ -10,6 +10,8 @@ import { isWeightType } from "../batches/weights";
 import { databaseBadge } from "../database-badge";
 import { WeighedAsProvider } from "../batches/weighed-as-default";
 import { loadSettings } from "../settings/load-settings";
+import { taggedBatches } from "../plants/tagged-batches";
+import { TaggedProvider } from "../plants/tagged-question";
 import { WeighScreen } from "./weigh-screen";
 import type { ZonePlace } from "./weigh-rows";
 
@@ -33,6 +35,7 @@ async function Weigh() {
 
   return (
     <WeighedAsProvider value={settings.weighedAs}>
+      <TaggedProvider batches={taggedBatches(batches.filter(isCurrent))}>
       <WeighScreen
         batches={batches.filter(isCurrent).map((b) => {
           // The batch's own, so a weight can be added or undone on it. voidChoices are newest first.
@@ -64,6 +67,7 @@ async function Weigh() {
         // Next to every Save, since the strip at the top scrolls away (T13c15).
         isTestDatabase={databaseBadge(process.env) === "dev"}
       />
+      </TaggedProvider>
     </WeighedAsProvider>
   );
 }

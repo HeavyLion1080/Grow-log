@@ -1293,6 +1293,34 @@ export const plantMarks = pgTable(
   ],
 );
 
+// What a harvest does with a plant that's different (T114): count it in the averages, or leave it out,
+// weighed apart. Only added to: the newest one counts.
+export const plantChoices = pgTable(
+  "plant_choices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    plantId: uuid("plant_id")
+      .notNull()
+      .references(() => plants.id),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => batches.id),
+    choice: text("choice").notNull(),
+    // What the grower thinks caused the difference.
+    notes: text("notes"),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    // The real clock, so of two saved at once the last one counts.
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    index("plant_choices_plant_id_index").on(t.plantId),
+    check("plant_choices_choice", sql`${t.choice} IN ('count', 'leave_out')`),
+    check("plant_choices_notes_length", sql`char_length(${t.notes}) BETWEEN 1 AND 500`),
+  ],
+);
+
 /** Which plant a note, problem or herm on a batch was about (T113). */
 export const eventPlants = pgTable("event_plants", {
   eventId: uuid("event_id")
