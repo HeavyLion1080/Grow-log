@@ -11,12 +11,14 @@ export type Settings = {
   archivesMales: boolean;
   /** Scanning a plant's code opens its log form at once, instead of its page (T138). */
   scanOpensForm: boolean;
+  /** Home opens by room instead of by stage (T225). */
+  homeByRoom: boolean;
   /** What a 1, a 5 and a 10 is, only where the grower changed the app's own words. */
   scoreWords: OwnScoreWords;
 };
 
 /** The settings as one text. The form sends them as they were when it opened, like strainValues. */
-export const settingsValues = (s: Settings) => JSON.stringify([s.weighedAs, s.archivesMales, s.scanOpensForm, wordBoxes(s.scoreWords)]);
+export const settingsValues = (s: Settings) => JSON.stringify([s.weighedAs, s.archivesMales, s.scanOpensForm, s.homeByRoom, wordBoxes(s.scoreWords)]);
 
 /** Every box with words, by name, with what it says now. */
 export const wordBoxes = (own: OwnScoreWords): [string, string][] =>
@@ -35,5 +37,5 @@ export function readSettings(formData: FormData): (Settings & { error?: undefine
       if (words && words !== SCORE_WORDS[a][n]) scoreWords[a] = { ...scoreWords[a], [n]: words };
     }
   }
-  return { weighedAs, archivesMales: formData.get("archivesMales") === "on", scanOpensForm: formData.get("scanOpensForm") === "on", scoreWords };
+  return { weighedAs, archivesMales: formData.get("archivesMales") === "on", scanOpensForm: formData.get("scanOpensForm") === "on", homeByRoom: formData.get("homeByRoom") === "yes", scoreWords };
 }

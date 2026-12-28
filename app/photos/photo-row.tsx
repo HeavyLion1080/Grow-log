@@ -3,8 +3,11 @@
 import Image from "next/image";
 import { useRef, useState, useTransition } from "react";
 import { tapLinkClass } from "@/app/tap-size";
-import { orNoAnswer } from "@/app/save-form";
-import { removePhoto } from "./actions";
+import { Buttons, orNoAnswer, useSave } from "@/app/save-form";
+import { dayIn } from "@/app/batches/event-time";
+import { MAX_NOTES_LENGTH } from "@/app/batches/limits";
+import { deviceTimeZone, useToday } from "@/app/batches/use-today";
+import { removePhoto, updatePhoto } from "./actions";
 import type { ShownPhoto } from "./photo-rules";
 
 /** Small copies of some photos (T31). A tap opens one in full, where it can be removed too. */
@@ -25,6 +28,7 @@ function OnePhoto({ photo, label }: { photo: ShownPhoto; label: string }) {
   // The full photo is only loaded once it's opened, since downloads are limited.
   const [isOpen, setIsOpen] = useState(false);
   const [isAsking, setIsAsking] = useState(false);
+  const [isFixing, setIsFixing] = useState(false);
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
   const remove = () =>
@@ -53,6 +57,7 @@ function OnePhoto({ photo, label }: { photo: ShownPhoto; label: string }) {
         onClose={() => {
           setIsOpen(false);
           setIsAsking(false);
+          setIsFixing(false);
         }}
         className="m-auto max-h-dvh w-full max-w-4xl overflow-y-auto bg-background text-foreground backdrop:bg-black/80"
       >
@@ -61,7 +66,9 @@ function OnePhoto({ photo, label }: { photo: ShownPhoto; label: string }) {
             <Image src={`/photos/${photo.id}`} alt={label} width={photo.width} height={photo.height} unoptimized className="h-auto max-h-[75dvh] w-full object-contain" />
             <p className="text-sm">{label}</p>
             {error && !pending && <p role="alert" className="text-sm text-red-600">{error}</p>}
-            {isAsking ? (
+            {isFixing ? (
+              <FixPhoto photo={photo} onClose={() => setIsFixing(false)} />
+            ) : isAsking ? (
               <div className="flex flex-col gap-2">
                 <p className="text-sm">
                   Remove this photo? It can&apos;t be brought back in the app.
@@ -77,6 +84,7 @@ function OnePhoto({ photo, label }: { photo: ShownPhoto; label: string }) {
             ) : (
               <div className="flex justify-between gap-3">
                 <button type="button" onClick={() => setIsAsking(true)} className="text-sm underline">Remove</button>
+                <button type="button" onClick={() => setIsFixing(true)} className="text-sm underline">Change</button>
                 <a href={`/photos/${photo.id}`} target="_blank" className={tapLinkClass}>Full size</a>
                 <button type="button" onClick={() => ref.current?.close()} className="rounded border border-zinc-300 px-4 py-2 dark:border-zinc-700">Close</button>
               </div>
@@ -85,5 +93,35 @@ function OnePhoto({ photo, label }: { photo: ShownPhoto; label: string }) {
         )}
       </dialog>
     </>
+  );
+}
+
+const inputClass = "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
+
+/** A photo's day and text (T331). */
+function FixPhoto({ photo, onClose }: { photo: ShownPhoto; onClose: () => void }) {
+  const today = useToday();
+  const { error, pending, submit } = useSave(updatePhoto, onClose);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        data.set("id", photo.id);
+        data.set("timeZone", deviceTimeZone());
+        submit(data);
+      }}
+      className="flex flex-col gap-3"
+    >
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Day it was taken</span>
+        <input name="date" type="date" required max={today} defaultValue={dayIn(deviceTimeZone(), photo.takenAt)} className={`${inputClass} self-start`} />
+      </label>
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Text (optional)</span>
+        <textarea name="caption" rows={2} maxLength={MAX_NOTES_LENGTH} defaultValue={photo.caption ?? ""} className={inputClass} />
+      </label>
+      <Buttons error={error} pending={pending} onClose={onClose} />
+    </form>
   );
 }

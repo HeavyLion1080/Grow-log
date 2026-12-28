@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoomReading } from "./readings";
-import { isLit, limitsOf, limitsText, measuresFor, partsOf, readTarget, targetAt, targetOn, targetText, wholeDay, type Target } from "./targets";
+import { isLit, limitsOf, limitsText, measuresFor, partsOf, readTarget, targetAt, targetOn, targetPresets, targetText, wholeDay, type Target } from "./targets";
 
 const typed = (values: Record<string, string>) => readTarget((name) => values[name] ?? "");
 const target = (fromDay: string, values: Record<string, string> = {}, roomId = "r1"): Target => ({
@@ -118,4 +118,9 @@ describe("lights off (T245)", () => {
     expect(targetText(t)).toBe("Temp 72–82°F · VPD at least 1 kPa · Lights off: temp 62–70°F");
     expect(typed({ nightTempLow: "80", nightTempHigh: "70" }).error).toBe("The low temp with lights off can't be above the high.");
   });
+});
+
+it("offers each different target once, the newest first (T247)", () => {
+  const list = [target("2026-12-01", { tempLow: "70" }), target("2026-12-10", { tempLow: "72" }), target("2026-12-05", { tempLow: "70" }, "r2"), target("2026-12-12")];
+  expect(targetPresets(list, new Map([["r1", "Flower"]])).map((p) => `${p.roomName} ${targetText(p.target)}`)).toEqual(["Flower Temp at least 72°F", "A hidden room Temp at least 70°F"]);
 });

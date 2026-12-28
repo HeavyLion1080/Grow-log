@@ -6,7 +6,7 @@ import { byDaysInStage, type GroupBatch } from "./stage-groups";
 // Home's views (T182): what's under each stage, by room or by strain, as levels that open one at a
 // time. Given what `stageGroups` put in one stage, so the totals match. Worked out, never stored.
 
-/** How Home is laid out, from its link only (`?by=` and `&then=`). Never saved. */
+/** How Home is laid out, from its link (`?by=` and `&then=`). */
 export type HomeView =
   | { by: "stage"; then: "room" | "strain" }
   | { by: "room"; then: "location" | "strain" };
@@ -15,17 +15,18 @@ type Param = string | string[] | undefined;
 
 /**
  * Home's view from its link. Anything missing or unknown is By stage, then by room, and By room
- * alone is by location, so links from before T182b still work.
+ * alone is by location, so links from before T182b still work. `startsByRoom` is the grower's setting for
+ * a link that says nothing (T225).
  */
-export function readHomeView({ by, then }: { by?: Param; then?: Param }): HomeView {
-  if (by === "room") return { by: "room", then: then === "strain" ? "strain" : "location" };
+export function readHomeView({ by, then }: { by?: Param; then?: Param }, startsByRoom = false): HomeView {
+  if (by === "room" || (startsByRoom && !by && !then)) return { by: "room", then: then === "strain" ? "strain" : "location" };
   return { by: "stage", then: then === "strain" ? "strain" : "room" };
 }
 
-/** The link for a view: "/" for the one Home starts on. */
-export function homeHref(view: HomeView): string {
+/** The link for a view. By stage has to say so if Home starts by room. */
+export function homeHref(view: HomeView, startsByRoom = false): string {
   if (view.by === "room") return view.then === "strain" ? "/?by=room&then=strain" : "/?by=room";
-  return view.then === "strain" ? "/?then=strain" : "/";
+  return view.then === "strain" ? "/?then=strain" : startsByRoom ? "/?by=stage" : "/";
 }
 
 export type TreeBatch = GroupBatch & {

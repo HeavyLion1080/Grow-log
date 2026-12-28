@@ -63,6 +63,16 @@ export function SettingsForm({ settings }: { settings: Settings }) {
         </p>
       </fieldset>
 
+      <fieldset className="flex flex-col">
+        <legend className="font-medium">Home opens</legend>
+        {(["no", "yes"] as const).map((v) => (
+          <label key={v} className="flex items-center gap-2">
+            <input type="radio" name="homeByRoom" value={v} defaultChecked={settings.homeByRoom === (v === "yes")} />
+            {v === "yes" ? "By room" : "By stage"}
+          </label>
+        ))}
+      </fieldset>
+
       <fieldset className="flex flex-col gap-2">
         <legend className="font-medium">What a 1, a 5 and a 10 is</legend>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">

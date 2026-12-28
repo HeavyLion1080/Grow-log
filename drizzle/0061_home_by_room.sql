@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "home_by_room" boolean DEFAULT false NOT NULL;

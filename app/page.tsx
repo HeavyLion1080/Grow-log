@@ -38,6 +38,7 @@ import { waitingOf } from "./today/waiting";
 import { loadDueRuns } from "./today/load-due";
 import { tapLinkClass } from "./tap-size";
 import { TestDatabaseProvider } from "./batches/test-database";
+import { loadSettings } from "./settings/load-settings";
 import { databaseBadge } from "./database-badge";
 import { loadTags } from "./notes/tag-data";
 import { TagsProvider } from "./notes/tags-provider";
@@ -51,7 +52,8 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
   await connection();
   await requirePageAccess();
 
-  const view = readHomeView(await searchParams);
+  const { homeByRoom } = await loadSettings();
+  const view = readHomeView(await searchParams, homeByRoom);
   const [{ batches, zoneNames, roomOptions }, latest, targets, tags] = await Promise.all([
     loadBatches(),
     // Only the room view shows readings (T169).
@@ -71,9 +73,9 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
 
   return (
     // So Home from a batch's page opens the same levels again, at that batch (T184).
-    <HomeSpot href={homeHref(view)}>
+    <HomeSpot href={homeHref(view, homeByRoom)}>
       {/* So Home from another page comes back to this view (T182a). */}
-      <RememberHomeView href={homeHref(view)} />
+      <RememberHomeView href={homeHref(view, homeByRoom)} />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 empty:hidden">
         <DueLine
           chores={chores}
@@ -95,7 +97,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
           })}
         />
       </div>
-      {groups.length > 0 && <ViewSwitch view={view} />}
+      {groups.length > 0 && <ViewSwitch view={view} startsByRoom={homeByRoom} />}
       {batches.length === 0 ? (
         // First launch (T13d): nothing about it is stored, it's only that there's no batch yet.
         <section aria-label="Set up" className="flex flex-col gap-2">
@@ -228,7 +230,7 @@ function Choices({ label, choices }: { label: string; choices: { label: string; 
  * How Home is laid out (T182): By stage or By room, then under By stage, by room or by strain, and
  * under By room, by location or by strain.
  */
-function ViewSwitch({ view }: { view: HomeView }) {
+function ViewSwitch({ view, startsByRoom }: { view: HomeView; startsByRoom: boolean }) {
   const stageRoom = { by: "stage", then: "room" } as const;
   const roomLocation = { by: "room", then: "location" } as const;
   return (
@@ -236,7 +238,7 @@ function ViewSwitch({ view }: { view: HomeView }) {
       <Choices
         label="View"
         choices={[
-          { label: "By stage", href: homeHref(stageRoom), isOn: view.by === "stage" },
+          { label: "By stage", href: homeHref(stageRoom, startsByRoom), isOn: view.by === "stage" },
           { label: "By room", href: homeHref(roomLocation), isOn: view.by === "room" },
         ]}
       />
@@ -244,7 +246,7 @@ function ViewSwitch({ view }: { view: HomeView }) {
         <Choices
           label="Then"
           choices={[
-            { label: "Then by room", href: homeHref(stageRoom), isOn: view.then === "room" },
+            { label: "Then by room", href: homeHref(stageRoom, startsByRoom), isOn: view.then === "room" },
             {
               label: "by strain",
               href: homeHref({ by: "stage", then: "strain" }),

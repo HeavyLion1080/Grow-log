@@ -60,6 +60,11 @@ describe("Home's view from its link (T182a)", () => {
 
   test("links back to each view", () => {
     expect(homeHref({ by: "stage", then: "room" })).toBe("/");
+    // The setting to open by room (T225): every link still comes back as itself.
+    expect(readHomeView({}, true)).toEqual({ by: "room", then: "location" });
+    for (const view of [{ by: "stage", then: "room" }, { by: "stage", then: "strain" }, { by: "room", then: "location" }, { by: "room", then: "strain" }] as const) {
+      expect(readHomeView(Object.fromEntries(new URLSearchParams(homeHref(view, true).slice(2))), true)).toEqual(view);
+    }
     expect(homeHref({ by: "stage", then: "strain" })).toBe("/?then=strain");
     expect(homeHref({ by: "room", then: "location" })).toBe("/?by=room");
     expect(homeHref({ by: "room", then: "strain" })).toBe("/?by=room&then=strain");

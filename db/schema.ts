@@ -50,6 +50,8 @@ export const users = pgTable("users", {
   archivesMales: boolean("archives_males").notNull().default(true),
   // Scanning a plant's code opens its log form at once, instead of its page (T138).
   scanOpensForm: boolean("scan_opens_form").notNull().default(false),
+  // Home opens by room instead of by stage (T225).
+  homeByRoom: boolean("home_by_room").notNull().default(false),
   // What a 1, a 5 and a 10 is for this grower, only where it isn't the app's own words (SCORE_WORDS).
   scoreWords: jsonb("score_words").$type<OwnScoreWords>().notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

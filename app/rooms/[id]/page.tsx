@@ -14,6 +14,7 @@ import { arrivedIn } from "../lights";
 import { loadLatestReadings, loadLights, loadRoomReadings, loadTargets } from "../reading-data";
 import { AddReading } from "../reading-form";
 import { RoomTargets } from "../target-form";
+import { targetPresets } from "../targets";
 import { findRoom, RoomHeader, zonesOf } from "./room-header";
 
 async function RoomDetail({ params, searchParams }: PageProps<"/rooms/[id]">) {
@@ -23,16 +24,18 @@ async function RoomDetail({ params, searchParams }: PageProps<"/rooms/[id]">) {
 
   const room = await findRoom(id);
   const range = readRange(days);
-  const [readings, latest, targets, lights, chores, { batches, roomOptions }] = await Promise.all([
+  const [readings, latest, allTargets, lights, chores, { batches, roomOptions }] = await Promise.all([
     loadRoomReadings(room.id, loadedFrom(range, new Date())),
     // Also when it's from before the days shown.
     loadLatestReadings(room.id),
-    loadTargets([room.id]),
+    // Every room's, to start a new target from one (T247).
+    loadTargets(),
     loadLights([room.id]),
     loadChores(room.id),
     // For the question after a flip (T16).
     loadBatches(),
   ]);
+  const targets = allTargets.filter((t) => t.roomId === room.id);
   const zones = zonesOf(room.id, roomOptions);
   const inRoom = batches.filter((b) => isCurrent(b) && b.zoneId && zones.has(b.zoneId));
   const here = inRoom.map((b) => ({
@@ -61,7 +64,7 @@ async function RoomDetail({ params, searchParams }: PageProps<"/rooms/[id]">) {
         {!room.hiddenAt && (
           <>
             <AddReading roomId={room.id} />
-            <RoomTargets roomId={room.id} targets={targets} />
+            <RoomTargets roomId={room.id} targets={targets} presets={targetPresets(allTargets, new Map(roomOptions.map((r) => [r.id, r.name])))} />
           </>
         )}
       </section>

@@ -6,8 +6,9 @@ import { formatCalendarDay } from "../batches/format-day";
 import { deviceTimeZone, useToday } from "../batches/use-today";
 import { RemoveButton } from "./remove-button";
 import { removeTarget, saveTarget, type TargetState } from "./target-actions";
-import { hasNight, limitField, limitsOf, NIGHT_MEASURES, nightLimits, MEASURE_NAMES, MEASURES, isLit, targetOn, targetsKey, targetText, type Target } from "./targets";
+import { hasNight, limitField, limitsOf, NIGHT_MEASURES, nightLimits, MEASURE_NAMES, MEASURES, isLit, targetOn, targetPresets, targetsKey, targetText, type Target } from "./targets";
 
+type Preset = ReturnType<typeof targetPresets>[number];
 const UNITS = { temp: "°F", humidity: "%", vpd: "kPa", dewPoint: "°F" };
 const inputClass = "rounded border border-zinc-300 px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900";
 
@@ -17,7 +18,7 @@ const isLightTimeMissing = (target: Target, today: string) => {
 };
 
 /** What the room should be kept at, and the form to change it (T86). `targets` are newest first. */
-export function RoomTargets({ roomId, targets }: { roomId: string; targets: Target[] }) {
+export function RoomTargets({ roomId, targets, presets }: { roomId: string; targets: Target[]; presets: Preset[] }) {
   // Empty on the server, which doesn't know which day it is here.
   const today = useToday();
   const [isOpen, setIsOpen] = useState(false);
@@ -40,6 +41,7 @@ export function RoomTargets({ roomId, targets }: { roomId: string; targets: Targ
         <TargetForm
           roomId={roomId}
           targets={targets}
+          presets={presets}
           today={today}
           onClose={() => setIsOpen(false)}
           onSaved={(text) => {
@@ -71,18 +73,23 @@ export function RoomTargets({ roomId, targets }: { roomId: string; targets: Targ
 function TargetForm({
   roomId,
   targets,
+  presets,
   today,
   onClose,
   onSaved,
 }: {
   roomId: string;
   targets: Target[];
+  presets: Preset[];
   today: string;
   onClose: () => void;
   onSaved: (text: string) => void;
 }) {
   // As they were when the form opened. The page can load newer ones while it's open.
   const [opened] = useState(() => ({ key: targetsKey(targets), current: targetOn(targets, roomId, today) }));
+  // What the boxes start with: the target now, or one picked from the list.
+  const [from, setFrom] = useState(opened.current);
+  const others = presets.filter((p) => !opened.current || targetText(p.target) !== targetText(opened.current));
   // Kept until it saves, so sending it again after a lost connection saves it once. A number
   // changed after an error gets a new ID, so a changed target is never taken as saved.
   const [id, setId] = useState(() => crypto.randomUUID());
@@ -127,10 +134,23 @@ function TargetForm({
         <p className="text-sm text-zinc-500">
           Leave out what you don&apos;t steer by. For a cooler night, or a humidity cap with the lights off, fill in those boxes too.
         </p>
+        {others.length > 0 && (
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium">Start from one you used before (optional)</span>
+            <select onChange={(e) => setFrom(others.find((p) => p.target.id === e.target.value)?.target ?? opened.current)} className={`${inputClass} w-full`}>
+              <option value="">{opened.current ? "This room's target now" : "Nothing"}</option>
+              {others.map(({ target, roomName }) => (
+                <option key={target.id} value={target.id}>
+                  {roomName}, {formatCalendarDay(target.fromDay)}: {targetText(target)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {MEASURES.map((measure) => {
-          const { low, high } = limitsOf(opened.current, measure);
+          const { low, high } = limitsOf(from, measure);
           return (
-            <fieldset key={measure} className="flex flex-col gap-1">
+            <fieldset key={`${from?.id} ${measure}`} className="flex flex-col gap-1">
               <legend className="text-sm font-medium">{MEASURE_NAMES[measure]}</legend>
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 {(["low", "high"] as const).map((side) => (
@@ -161,9 +181,9 @@ function TargetForm({
         <fieldset className="flex flex-col gap-2">
           <legend className="text-sm font-medium">With the lights off (optional)</legend>
           {NIGHT_MEASURES.map((measure) => {
-            const limits = nightLimits(opened.current, measure);
+            const limits = nightLimits(from, measure);
             return (
-              <div key={measure} className="flex flex-wrap items-center gap-2 text-sm">
+              <div key={`${from?.id} ${measure}`} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="w-20">{MEASURE_NAMES[measure]}</span>
                 {(["low", "high"] as const).map((side) => (
                   <label key={side} className="flex items-center gap-2">

@@ -212,6 +212,20 @@ export function measuresFor(isDrying: boolean, targets: (Target | undefined)[]):
   );
 }
 
+/** Every different target any room had, the newest first, to start a new one from (T247). */
+export function targetPresets(targets: Target[], roomNames: ReadonlyMap<string, string>): { target: Target; roomName: string }[] {
+  const seen = new Set(["No target"]);
+  return targets
+    .toSorted((a, b) => (a.fromDay < b.fromDay ? 1 : a.fromDay > b.fromDay ? -1 : 0))
+    .flatMap((target) => {
+      const text = targetText(target);
+      if (seen.has(text)) return [];
+      seen.add(text);
+      // Its lights are only for judging readings.
+      return [{ target: { ...target, lights: undefined }, roomName: roomNames.get(target.roomId) ?? "A hidden room" }];
+    });
+}
+
 /** The targets a form was opened with, so a save from an old form can be refused. */
 export function targetsKey(targets: { id: string }[]): string {
   return JSON.stringify(targets.map((t) => t.id).sort());

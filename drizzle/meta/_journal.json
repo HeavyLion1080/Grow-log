@@ -428,6 +428,20 @@
       "when": 1798464338457,
       "tag": "0060_choices_only_added",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798464638262,
+      "tag": "0061_home_by_room",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798464690290,
+      "tag": "0062_photo_day_and_text",
+      "breakpoints": true
     }
   ]
 }

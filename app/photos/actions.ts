@@ -7,7 +7,7 @@ import { isStart } from "@/app/batches/batch-status";
 import { dayIn, pickedTime } from "@/app/batches/event-time";
 import { formatCalendarDay } from "@/app/batches/format-day";
 import { MAX_NOTES_LENGTH } from "@/app/batches/limits";
-import { readActiveEvents } from "@/app/batches/saved-events";
+import { readActiveEvents, type Transaction } from "@/app/batches/saved-events";
 import { sortBySplit } from "@/app/hunts/save-hunt";
 import { isId } from "@/app/notes/tag-checks";
 import { db } from "@/db";
@@ -55,6 +55,14 @@ export async function startPhoto(id: string, batchId: string, bytes: number, sma
   }
 }
 
+/** Why a photo of this batch can't be from that day, if it can't. */
+async function photoDayError(tx: Transaction, batchId: string, day: string, timeZone: string): Promise<string | undefined> {
+  // One made by a split has its start on the batch it came from.
+  const start = (await readActiveEvents(tx, batchId)).find((e) => isStart(e.type));
+  if (!start || start.isEstimated || day >= dayIn(timeZone, start.occurredAt)) return undefined;
+  return `This batch started on ${formatCalendarDay(dayIn(timeZone, start.occurredAt))}, so a photo of it can't be older. Check the day.`;
+}
+
 /** Saves a photo whose files were sent. */
 export async function savePhoto(formData: FormData): Promise<PhotoState> {
   const locked = await accessError();
@@ -81,11 +89,8 @@ export async function savePhoto(formData: FormData): Promise<PhotoState> {
       if (rows.length === 0) return { error: "That batch doesn't exist." };
       const { splitUp, listed } = await sortBySplit(tx, rows);
       if (listed.length === 0) return { error: splitUp.size > 0 ? "That batch was split. Add the photo to one of the new batches." : "The split that made that batch was undone." };
-      // One made by a split has its start on the batch it came from.
-      const start = (await readActiveEvents(tx, batchId)).find((e) => isStart(e.type));
-      if (start && !start.isEstimated && get("date") < dayIn(get("timeZone"), start.occurredAt)) {
-        return { error: `This batch started on ${formatCalendarDay(dayIn(get("timeZone"), start.occurredAt))}, so a photo of it can't be older. Check the day.` };
-      }
+      const dayError = await photoDayError(tx, batchId, get("date"), get("timeZone"));
+      if (dayError) return { error: dayError };
       await tx
         .insert(photos)
         .values({ id, batchId, takenAt, caption: caption || null, width, height, bytes: bytes + smallBytes, userId: DEFAULT_USER_ID })
@@ -95,6 +100,37 @@ export async function savePhoto(formData: FormData): Promise<PhotoState> {
   } catch (err) {
     console.error("savePhoto failed", err);
     return { error: "Couldn't save the photo. Please try again." };
+  }
+  if (result.ok) refresh();
+  return result;
+}
+
+/** Fixes a photo's day or text (T331). The same day keeps its time. */
+export async function updatePhoto(formData: FormData): Promise<PhotoState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const get = (name: string) => String(formData.get(name) ?? "");
+  const id = get("id");
+  const caption = get("caption").replaceAll("\r\n", "\n").trim();
+  const { occurredAt: takenAt, error: dateError } = pickedTime(get("date"), get("timeZone"));
+  if (!isId(id)) return { error: "That photo doesn't exist." };
+  if (dateError !== undefined) return { error: dateError };
+  if (caption.length > MAX_NOTES_LENGTH) return { error: `Text can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  let result: PhotoState;
+  try {
+    result = await db.transaction(async (tx): Promise<PhotoState> => {
+      const [photo] = await tx.select().from(photos).where(eq(photos.id, id)).for("update");
+      if (!photo || photo.removedAt) return { error: "This photo was removed, maybe on another device." };
+      const isSameDay = dayIn(get("timeZone"), photo.takenAt) === get("date");
+      const dayError = isSameDay ? undefined : await photoDayError(tx, photo.batchId, get("date"), get("timeZone"));
+      if (dayError) return { error: dayError };
+      await tx.update(photos).set({ caption: caption || null, ...(!isSameDay && { takenAt }) }).where(eq(photos.id, id));
+      return { ok: true };
+    });
+  } catch (err) {
+    console.error("updatePhoto failed", err);
+    return { error: "Couldn't change the photo. Please try again." };
   }
   if (result.ok) refresh();
   return result;
