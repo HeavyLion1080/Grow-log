@@ -145,6 +145,9 @@ async function RunDetail({ params }: { params: Promise<{ id: string }> }) {
       {growing.length > 0 && (
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium">Batches</h2>
+          <Link href={`/batches?run=${run.id}`} className={`${tapLinkClass} self-start`}>
+            Move or harvest them on the Batches page
+          </Link>
           {[...GROWING, undefined].map((stage) => {
             const inStage = growing.filter((b) => b.stage === stage).toSorted(byDaysInStage);
             if (inStage.length === 0) return null;

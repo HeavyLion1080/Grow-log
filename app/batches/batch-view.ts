@@ -64,6 +64,8 @@ export type BatchView = {
   keepers?: KeeperFilter;
   /** Only the batches of male or female phenos, of ones not sexed yet, or that hermed (T228). */
   sex?: SexFilter;
+  /** Only the batches of one run (T237). */
+  run?: string;
   group?: GroupBy;
   sort: SortBy;
 };
@@ -100,6 +102,8 @@ export type PhenoRef = {
   sex?: PhenoSex | null;
   /** The batch hermed, or the one it was split from did. */
   herm?: Herm;
+  runId?: string | null;
+  runName?: string | null;
 };
 
 /** When a batch was sown or cloned, and what its days count up to. */
@@ -175,6 +179,7 @@ export function readView(
     mothers: Object.hasOwn(MOTHER_FILTERS, mothers) ? (mothers as MotherFilter) : undefined,
     keepers: Object.hasOwn(KEEPER_FILTERS, keepers) ? (keepers as KeeperFilter) : undefined,
     sex: Object.hasOwn(SEX_FILTERS, sex) ? (sex as SexFilter) : undefined,
+    run: batches.find((b) => b.runId && b.runId === params.get("run"))?.runId ?? undefined,
     group: Object.hasOwn(GROUPS, group) ? (group as GroupBy) : undefined,
     sort: Object.hasOwn(SORTS, sort) ? (sort as SortBy) : "newest",
   };
@@ -183,7 +188,7 @@ export function readView(
 /** The view as the page's link has it, e.g. "?stage=Flower&sort=days". Empty for the plain list. */
 export function viewQuery(view: BatchView): string {
   const params = new URLSearchParams();
-  for (const key of ["search", "strain", "pheno", "stage", "room", "table", "zone", "mothers", "keepers", "sex", "group"] as const) {
+  for (const key of ["search", "strain", "pheno", "stage", "room", "table", "zone", "mothers", "keepers", "sex", "run", "group"] as const) {
     const value = view[key];
     if (value) params.set(key, value);
   }
@@ -208,7 +213,7 @@ export function withoutFilters({ group, sort }: BatchView): BatchView {
 /** True if any batch can be left out by the view. */
 export function hasFilter(view: BatchView): boolean {
   return Boolean(
-    view.search || view.strain || view.stage || view.room || view.mothers || view.keepers || view.sex,
+    view.search || view.strain || view.stage || view.room || view.mothers || view.keepers || view.sex || view.run,
   );
 }
 
@@ -274,11 +279,12 @@ export function findChoices(choices: Choice[], typed: string): Choice[] {
 }
 
 /** True if the batch matches the search, and is the picked strain and pheno. */
-export function matchesPheno(b: PhenoRef, { search, strain, pheno, keepers, sex }: BatchView): boolean {
+export function matchesPheno(b: PhenoRef, { search, strain, pheno, keepers, sex, run }: BatchView): boolean {
   return (
     matchesSearch(b, search) &&
     (!strain || b.strainId === strain) &&
     (!pheno || b.phenoId === pheno) &&
+    (!run || b.runId === run) &&
     (!keepers ||
       (keepers === "dropped" ? b.isLetGo : b.isKeeper || (keepers === "candidates" && b.phenoStatus === "candidate")) === true) &&
     (!sex || (sex === "herm" ? Boolean(b.herm) : sex === "unknown" ? !b.sex : b.sex === sex))
@@ -321,7 +327,7 @@ export function matchingBatches<T extends FilterBatch>(
 
 /** `keywords` can be typed to find it too: a strain's breeder and nicknames. */
 export type Choice = { value: string; label: string; keywords?: string };
-export type FilterChoices = Record<"strains" | "phenos" | "stages" | "rooms" | "tables" | "zones", Choice[]>;
+export type FilterChoices = Record<"strains" | "phenos" | "stages" | "rooms" | "tables" | "zones" | "runs", Choice[]>;
 
 /**
  * What each filter offers: only what some batch has, plus what's picked. `others` are the archived
@@ -358,6 +364,9 @@ export function filterChoices(
     zones: (table?.zones ?? [])
       .filter((z) => z.id === view.zone || usedZones.has(z.id))
       .map((z) => ({ value: z.id, label: z.label })),
+    runs: [...new Map(all.flatMap((b) => (b.runId ? [[b.runId, b.runName ?? ""] as const] : [])))]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => compareText(a.label, b.label)),
   };
 }
 
@@ -625,5 +634,6 @@ export function filterNames(view: BatchView, choices: FilterChoices): string[] {
     view.mothers && MOTHER_FILTERS[view.mothers],
     view.keepers && KEEPER_FILTERS[view.keepers],
     view.sex && { ...SEX_FILTERS, unknown: "Sex not known" }[view.sex],
+    label(choices.runs, view.run),
   ].filter((name): name is string => Boolean(name));
 }

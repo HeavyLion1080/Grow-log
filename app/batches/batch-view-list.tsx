@@ -240,6 +240,9 @@ export function BatchViewList({ batches, split, archived, rooms }: Props) {
             choices={Object.entries(SEX_FILTERS).map(([value, label]) => ({ value, label }))}
             onPick={(sex) => pick({ sex: sex as SexFilter | undefined })}
           />
+          {choices.runs.length > 0 && (
+            <Pick label="Run" all="Any run" value={view.run} choices={choices.runs} onPick={(run) => pick({ run })} />
+          )}
           <Pick
             label="Group by"
             all="No groups"

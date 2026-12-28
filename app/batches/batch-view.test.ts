@@ -546,3 +546,25 @@ describe("nicknames (T165)", () => {
     expect(foundBy(found[0], "")).toBeUndefined();
   });
 });
+
+describe("one run (T237)", () => {
+  const inRun = { runId: "run-1", runName: "Winter" };
+  const batches = [batch("in", inRun), batch("other", { runId: "run-2", runName: "Autumn" }), batch("none", { runId: null, runName: null })];
+  const read = (query: string) => readView(new URLSearchParams(query), batches, rooms);
+
+  it("shows only that run's batches, also in the forms that follow the filter", () => {
+    const view = read("run=run-1");
+    expect(matchingBatches(batches, view, rooms).map((b) => b.id)).toEqual(["in"]);
+    expect(hasFilter(view)).toBe(true);
+    expect(leavesOutOthers(view)).toBe(false);
+    expect(viewQuery(view)).toBe("?run=run-1");
+    const choices = filterChoices(batches, [], view, rooms);
+    expect(choices.runs.map((r) => r.label)).toEqual(["Autumn", "Winter"]);
+    expect(filterNames(view, choices)).toEqual(["Winter"]);
+  });
+
+  it("ignores a run without batches", () => {
+    expect(read("run=run-3").run).toBeUndefined();
+    expect(read("run=").run).toBeUndefined();
+  });
+});
