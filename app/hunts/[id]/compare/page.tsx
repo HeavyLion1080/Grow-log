@@ -4,6 +4,7 @@ import { ReloadOnReturn } from "@/app/reload-on-return";
 import { DECISION_NAMES } from "@/db/pheno-decisions";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import { loadCornerCounts } from "@/app/settings/load-settings";
 import { Suspense } from "react";
 import { loadBatches } from "../../../batches/batch-data";
 import { chartsOf } from "../../../phenos/plant-chart";
@@ -17,11 +18,11 @@ async function Compare({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   await connection();
   await requirePageAccess();
-  const [hunts, { batches }] = await Promise.all([loadHunts(), loadBatches()]);
+  const [hunts, { batches }, counts] = await Promise.all([loadHunts(), loadBatches(), loadCornerCounts()]);
   const hunt = hunts.find((h) => h.id === id.toLowerCase());
   if (!hunt) notFound();
   const phenos = [...Map.groupBy(batches.filter((b) => countsInRun(b) && hunt.batchIds.has(b.id)), (b) => b.phenoId).values()];
-  const charts = chartsOf(phenos.map((own) => own.map(toProfile)), { isWetFine: true });
+  const charts = chartsOf(phenos.map((own) => own.map(toProfile)), { isWetFine: true, counts });
 
   return (
     <>
@@ -33,6 +34,7 @@ async function Compare({ params }: { params: Promise<{ id: string }> }) {
         <p className="text-zinc-500">No batches in this hunt yet.</p>
       ) : (
         <RankList
+          counts={counts}
           rows={phenos.map((own, i) => {
             const [{ phenoId, strainName, phenoNumber, phenoStatus, sex }] = own;
             return {

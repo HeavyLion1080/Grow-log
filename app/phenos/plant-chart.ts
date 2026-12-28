@@ -1,6 +1,8 @@
 import { FLOWER_ASPECTS, type RatingAspect } from "../../db/see-and-do";
+import { type Corner, type CornerCounts, CORNERS, countOf } from "../../db/corners";
 import { WEIGHED_AS_NAMES } from "../../db/weighed-as";
-import { stagePeriods, stageStartedAt } from "../batches/day-counter";
+import { isUnknownStart, stagePeriods, stageStartedAt } from "../batches/day-counter";
+import { isHarvest } from "../batches/batch-status";
 import { smokedOf, type Smoked } from "../batches/smoke";
 import { batchWeights, formatGrams } from "../batches/weights";
 import { type ProfileBatch, type ProfileEvent, yieldsOf } from "./pheno-profile";
@@ -8,8 +10,7 @@ import { type ProfileBatch, type ProfileEvent, yieldsOf } from "./pheno-profile"
 // The nine corners of a plant's chart (T308), worked out from its batches, never stored. A corner that
 // wasn't scored stays empty: it never counts as 0.
 
-export const CORNERS = ["yield", "terps", "frost", "density", "stacking", "trim", "vigor", "smoothness", "potency"] as const;
-export type Corner = (typeof CORNERS)[number];
+export { CORNERS, type Corner };
 export const CORNER_NAMES: Record<Corner, string> = {
   yield: "Yield",
   terps: "Terps",
@@ -43,7 +44,12 @@ export type Chart = {
   smells: string[];
   /** Its weight per plant, also when it can't be compared. */
   yieldText?: string;
+  /** Grams for the space it took, and for its days in flower (T324). Only of the kind of weight most of the group has. */
+  rates?: Partial<Record<Rate, { value: number; text: string }>>;
+  /** What counts in Overall, if it's not every corner once (T324). */
+  counts?: CornerCounts;
 };
+export type Rate = "space" | "day";
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 const tenth = (value: number) => Math.round(value * 10) / 10;
@@ -127,7 +133,7 @@ function weightsOf(batches: ProfileBatch[]) {
     });
     const key = kind === "trimmed" ? kind : ways.length === 1 && isKnown ? `${kind} ${ways[0]}` : undefined;
     const how = kind === "trimmed" ? "" : ways.length > 0 ? ` (cut as ${ways.join(" and ")})` : " (how it was cut isn't noted)";
-    return [{ kind, key, perPlant, text: `${formatGrams(tenth(perPlant))} ${kind} a plant${how}` }];
+    return [{ kind, key, perPlant, grams: found.grams, plants: found.plants, text: `${formatGrams(tenth(perPlant))} ${kind} a plant${how}` }];
   });
 }
 
@@ -136,7 +142,7 @@ function weightsOf(batches: ProfileBatch[]) {
  * time: the driest that more than half of them have, or else the one most have. The best is a 10. `isWetFine` only in a hunt,
  * where all of them are cut about the same time.
  */
-export function chartsOf(group: ProfileBatch[][], { isWetFine }: { isWetFine: boolean }): Chart[] {
+export function chartsOf(group: ProfileBatch[][], { isWetFine, counts }: { isWetFine: boolean; counts?: CornerCounts }): Chart[] {
   const weights = group.map((batches) => weightsOf(batches));
   const usable = weights.map((own) => own.filter((w) => w.key !== undefined && (isWetFine || w.kind !== "wet")));
   const byKey = Map.groupBy(usable.flat(), (w) => w.key!);
@@ -149,32 +155,85 @@ export function chartsOf(group: ProfileBatch[][], { isWetFine }: { isWetFine: bo
   );
   // One plant alone would be the best for lack of others.
   const best = compared && compared.length > 1 ? Math.max(...compared.map((w) => w.perPlant)) : 0;
+  const [space, day] = [ratesOf(group, "space"), ratesOf(group, "day")];
   return group.map((batches, i) => {
     const chart = ratedCorners(batches);
     const own = best > 0 ? usable[i].find((w) => w.key === compared[0].key) : undefined;
     if (own) {
       chart.scores.yield = { score: Math.max(1, tenth((10 * own.perPlant) / best)), from: `${own.text}, against the best of ${compared.length}` };
     }
-    return { ...chart, yieldText: (own ?? weights[i][0])?.text };
+    return { ...chart, yieldText: (own ?? weights[i][0])?.text, rates: { space: space[i], day: day[i] }, counts };
   });
 }
 
-export const scoredCount = (chart: Chart) => CORNERS.filter((c) => chart.scores[c]).length;
-
-/** The average of the corners that are scored. */
-export function overall(chart: Chart): number | undefined {
-  const given = CORNERS.flatMap((c) => chart.scores[c]?.score ?? []);
-  return given.length > 0 ? tenth(mean(given)) : undefined;
+/** How long it was in flower until its first cut, as a length of time. Not known without a real start. */
+function flowerDays({ history }: ProfileBatch): number | undefined {
+  const flower = stagePeriods(history).findLast((p) => p.stage === "Flower" && p.end && isHarvest(p.end.type));
+  if (!flower?.endedAt || flower.isEstimated || isUnknownStart(flower.start)) return undefined;
+  return (+flower.endedAt - +flower.startedAt) / 86_400_000 || undefined;
 }
 
-export type SortBy = Corner | "overall";
+/**
+ * Each plant's grams per square foot, or per plant for each day in flower (T324), over its batches where that's
+ * known. All of one kind of weight: the one most of them have, trimmed first.
+ */
+function ratesOf(group: ProfileBatch[][], by: Rate): ({ value: number; text: string } | undefined)[] {
+  const found = group.map((batches) => {
+    const sums = new Map<string, { grams: number; per: number; kind: string }>();
+    for (const batch of batches) {
+      const days = flowerDays(batch);
+      for (const { kind, key, grams, plants } of weightsOf([batch])) {
+        const per = by === "space" ? batch.space : days && days * plants;
+        if (!per || !key || kind === "wet") continue;
+        const sum = sums.get(key);
+        sums.set(key, { kind, grams: (sum?.grams ?? 0) + grams, per: (sum?.per ?? 0) + per });
+      }
+    }
+    return sums;
+  });
+  const keys = [...new Set(found.flatMap((sums) => [...sums.keys()]))];
+  const having = (key: string) => found.filter((sums) => sums.has(key)).length;
+  const [key] = keys.toSorted((a, b) => having(b) - having(a) || Number(b === "trimmed") - Number(a === "trimmed"));
+  return found.map((sums) => {
+    const sum = key === undefined ? undefined : sums.get(key);
+    if (!sum) return undefined;
+    const value = Math.round((sum.grams / sum.per) * 100) / 100;
+    return { value, text: `${formatGrams(value)} ${sum.kind} ${by === "space" ? "a square foot" : "a plant for each day in flower"}` };
+  });
+}
+
+/** The corners that count in Overall. */
+export const countedCorners = (counts: CornerCounts = {}) => CORNERS.filter((c) => countOf(counts, c) > 0);
+
+/** How many of the corners that count are scored. */
+export const scoredCount = (chart: Chart) => countedCorners(chart.counts).filter((c) => chart.scores[c]).length;
+
+/** The average of the corners that are scored, each as much as the grower lets it count. */
+export function overall(chart: Chart): number | undefined {
+  const given = countedCorners(chart.counts).flatMap((c) => (chart.scores[c] ? [{ score: chart.scores[c].score, count: countOf(chart.counts ?? {}, c) }] : []));
+  const total = given.reduce((n, g) => n + g.count, 0);
+  return total > 0 ? tenth(given.reduce((n, g) => n + g.score * g.count, 0) / total) : undefined;
+}
+
+/** What counts, in words, or undefined if every corner counts once. */
+export function countsText(counts: CornerCounts): string | undefined {
+  const named = (count: 0 | 2) => CORNERS.filter((c) => counts[c] === count).map((c) => CORNER_NAMES[c]).join(", ");
+  const [left, double] = [named(0), named(2)];
+  return [double && `${double} counts double.`, left && `Left out: ${left}.`].filter(Boolean).join(" ") || undefined;
+}
+
+/** How many corners have to be scored before it's ranked on Overall. */
+export const minRanked = (counts: CornerCounts = {}) => Math.min(MIN_RANKED, countedCorners(counts).length);
+
+export type SortBy = Corner | "overall" | Rate;
 export type Rankable = { name: string; isMale: boolean; chart: Chart };
 
 /** What it's ranked on, or undefined if it can't be: not scored, too few corners, or a male. */
 export function rankScore({ chart, isMale }: Rankable, by: SortBy): number | undefined {
   if (isMale) return undefined;
+  if (by === "space" || by === "day") return chart.rates?.[by]?.value;
   if (by !== "overall") return chart.scores[by]?.score;
-  return scoredCount(chart) >= MIN_RANKED ? overall(chart) : undefined;
+  return scoredCount(chart) >= minRanked(chart.counts) ? overall(chart) : undefined;
 }
 
 /** Best first, with its place. The same score is the same place. What can't be ranked comes after, males last. */

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { EventType } from "../../db/event-types";
 import type { ProfileBatch, ProfileEvent } from "./pheno-profile";
-import { chartsOf, overall, ranked, rankScore, scoredCount } from "./plant-chart";
+import { type CornerCounts, readCorners } from "../../db/corners";
+import { chartsOf, countsText, overall, ranked, rankScore, scoredCount } from "./plant-chart";
 
 let next = 0;
 const on = (type: EventType, day: number, more: Partial<ProfileEvent> = {}): ProfileEvent => ({
@@ -103,5 +104,31 @@ describe("ranking", () => {
   it("ranks on overall from five corners, never a male, and ties share a place", () => {
     expect(rankScore(plant("Few", { frost: 10 }), "overall")).toBeUndefined();
     expect(names("vigor", plant("Male", { vigor: 10 }, true), plant("B", { vigor: 5 }), plant("A", { vigor: 5 }), plant("C", { vigor: 4 }))).toEqual(["1 A", "1 B", "3 C", "- Male"]);
+  });
+});
+
+describe("what counts (T324)", () => {
+  const chart = (counts?: CornerCounts) => chartsOf([[flower(rate("frost", 60, 10), rate("terps", 60, 4))]], { isWetFine: true, counts })[0];
+  it("leaves a corner out of Overall, or counts it double", () => {
+    expect([overall(chart()), overall(chart({ terps: 0 })), overall(chart({ frost: 2 }))]).toEqual([7, 10, 8]);
+    expect([scoredCount(chart()), scoredCount(chart({ terps: 0 }))]).toEqual([2, 1]);
+    expect(countsText({ terps: 0, frost: 2 })).toBe("Frost counts double. Left out: Terps.");
+    expect(countsText({})).toBeUndefined();
+  });
+  it("ranks on fewer corners when fewer count", () => {
+    const only: CornerCounts = { yield: 0, density: 0, stacking: 0, trim: 0, vigor: 0, smoothness: 0, potency: 0 };
+    expect(rankScore({ name: "a", isMale: false, chart: chart(only) }, "overall")).toBe(7);
+    expect(rankScore({ name: "a", isMale: false, chart: chart() }, "overall")).toBeUndefined();
+  });
+  it("refuses leaving everything out", () => {
+    expect(readCorners(() => "0").error).toBeDefined();
+    expect(readCorners((c) => (c === "frost" ? "2" : "1"))).toEqual({ counts: { frost: 2 } });
+    expect(readCorners(() => "").error).toBeDefined();
+  });
+  it("ranks on grams for the space and for the days in flower, one kind of weight", () => {
+    const grown = (grams: number, flip: number, space?: number, isEstimated = false) => [batch([on("flipped", flip, { isEstimated }), cut(900), dry(grams)], { space })];
+    const charts = chartsOf([grown(100, 40, 4), grown(120, 10, 4), grown(90, 40, undefined, true)], { isWetFine: true });
+    expect(charts.map((c) => c.rates?.space?.value)).toEqual([25, 30, undefined]);
+    expect(charts.map((c) => c.rates?.day?.value)).toEqual([2, 1.5, undefined]);
   });
 });

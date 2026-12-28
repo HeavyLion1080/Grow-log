@@ -10,6 +10,7 @@ import { TestDatabaseProvider } from "../batches/test-database";
 import { loadChores } from "../chores/chore-data";
 import { loadHunts } from "../hunts/hunt-data";
 import { questionPlants } from "../hunts/question-data";
+import { loadCornerCounts } from "../settings/load-settings";
 import { tapLinkClass } from "../tap-size";
 import { loadTablePrograms } from "../programs/load-table-programs";
 import { HuntLines } from "./hunt-lines";
@@ -24,13 +25,13 @@ async function Today() {
   await connection();
   await requirePageAccess();
   const { batches, roomOptions } = await loadBatches();
-  const [runs, programs, chores, hunts] = await Promise.all([loadDueRuns(batches), loadTablePrograms(batches, roomOptions), loadChores(), loadHunts()]);
+  const [runs, programs, chores, hunts, counts] = await Promise.all([loadDueRuns(batches), loadTablePrograms(batches, roomOptions), loadChores(), loadHunts(), loadCornerCounts()]);
   // Also without a schedule: any batch can have a training or a problem (T27, T116).
   const waiting = (
     <>
       <WaitingList items={waitingOf(batches)} rooms={roomOptions} />
       <HuntLines hunts={hunts.map((h) => ({ id: h.id, name: h.name, plants: questionPlants(h, batches) }))} />
-      <SmokeLines due={smokeDue(batches)} />
+      <SmokeLines due={smokeDue(batches, counts)} />
     </>
   );
   if (runs.length === 0 && programs.length === 0 && chores.length === 0) {

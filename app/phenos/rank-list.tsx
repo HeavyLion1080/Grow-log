@@ -12,8 +12,10 @@ import { deviceTimeZone, useToday } from "../batches/use-today";
 import { tapLinkClass } from "../tap-size";
 import { CornerChart, Dot, SERIES } from "./corner-chart";
 import {
-  type Chart, CORNER_NAMES, CORNERS, type CornerScore, MIN_RANKED, overall, type Rankable, ranked, scoredCount, type SortBy,
+  type Chart, CORNER_NAMES, CORNERS, type CornerScore, countedCorners, countsText, minRanked, overall, type Rankable, ranked, scoredCount, type SortBy,
 } from "./plant-chart";
+import { CornerCountsForm } from "./corner-counts-form";
+import type { CornerCounts } from "../../db/corners";
 import { SideBySide } from "./profile-table";
 
 export type RankRow = Rankable & {
@@ -75,7 +77,7 @@ export function CornerNumbers({ chart }: { chart: Chart }) {
 }
 
 /** Plants from best to worst, on any corner or all of them (T308), and up to three laid over each other. */
-export function RankList({ rows }: { rows: RankRow[] }) {
+export function RankList({ rows, counts }: { rows: RankRow[]; counts: CornerCounts }) {
   const [by, setBy] = useState<SortBy>("overall");
   const [pickedIds, setPickedIds] = useState<string[]>([]);
   const overlay = useRef<HTMLElement>(null);
@@ -104,7 +106,7 @@ export function RankList({ rows }: { rows: RankRow[] }) {
               ),
             }))}
             rows={[
-              { key: "overall", name: "Overall", cells: picked.map((r) => `${overall(r.chart) ?? "–"} (${scoredCount(r.chart)} of ${CORNERS.length} scored)`) },
+              { key: "overall", name: "Overall", cells: picked.map((r) => `${overall(r.chart) ?? "–"} (${scoredCount(r.chart)} of ${countedCorners(counts).length} scored)`) },
               ...CORNERS.map((c) => ({
                 key: c,
                 name: CORNER_NAMES[c],
@@ -150,11 +152,17 @@ export function RankList({ rows }: { rows: RankRow[] }) {
               {CORNER_NAMES[c]}
             </option>
           ))}
+          <option value="space">Grams a square foot</option>
+          <option value="day">Grams for each day in flower</option>
         </select>
       </label>
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
         {by === "overall"
-          ? `Overall is the average of what's scored. A plant is ranked once ${MIN_RANKED} of the ${CORNERS.length} are.`
+          ? `Overall is the average of what's scored. A plant is ranked once ${minRanked(counts)} of the ${countedCorners(counts).length} are. ${countsText(counts) ?? ""}`.trim()
+          : by === "space"
+            ? "What it gave for its share of the table it was cut from. Needs the table's size, under Edit on the table."
+            : by === "day"
+              ? "Grams a plant, divided by its days from flip to harvest. A flip with a guessed date doesn't count."
           : by === "yield"
             ? "Weight per plant against the best one, which is a 10. Only the same kind of weight is compared."
             : by === "trim"
@@ -164,12 +172,15 @@ export function RankList({ rows }: { rows: RankRow[] }) {
                 : "The last score of each batch. One that isn't scored comes after, and doesn't count as 0."}
         {!isAnyRanked && rows.length > 0 && " Nothing can be ranked on this yet."}
       </p>
+      {by === "overall" && rows.length > 0 && <CornerCountsForm key={JSON.stringify(counts)} counts={counts} />}
 
       <ol className="divide-y divide-zinc-200 dark:divide-zinc-800">
         {order.map(({ row, place }) => {
           const total = overall(row.chart);
           const isPicked = pickedIds.includes(row.id);
-          const corner = by === "overall" ? undefined : row.chart.scores[by];
+          const isRate = by === "space" || by === "day";
+          const corner = by === "overall" || isRate ? undefined : row.chart.scores[by];
+          const isScored = Object.keys(row.chart.scores).length > 0;
           return (
             <li key={row.id} className="flex flex-col gap-1 py-3">
               <div className="flex gap-3">
@@ -182,13 +193,14 @@ export function RankList({ rows }: { rows: RankRow[] }) {
                     </Link>
                   </span>
                   {row.note && <span className="text-sm text-zinc-600 wrap-anywhere dark:text-zinc-400">{row.note}</span>}
-                  {by !== "overall" && (
+                  {isRate && <span className="text-sm font-medium">{row.chart.rates?.[by]?.text ?? "Not known yet"}</span>}
+                  {by !== "overall" && !isRate && (
                     <span className="text-sm font-medium">
                       {CORNER_NAMES[by]}: {corner ? corner.score : "not scored yet"}
                     </span>
                   )}
                   <span className="text-sm">
-                    {total === undefined ? "Nothing scored yet" : `Overall ${total}, ${scoredCount(row.chart)} of ${CORNERS.length} scored`}
+                    {total === undefined ? (isScored ? "Nothing scored yet that counts" : "Nothing scored yet") : `Overall ${total}, ${scoredCount(row.chart)} of ${countedCorners(counts).length} scored`}
                   </span>
                   {row.chart.yieldText && <span className="text-sm">{row.chart.yieldText}</span>}
                   {row.chart.smells.length > 0 && <span className="text-sm wrap-anywhere">Smells like {row.chart.smells.join(", ")}</span>}
@@ -204,7 +216,7 @@ export function RankList({ rows }: { rows: RankRow[] }) {
                   {row.warning && <span className="text-sm text-amber-700 dark:text-amber-500">{row.warning}</span>}
                 </div>
               </div>
-              {total !== undefined && (
+              {isScored && (
                 <div className="flex flex-wrap items-start gap-x-6">
                   <details className="min-w-0">
                     <summary className="text-sm" aria-label={`All numbers of ${row.name}`}>All numbers</summary>

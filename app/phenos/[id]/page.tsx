@@ -10,6 +10,7 @@ import { desc, eq, getTableColumns, sql } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import { loadCornerCounts } from "@/app/settings/load-settings";
 import { Suspense } from "react";
 import { loadBatches } from "../../batches/batch-data";
 import { plantCountLabel } from "../../batches/batch-count";
@@ -19,6 +20,8 @@ import { loadSownPhenos } from "../../batches/sown-phenos";
 import { StageDay } from "../../batches/stage-day";
 import { tagClass } from "../../batches/tag-class";
 import { TestDatabaseProvider } from "../../batches/test-database";
+import { loadFindings } from "../../plants/spot-data";
+import { PlantNote, SpotNote } from "../../plants/spot-notes";
 import { DecidePheno } from "../decide-form";
 import { timeOf, timeText } from "../../strains/flower-time";
 import { PhenoTime } from "../time-form";
@@ -27,7 +30,7 @@ import { PhenoDetailsBlock } from "../details-form";
 import { DecisionList } from "../decision-list";
 import { isLetGo, phenoStatus } from "../pheno-status";
 import { CornerChart } from "../corner-chart";
-import { chartsOf, CORNERS, overall, scoredCount } from "../plant-chart";
+import { chartsOf, countedCorners, countsText, overall, scoredCount } from "../plant-chart";
 import { batchesOfPheno, toProfile } from "../profile-data";
 import { ProfileList } from "../profile-table";
 import { CornerNumbers } from "../rank-list";
@@ -40,7 +43,7 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
   await connection();
   await requirePageAccess();
   if (!UUID.test(id)) notFound();
-  const [[pheno], made, { batches }, sownPhenos] = await Promise.all([
+  const [[pheno], made, { batches, roomOptions, zoneNames }, sownPhenos, counts] = await Promise.all([
     db
       .select({
         id: phenos.id,
@@ -67,8 +70,12 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
       .orderBy(desc(phenoDecisions.createdAt)),
     loadBatches(),
     loadSownPhenos(),
+    loadCornerCounts(),
   ]);
   if (!pheno) notFound();
+  const found = await loadFindings({ batches, roomOptions });
+  const onPlant = found.plants.filter((f) => f.phenoId === pheno.id);
+  const inSpots = found.spots.filter((f) => f.phenoIds.includes(pheno.id));
 
   // Without the ones taken back (T256).
   const decisions = made.filter((d) => !d.isTakenBack);
@@ -85,7 +92,7 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
   const strainTime = timeOf(pheno.strainTime, pheno.isAutoflower);
   // Its yield is against every pheno that was weighed the same way.
   const grown = [pheno.id, ...new Set(batches.map((b) => b.phenoId).filter((id) => id !== pheno.id))];
-  const [chart] = chartsOf(grown.map((id) => batchesOfPheno(batches, id).map(toProfile)), { isWetFine: false });
+  const [chart] = chartsOf(grown.map((id) => batchesOfPheno(batches, id).map(toProfile)), { isWetFine: false, counts });
   const others = batches.some((b) => b.strainId === pheno.strainId && b.phenoId !== pheno.id && !b.isSplitUndone);
 
   return (
@@ -147,11 +154,11 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
         />
       </section>
 
-      {scoredCount(chart) > 0 && (
+      {Object.keys(chart.scores).length > 0 && (
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium">Chart</h2>
           <p className="text-sm">
-            Overall {overall(chart)}, {scoredCount(chart)} of {CORNERS.length} scored
+            {overall(chart) === undefined ? "Nothing scored yet that counts in Overall" : `Overall ${overall(chart)}, ${scoredCount(chart)} of ${countedCorners(counts).length} scored`}. {countsText(counts)}
           </p>
           {chart.smells.length > 0 && <p className="text-sm wrap-anywhere">Smells like {chart.smells.join(", ")}</p>}
           <CornerChart charts={[{ name: `#${pheno.number}`, chart }]} />
@@ -170,6 +177,14 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
           </p>
         )}
       </section>
+
+      {(onPlant.length > 0 || inSpots.length > 0) && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-lg font-medium">Spot or plant?</h2>
+          {onPlant.map((f) => <PlantNote key={f.what} finding={f} />)}
+          {inSpots.map((f) => <SpotNote key={`${f.zoneId} ${f.what}`} finding={f} zone={zoneNames.get(f.zoneId) ?? "one zone"} nameOf={found.nameOf} />)}
+        </section>
+      )}
 
       {(made.length > 0 || pheno.isKeeper) && (
         <section className="flex flex-col gap-3">

@@ -1,12 +1,13 @@
 "use server";
 
 import { readDetails, detailsKey } from "./pheno-details";
-import { refresh } from "next/cache";
+import { refresh, revalidatePath } from "next/cache";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { accessError } from "@/app/access/require-access";
 import { db } from "@/db";
+import { readCorners } from "@/db/corners";
 import { DECISION_NAMES } from "@/db/pheno-decisions";
-import { DEFAULT_USER_ID, phenoDecisions, phenoDecisionVoids, phenos, strains } from "@/db/schema";
+import { DEFAULT_USER_ID, phenoDecisions, phenoDecisionVoids, phenos, strains, users } from "@/db/schema";
 import { MAX_NOTES_LENGTH } from "../batches/limits";
 import { lockStrainsOf } from "../batches/saved-events";
 import { readFlowerTime, timeOf, toColumns } from "../strains/flower-time";
@@ -180,4 +181,22 @@ export async function savePhenoDetails(formData: FormData): Promise<PhenoTimeSta
   }
   refresh();
   return result;
+}
+
+/** How much each corner of the chart counts in Overall (T324), for the whole app. */
+export async function saveCornerCounts(formData: FormData): Promise<PhenoTimeState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const read = readCorners((name) => String(formData.get(name) ?? ""));
+  if (read.error !== undefined) return { error: read.error };
+  try {
+    await db.update(users).set({ cornerCounts: read.counts }).where(eq(users.id, DEFAULT_USER_ID));
+  } catch (err) {
+    console.error("saveCornerCounts failed", err);
+    return { error: "Couldn't save it. Nothing was changed. Please try again." };
+  }
+  // Today's list and every pheno's page show Overall too.
+  revalidatePath("/", "layout");
+  return { ok: true };
 }

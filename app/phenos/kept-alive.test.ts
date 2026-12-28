@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { type AliveBatch, keptAlive } from "./kept-alive";
+import { type AliveBatch, backupText, keptAlive } from "./kept-alive";
 
 const batch = (change: Partial<AliveBatch>): AliveBatch => ({
   id: "b", phenoId: "p", stage: "Clone", plantCount: 1, isMother: false, isSplitUndone: false, isAutoflower: false, isClone: true, isRooted: false, ...change,
@@ -20,4 +20,11 @@ it.each<[string, Partial<AliveBatch>[]]>([
 });
 it("doesn't ask it of an autoflower", () => {
   expect(keptAlive("p", [batch({ isAutoflower: true, stage: "Flower" })])).toEqual({});
+});
+it("says how many mothers and clones there are, and where (T324)", () => {
+  const rooms = new Map([["z", "Veg room"], ["y", "Tent"]]);
+  const at = (zoneId: string, change: Partial<AliveBatch>) => ({ ...batch(change), id: zoneId, zoneId });
+  expect(backupText("p", [at("z", { stage: "Veg", isMother: true, isClone: false }), at("y", { plantCount: 3 }), at("y", { stage: "Flower" })], rooms)).toEqual({ text: "1 mother, 3 clones in Veg room, Tent", isLast: false });
+  expect(backupText("p", [at("z", { stage: "Veg", isClone: false })], rooms)).toEqual({ text: "1 plant in Veg room", isLast: true });
+  expect(backupText("p", [at("z", { stage: "Flower" })], rooms)).toEqual({ text: undefined, isLast: false });
 });

@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "corner_counts" jsonb DEFAULT '{}'::jsonb NOT NULL;

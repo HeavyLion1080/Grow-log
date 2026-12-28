@@ -14,6 +14,8 @@ import { HomeAndBack } from "@/app/home-link";
 import { FreeZones, TableView, totals } from "@/app/home-rows";
 import { loadTags } from "@/app/notes/tag-data";
 import { TagsProvider } from "@/app/notes/tags-provider";
+import { loadFindings } from "@/app/plants/spot-data";
+import { SpotNote } from "@/app/plants/spot-notes";
 import { loadTablePrograms } from "@/app/programs/load-table-programs";
 import { loadPrograms } from "@/app/programs/program-data";
 import { TablePrograms } from "@/app/programs/table-programs";
@@ -45,7 +47,7 @@ async function RoomPlants({ params, searchParams }: PageProps<"/rooms/[id]/plant
     loadRecipes(),
     loadLatestWater(),
   ]);
-  const [programs, onTables] = await Promise.all([loadPrograms(), loadTablePrograms(batches, roomOptions)]);
+  const [programs, onTables, found] = await Promise.all([loadPrograms(), loadTablePrograms(batches, roomOptions), loadFindings({ batches, roomOptions })]);
   const feeds = feedingNow(feeding);
   const fedBy = (tableId: string) => {
     const reservoir = reservoirs.find((r) => r.id === feeds.get(tableId)?.reservoirId);
@@ -63,6 +65,7 @@ async function RoomPlants({ params, searchParams }: PageProps<"/rooms/[id]/plant
   };
   const onlyTable = roomOptions.find((r) => r.id === room.id)?.tables.find((t) => t.id === tableId);
   const zones = zonesOf(room.id, roomOptions);
+  const zoneTables = new Map(roomOptions.flatMap((r) => r.tables.flatMap((t) => t.zones.map((z) => [z.id, t.id] as const))));
   const inRoom = batches.filter((b) => isCurrent(b) && b.zoneId && zones.has(b.zoneId));
   const here = roomGroups(
     stageGroups(batches).groups.flatMap((g) => g.batches),
@@ -116,6 +119,9 @@ async function RoomPlants({ params, searchParams }: PageProps<"/rooms/[id]/plant
                     fedBy={
                       <>
                         {fedBy(t.id)}
+                        {found.spots
+                          .filter((s) => zoneTables.get(s.zoneId) === t.id)
+                          .map((s) => <SpotNote key={`${s.zoneId} ${s.what}`} finding={s} zone={zoneNames.get(s.zoneId) ?? t.name} nameOf={found.nameOf} />)}
                         {!room.hiddenAt && !onlyTable && t.batches.length > 0 && (
                           <div className="flex flex-col gap-2 py-1">
                             {t.batches.some(canWater) && (

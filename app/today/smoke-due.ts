@@ -1,6 +1,7 @@
 import type { loadBatches } from "../batches/batch-data";
 import { CURE_DAYS } from "../batches/smoke";
 import { isCurrent } from "../batches/batch-status";
+import type { CornerCounts } from "../../db/corners";
 import { countsInRun } from "../runs/run-summary";
 import { chartsOf, overall, rankScore } from "../phenos/plant-chart";
 
@@ -20,7 +21,7 @@ export type SmokeDue = {
 
 type Batch = Awaited<ReturnType<typeof loadBatches>>["batches"][number];
 
-export function smokeDue(batches: Batch[]): SmokeDue[] {
+export function smokeDue(batches: Batch[], counts: CornerCounts = {}): SmokeDue[] {
   const counting = batches.filter(countsInRun);
   const waiting = counting.flatMap((b) => {
     // Nobody is choosing between males, or phenos already dropped.
@@ -31,7 +32,7 @@ export function smokeDue(batches: Batch[]): SmokeDue[] {
   });
   const phenos = [...new Set(waiting.map(({ b }) => b.phenoId))];
   const own = phenos.map((id) => counting.filter((b) => b.phenoId === id));
-  const charts = chartsOf(own, { isWetFine: false });
+  const charts = chartsOf(own, { isWetFine: false, counts });
   return waiting.map(({ b, dry }) => {
     const i = phenos.indexOf(b.phenoId);
     const isRanked = rankScore({ name: "", isMale: false, chart: charts[i] }, "overall") !== undefined;

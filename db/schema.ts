@@ -29,6 +29,7 @@ import { FILL_KINDS, PH_ADJUSTERS, RECIPE_UNITS } from "./recipe-units";
 import { ROOM_TYPES } from "./room-types";
 import { CHECK_INS, COUNTS_FROM } from "./schedule-types";
 import type { SmokeScores } from "./smoke-review";
+import type { CornerCounts } from "./corners";
 import type { Aspect, OwnScoreWords, PlantPart } from "./see-and-do";
 import { PROGRAM_KINDS } from "./program-kinds";
 import { WATER_UNITS, WATERED_AS } from "./watering";
@@ -57,6 +58,8 @@ export const users = pgTable("users", {
   jarHigh: smallint("jar_high").notNull().default(65),
   // What a 1, a 5 and a 10 is for this grower, only where it isn't the app's own words (SCORE_WORDS).
   scoreWords: jsonb("score_words").$type<OwnScoreWords>().notNull().default({}),
+  // The chart's corners that count double (2) or not at all (0) in Overall (T324). The rest count once.
+  cornerCounts: jsonb("corner_counts").$type<CornerCounts>().notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [check("users_jar_humidity_fits", sql`${t.jarLow} >= 40 AND ${t.jarHigh} <= 80 AND ${t.jarLow} < ${t.jarHigh}`)]);
 
