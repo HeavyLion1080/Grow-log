@@ -118,10 +118,12 @@ function ItemName({ item }: { item: TimelineItem }) {
       </>
     );
   }
+  if (item.title) return item.title;
   if (item.task) {
     return (
       <>
         {item.task.name} <span className={tagClass}>{item.task.isSkipped ? "task skipped" : "task"}</span>
+        {item.training && <span className={`${tagClass} ml-1`}>training: {item.training}</span>}
       </>
     );
   }

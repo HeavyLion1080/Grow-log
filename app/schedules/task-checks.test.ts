@@ -29,7 +29,7 @@ it("says when a task is due", () => {
 });
 
 it("only counts a change of days as other days", () => {
-  const task: TaskFields = { name: "A", countsFrom: "flower", day: 21, untilDay: null, everyDays: null, checkIn: "garden" };
+  const task: TaskFields = { name: "A", countsFrom: "flower", day: 21, untilDay: null, everyDays: null, checkIn: "garden", training: null };
   expect(daysChanged(task, { ...task })).toBe(false);
   expect(daysChanged(task, { ...task, day: 22 })).toBe(true);
 });

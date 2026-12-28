@@ -5,6 +5,8 @@
 // Every batch says what the app should show for it (`expect`). The tests and the script both check
 // that with the app's own functions (seedProblems). When a ticket adds a stage, an event type or a
 // table, add a sample of it here.
+import type { Aspect } from "../db/see-and-do.ts";
+import { followable } from "../app/batches/follow-ups.ts";
 import type { EventType } from "../db/event-types.ts";
 import type { RoomType } from "../db/room-types.ts";
 import { READY_TAGS } from "../db/note-tags.ts";
@@ -51,6 +53,10 @@ type Later = {
   /** Heights only (T25). */
   inches?: number;
   notes?: string;
+  /** Ratings, problems, trainings and responses (T26, T116, T27). A follow-up answers the latest one before it. */
+  aspect?: Aspect;
+  detail?: string;
+  score?: number;
   /** Notes only (T61): names from READY_TAGS. */
   tags?: (typeof READY_TAGS)[number]["name"][];
   /** It was first logged on this day, then "Wrong date" gave it `ago`. */
@@ -351,9 +357,17 @@ export const BATCHES: SampleBatch[] = [
       { type: "height", ago: 49, inches: 20 },
       { type: "first_pistils", ago: 40 },
       { type: "height", ago: 35, inches: 31 },
-      { type: "note", ago: 28, notes: "Defoliated.", tags: ["Training"] },
+      // A training that got its response, one that waits for one, and an open problem (T27, T116).
+      { type: "training", ago: 28, detail: "Defoliation" },
+      { type: "follow_up", ago: 22, score: 8, notes: "Praying again after 3 days." },
+      { type: "rating", ago: 21, aspect: "vigor", score: 7 },
+      { type: "rating", ago: 6, aspect: "frost", score: 8 },
+      { type: "rating", ago: 6, aspect: "terps", score: 9, detail: "Gas, citrus" },
+      { type: "rating", ago: 6, aspect: "amber", score: 5 },
+      { type: "training", ago: 5, detail: "Lollipopping" },
       { type: "height", ago: 26, inches: 35 },
       { type: "moved", ago: 27, zone: flower1("B2"), undone: "Moved a different batch." },
+      { type: "problem", ago: 3, aspect: "pest", detail: "Thrips" },
       { type: "note", ago: 3, notes: "Thrips on the lower leaves, on most plants.", tags: ["Pest"] },
     ],
     expect: { kind: "current", stage: "Flower", day: 50, plants: 4, zone: flower1("B1") },
@@ -531,7 +545,7 @@ export const SCHEDULE = {
   name: "9 week flower",
   tasks: [
     { name: "Check pH and EC", countsFrom: "flower", day: 1, untilDay: 63, everyDays: 1, checkIn: "start" },
-    { name: "Defoliate", countsFrom: "flower", day: 21, untilDay: null, everyDays: null, checkIn: "garden" },
+    { name: "Defoliate", countsFrom: "flower", day: 21, untilDay: null, everyDays: null, checkIn: "garden", training: "Defoliation" },
     { name: "Second defoliation", countsFrom: "flower", day: 38, untilDay: 44, everyDays: null, checkIn: "garden" },
     { name: "Take clones", countsFrom: "veg", day: 20, untilDay: 24, everyDays: null, checkIn: "garden" },
     { name: "Move to a bigger pot", countsFrom: "sown", day: 14, untilDay: 18, everyDays: null, checkIn: "end" },
@@ -555,6 +569,10 @@ export type SeedEvent = {
   weightGrams: number | null;
   weighedAs: WeighedAs | null;
   heightCm: number | null;
+  aspect: Aspect | null;
+  detail: string | null;
+  score: number | null;
+  followsEventId: string | null;
   notes: string | null;
   /** Notes only (T61). */
   tagIds: string[];
@@ -587,7 +605,7 @@ export function dayAgo({ today }: Clock, ago: number): string {
 function newEvent(type: EventType, occurredAt: Date, rest: Partial<SeedEvent> = {}): SeedEvent {
   return {
     id: crypto.randomUUID(), type, occurredAt, isEstimated: false, zone: null, lossCount: null,
-    weightGrams: null, weighedAs: null, heightCm: null, notes: null, tagIds: [], voidsEventId: null, replacesEventId: null, ...rest,
+    weightGrams: null, weighedAs: null, heightCm: null, aspect: null, detail: null, score: null, followsEventId: null, notes: null, tagIds: [], voidsEventId: null, replacesEventId: null, ...rest,
   };
 }
 
@@ -613,6 +631,10 @@ function addLater(events: SeedEvent[], step: Later, clock: Clock) {
     weightGrams: step.grams ?? null,
     weighedAs: step.weighedAs ?? null,
     heightCm: step.inches === undefined ? null : Math.round(step.inches * 254) / 100,
+    aspect: step.aspect ?? null,
+    detail: step.detail ?? null,
+    score: step.score ?? null,
+    followsEventId: type === "follow_up" ? events.findLast((e) => followable(e))!.id : null,
     notes: step.notes ?? null,
     tagIds: READY_TAGS.filter((t) => step.tags?.includes(t.name)).map((t) => t.id),
   };

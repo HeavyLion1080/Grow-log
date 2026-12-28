@@ -32,7 +32,7 @@ export function isStart(type: EventType): type is "sown" | "cloned" {
 /**
  * What an event that was only seen or done on a day is called in messages, e.g. "The height can't be
  * before …": a note, a herm (T124), a task of a schedule (T18), a height (T25), first pistils (T25b)
- * or a sprout date (T50).
+ * or a sprout date (T50), a rating (T26), a problem (T116), a training or its follow-up (T27).
  */
 const OBSERVATIONS: Partial<Record<EventType, string>> = {
   note: "note",
@@ -41,6 +41,10 @@ const OBSERVATIONS: Partial<Record<EventType, string>> = {
   height: "height",
   first_pistils: "first pistils",
   sprouted: "sprout date",
+  rating: "rating",
+  problem: "problem",
+  training: "training",
+  follow_up: "follow-up",
 };
 
 /**
@@ -105,6 +109,14 @@ export function voidBlocker(type: EventType, active: { type: EventType }[]): str
     return "This is the batch's only move, so it has to stay. If the zone is wrong, pick Wrong zone.";
   }
   return undefined;
+}
+
+/** Why a training or problem that was answered can't be undone: the answer would be about nothing. */
+export function followedError(kind: "training" | "problem", needsNoResponse = false): string {
+  if (needsNoResponse) return "It's marked \"no response needed\". Undo that first, it's right after it on the timeline.";
+  return kind === "training"
+    ? "It has a response, here or on a batch split from this one. Undo that first."
+    : "It was marked as cleared up, here or on a batch split from this one. Undo that first.";
 }
 
 /**

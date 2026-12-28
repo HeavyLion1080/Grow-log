@@ -46,6 +46,7 @@ import {
   carriedOver,
   changesStage,
   dateFixBlocker,
+  followedError,
   isObservation,
   isStart,
   observationName,
@@ -89,11 +90,15 @@ import {
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
 import { flowerStep, strainChangedError } from "./flower-event";
 import { formatHeight, heightClash, parseHeight, pistilsBlocker, sproutWarning } from "./growth";
+import { followable, readFixedDetails, readResponse, readSeen, rootId } from "./follow-ups";
 import {
   batchName,
   batchNames,
+  followUpsOn,
   insertVoids,
+  lockLines,
   readActiveEvents,
+  readReplaces,
   replaceEvents,
   replaceInBatches,
   type ActiveEvent,
@@ -1236,6 +1241,8 @@ export async function tickTask(formData: FormData): Promise<TickTaskState> {
             scheduleTaskId: taskId,
             taskName: task.name,
             taskSkipped: isSkipped,
+            // One event is both the tick and the training (T27).
+            detail: isSkipped ? null : task.training,
             notes: notes || null,
             // The real clock, not now(), which is from before any wait for the locks above.
             createdAt: sql`clock_timestamp()`,
@@ -1261,14 +1268,15 @@ export async function undoTicks(eventIds: string[]): Promise<VoidState> {
   // TODO: check the logged-in user once logins exist.
   const ids = new Set((Array.isArray(eventIds) ? eventIds : []).map(String));
   if (ids.size === 0) return { error: "Pick a task." };
+  let result: VoidState;
   try {
-    await db.transaction(async (tx) => {
+    result = await db.transaction(async (tx): Promise<VoidState> => {
       const rows = await tx
         .select({ batchId: events.batchId })
         .from(events)
         .where(and(inArray(events.id, [...ids]), eq(events.type, "task")));
       const batchIds = [...new Set(rows.map((r) => r.batchId))].sort();
-      if (batchIds.length === 0) return;
+      if (batchIds.length === 0) return { ok: true };
       await tx
         .select({ id: batches.id })
         .from(batches)
@@ -1276,14 +1284,20 @@ export async function undoTicks(eventIds: string[]): Promise<VoidState> {
         .orderBy(asc(batches.id))
         .for("update");
       const own = (await readActiveEvents(tx, ...batchIds)).filter((e) => e.type === "task" && ids.has(e.id));
+      for (const e of own) {
+        if (followable(e) && (await followUpsOn(tx, e)).length > 0) {
+          return { error: `Nothing was undone. ${await batchName(tx, e.batchId)}: ${followedError("training")}` };
+        }
+      }
       if (own.length > 0) await insertVoids(tx, own.map((e) => ({ ...e, reason: null })));
+      return { ok: true };
     });
   } catch (err) {
     console.error("undoTicks failed", err);
     return { error: "Couldn't undo it. Nothing was changed. Please try again." };
   }
   refresh();
-  return { ok: true };
+  return result;
 }
 
 /**
@@ -1416,7 +1430,7 @@ function noteWarning(day: string, movedStart: Replacement[], what: string): stri
 }
 
 /** What logEvent takes, next to the stage events. */
-const LOGGED_HERE = ["loss", "note", "herm", "height", "first_pistils", "sprouted"] as const;
+const LOGGED_HERE = ["loss", "note", "herm", "height", "first_pistils", "sprouted", "rating", "problem", "training"] as const;
 const isLoggedHere = (type: unknown): type is (typeof LOGGED_HERE)[number] =>
   LOGGED_HERE.some((t) => t === type);
 
@@ -1519,6 +1533,10 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   // dry done is taken, so two phones can't weigh the same batch twice.
   const isWeighScreen = formData.get("weighScreen") === "on";
   const height = type === "height" ? parseHeight(String(formData.get("height") ?? "")) : undefined;
+  // A rating form can hold several, and each is saved as an event of its own (T26, T116).
+  const seen = readSeen(type, (name) => String(formData.get(name) ?? ""));
+  // Training only: it never waits for a response (T27).
+  const needsNoResponse = type === "training" && formData.get("noResponse") === "on";
   const [heightAnswer, answeredId] = String(formData.get("heightAnswer") ?? "").split(":");
   // Sprouted only: other batches of its seed pop, ticked in the form.
   const alsoBatchIds = type === "sprouted" ? formData.getAll("alsoBatchId").map(String) : [];
@@ -1528,6 +1546,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   if (!isLoggedHere(type) && !isStep(type)) return { error: "Pick an event." };
   if (![batchId, ...alsoBatchIds].every(isId)) return { error: "That batch doesn't exist." };
   if (height?.error !== undefined) return { error: height.error };
+  if (seen.error !== undefined) return { error: seen.error };
   if (lossCount !== null && (!Number.isInteger(lossCount) || lossCount < 1)) {
     return { error: "Plants lost must be a whole number of 1 or more." };
   }
@@ -1647,22 +1666,36 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
       }
 
       await replaceEvents(tx, batchId, movedStart);
-      const id = crypto.randomUUID();
-      await tx.insert(events).values({
-        id,
-        type,
-        occurredAt,
-        batchId,
-        userId: DEFAULT_USER_ID,
-        lossCount,
-        weightGrams,
-        weighedAs: weighed.weighedAs,
-        heightCm: height?.cm,
-        notes: notes || null,
-        // The real clock, not now(), which is from before any wait for the lock above.
-        createdAt: sql`clock_timestamp()`,
-      });
-      await insertEventTags(tx, [{ id, tagIds }]);
+      const rows = seen.value.map((fields) => ({ ...fields, id: crypto.randomUUID() }));
+      await tx.insert(events).values(
+        rows.map((fields, i) => ({
+          ...fields,
+          type,
+          occurredAt,
+          batchId,
+          userId: DEFAULT_USER_ID,
+          lossCount,
+          weightGrams,
+          weighedAs: weighed.weighedAs,
+          heightCm: height?.cm,
+          // Only once, on the first of several ratings.
+          notes: i === 0 ? notes || null : null,
+          // The real clock, not now(), which is from before any wait for the lock above.
+          createdAt: sql`clock_timestamp()`,
+        })),
+      );
+      await insertEventTags(tx, rows.map(({ id }) => ({ id, tagIds })));
+      if (needsNoResponse) {
+        await tx.insert(events).values({
+          id: crypto.randomUUID(),
+          type: "follow_up",
+          occurredAt,
+          batchId,
+          userId: DEFAULT_USER_ID,
+          followsEventId: rows[0].id,
+          createdAt: sql`clock_timestamp()`,
+        });
+      }
 
       return {
         ok: true,
@@ -1678,6 +1711,84 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
 
   // Also when the batch was weighed elsewhere, so its row shows as done.
   if (result.ok || result.isStale) refresh();
+  return result;
+}
+
+/**
+ * Answers trainings or problems (T27, T116), all or nothing: how the plants responded, that it needs no
+ * response, or that a problem was dealt with. One event on each batch, all with the same answer, since
+ * a room is topped or treated together. Each `item` is "batchId:eventId".
+ */
+export async function logFollowUps(formData: FormData): Promise<VoidState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const items = [...new Set(formData.getAll("item").map((i) => String(i).toLowerCase()))]
+    .sort()
+    .map((i) => i.split(":"));
+  const kind = formData.get("kind") === "problem" ? "problem" : "training";
+  const day = String(formData.get("date") ?? "");
+  const timeZone = String(formData.get("timeZone") ?? "");
+  const notes = String(formData.get("notes") ?? "").replaceAll("\r\n", "\n").trim();
+  const response = kind === "training" ? readResponse((name) => String(formData.get(name) ?? "")) : { value: null };
+  const { occurredAt: pickedAt, error: dateError } = pickedTime(day, timeZone);
+
+  if (items.length === 0) return { error: "Tick at least one batch." };
+  if (!items.every((i) => i.length === 2 && i.every(isId))) return { error: "That batch doesn't exist." };
+  if (response.error !== undefined) return { error: response.error };
+  if (dateError !== undefined) return { error: dateError };
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `Notes can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  let result: VoidState;
+  try {
+    result = await db.transaction(async (tx): Promise<VoidState> => {
+      // With the batches they were split from, where the training may be.
+      await lockLines(tx, [...new Set(items.map(([batchId]) => batchId))]);
+      const rows: (typeof events.$inferInsert)[] = [];
+      for (const [batchId, eventId] of items) {
+        const refuse = async (reason: string) => ({
+          error: `${items.length > 1 ? `Nothing was saved. ${await batchName(tx, batchId)}: ` : ""}${reason}`,
+        });
+        const placed = await placeEvent(tx, {
+          batchId, day, timeZone, pickedAt, what: "follow-up", allowArchived: true,
+        });
+        if (placed.error !== undefined) return refuse(placed.error);
+        const target = placed.logged.find((e) => e.id === eventId);
+        if (!target || followable(target) !== kind) return refuse(CHANGED_SINCE);
+        const replaces = await readReplaces(tx, [...new Set(placed.logged.map((e) => e.batchId))]);
+        const root = rootId(eventId, replaces);
+        if (placed.logged.some((e) => e.followsEventId && rootId(e.followsEventId, replaces) === root)) {
+          return refuse(
+            kind === "training"
+              ? "This training has a response already, maybe from another phone."
+              : "This was marked as cleared up already, maybe on another phone.",
+          );
+        }
+        const targetDay = dayIn(timeZone, target.occurredAt);
+        if (day < targetDay) return refuse(`It was logged on ${formatCalendarDay(targetDay)}. Pick that day or later.`);
+        rows.push({
+          id: crypto.randomUUID(),
+          type: "follow_up",
+          occurredAt: placed.occurredAt,
+          batchId,
+          userId: DEFAULT_USER_ID,
+          followsEventId: eventId,
+          score: response.value,
+          notes: notes || null,
+        });
+      }
+      await tx.insert(events).values(rows.map((r) => ({ ...r, createdAt: sql`clock_timestamp()` })));
+      return { ok: true };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("logFollowUps failed", err);
+    return { error: "Couldn't save it. Nothing was saved. Please try again." };
+  }
+
+  if (result.ok) refresh();
   return result;
 }
 
@@ -1954,6 +2065,11 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
       const blocker =
         archivedFixBlocker(event.type, archivedStage(batch)) ?? voidBlocker(event.type, batch.own);
       if (blocker) return { error: blocker };
+      const kind = followable(event);
+      const answers = kind ? await followUpsOn(tx, event) : [];
+      if (kind && answers.length > 0) {
+        return { error: followedError(kind, kind === "training" && answers.every((a) => a.score === null)) };
+      }
       const along = harvestMoveToUndo(batch, event, harvestMoves);
       if (along.error) return { error: along.error };
       const pair = pairedHarvest(batch, event, formData);
@@ -2199,7 +2315,33 @@ async function planDateFix(
     placed = place();
     if (placed.error !== undefined) return { error: placed.error };
   }
-  const { others, before, after, occurredAt, movedStart } = placed;
+  const { others, before, after, movedStart } = placed;
+  let { occurredAt } = placed;
+
+  // A response or "dealt with" never comes before what it's about.
+  if (event.followsEventId) {
+    const replaces = await readReplaces(tx, [...new Set(batch.logged.map((e) => e.batchId))]);
+    const root = rootId(event.followsEventId, replaces);
+    const target = batch.logged.find((e) => followable(e) && rootId(e.id, replaces) === root);
+    const targetDay = target && dayIn(timeZone, target.occurredAt);
+    if (targetDay && day < targetDay) {
+      return { error: `What it's about was logged on ${formatCalendarDay(targetDay)}. Pick that day or later.` };
+    }
+  } else if (followable(event)) {
+    const first = (await followUpsOn(tx, event)).at(0);
+    const firstDay = first && dayIn(timeZone, first.occurredAt);
+    if (firstDay && day > firstDay) {
+      const what =
+        followable(event) === "problem"
+          ? "It was marked as cleared up"
+          : first.score === null
+            ? 'It was marked "no response needed"'
+            : "Its response was logged";
+      return { error: `${what} on ${formatCalendarDay(firstDay)}. Pick that day or earlier, or fix that date first.` };
+    }
+    // On the same day, it still shows before its follow-up.
+    if (first && occurredAt >= first.occurredAt) occurredAt = new Date(first.occurredAt.getTime() - 1);
+  }
 
   let warning: string | undefined;
   if (isObservation(type)) warning = noteWarning(day, movedStart, observationName(type));
@@ -2881,6 +3023,57 @@ export async function fixHeight(formData: FormData): Promise<VoidState> {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("fixHeight failed", err);
     return { error: "Couldn't change the height. Nothing was saved. Please try again." };
+  }
+
+  if (result.ok) refresh();
+  return result;
+}
+
+/**
+ * Changes what a rating, problem, training or response says (T26, T116, T27), e.g. another number or
+ * pest: voids it and logs it again. Its date, notes, "estimated" tag and place stay, and so does what
+ * answers it. Also on an archived batch or a split original, like a note's text.
+ */
+export async function fixDetails(formData: FormData): Promise<VoidState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const batchId = String(formData.get("batchId") ?? "");
+  const eventId = String(formData.get("eventId") ?? "");
+  const notes = String(formData.get("notes") ?? "").trim();
+
+  if (!batchId) return { error: "Pick a batch." };
+  if (!eventId) return { error: "Pick an event." };
+  if (notes.length > MAX_NOTES_LENGTH) {
+    return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+  }
+
+  let result: VoidState;
+  try {
+    result = await db.transaction(async (tx): Promise<VoidState> => {
+      const batch = await lockBatch(tx, batchId, { allowSplit: true });
+      if (batch.error !== undefined) return { error: batch.error };
+      const event = batch.own.find((e) => e.id === eventId);
+      if (!event) return { error: (await missingEvent(tx, batchId, eventId)).message };
+      const [target] = event.followsEventId
+        ? await tx
+            .select({ type: events.type, detail: events.detail })
+            .from(events)
+            .where(eq(events.id, event.followsEventId))
+        : [];
+      const read = readFixedDetails(event, target && followable(target), (name) => String(formData.get(name) ?? ""));
+      if (read.error !== undefined) return { error: read.error };
+      const { detail, score } = read.value;
+      if (detail === event.detail && score === event.score) return { error: "That's what it says already." };
+      await replaceEvents(tx, batchId, [
+        { ...event, detail, score, reason: notes || null, keepsCreatedAt: true },
+      ]);
+      return { ok: true };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("fixDetails failed", err);
+    return { error: "Couldn't change it. Nothing was saved. Please try again." };
   }
 
   if (result.ok) refresh();

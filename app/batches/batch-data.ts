@@ -12,12 +12,14 @@ import {
   canBeSplit,
   carriedOver,
   dateFixBlocker,
+  followedError,
   isStart,
   voidBlocker,
   zoneFixBlocker,
 } from "./batch-status";
 import { ageStart, currentStageStart, isStageStartEstimated, stageStartedAt } from "./day-counter";
 import { popSprouts } from "./growth";
+import { eventTitle, followable, openItems, rootId } from "./follow-ups";
 import { moveSavedWithHarvest } from "./existing-steps";
 import { isSharedStep, type MoveOption, type StageEventOption } from "./same-day";
 import { isMarkedCut } from "./pop-numbers";
@@ -118,6 +120,10 @@ export async function loadBatches() {
         scheduleTaskId: events.scheduleTaskId,
         taskName: events.taskName,
         taskSkipped: events.taskSkipped,
+        aspect: events.aspect,
+        detail: events.detail,
+        score: events.score,
+        followsEventId: events.followsEventId,
         voidsEventId: events.voidsEventId,
         replacesEventId: events.replacesEventId,
         occurredAt: events.occurredAt,
@@ -148,8 +154,17 @@ export async function loadBatches() {
 
   // Everything logged on each batch, and only what still counts.
   const loggedByBatch = groupByBatch(allEvents);
-  const activeByBatch = groupByBatch(activeEvents(allEvents));
+  const active = activeEvents(allEvents);
+  const activeByBatch = groupByBatch(active);
   const eventsById = new Map(allEvents.map((e) => [e.id, e]));
+  // A training or problem and its follow-up are compared by their first version (rootId).
+  const replaces = new Map(allEvents.map((e) => [e.id, e.replacesEventId]));
+  const latestOf = new Map(active.map((e) => [rootId(e.id, replaces), e]));
+  const targetOf = (e: { followsEventId: string | null }) =>
+    e.followsEventId ? latestOf.get(rootId(e.followsEventId, replaces)) : undefined;
+  const followed = new Set(
+    active.flatMap((e) => (e.followsEventId ? [rootId(e.followsEventId, replaces)] : [])),
+  );
   // The batch each split was logged on, also if it was undone.
   const splitBatchIds = new Map(
     allEvents.filter((e) => e.type === "split").map((e) => [e.id, e.batchId]),
@@ -235,6 +250,10 @@ export async function loadBatches() {
       canShowPistils: !b.isAutoflower && history.some((e) => e.type === "flipped"),
       /** A herm that counts, on this batch or carried over from the one it was split from (T124). */
       herm: hermOf(own, history),
+      /** In flower at some point, so it can be rated on frost and amber (T116). */
+      hasFlowered: history.some((e) => e.type === "flipped" || e.type === "flowering"),
+      /** Trainings waiting for a response and problems not dealt with, whatever the stage (T27, T116). */
+      openItems: openItems(history, replaces),
       isClone: history.some((e) => e.type === "cloned"),
       /** Harvested or dried, so it can't be split: a weight belongs to one batch (splitBlocker). */
       isHarvested: !canBeSplit(history),
@@ -259,12 +278,18 @@ export async function loadBatches() {
           notes: e.notes,
           /** Tasks only (T18). */
           taskName: e.taskName ?? undefined,
+          /** Ratings, problems, trainings and follow-ups (T116, T26, T27). */
+          title: eventTitle(e, targetOf(e)),
+          aspect: e.aspect,
+          detail: e.detail,
+          score: e.score,
+          follows: e.type === "follow_up" ? followable(targetOf(e) ?? { type: "training" }) : undefined,
           /** Notes only (T61). */
           tagIds: e.tagIds,
           /** Moves only (T198). */
           isZoneFixed: (e.type === "moved" && wasZoneFixed(e, eventsById)) || undefined,
           // What the server refuses on an archived batch, so the form shows it too (T162).
-          voidBlocker: archivedFixBlocker(e.type, status.stage) ?? voidBlocker(e.type, own),
+          voidBlocker: archivedFixBlocker(e.type, status.stage) ?? voidBlocker(e.type, own) ?? (followable(e) && followed.has(rootId(e.id, replaces)) ? followedError(followable(e)!) : undefined),
           dateFixBlocker: archivedFixBlocker(e.type, status.stage) ?? dateFixBlocker(e.type, own),
           zoneFixBlocker: archivedFixBlocker(e.type, status.stage) ?? zoneFixBlocker(e.type),
           weightFixBlocker:

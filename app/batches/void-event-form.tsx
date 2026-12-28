@@ -2,12 +2,14 @@
 
 import { startTransition, useActionState, useState } from "react";
 import type { EventType } from "@/db/event-types";
+import type { Aspect } from "@/db/see-and-do";
 import { WEIGHED_AS_NAMES, type WeighedAs } from "@/db/weighed-as";
 import { TagPicker } from "../notes/tag-picker";
 import { tagNames } from "../notes/tag-checks";
 import { useTags } from "../notes/tags-provider";
 import { zoneName } from "../rooms/zone-names";
 import {
+  fixDetails,
   fixEventDate,
   fixHeight,
   fixMoveZone,
@@ -32,6 +34,7 @@ import { fixBlocker, type Fix } from "./fix-blockers";
 import { StepDateField } from "./existing-fields";
 import { harvestSavedWithMove, moveSavedOnStage, moveSavedWithHarvest, splitNotes } from "./existing-steps";
 import { formatHeight, toInches } from "./growth";
+import { DetailsInput } from "./see-inputs";
 import { HeightInput } from "./height-input";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { formatDay, formatTime, shortDay } from "./format-day";
@@ -59,6 +62,8 @@ const FIXES = [
   ["weight", "Wrong weight"],
   // Heights only (T25), so it's only offered on a batch that has one.
   ["height", "Wrong height"],
+  // Ratings, problems, trainings and responses only (T26, T116, T27).
+  ["details", "Wrong choice or number"],
   ["text", "Wrong text"],
   // Notes only (T61), so it's only offered on a batch that has one.
   ["tags", "Wrong tags"],
@@ -99,6 +104,12 @@ export type VoidChoice = {
   /** Heights only (T25). */
   heightCm: number | null;
   notes: string | null;
+  /** Ratings, problems, trainings and follow-ups only: what it says, and what that's made of. */
+  title?: string;
+  aspect?: Aspect | null;
+  detail?: string | null;
+  score?: number | null;
+  follows?: "training" | "problem";
   /** Tasks only (T18): what it was. */
   taskName?: string;
   /** Notes only, if it has any (T61). */
@@ -316,6 +327,7 @@ function VoidForm({
         zone: fixMoveZone,
         weight: fixWeight,
         height: fixHeight,
+        details: fixDetails,
         text: fixNoteText,
         tags: fixNoteTags,
         add: fixNoteText,
@@ -531,6 +543,9 @@ function VoidForm({
       const along = isSplit ? " The batches split from this one show it too." : "";
       return `Goes under ${isNote ? "the note's text" : "the notes"}, which stay as they are, and keeps the date, zone and weight. The timeline says it was added to, and the version before stays under "Show fixes".${along}`;
     }
+    if (fix === "details") {
+      return "What it said before stays saved but no longer counts. The same event is logged with the right choice or number, and keeps its date and notes.";
+    }
     if (fix === "height") {
       return "The old height stays saved but no longer counts. The same event is logged with the right height, and keeps its date and notes.";
     }
@@ -594,6 +609,7 @@ function VoidForm({
     if (fix === "zone") return isMulti ? `Change zone for ${alsoTicked.length + 1} batches` : "Change zone";
     if (fix === "weight") return "Change weight";
     if (fix === "height") return "Change height";
+    if (fix === "details") return "Change it";
     if (fix === "tags") return "Change tags";
     if (fix === "text") return isNote || !picked ? "Change text" : "Change notes";
     if (fix === "add" && isMulti) return `Add to notes on ${alsoTicked.length + 1} batches`;
@@ -617,7 +633,7 @@ function VoidForm({
           : (sameDay?.staying.length ?? 0);
         // Sent only for what's on screen, so ticks from another fix never go along.
         setLeftOut(isAlso ? alsoListed.length - alsoTicked.length + notListed : 0);
-        setUndoneName(picked ? (picked.taskName ?? EVENT_NAMES[picked.type]) : "");
+        setUndoneName(picked ? (picked.title ?? picked.taskName ?? EVENT_NAMES[picked.type]) : "");
         startTransition(() => save(formData));
       }}
       className="mt-3 flex w-full flex-col gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"
@@ -641,7 +657,7 @@ function VoidForm({
                 disabled={blocker !== undefined}
               />
               <span className={blocker ? "text-zinc-500" : undefined}>
-                {event.taskName ?? EVENT_NAMES[event.type]}
+                {event.title ?? event.taskName ?? EVENT_NAMES[event.type]}
                 {event.zoneName && ` to ${event.zoneName}`}
                 {event.lossCount !== null &&
                   ` of ${event.lossCount} ${event.lossCount === 1 ? "plant" : "plants"}`}
@@ -686,7 +702,8 @@ function VoidForm({
             ([value]) =>
               (!isArchived || value !== "zone") &&
               (value !== "tags" || events.some((e) => e.type === "note")) &&
-              (value !== "height" || events.some((e) => e.type === "height")),
+              (value !== "height" || events.some((e) => e.type === "height")) &&
+              (value !== "details" || events.some((e) => !fixBlocker("details", e))),
           ).map(([value, label]) => (
             <label key={value} className={fixChoiceClass}>
               <input
@@ -764,6 +781,9 @@ function VoidForm({
       {fix === "height" && picked && picked.heightCm !== null && (
         <HeightInput key={picked.id} defaultValue={String(toInches(picked.heightCm))} />
       )}
+
+      {/* Starts over with what the event that's picked says. */}
+      {fix === "details" && picked && <DetailsInput key={picked.id} event={picked} />}
 
       {fix === "text" && picked && (
         <label className="flex flex-col gap-1">

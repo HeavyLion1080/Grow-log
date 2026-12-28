@@ -1,0 +1,88 @@
+import { describe, expect, test } from "vitest";
+import {
+  eventTitle,
+  isDue,
+  openItems,
+  readFixedDetails,
+  readSeen,
+  rootId,
+  stillMatters,
+  type SeenEvent,
+} from "./follow-ups";
+
+const get = (fields: Record<string, string>) => (name: string) => fields[name] ?? "";
+const at = { occurredAt: new Date("2026-12-21T12:00:00Z"), isEstimated: false };
+const topping = { ...at, id: "t2", type: "training", detail: "Topping" } satisfies SeenEvent & typeof at;
+
+describe("openItems", () => {
+  test("a training waits until its response, also once either was fixed", () => {
+    // t1 was fixed to t2, and the response still points at t1.
+    const replaces = new Map([["t1", null], ["t2", "t1"], ["r2", "r1"]]);
+    expect(openItems([topping], replaces)).toMatchObject([{ eventId: "t2", kind: "training", name: "Topping" }]);
+    const response = { ...at, id: "r2", type: "follow_up", score: 7, followsEventId: "t1" } as const;
+    expect(openItems([topping, response], replaces)).toEqual([]);
+    expect(rootId("t2", replaces)).toBe("t1");
+  });
+
+  test("a ticked task only waits if it was a training, and other events never do", () => {
+    const task = { ...at, id: "a", type: "task" } as const;
+    const herm = { ...at, id: "b", type: "herm" } as const;
+    expect(openItems([task, herm], new Map())).toEqual([]);
+    expect(openItems([{ ...task, detail: "Defoliation" }], new Map())).toHaveLength(1);
+  });
+});
+
+test("a cut plant only waits for a disease, until it's dry", () => {
+  expect(stillMatters({ aspect: undefined }, "Flower")).toBe(true);
+  expect(stillMatters({ aspect: undefined }, "Drying")).toBe(false);
+  expect(stillMatters({ aspect: "disease" }, "Drying")).toBe(true);
+  expect(stillMatters({ aspect: "disease" }, "Dried")).toBe(false);
+});
+
+test("Home counts a training from 3 days after it, a problem at once", () => {
+  const tz = "America/New_York";
+  expect(isDue({ kind: "training", ...at }, "2026-12-23", tz)).toBe(false);
+  expect(isDue({ kind: "training", ...at }, "2026-12-24", tz)).toBe(true);
+  expect(isDue({ kind: "problem", ...at }, "2026-12-21", tz)).toBe(true);
+});
+
+test("eventTitle", () => {
+  expect(eventTitle({ type: "rating", aspect: "amber", score: 0 })).toBe("Amber trichomes 0%");
+  expect(eventTitle({ type: "rating", aspect: "terps", score: 9, detail: "Gas" })).toBe("Terps 9 of 10, smells like Gas");
+  expect(eventTitle({ type: "problem", aspect: "pest", detail: "Thrips" })).toBe("Pest: Thrips");
+  expect(eventTitle({ type: "follow_up", score: 7 }, topping)).toBe("Topping responded 7 of 10");
+  expect(eventTitle({ type: "follow_up", score: null }, topping)).toBe("Topping: no response needed");
+  expect(eventTitle({ type: "follow_up" }, { type: "problem", detail: "Thrips" })).toBe("Thrips cleared up");
+  expect(eventTitle({ type: "herm" })).toBeUndefined();
+});
+
+describe("reading the forms", () => {
+  test("one event for each thing that was rated", () => {
+    expect(readSeen("rating", get({ vigor: "7", terps: "9", smell: " Gas " })).value).toEqual([
+      { aspect: "vigor", score: 7, detail: null },
+      { aspect: "terps", score: 9, detail: "Gas" },
+    ]);
+    expect(readSeen("rating", get({ amber: "0" })).value).toHaveLength(1);
+    const bads: Record<string, string>[] = [{}, { vigor: "11" }, { vigor: "0" }, { vigor: "7.5" }, { amber: "101" }, { smell: "Gas" }];
+    for (const bad of bads) {
+      expect(readSeen("rating", get(bad)).error).toBeTruthy();
+    }
+  });
+
+  test("something typed by hand reads the same as what's on the list", () => {
+    expect(readSeen("problem", get({ aspect: "pest", detail: "else", detailText: " spider  MITES " })).value).toEqual([
+      { aspect: "pest", detail: "Spider mites", score: null },
+    ]);
+    expect(readSeen("problem", get({ aspect: "herm", detail: "x" })).error).toBeTruthy();
+    expect(readSeen("training", get({ detail: "else" })).error).toBeTruthy();
+  });
+
+  test("a fix keeps what the event is about, and dealt with has nothing to change", () => {
+    const rating = { type: "rating", aspect: "vigor", score: 7 } as const;
+    expect(readFixedDetails(rating, undefined, get({ vigor: "8" })).value).toEqual({ aspect: "vigor", score: 8, detail: null });
+    expect(readFixedDetails(rating, undefined, get({ frost: "8" })).error).toBeTruthy();
+    expect(readFixedDetails({ type: "follow_up", score: 7 }, "training", get({ response: "none" })).value?.score).toBeNull();
+    expect(readFixedDetails({ type: "follow_up" }, "problem", get({ response: "7" })).error).toBeTruthy();
+    expect(readFixedDetails({ type: "herm" }, undefined, get({})).error).toBeTruthy();
+  });
+});

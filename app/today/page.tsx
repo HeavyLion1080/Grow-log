@@ -9,6 +9,8 @@ import { loadBatches } from "../batches/batch-data";
 import { TestDatabaseProvider } from "../batches/test-database";
 import { tapLinkClass } from "../tap-size";
 import { loadDueRuns } from "./load-due";
+import { waitingOf } from "./waiting";
+import { WaitingList } from "./waiting-list";
 import { TodayList } from "./today-list";
 
 async function Today() {
@@ -16,17 +18,23 @@ async function Today() {
   await requirePageAccess();
   const { batches, roomOptions } = await loadBatches();
   const runs = await loadDueRuns(batches);
+  // Also without a schedule: any batch can have a training or a problem (T27, T116).
+  const waiting = <WaitingList items={waitingOf(batches)} rooms={roomOptions} />;
   if (runs.length === 0) {
     return (
-      <p>
-        No run has a schedule yet. <Link href="/schedules" className={tapLinkClass}>Make a schedule</Link>, then pick it
-        on the page of a <Link href="/runs" className={tapLinkClass}>run</Link>. What&apos;s due shows here each day.
-      </p>
+      <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
+        {waiting}
+        <p>
+          No run has a schedule yet. <Link href="/schedules" className={tapLinkClass}>Make a schedule</Link>, then pick it
+          on the page of a <Link href="/runs" className={tapLinkClass}>run</Link>. What&apos;s due shows here each day.
+        </p>
+      </TestDatabaseProvider>
     );
   }
   return (
     <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
       <TodayList runs={runs} rooms={roomOptions} />
+      {waiting}
     </TestDatabaseProvider>
   );
 }

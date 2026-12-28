@@ -222,6 +222,7 @@ try {
       scheduleTaskId: tasks.find((t) => t.name === task)!.id,
       taskName: task,
       taskSkipped: false,
+      detail: tasks.find((t) => t.name === task)!.training,
     });
 
     const savedBatches = await tx.select().from(batches);

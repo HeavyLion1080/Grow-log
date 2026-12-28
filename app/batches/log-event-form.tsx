@@ -6,6 +6,7 @@ import { logEvent, type LogEventState } from "./actions";
 import type { Stage } from "./batch-status";
 import { formatHeight } from "./growth";
 import { HeightInput } from "./height-input";
+import { ProblemInput, RatingInput, TrainingPick } from "./see-inputs";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { MovedStartNote } from "./moved-start-note";
 import { SproutedToo, type Seed } from "./sprouted-too";
@@ -23,7 +24,7 @@ const actionButtonClass =
 const submitClass =
   "rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900";
 
-type Choice = Step | "sprouted" | "first_pistils" | "height" | "loss" | "herm" | "note";
+type Choice = Step | "rating" | "problem" | "training" | "sprouted" | "first_pistils" | "height" | "loss" | "herm" | "note";
 const LABELS: Record<Choice, string> = {
   rooted: "Rooted",
   to_veg: "To veg",
@@ -37,6 +38,9 @@ const LABELS: Record<Choice, string> = {
   height: "Height",
   loss: "Loss",
   herm: "Herm",
+  rating: "Rate it",
+  problem: "Pest or problem",
+  training: "Training",
   note: "Note",
 };
 
@@ -49,6 +53,8 @@ type BatchProps = {
   canSprout: boolean;
   /** Flipped, so its first pistils can be logged (T25b). */
   canShowPistils: boolean;
+  /** In flower at some point, so it can be rated on frost and amber (T116). */
+  hasFlowered: boolean;
   /** The batches of its seed pop with no sprout date yet, itself too. */
   popUnsprouted?: Seed[];
   stage?: Stage;
@@ -62,6 +68,7 @@ export function LogEvent({
   plantCount,
   canSprout,
   canShowPistils,
+  hasFlowered,
   popUnsprouted,
   stage,
 }: BatchProps) {
@@ -89,6 +96,7 @@ export function LogEvent({
         plantCount={plantCount}
         popUnsprouted={popUnsprouted}
         isAutoflower={isAutoflower}
+        hasFlowered={hasFlowered}
         onClose={close}
       />
     );
@@ -99,6 +107,9 @@ export function LogEvent({
     ...(canSprout && stage === "Seedling" ? (["sprouted"] as const) : []),
     ...stepsFor(isAutoflower).filter((step) => step !== "rooted" || isClone),
     ...(canShowPistils ? (["first_pistils"] as const) : []),
+    "training",
+    "problem",
+    "rating",
     "height",
     "loss",
     "herm",
@@ -139,6 +150,7 @@ function LogEventForm({
   plantCount,
   popUnsprouted = [],
   isAutoflower = false,
+  hasFlowered = false,
   onClose,
 }: {
   batchId: string;
@@ -149,6 +161,8 @@ function LogEventForm({
   popUnsprouted?: Seed[];
   /** Only needed for a height. */
   isAutoflower?: boolean;
+  /** Only needed for a rating. */
+  hasFlowered?: boolean;
   onClose: () => void;
 }) {
   const [pickedDate, setPickedDate] = useState<string>();
@@ -259,6 +273,36 @@ function LogEventForm({
         </>
       )}
 
+      {type === "rating" && (
+        <>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            For the whole batch. Rate what you want and leave the rest.
+          </p>
+          <RatingInput aspect="vigor" />
+          <RatingInput aspect="leafiness" />
+          {hasFlowered && <RatingInput aspect="frost" />}
+          <RatingInput aspect="terps" />
+          {hasFlowered && <RatingInput aspect="amber" />}
+        </>
+      )}
+      {type === "problem" && (
+        <>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            It shows on Home until you mark it as cleared up, or the batch is harvested.
+          </p>
+          <ProblemInput />
+        </>
+      )}
+      {type === "training" && (
+        <>
+          <TrainingPick />
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="noResponse" />
+            Don&apos;t ask how it responded
+          </label>
+        </>
+      )}
+
       {type === "loss" && (
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium">Plants lost ({plantCount} left)</span>
@@ -309,7 +353,11 @@ function LogEventForm({
       {type !== "note" && (
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium">
-            {type === "loss" ? "Reason (optional)" : "Notes (optional)"}
+            {type === "loss"
+              ? "Reason (optional)"
+              : type === "rating"
+                ? "Notes (optional, saved with the first rating)"
+                : "Notes (optional)"}
           </span>
           <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
         </label>

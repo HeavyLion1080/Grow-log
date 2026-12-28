@@ -33,5 +33,16 @@ export const EVENT_TYPES = [
   "first_pistils",
   // The day a seed came up (T50). Days still count from when it was sown.
   "sprouted",
+  // The four below are like a note too (db/see-and-do.ts).
+  // How the batch looks (T26, T116): aspect, and score as a 1 to 10, or a percent for amber.
+  "rating",
+  // A pest, disease, deficiency or toxicity (T116): which kind in aspect, which one in detail.
+  "problem",
+  // What was done to the plants (T27), in detail, e.g. "Topping". A ticked task can be one too: then
+  // it's a "task" event with a detail.
+  "training",
+  // Answers a training or problem (follows_event_id). On a training: how it responded in score, or no
+  // score if it needs no response. On a problem: dealt with.
+  "follow_up",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

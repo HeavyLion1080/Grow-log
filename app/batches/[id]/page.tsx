@@ -11,6 +11,7 @@ import { loadBatches, loadStrains } from "../batch-data";
 import { BackToBatches } from "../list-link";
 import { BatchLink, SplitParts } from "../batch-links";
 import { archivedFixChoices, isArchivedBatch, isCurrent } from "../batch-status";
+import { stillMatters } from "../follow-ups";
 import { EditBatch } from "../edit-batch-form";
 import { countedFrom } from "../guess-preview";
 import { AddNote, LogEvent } from "../log-event-form";
@@ -25,6 +26,7 @@ import { UndoSplit } from "../undo-split-button";
 import { VoidEvent } from "../void-event-form";
 import { DayCounts } from "./day-counts";
 import { Heights } from "./heights";
+import { OpenItems } from "./open-items";
 import { RoomConditions } from "./room-conditions";
 import { batchConditions } from "../../rooms/reading-data";
 import { TimelineList } from "./timeline-list";
@@ -161,6 +163,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                       plantCount={batch.plantCount}
                       canSprout={batch.canSprout}
                       canShowPistils={batch.canShowPistils}
+                      hasFlowered={batch.hasFlowered}
                       popUnsprouted={batch.popUnsprouted}
                       stage={batch.stage}
                     />
@@ -242,6 +245,8 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                 />
               </div>
             </section>
+
+            {isCurrent(batch) && <OpenItems batchId={batch.id} items={batch.openItems.filter((i) => stillMatters(i, batch.stage))} />}
 
             <section className="flex flex-col gap-3">
               <h2 className="text-lg font-medium">Day counts</h2>

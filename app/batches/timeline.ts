@@ -3,6 +3,8 @@ import type { WeighedAs } from "@/db/weighed-as";
 import { isAppReason } from "./app-reasons";
 import { sameTags, tagNames } from "../notes/tag-checks";
 import { notesAdded, splitNotes } from "./existing-steps";
+import { eventTitle } from "./follow-ups";
+import type { Aspect } from "@/db/see-and-do";
 
 type LoggedEvent = {
   id: string;
@@ -16,6 +18,11 @@ type LoggedEvent = {
   /** Tasks only (T18). */
   taskName?: string | null;
   taskSkipped?: boolean | null;
+  /** Ratings, problems, trainings and follow-ups (T116, T26, T27). */
+  aspect?: Aspect | null;
+  detail?: string | null;
+  score?: number | null;
+  followsEventId?: string | null;
   /** Notes only (T61). */
   tagIds?: string[];
   voidsEventId: string | null;
@@ -36,10 +43,10 @@ export type TimelineBatch = BatchLink & {
 };
 
 /**
- * What was fixed about a voided event: its date, its zone, its weight, its height, its text, its tags, what kind of event it is (a
+ * What was fixed about a voided event: its date, its zone, its weight, its height, its choice or number, its text, its tags, what kind of event it is (a
  * flip became "Started flowering" or the other way round), or that it never happened.
  */
-export type FixKind = "date" | "zone" | "weight" | "height" | "text" | "tags" | "type" | "mistake";
+export type FixKind = "date" | "zone" | "weight" | "height" | "details" | "text" | "tags" | "type" | "mistake";
 
 /** The event logged in place of a fixed one: what the fix changed it to. */
 export type Replacement = {
@@ -50,6 +57,7 @@ export type Replacement = {
   weightGrams: number | null;
   weighedAs: WeighedAs | null;
   heightCm?: number | null;
+  title?: string;
   /** Notes only: the names of its tags. */
   tags?: string[];
 };
@@ -67,6 +75,10 @@ export type TimelineItem = {
   weighedAs: WeighedAs | null;
   /** Heights only (T25). */
   heightCm?: number | null;
+  /** What a rating, problem, training or follow-up says, e.g. "Vigor 7 of 10". */
+  title?: string;
+  /** Ticked tasks that are a training only (T27): what was done. */
+  training?: string;
   notes: string | null;
   /** Tasks only (T18): its name when it was ticked, and whether it was skipped. */
   task?: { name: string; isSkipped: boolean };
@@ -106,6 +118,12 @@ function fixKind(event: LoggedEvent, replacement: LoggedEvent | undefined): FixK
   if (event.type === "moved" && event.zoneId !== replacement.zoneId) return "zone";
   // Before the text: logging another height the same day can fix the first and add to its notes.
   if ((event.heightCm ?? null) !== (replacement.heightCm ?? null)) return "height";
+  if (
+    (event.detail ?? null) !== (replacement.detail ?? null) ||
+    (event.score ?? null) !== (replacement.score ?? null)
+  ) {
+    return "details";
+  }
   // A text fix keeps the date (T58), and a date fix keeps the grower's text, though not always
   // the line on how the date was guessed, so only the grower's own text is compared, on any event
   // (T163). Only when the time stayed too, so an old date fix that dropped some text isn't one.
@@ -179,6 +197,15 @@ export function timelineOf(
     line.unshift(original);
   }
 
+  // What a follow-up answers, as it was last fixed: it can be from before a split.
+  const everyEvent = new Map(line.flatMap((b) => b.logged).map((e) => [e.id, e]));
+  const newer = new Map([...everyEvent.values()].flatMap((e) => (e.replacesEventId ? [[e.replacesEventId, e]] : [])));
+  const titleOf = (event: LoggedEvent) => {
+    let target = event.followsEventId ? everyEvent.get(event.followsEventId) : undefined;
+    for (let next = target && newer.get(target.id); next; next = newer.get(next.id)) target = next;
+    return eventTitle(event, target);
+  };
+
   const items: TimelineItem[] = [];
   const lossesOn: BatchLink[] = [];
   for (const source of line) {
@@ -209,6 +236,8 @@ export function timelineOf(
         weightGrams: event.weightGrams,
         weighedAs: event.weighedAs,
         heightCm: event.heightCm,
+        title: titleOf(event),
+        training: event.type === "task" ? (event.detail ?? undefined) : undefined,
         notes: event.notes,
         task: event.taskName ? { name: event.taskName, isSkipped: event.taskSkipped === true } : undefined,
         tags: event.tagIds?.length
@@ -240,6 +269,7 @@ export function timelineOf(
             weightGrams: replacement.weightGrams,
             weighedAs: replacement.weighedAs,
             heightCm: replacement.heightCm,
+            title: titleOf(replacement) ?? replacement.detail ?? undefined,
             tags: tagNames(replacement.tagIds ?? [], tagNameById),
           },
         },

@@ -6,6 +6,8 @@ import { connection } from "next/server";
 import { loadBatches } from "../batches/batch-data";
 import { compareText, placesOf } from "../batches/batch-view";
 import { splitNotes } from "../batches/existing-steps";
+import { followable } from "../batches/follow-ups";
+import { readyTagOf } from "@/db/note-tags";
 import { EditTags } from "./edit-tags";
 import { zoneAt, type NoteRow } from "./note-view";
 import { NotesList } from "./notes-list";
@@ -24,15 +26,16 @@ async function Notes() {
       const voidable = new Set(b.voidChoices.map((e) => e.id));
       return b.history
         // Its own only: one from before a split is on the original, which is listed too.
-        .filter((e) => e.type === "note" && voidable.has(e.id))
+        .filter((e) => (e.type === "note" || followable(e)) && voidable.has(e.id))
         .map((e) => ({
+          kind: followable(e) ?? "note",
           id: e.id,
           batchId: b.id,
           occurredAt: e.occurredAt,
           isEstimated: e.isEstimated,
           // Some were saved with a form's own line breaks.
-          text: (splitNotes(e).own ?? "").replaceAll("\r\n", "\n"),
-          tagIds: e.tagIds ?? [],
+          text: [followable(e) && e.detail, splitNotes(e).own].filter(Boolean).join("\n").replaceAll("\r\n", "\n"),
+          tagIds: e.tagIds ?? readyTagOf(e),
           roomId: places.get(zoneAt(b.history, e.id) ?? "")?.room.id,
           runId: b.runId ?? undefined,
           isArchived: b.stage === "Archived",
@@ -84,7 +87,7 @@ export default function NotesPage() {
       <div>
         <h1 className="text-2xl font-semibold">Notes</h1>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          Notes from every batch. Herms, and notes on other events like a harvest, are on the
+          Notes, problems and trainings from every batch. Ratings, herms, and notes on other events like a harvest, are on the
           batch&apos;s own page.
         </p>
       </div>

@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useState } from "react";
 import { CHECK_IN_NAMES, CHECK_INS } from "@/db/schedule-types";
+import { TrainingPick } from "../batches/see-inputs";
 import { KeepInView } from "../batches/form-bar";
 import { tagClass } from "../batches/tag-class";
 import { removeTask, saveTask, type ScheduleState } from "./actions";
@@ -49,6 +50,7 @@ export function TaskRow({ scheduleId, task, runNames }: { scheduleId: string; ta
           {task.name}
           <span className="block text-sm text-zinc-600 dark:text-zinc-400">
             {taskWhen(task)} <span className={tagClass}>{CHECK_IN_NAMES[task.checkIn]}</span>
+            {task.training && <span className={`${tagClass} ml-1`}>training: {task.training}</span>}
           </span>
         </p>
         {!open && (
@@ -177,6 +179,15 @@ function TaskForm({
           ? "Ticked once for the whole run each time, e.g. checking pH. It doesn't show on each batch, so add a spray or defoliation as its own task that happens once."
           : "Saved on each batch, e.g. defoliating. With an until day, it's only late after that."}
       </p>
+      {!repeats && (
+        <>
+          <TrainingPick label="Is it a training? (optional)" empty="No" required={false} defaultValue={opened?.training} />
+          <p className="text-xs text-zinc-500">
+            If it is, ticking it done logs the training too, and the app asks how each batch responded. Batches
+            ticked before stay as they are.
+          </p>
+        </>
+      )}
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">Part of the day</span>
         <select name="checkIn" defaultValue={opened?.checkIn ?? "garden"} className={inputClass}>

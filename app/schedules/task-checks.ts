@@ -1,4 +1,5 @@
 import { CHECK_INS, COUNTS_FROM, type CheckIn, type CountsFrom } from "../../db/schedule-types";
+import { readTraining } from "../batches/follow-ups";
 import { weekNumber } from "../batches/day-counter";
 
 // What a schedule and its tasks can be (T17). Used in the browser and on the server. The database has
@@ -15,7 +16,11 @@ export type TaskDays = {
   untilDay: number | null;
   everyDays: number | null;
 };
-export type TaskFields = TaskDays & { name: string; checkIn: CheckIn };
+export type TaskFields = TaskDays & { name: string;
+  checkIn: CheckIn;
+  /** One-time tasks only, if ticking it is a training (T27): what's done. */
+  training: string | null;
+};
 
 export function scheduleNameError(name: string): string | undefined {
   if (!name) return "Give the schedule a name.";
@@ -50,7 +55,10 @@ export function readTask(get: (name: string) => string): { task: TaskFields; err
   if (everyDays !== null && !(everyDays >= 1 && everyDays <= MAX_EVERY_DAYS)) {
     return { error: `Every how many days must be a whole number from 1 to ${MAX_EVERY_DAYS}.` };
   }
-  return { task: { name, countsFrom: from, checkIn, day, untilDay: untilDay === day ? null : untilDay, everyDays } };
+  // Only a one-time task is ticked on each batch.
+  const training = !repeats && get("detail") ? readTraining(get) : { value: null, error: undefined };
+  if (training.error !== undefined) return { error: training.error };
+  return { task: { name, training: training.value, countsFrom: from, checkIn, day, untilDay: untilDay === day ? null : untilDay, everyDays } };
 }
 
 /** True if a changed task comes due on other days, so what it missed before doesn't count (T19). */
@@ -61,8 +69,8 @@ export function daysChanged(a: TaskDays, b: TaskDays): boolean {
 }
 
 /** The task as it was when a form opened, to refuse a save if it changed since. */
-export function taskValues({ name, countsFrom, checkIn, day, untilDay, everyDays }: TaskFields): string {
-  return JSON.stringify([name, countsFrom, checkIn, day, untilDay, everyDays]);
+export function taskValues({ name, countsFrom, checkIn, day, untilDay, everyDays, training }: TaskFields): string {
+  return JSON.stringify([name, countsFrom, checkIn, day, untilDay, everyDays, training]);
 }
 
 /** "Flower day 21", or "Day 21 since sown", like the rest of the app says it. */
