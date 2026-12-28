@@ -5,12 +5,14 @@ import { startTransition, useActionState, useRef, useState, useTransition, type 
 import { TagPicker } from "../notes/tag-picker";
 import type { Recipe } from "../recipes/recipes";
 import { tapLinkClass } from "../tap-size";
-import { noteBatches, undoNotes, waterBatches, type NoteBatchesState } from "./actions";
+import { noteBatches, seeBatches, undoNotes, waterBatches, type NoteBatchesState } from "./actions";
 import { BatchChecklist, BatchRow, tickedWith, type RowBatch } from "./batch-checklist";
 import { batchAndPlantCount, batchCount, plantTotal } from "./batch-count";
 import type { RoomOption } from "./batch-form";
 import { BatchNames } from "./batch-names";
 import type { FilterBatch, PhenoRef } from "./batch-view";
+import { ProblemInput, RatingInput, TrainingInput } from "./see-inputs";
+import { RATING_ASPECTS } from "@/db/see-and-do";
 import { FormBar, KeepInView } from "./form-bar";
 import { formatCalendarDay } from "./format-day";
 import { MAX_NOTES_LENGTH } from "./limits";
@@ -95,12 +97,70 @@ export function WaterSeveralForm({
   );
 }
 
+const SEEN = {
+  training: { label: "Training", what: "training" },
+  problem: { label: "Pest or problem", what: "problem" },
+  rating: { label: "Rating", what: "rating" },
+};
+
+/** Logs the same training, problem or rating on every ticked batch (T251), e.g. a table that was topped. */
+export function SeeSeveralForm({ batches, others, ...props }: Props & { onClose: () => void }) {
+  const [type, setType] = useState<keyof typeof SEEN>("training");
+  // Only growing plants are trained. Mold can show up in the dry too.
+  const isListed = (b: Props["batches"][number]) => type !== "training" || canWater(b);
+  return (
+    <LogSeveralForm
+      {...props}
+      batches={batches.filter(isListed)}
+      others={[...others, ...batches.filter((b) => !isListed(b))]}
+      idsPerBatch={RATING_ASPECTS.length}
+      save={seeBatches}
+      words={{ title: "One training, problem or rating on several batches", what: SEEN[type].what, verb: "logged", button: "Log on", saved: "Logged on" }}
+      fields={() => (
+        <>
+          <fieldset className="flex flex-wrap gap-x-6">
+            <legend className="text-sm font-medium">What do you want to log?</legend>
+            {(Object.keys(SEEN) as (keyof typeof SEEN)[]).map((t) => (
+              <label key={t} className="flex min-h-11 items-center gap-2">
+                <input type="radio" name="type" value={t} checked={type === t} onChange={() => setType(t)} />
+                {SEEN[t].label}
+              </label>
+            ))}
+          </fieldset>
+          {type === "training" && (
+            <>
+              <p className="text-sm text-zinc-600 dark:text-zinc-400">Only growing batches are listed.</p>
+              <TrainingInput />
+            </>
+          )}
+          {type === "problem" && <ProblemInput />}
+          {type === "rating" && (
+            <>
+              <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                Every batch you tick gets the same numbers. Rate what you want and leave the rest.
+                Frost and amber are only for batches that have been in flower.
+              </p>
+              {RATING_ASPECTS.map((aspect) => (
+                <RatingInput key={aspect} aspect={aspect} />
+              ))}
+            </>
+          )}
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium">{type === "rating" ? "Notes (optional, saved with the first rating)" : "Notes (optional)"}</span>
+            <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
+          </label>
+        </>
+      )}
+    />
+  );
+}
+
 type Words = {
   title: string;
   /** "note", in messages. */
   what: string;
   /** "noted", for batches the filter hides. */
-  verb: "noted" | "watered";
+  verb: "noted" | "watered" | "logged";
   /** Before the count, on the button and once it's saved. */
   button: string;
   saved: string;
@@ -112,6 +172,7 @@ function LogSeveralForm({
   rooms,
   startIds,
   hasWateringId,
+  idsPerBatch = 1,
   save: send,
   words,
   fields,
@@ -119,6 +180,8 @@ function LogSeveralForm({
 }: Props & {
   startIds?: string[];
   hasWateringId?: boolean;
+  /** More than one if a batch can get several events, like a few ratings. */
+  idsPerBatch?: number;
   save: (formData: FormData) => Promise<NoteBatchesState>;
   words: Words;
   /** The boxes above the date, given how many plants are ticked. */
@@ -183,7 +246,9 @@ function LogSeveralForm({
           formData.set("timeZone", deviceTimeZone());
           formData.set("acceptedWarning", warning?.key ?? "");
           if (hasWateringId) formData.set("wateringId", crypto.randomUUID());
-          for (const b of ticked) formData.append("note", `${b.id}:${crypto.randomUUID()}`);
+          for (const b of ticked) {
+            formData.append("note", [b.id, ...Array.from({ length: idsPerBatch }, () => crypto.randomUUID())].join(":"));
+          }
           lastSent.current = formData;
           setAskedFor(askedKey);
           startTransition(() => save(formData));
@@ -303,7 +368,7 @@ function LogSeveralForm({
 
 function Saved({
   words,
-  saved: { eventIds, plants, movedStarts },
+  saved: { eventIds, batches, plants, movedStarts },
   hiddenCount,
   onClose,
 }: {
@@ -318,8 +383,8 @@ function Saved({
     <div className="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
       <p role="status" className="text-green-700">
         {undone.ok
-          ? `Undone. The ${words.what} no longer counts on ${batchCount(eventIds.length)}.`
-          : `${words.saved} ${batchAndPlantCount(eventIds.length, plants)}.`}
+          ? `Undone. The ${words.what} no longer counts on ${batchCount(batches)}.`
+          : `${words.saved} ${batchAndPlantCount(batches, plants)}.`}
       </p>
       {!undone.ok && <HiddenTicks count={hiddenCount} verb={words.verb} isSaved />}
       {movedStarts > 0 && (

@@ -10,7 +10,7 @@ import { harvestCheck } from "./harvest";
 import { HarvestSeveralForm } from "./harvest-several-form";
 import { MoveSeveralForm } from "./move-several-form";
 import type { MotherOption } from "./mothers";
-import { NoteSeveralForm, WaterSeveralForm } from "./note-several-form";
+import { NoteSeveralForm, SeeSeveralForm, WaterSeveralForm } from "./note-several-form";
 import { PopSeedsForm, type PopStrainOption } from "./pop-seeds-form";
 import type { Cut } from "./same-day-cuts";
 import type { Recipe } from "../recipes/recipes";
@@ -282,6 +282,8 @@ export function BatchForms({
         );
       case "note":
         return <NoteSeveralForm {...several} onClose={onClose} />;
+      case "see":
+        return <SeeSeveralForm {...several} onClose={onClose} />;
       case "water":
         return (
           <WaterSeveralForm

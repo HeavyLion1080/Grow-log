@@ -9,7 +9,7 @@ import { DryWeightInput, JudgedInput } from "./dry-inputs";
 import { formatHeight } from "./growth";
 import { SeveralButton } from "./harvest-question";
 import { HeightInput } from "./height-input";
-import { ProblemInput, RatingInput, TrainingPick } from "./see-inputs";
+import { ProblemInput, RatingInput, TrainingInput } from "./see-inputs";
 import { SmokeInput } from "./smoke-inputs";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { MovedStartNote } from "./moved-start-note";
@@ -381,23 +381,8 @@ function LogEventForm({
           {hasFlowered && <RatingInput aspect="amber" />}
         </>
       )}
-      {type === "problem" && (
-        <>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            It shows on Home until you mark it as cleared up, or the batch is harvested.
-          </p>
-          <ProblemInput />
-        </>
-      )}
-      {type === "training" && (
-        <>
-          <TrainingPick />
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" name="noResponse" />
-            Don&apos;t ask how it responded
-          </label>
-        </>
-      )}
+      {type === "problem" && <ProblemInput />}
+      {type === "training" && <TrainingInput />}
 
       {type === "loss" && (
         <label className="flex flex-col gap-1">

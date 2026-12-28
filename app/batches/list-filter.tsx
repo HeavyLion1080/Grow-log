@@ -40,13 +40,13 @@ export function HiddenTicks({
 }: {
   count: number;
   /** "noted": Note several (T59). */
-  verb: "moved" | "harvested" | "noted" | "watered";
+  verb: "moved" | "harvested" | "noted" | "watered" | "logged";
   /** After the save, instead of before it. */
   isSaved?: boolean;
 }) {
   if (count === 0) return null;
   const isOne = count === 1;
-  const done = verb === "noted" ? "given the note" : verb;
+  const done = verb === "noted" ? "given the note" : verb === "logged" ? "included" : verb;
   const be = isSaved ? (isOne ? "was" : "were") : isOne ? "is" : "are";
   return (
     <p className="text-sm text-amber-700 dark:text-amber-500">

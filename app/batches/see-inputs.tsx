@@ -120,6 +120,19 @@ export function TrainingPick(props: { label?: string; defaultValue?: string | nu
   return <DetailPick label="What was done?" empty="Pick a training" choices={TRAINING_CHOICES} {...props} />;
 }
 
+/** A new training, and whether to ask how it responded (T27). */
+export function TrainingInput() {
+  return (
+    <>
+      <TrainingPick />
+      <label className="flex min-h-11 items-center gap-2 text-sm">
+        <input type="checkbox" name="noResponse" />
+        Don&apos;t ask how it responded
+      </label>
+    </>
+  );
+}
+
 const problemPick = (aspect: ProblemAspect, defaultValue?: string | null) => (
   <DetailPick
     // Another kind has another list.
@@ -136,6 +149,9 @@ export function ProblemInput() {
   const [aspect, setAspect] = useState<ProblemAspect>();
   return (
     <>
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        It shows on Home until you mark it as cleared up, or the batch is harvested.
+      </p>
       <fieldset className="flex flex-wrap gap-x-6">
         <legend className="text-sm font-medium">What kind?</legend>
         {PROBLEM_ASPECTS.map((a) => (
