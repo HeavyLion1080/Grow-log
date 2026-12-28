@@ -5,6 +5,7 @@ import {
   readHomeView,
   stageByRoom,
   byStrain,
+  roomWords,
   type HomeNode,
 } from "./home-tree";
 
@@ -131,4 +132,16 @@ test("in a room by strain (T182b), a pheno's batches go in grow order, then most
   ]);
   expect(shape([strain])).toEqual([["Gelato", ["#1", "veg-old", "veg-new", "flower"]]]);
   expect(strain.key).toBe("veg:gelato");
+});
+
+describe("where a strain is (T202)", () => {
+  test("names one room, counts two or more, and leaves out batches with no zone", () => {
+    expect(roomWords([batch("a", "F1"), batch("b", "F1"), batch("c", null)], rooms)).toBe(
+      "in Flower room",
+    );
+    expect(roomWords([batch("a", "A1"), batch("b", "B1"), batch("c", "F1")], rooms)).toBe(
+      "in 2 rooms",
+    );
+    expect(roomWords([batch("a", null)], rooms)).toBeUndefined();
+  });
 });

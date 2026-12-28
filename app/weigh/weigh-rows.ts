@@ -61,6 +61,19 @@ function rowFor<B extends WeighBatch>(
   return dayIn(timeZone, event.occurredAt) === day ? { batch, status: "done", event } : undefined;
 }
 
+/** How many batches still miss this step's weight: the rows of its lists that aren't done (T196). */
+export function leftToWeigh(batches: WeighBatch[], step: WeightType): number {
+  // The day only picks which rows are done, and those aren't counted, so none is given.
+  return weighRooms(batches, new Map(), [], { step, day: "", timeZone: "UTC" })
+    .flatMap((r) => r.rows)
+    .filter((r) => r.status !== "done").length;
+}
+
+/** The step the screen opens on: Dry done only when it's all there is left to weigh (T196). */
+export function openingStep(left: Record<WeightType, number>): WeightType {
+  return left.harvested === 0 && left.dry_done > 0 ? "dry_done" : "harvested";
+}
+
 const NO_ZONE = "none";
 
 /**

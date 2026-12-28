@@ -10,6 +10,7 @@ import {
   rootedLabel,
   stageDayLabel,
   stageDayRangeLabel,
+  rangedStarts,
   stageStartedAt,
   type Clock,
   type NotedEvent,
@@ -311,5 +312,23 @@ describe("stageDayRangeLabel (T48)", () => {
   test("says the start is unknown when no day is known", () => {
     expect(stageDayRangeLabel("Seedling", [])).toBe("Seedling (start date unknown)");
     expect(stageDayRangeLabel("Dried", [3])).toBe("Dried");
+  });
+});
+
+describe("a range with mothers (T189)", () => {
+  const starts = (...mothers: boolean[]) => mothers.map((isKeptMother, id) => ({ id, isKeptMother }));
+  const ranged = (...mothers: boolean[]) => {
+    const result = rangedStarts(starts(...mothers));
+    return [result.ranged.map((s) => s.id), result.suffix];
+  };
+
+  test("leaves kept mothers out and says how many", () => {
+    expect(ranged(false, true, false)).toEqual([[0, 2], " + 1 mother"]);
+    expect(ranged(true, false, true)).toEqual([[1], " + 2 mothers"]);
+  });
+
+  test("says nothing extra without mothers, or with only mothers", () => {
+    expect(ranged(false, false)).toEqual([[0, 1], ""]);
+    expect(ranged(true, true)).toEqual([[0, 1], ""]);
   });
 });

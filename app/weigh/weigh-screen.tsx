@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { fixWeight, logEvent, voidEvent, type LogEventState } from "../batches/actions";
 import { EVENT_NAMES } from "../batches/event-names";
 import { StageDay } from "../batches/stage-day";
@@ -12,7 +12,14 @@ import { tagClass } from "../batches/tag-class";
 import { MAX_NOTES_LENGTH } from "../batches/limits";
 import { OuncesHint, WeighedAsSelect } from "../batches/weight-input";
 import { formatGrams, type WeightType } from "../batches/weights";
-import { weighRooms, type WeighBatch, type WeighRow, type ZonePlace } from "./weigh-rows";
+import {
+  leftToWeigh,
+  openingStep,
+  weighRooms,
+  type WeighBatch,
+  type WeighRow,
+  type ZonePlace,
+} from "./weigh-rows";
 import { tapLinkClass } from "../tap-size";
 
 const inputClass =
@@ -59,6 +66,21 @@ export function WeighScreen({
   isTestDatabase: boolean;
 }) {
   const [step, setStep] = useState<WeightType>("harvested");
+  const toWeigh = {
+    harvested: leftToWeigh(batches, "harvested"),
+    dry_done: leftToWeigh(batches, "dry_done"),
+  };
+  // A step or room the grower tapped.
+  const [isTapped, setIsTapped] = useState(false);
+  // Picked once per visit (T196), in an effect since Next keeps the page (T208). Never over what
+  // the grower tapped, or over a typed weight: its row would go, and the weight with it.
+  const pickOpeningStep = useEffectEvent(() => {
+    const boxes = [...document.querySelectorAll<HTMLInputElement>("input[data-weigh]")];
+    if (!isTapped && !boxes.some((b) => b.value.trim())) setStep(openingStep(toWeigh));
+  });
+  useEffect(() => {
+    queueMicrotask(() => pickOpeningStep());
+  }, []);
   const [pickedDate, setPickedDate] = useState<string>();
   const [pickedRoomId, setPickedRoomId] = useState<string>();
   // Set once for the whole harvest, so a normal one takes no extra taps.
@@ -124,11 +146,13 @@ export function WeighScreen({
             aria-pressed={step === s.step}
             onClick={() => {
               setStep(s.step);
+              setIsTapped(true);
               setPickedRoomId(undefined);
             }}
             className={choiceClass}
           >
             {s.name}
+            {toWeigh[s.step] > 0 && ` (${toWeigh[s.step]})`}
           </button>
         ))}
       </div>
@@ -170,7 +194,10 @@ export function WeighScreen({
               key={r.id}
               type="button"
               aria-pressed={r.id === room?.id}
-              onClick={() => setPickedRoomId(r.id)}
+              onClick={() => {
+                setPickedRoomId(r.id);
+                setIsTapped(true);
+              }}
               className={choiceClass}
             >
               {r.name} ({left(r.rows)} left)
@@ -302,8 +329,13 @@ function RowItem({
       map.delete(batch.id);
     };
   });
-  // A row that's saved goes away, and its weight with it.
-  useEffect(() => () => onTyped(batch.id, false), [batch.id, onTyped]);
+  // A row that's saved goes away, and its weight with it. Coming back to a page Next kept, the
+  // weight is still in the box, so it counts again.
+  useEffect(() => {
+    const box = formRef.current?.querySelector<HTMLInputElement>("input[data-weigh]");
+    onTyped(batch.id, Boolean(box?.value.trim()));
+    return () => onTyped(batch.id, false);
+  }, [batch.id, onTyped]);
 
   const heading = (
     <div className="flex flex-col">

@@ -2,6 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { useReloaded } from "../list-reload";
 import { Pick, SearchBox } from "../batches/list-controls";
 import {
   breederChoices,
@@ -31,7 +32,8 @@ const choicesOf = (names: Record<string, string>) =>
  * The strains, searched, filtered and sorted in the browser (T99). What's picked is only in the
  * page's link, like on the Batches page. Cards that don't match are hidden, not removed, so a
  * half-filled form in one survives a change of the view, and a strain that stops matching after a
- * save stays in its place, marked, until the view changes, so what the save said can still be read.
+ * save stays in its place, marked, until the view changes or the grower comes back to the page
+ * (T201), so what the save said can still be read.
  */
 export function StrainViewList({ strains }: { strains: ListedStrain[] }) {
   const params = useSearchParams();
@@ -43,9 +45,12 @@ export function StrainViewList({ strains }: { strains: ListedStrain[] }) {
     query,
     ids: new Set(),
   });
-  const shownBefore = seen.query === query ? seen.ids : new Set<string>();
+  // Coming back to the page starts it over with what matches now (T201).
+  const { isReloaded, done } = useReloaded(strains);
+  const shownBefore = seen.query === query && !isReloaded ? seen.ids : new Set<string>();
   const matching = strains.filter((s) => matchesStrain(s, view));
-  if (seen.query !== query || matching.some((s) => !shownBefore.has(s.id))) {
+  if (isReloaded) done();
+  if (isReloaded || seen.query !== query || matching.some((s) => !shownBefore.has(s.id))) {
     setSeen({ query, ids: new Set([...shownBefore, ...matching.map((s) => s.id)]) });
   }
   const matchingIds = new Set(matching.map((s) => s.id));
@@ -131,7 +136,7 @@ export function StrainViewList({ strains }: { strains: ListedStrain[] }) {
               {isStale && (
                 <p className="text-sm text-amber-700 dark:text-amber-500">
                   No longer matches the filter. It leaves this list when you change the view or
-                  reload.
+                  come back to the page.
                 </p>
               )}
               {s.card}
