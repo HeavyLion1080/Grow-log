@@ -6,6 +6,8 @@ import { deviceTimeZone } from "../batches/use-today";
 import { addDayRange, addReading, type ReadingState } from "./reading-actions";
 
 type Mode = "spot" | "range";
+/** What it's a reading of: a room's air, or a reservoir's water (T20). */
+type Place = { roomId: string; reservoirId?: undefined } | { reservoirId: string; roomId?: undefined };
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const localDay = (d: Date) =>
@@ -24,7 +26,7 @@ const buttonClass =
   "rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700";
 
 /** An Add reading button that opens the form. Closing the form clears it. */
-export function AddReading({ roomId }: { roomId: string }) {
+export function AddReading(place: Place) {
   const [isOpen, setIsOpen] = useState(false);
   if (!isOpen) {
     return (
@@ -37,7 +39,7 @@ export function AddReading({ roomId }: { roomId: string }) {
       </button>
     );
   }
-  return <ReadingForm roomId={roomId} onClose={() => setIsOpen(false)} />;
+  return <ReadingForm {...place} onClose={() => setIsOpen(false)} />;
 }
 
 function NumberField({
@@ -47,7 +49,7 @@ function NumberField({
 }: {
   name: string;
   label: string;
-  unit: string;
+  unit?: string;
 }) {
   return (
     <label className="flex flex-col gap-1 text-sm">
@@ -71,11 +73,9 @@ function NumberField({
  */
 function ReadingForm({
   roomId,
+  reservoirId,
   onClose,
-}: {
-  roomId: string;
-  onClose: () => void;
-}) {
+}: Place & { onClose: () => void }) {
   const [mode, setMode] = useState<Mode>("spot");
   // When the date and time boxes were filled in. Moves on after every save.
   const [now, setNow] = useState(() => new Date());
@@ -87,7 +87,8 @@ function ReadingForm({
 
   function submit(form: HTMLFormElement) {
     const data = new FormData(form);
-    data.set("roomId", roomId);
+    if (reservoirId !== undefined) data.set("reservoirId", reservoirId);
+    else data.set("roomId", roomId);
     let save: () => Promise<ReadingState>;
     let saved: string;
     if (mode === "spot") {
@@ -162,15 +163,17 @@ function ReadingForm({
       }}
       className="flex flex-col gap-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
     >
-      <div className="flex flex-wrap gap-2">
-        {tab("spot", "Reading")}
-        {tab("range", "Day's low and high")}
-      </div>
+      {!reservoirId && (
+        <div className="flex flex-wrap gap-2">
+          {tab("spot", "Reading")}
+          {tab("range", "Day's low and high")}
+        </div>
+      )}
 
       {mode === "spot" ? (
         <>
           <p className="text-sm text-zinc-500">
-            Type what it reads now, not its min or max.
+            {reservoirId ? "Type what the tank reads now. Leave out what you didn't measure." : "Type what it reads now, not its min or max."}
           </p>
           <div className="flex flex-wrap gap-3">
             <label className="flex flex-col gap-1 text-sm">
@@ -198,8 +201,18 @@ function ReadingForm({
             </label>
           </div>
           <div className="flex flex-wrap gap-3">
-            <NumberField name="tempF" label="Temp" unit="°F" />
-            <NumberField name="humidity" label="Humidity" unit="%" />
+            {reservoirId ? (
+              <>
+                <NumberField name="ec" label="EC" unit="mS/cm" />
+                <NumberField name="ph" label="pH" />
+                <NumberField name="waterTempF" label="Water temp" unit="°F" />
+              </>
+            ) : (
+              <>
+                <NumberField name="tempF" label="Temp" unit="°F" />
+                <NumberField name="humidity" label="Humidity" unit="%" />
+              </>
+            )}
           </div>
         </>
       ) : (

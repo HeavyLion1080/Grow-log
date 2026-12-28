@@ -5,10 +5,12 @@ import {
   eq,
   gte,
   inArray,
+  isNotNull,
   isNull,
   lte,
   ne,
   or,
+  sql,
 } from "drizzle-orm";
 import { db } from "@/db";
 import { readings, roomLights, roomTargets } from "@/db/schema";
@@ -21,7 +23,8 @@ import type { Target } from "./targets";
 
 const columns = {
   id: readings.id,
-  roomId: readings.roomId,
+  // Only read on a room's rows, never a reservoir's (T20), so it's always set.
+  roomId: sql<string>`${readings.roomId}`,
   takenAt: readings.takenAt,
   kind: readings.kind,
   tempC: readings.tempC,
@@ -78,7 +81,7 @@ export async function loadLatestReadings(roomId?: string): Promise<
   const newest = await db
     .selectDistinctOn([readings.roomId], columns)
     .from(readings)
-    .where(and(isNull(readings.removedAt), roomId ? eq(readings.roomId, roomId) : undefined))
+    .where(and(isNull(readings.removedAt), roomId ? eq(readings.roomId, roomId) : isNotNull(readings.roomId)))
     .orderBy(
       asc(readings.roomId),
       desc(readings.takenAt),

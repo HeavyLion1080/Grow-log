@@ -597,6 +597,28 @@ export const LIGHTS: { room: string; ago: number; hoursOn: number }[] = [
   { room: "Flower room 1", ago: 40, hoursOn: 12 },
 ];
 
+/** Reservoirs (T20): the days are how long ago. Table 2 went from one to the other. */
+export const RESERVOIRS: {
+  name: string;
+  gallons: number;
+  feeds: { room: string; table: string; ago: number }[];
+  readings: { ago: number; ec: number; ph: number; tempF: number }[];
+}[] = [
+  {
+    name: "Reservoir 1",
+    gallons: 50,
+    feeds: [
+      { room: "Flower room 1", table: "Table 1", ago: 60 },
+      { room: "Flower room 1", table: "Table 2", ago: 20 },
+    ],
+    readings: [
+      { ago: 8, ec: 2.2, ph: 5.8, tempF: 67 },
+      { ago: 1, ec: 2.4, ph: 5.9, tempF: 68.5 },
+    ],
+  },
+  { name: "Reservoir 2", gallons: 50, feeds: [{ room: "Flower room 1", table: "Table 2", ago: 60 }], readings: [] },
+];
+
 /** The sample run (T15): batches in flower on different days, one flip a guess, one split since, and two still in veg. */
 export const RUN = {
   name: "Winter 1",

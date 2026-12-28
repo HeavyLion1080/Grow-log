@@ -27,6 +27,8 @@ import { countStart, tickOf } from "../today/due-tasks";
 import { checkTags, insertEventTags } from "../notes/save-tags";
 import { isId, readTagIds, sameTags } from "../notes/tag-checks";
 import { beforeStageError, flipCheck } from "../runs/run-checks";
+import { endFeeding, feedingRows } from "@/app/reservoirs/feeding";
+import { feedingNow } from "@/app/reservoirs/reservoirs";
 import { zoneError } from "../rooms/zone-check";
 import { tableValues } from "../rooms/room-values";
 import { tableName, zoneName } from "../rooms/zone-names";
@@ -1119,9 +1121,13 @@ export async function moveTable(formData: FormData): Promise<MoveTableState> {
       if (sameName) {
         text.push(`${room.name} has a hidden "${sameName.name}" with the same zones, and that one is brought back as this table. If it's not the same table, type another name.`);
       }
+      if (feedingNow(await feedingRows(tx, [tableId])).get(tableId)?.reservoirId) {
+        text.push(`Its reservoir isn't carried along: pick it again for the table in ${room.name}, on the reservoir's page.`);
+      }
       const warning = text.join(" ");
       if (warning !== get("acceptedWarning")) return { warning };
 
+      await endFeeding(tx, sameName ? [tableId, sameName.id] : [tableId], day);
       if (sameName) {
         await tx.update(tables).set({ hiddenAt: null, name }).where(eq(tables.id, sameName.id));
         for (const z of spots) {

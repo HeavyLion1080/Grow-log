@@ -1,6 +1,7 @@
 ---
 paths:
   - "app/rooms/**"
+  - "app/reservoirs/**"
   - "db/room-types*"
   - "db/readings*"
 ---
@@ -24,4 +25,4 @@ paths:
 - **A room has two pages** (T188), with the same header, switch and menu (`app/rooms/[id]/room-header.tsx`). Plants (`plants/page.tsx`) draws tables with `TableView` from `app/home-rows.tsx`, shared with Home, so change it for both. The menu opens Harvest several or Move several on the Batches page with what `harvestCheck` allows ticked (`useSeveralStart`): it never saves anything itself.
 - Environment (`app/rooms/[id]/page.tsx`) opens first: the lights, the latest reading, targets, then a graph and list over the days in its link (`?days=`). The graph is our own SVG (`app/rooms/climate-graph.tsx`), one plot per measure, never two scales on one, and its line breaks where readings are more than 2 days apart.
 - **Light schedule** (T16, `room_lights`, `app/rooms/lights.ts`): the hours a room's lights are on from a day on, in a table of its own like targets, since `events` belong to batches. Rows are only added and hidden, `targetOn` finds the one for a day, and "since" counts from the first change in a row with the same hours (`lightsNow`). A flip never logs one by itself: the room page asks (`flipQuestion`), by today's schedule, so one logged late ends the question.
-- **Reservoirs** (from T20) are their own table with a capacity, and tables point to one, so several tables can share a reservoir. Don't put a capacity on tables. A reservoir fill is an event that references a **recipe** (saved nutrient mix, e.g. Athena per gallon).
+- **Reservoirs** (T20, `app/reservoirs/`) are their own table with a capacity in gallons, and several tables can share one. What feeds a table is in `table_reservoirs`, by day like the lights: a reservoir from a day on, or none. Rows are only added and hidden, only for tables that change (`feedingChanges`), and never from before the day a table was last put on a reservoir, so no days of another one are lost. A reservoir that feeds a table in use can't be hidden, and a table on a hidden one can't be brought back. A table carried to another room (T66) is a new table, so the old one's feeding ends that day (`endFeeding`) and its reservoir is picked again. Lock the reservoir, then the tables in ID order. Their EC (mS/cm), pH and water temp are rows in `readings` with a `reservoir_id` instead of a `room_id` (`readings_of_one_thing`), always `spot`, so a query over all rooms leaves out rows without a room. A reservoir fill is an event that references a **recipe** (saved nutrient mix, e.g. Athena per gallon).
