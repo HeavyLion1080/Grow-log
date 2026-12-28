@@ -8,16 +8,17 @@
 // npm run db:seed -- --fail-before-commit fails after every insert, to show that nothing is kept.
 import { existsSync } from "node:fs";
 import { Pool } from "@neondatabase/serverless";
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import * as schema from "../db/schema.ts";
-import { batches, DEFAULT_USER_ID, events, eventTags, huntBatches, hunts, type NewReading, phenoDecisions, readings, recipeProducts, recipes, reservoirFills, reservoirs, roomLights, rooms, roomTargets, tableReservoirs, tables, tablePrograms, programs, programSteps, programChecks, waterings, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users, zones } from "../db/schema.ts";
+import { batches, DEFAULT_USER_ID, eventPlants, events, eventTags, huntBatches, hunts, type NewReading, phenoDecisions, plantMarks, plantPlaces, plants, readings, recipeProducts, recipes, reservoirFills, reservoirs, roomLights, rooms, roomTargets, tableReservoirs, tables, tablePrograms, programs, programSteps, programChecks, waterings, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users, zones } from "../db/schema.ts";
 import { dayIn } from "../app/batches/event-time.ts";
 import type { Transaction } from "../app/batches/saved-events.ts";
 import { insertRoom, insertTable } from "../app/rooms/new-room.ts";
 import { activeEvents } from "../app/batches/batch-status.ts";
 import { dayRangeTime, fToC } from "../app/rooms/readings.ts";
 import { zoneName } from "../app/rooms/zone-names.ts";
+import { addPlants } from "../app/plants/new-plants.ts";
 import { insertStrain } from "../app/strains/new-strain.ts";
 import { COUNTS_SQL } from "./backup-target.mts";
 import { databaseReason } from "./database-error.mts";
@@ -141,6 +142,21 @@ async function saveBatches(
       ),
     );
   }
+}
+
+/**
+ * Plant IDs (T320) for the batches with one steady plant count, but not for "Rooted cuts", like a batch
+ * from before plants had IDs. In "Fixed flip", one plant is in the back left and shorter, with a note.
+ */
+async function savePlants(tx: Transaction, list: SeedBatch[]) {
+  const isSteady = (b: SeedBatch) => !b.splitEventId && !b.events.some((e) => e.type === "loss" || e.type === "split");
+  await addPlants(tx, list.filter((b) => isSteady(b) && b.label !== "Rooted cuts").map((b) => ({ batchId: b.id, count: b.plants })));
+  const batch = list.find((b) => b.label === "Fixed flip")!;
+  const [plant] = await tx.select().from(plants).where(eq(plants.batchId, batch.id)).orderBy(asc(plants.code)).limit(1);
+  const [{ zoneId }] = await tx.select({ zoneId: events.zoneId }).from(events).where(sql`${events.batchId} = ${batch.id} AND ${events.zoneId} IS NOT NULL`).orderBy(desc(events.occurredAt), desc(events.createdAt)).limit(1);
+  await tx.insert(plantPlaces).values({ plantId: plant.id, batchId: batch.id, spot: 1, zoneId, userId: DEFAULT_USER_ID });
+  await tx.insert(plantMarks).values({ id: crypto.randomUUID(), plantId: plant.id, batchId: batch.id, what: "height", isMore: false, heightCm: 61, notes: "Farthest from the light.", seenAt: batch.events.at(-1)!.occurredAt, userId: DEFAULT_USER_ID });
+  await tx.insert(eventPlants).values({ eventId: batch.events.findLast((e) => e.type === "note")!.id, plantId: plant.id });
 }
 
 /** Which tags each note has (T61), once the notes are saved. */
@@ -280,6 +296,7 @@ try {
     await saveBatches(tx, plan.originals, phenoIds, zoneIds);
     await saveBatches(tx, plan.parts, phenoIds, zoneIds);
     await saveTags(tx, [...plan.originals, ...plan.parts]);
+    await savePlants(tx, plan.originals);
     await saveReadings(tx, roomIds);
     await saveTargets(tx, roomIds);
     await saveReservoirs(tx, roomIds);

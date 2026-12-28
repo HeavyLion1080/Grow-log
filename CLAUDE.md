@@ -39,6 +39,7 @@ The details are in `.claude/rules/`, one file per topic. Each loads by itself wh
 - `hunts.md`: pheno hunts, controls and backups
 - `setup-and-settings.md`: settings, setting up and importing a sheet
 - `photos.md`: photos, their sizes and their storage
+- `plants.md`: plant IDs, spots and what's different about one plant
 - `database.md`: migrations, the sample grow and backups
 - `access.md`: the password lock and the test database strip
 
@@ -71,6 +72,7 @@ Always, even without them open:
 ## Data model
 - **Hierarchy:** room → table → zone → batch. A zone has no link to its room: that's its table's room. Load them with `loadRooms` in `app/rooms/room-data.ts`.
 - **Strain** → **pheno** → **batch**. A batch has a yes/no `is_mother` flag. Whether a pheno is kept, and why, is in `pheno_decisions`, rows that are only added.
+- **Plant** (T320): one of a batch's plants, with its own number that follows it through moves and splits. The batch's count still comes from its events.
 - **Hunt** ↔ **batch** (T305): the batches compared to find the best pheno, in `hunt_batches`. A batch can be in more than one.
 - **Readings:** one table for all sensor data. Each row points to a room or a reservoir and has a time, a source (`manual`, `ac_infinity`), and optional values: temp, humidity, CO2, EC, pH, water temp, runoff EC/pH. Daily highs and lows are just readings.
 - **Calculated, never stored:** VPD, dew point, DLI, stretch ratio (height at end of stretch ÷ height at flip, or at the start of flowering for autoflowers).

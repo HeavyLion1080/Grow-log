@@ -1137,6 +1137,100 @@ export const taps = pgTable(
 );
 
 /**
+ * One plant with an ID of its own (T320), shown as "Plant 42", for when one of a batch is followed by
+ * itself. A batch's plant count still only comes from its events. `batchId` is where it started: which
+ * batch it's in now is worked out (app/plants/plants.ts), from its newest place and the splits.
+ */
+export const plants = pgTable(
+  "plants",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // Counts up over the whole app, so no two plants share one, also after a plant is gone.
+    code: integer("code").notNull().generatedAlwaysAsIdentity(),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => batches.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("plants_code_unique").on(t.code), index("plants_batch_id_index").on(t.batchId)],
+);
+
+/** What's known about where a plant is. Rows are only added, and the newest counts. */
+export const plantPlaces = pgTable(
+  "plant_places",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    plantId: uuid("plant_id")
+      .notNull()
+      .references(() => plants.id),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => batches.id),
+    // One of 3 by 3 in its zone: 1 to 3 at the back, 7 to 9 at the front, left to right. Only counts
+    // while its batch is still in that zone.
+    spot: integer("spot"),
+    zoneId: uuid("zone_id").references(() => zones.id),
+    // It died or was tossed. A later row can bring it back.
+    isGone: boolean("is_gone").notNull().default(false),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    index("plant_places_plant_id_created_at_index").on(t.plantId, t.createdAt),
+    check("plant_places_spot", sql`${t.spot} BETWEEN 1 AND 9 AND (${t.spot} IS NULL) = (${t.zoneId} IS NULL)`),
+  ],
+);
+
+/**
+ * How one plant differs from the rest of its batch (T113), e.g. shorter. Not events, since those count
+ * for the whole batch and its averages. Rows are only added, and hidden when removed.
+ */
+export const plantMarks = pgTable(
+  "plant_marks",
+  {
+    // Made on the device, so sending the same one again saves it once.
+    id: uuid("id").primaryKey(),
+    plantId: uuid("plant_id")
+      .notNull()
+      .references(() => plants.id),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => batches.id),
+    what: text("what").notNull(),
+    // More or less of it than the rest, e.g. taller, frostier or riper.
+    isMore: boolean("is_more"),
+    heightCm: numeric("height_cm", { precision: 5, scale: 1, mode: "number" }),
+    notes: text("notes"),
+    seenAt: timestamp("seen_at", { withTimezone: true }).notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    removedBy: uuid("removed_by").references(() => users.id),
+  },
+  (t) => [
+    index("plant_marks_plant_id_index").on(t.plantId),
+    check("plant_marks_what", sql`${t.what} IN ('height', 'smell', 'frost', 'ripeness', 'vigor', 'other')`),
+    check("plant_marks_says_something", sql`CASE WHEN ${t.what} = 'other' THEN ${t.isMore} IS NULL AND ${t.notes} IS NOT NULL ELSE ${t.isMore} IS NOT NULL END`),
+    check("plant_marks_height", sql`${t.heightCm} IS NULL OR (${t.what} = 'height' AND ${t.heightCm} > 0 AND ${t.heightCm} <= 600)`),
+    check("plant_marks_removed_by_whom", sql`(${t.removedAt} IS NULL) = (${t.removedBy} IS NULL)`),
+  ],
+);
+
+/** Which plant a note, problem or herm on a batch was about (T113). */
+export const eventPlants = pgTable("event_plants", {
+  eventId: uuid("event_id")
+    .primaryKey()
+    .references(() => events.id),
+  plantId: uuid("plant_id")
+    .notNull()
+    .references(() => plants.id),
+});
+
+/**
  * What a form was answered, by an ID its device made (T328), saved together with what it saved. A form
  * whose answer got lost is sent again with the same ID, and gets this answer instead of a second save.
  */

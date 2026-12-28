@@ -13,6 +13,7 @@ export function pageOf(path: string): string {
 const PAGE_NAMES: Record<string, string> = {
   "/": "Home",
   "/batches/[id]": "A batch",
+  "/plants/[id]": "A plant",
   "/rooms/[id]": "A room",
   "/runs/[id]": "A run",
   "/phenos/[id]": "A pheno",

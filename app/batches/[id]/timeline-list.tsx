@@ -21,7 +21,7 @@ import { tagClass } from "../tag-class";
 import { WEIGHED_AS_NAMES } from "@/db/weighed-as";
 
 /** Every event on a batch, newest first. Voided ones are hidden until they're asked for. */
-export function TimelineList({ items, photos = [], history = [] }: { items: TimelineItem[]; photos?: ShownPhoto[]; /** For the stage and day of each photo. */ history?: NotedEvent[] }) {
+export function TimelineList({ items, plantOf = {}, photos = [], history = [] }: { items: TimelineItem[]; /** The plant an event was about (T113), by the event's ID. */ plantOf?: Record<string, { id: string; code: number }>; photos?: ShownPhoto[]; /** For the stage and day of each photo. */ history?: NotedEvent[] }) {
   const [showVoided, setShowVoided] = useState(false);
   // Empty on the server, which doesn't know the device's time zone, so dates are filled in later.
   const today = useToday();
@@ -62,6 +62,14 @@ export function TimelineList({ items, photos = [], history = [] }: { items: Time
                 {today && ` · ${formatDay(item.occurredAt)}`}
                 {item.isEstimated && <EstimatedTag />}
                 {/* Its text was fixed (T164). The old text is under Show fixes. */}
+                {plantOf[item.id] && (
+                  <>
+                    {" · "}
+                    <Link href={`/plants/${plantOf[item.id].id}`} className={tapLinkClass}>
+                      Plant {plantOf[item.id].code}
+                    </Link>
+                  </>
+                )}
                 {item.isEdited && <span className={`${tagClass} ml-1`}>edited</span>}
                 {item.notes && (
                   <p className="whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">

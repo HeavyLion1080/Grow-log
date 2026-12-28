@@ -60,6 +60,9 @@ import { loadPastRun, pastBatch } from "../../today/load-past";
 import { AddPhotos } from "../../photos/add-photos";
 import { loadBatchPhotos } from "../../photos/photo-data";
 import { hasPhotos } from "../../photos/storage";
+import { PlantList } from "../../plants/plant-list";
+import { loadPlants, loadPlantsOnEvents } from "../../plants/plant-data";
+import { batchPlants } from "../../plants/plants";
 import { PastTasks } from "../../today/past-list";
 
 async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -148,7 +151,10 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
     .map(({ id, type, occurredAt, isEstimated, notes, detail, review, reviewer }) => ({
       id, type, occurredAt, isEstimated, notes, detail, review, reviewer,
     }));
-  const [conditions, photos] = await Promise.all([
+  const [plantOf, plants, conditions, photos] = await Promise.all([
+    // From before a split too.
+    loadPlantsOnEvents(batches.flatMap((b) => b.logged)),
+    loadPlants((otherId) => batchesById.get(otherId)),
     batchConditions(conditionHistory, roomOptions),
     hasPhotos()
       ? loadBatchPhotos(
@@ -370,6 +376,8 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
 
             {isCurrent(batch) && <OpenItems batchId={batch.id} items={batch.openItems.filter((i) => stillMatters(i, batch.stage))} />}
 
+            <PlantList batchId={batch.id} plants={batchPlants(plants, batch, (otherId) => batchesById.get(otherId))} canChange={isCurrent(batch)} />
+
             <MotherInfo
               batchId={batch.id}
               isMother={batch.isMother}
@@ -439,7 +447,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
 
             <section className="flex flex-col gap-3">
               <h2 className="text-lg font-medium">Timeline</h2>
-              <TimelineList items={items} photos={photos} history={dayEvents} />
+              <TimelineList items={items} plantOf={plantOf} photos={photos} history={dayEvents} />
               {lossesOn.length > 0 && (
                 <p className="text-sm text-zinc-500">
                   Losses before the split are on{" "}

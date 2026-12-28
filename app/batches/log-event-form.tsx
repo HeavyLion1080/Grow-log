@@ -226,8 +226,24 @@ export function AddNote({ batchId, onSaved }: { batchId: string; onSaved?: () =>
   );
 }
 
+/** What was seen on one plant of a batch (T113): saved on the batch, with which plant it was. */
+export function LogOnPlant({ batchId, plantId }: { batchId: string; plantId: string }) {
+  const [type, setType] = useState<"note" | "problem" | "herm">();
+  if (type) return <LogEventForm batchId={batchId} plantId={plantId} type={type} onClose={() => setType(undefined)} />;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {(["note", "problem", "herm"] as const).map((t) => (
+        <button key={t} type="button" onClick={() => setType(t)} className={actionButtonClass}>
+          {LABELS[t]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function LogEventForm({
   batchId,
+  plantId,
   type,
   plantCount,
   popUnsprouted = [],
@@ -239,6 +255,8 @@ function LogEventForm({
   onSaved,
 }: {
   batchId: string;
+  /** Set if it's about one plant only. */
+  plantId?: string;
   type: Choice;
   /** Only needed for a loss. */
   plantCount?: number;
@@ -282,6 +300,7 @@ function LogEventForm({
     const formData = new FormData(form);
     formData.set("batchId", batchId);
     formData.set("type", type);
+    if (plantId) formData.set("plantId", plantId);
     formData.set("timeZone", deviceTimeZone());
     // Sends back the warning that was on screen, so a different one still gets shown.
     formData.set("acceptedWarning", state.warning ?? "");
@@ -355,8 +374,9 @@ function LogEventForm({
 
       {type === "herm" && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          Male flowers or bananas on a female. The batch stays on the list. If it&apos;s only one
-          plant, say which in the notes. If you cull it, log a loss too.
+          Male flowers or bananas on a female. The batch stays on the list.{" "}
+          {!plantId && "If it's only one plant, log it on that plant's page, or say which in the notes. "}
+          If you cull it, log a loss too.
         </p>
       )}
 

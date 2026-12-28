@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { batches, DEFAULT_USER_ID, events } from "@/db/schema";
+import { addPlants } from "@/app/plants/new-plants";
 import type { ExistingEvent } from "./existing-steps";
 import type { Transaction } from "./saved-events";
 
@@ -67,6 +68,8 @@ export async function insertBatchList(
   for (let at = 0; at < list.length; at += CHUNK) {
     await tx.insert(batches).values(list.slice(at, at + CHUNK).map((b) => b.batch));
   }
+  // Every plant gets an ID of its own (T320).
+  await addPlants(tx, list.map(({ batch }) => ({ batchId: batch.id, count: batch.startingPlantCount })));
   await insertFirstEvents(
     tx,
     list.map(({ batch, zoneId, first }) => ({ batchId: batch.id, zoneId, first })),

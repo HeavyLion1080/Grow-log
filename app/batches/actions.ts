@@ -6,6 +6,7 @@ import { refresh } from "next/cache";
 import { and, asc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { CHANGED_SINCE, missingEventMessage } from "./stale-event";
+import { lockPlants } from "@/app/plants/check-plants";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { isOrigin, type Origin } from "@/db/origins";
@@ -14,6 +15,7 @@ import type { WeighedAs } from "@/db/weighed-as";
 import {
   batches,
   DEFAULT_USER_ID,
+  eventPlants,
   events,
   noteTags,
   phenos,
@@ -1828,6 +1830,8 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   const jars = type === "jar" ? readJars(formData) : undefined;
   // Training only: it never waits for a response (T27).
   const needsNoResponse = type === "training" && formData.get("noResponse") === "on";
+  // From one plant's page: what was seen is about that one (T113).
+  const plantId = type === "note" || type === "herm" || type === "problem" ? String(formData.get("plantId") ?? "") : "";
   const [heightAnswer, answeredId] = String(formData.get("heightAnswer") ?? "").split(":");
   // Sprouted only: other batches of its seed pop, ticked in the form.
   const alsoBatchIds = type === "sprouted" ? formData.getAll("alsoBatchId").map(String) : [];
@@ -1836,6 +1840,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   if (!batchId) return { error: "Pick a batch." };
   if (!isLoggedHere(type) && !isStep(type)) return { error: "Pick an event." };
   if (![batchId, ...alsoBatchIds].every(isId)) return { error: "That batch doesn't exist." };
+  if (plantId && !isId(plantId)) return { error: "That plant doesn't exist." };
   if (height?.error !== undefined) return { error: height.error };
   if (seen.error !== undefined) return { error: seen.error };
   if (dry.error !== undefined) return { error: dry.error };
@@ -1881,6 +1886,10 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         allowArchived: isObservation(type) && type !== "mother_start",
       });
       if (placed.error !== undefined) return { error: placed.error };
+      if (plantId) {
+        const { error } = await lockPlants(tx, [{ id: plantId, batchId, isGone: false }]);
+        if (error) return { error };
+      }
       const { phenoId, startingPlantCount, occurredAt, movedStart, own, logged, before, after } = placed;
 
       // The form hides these before flower, but it can be open since before a flip was undone.
@@ -2010,6 +2019,8 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         })),
       );
       await insertEventTags(tx, rows.map(({ id }) => ({ id, tagIds })));
+      // About one plant of the batch (T113).
+      if (plantId) await tx.insert(eventPlants).values(rows.map(({ id }) => ({ eventId: id, plantId })));
       if (needsNoResponse) {
         await tx.insert(events).values({
           id: crypto.randomUUID(),
