@@ -136,7 +136,8 @@ export function ExistingFields({
   const [pickedOrigin, setPickedOrigin] = useState<Origin>();
   const knownOrigin = fixedOrigin ?? (stage && originOfStage(stage));
   const origin = knownOrigin ?? pickedOrigin;
-  const isPastStart = stage === "Veg" || stage === "Flower";
+  const isPastVeg = stage === "Flower" || stage === "Drying";
+  const isPastStart = stage === "Veg" || isPastVeg;
 
   return (
     <>
@@ -208,11 +209,11 @@ export function ExistingFields({
             <StepDateField
               field="to_veg"
               label="Date it went to veg"
-              unknownLabel={stage === "Flower" ? "Don't know" : undefined}
+              unknownLabel={isPastVeg ? "Don't know" : undefined}
               startsStage={stage === "Veg" ? () => "to_veg" : undefined}
             />
           )}
-          {stage === "Flower" && (
+          {isPastVeg && (
             <>
               {/* Which date this asks for, in case the strain changes before it's saved. */}
               <input type="hidden" name="flowerStep" value={flowerStep(isAutoflower)} />
@@ -220,7 +221,8 @@ export function ExistingFields({
                 // Starts over if the strain changes to the other kind, since it's another date.
                 key={flowerStep(isAutoflower)}
                 field="flower"
-                startsStage={() => flowerStep(isAutoflower)}
+                unknownLabel={stage === "Drying" ? "Don't know" : undefined}
+                startsStage={stage === "Flower" ? () => flowerStep(isAutoflower) : undefined}
                 label={
                   isAutoflower
                     ? "Date it started flowering (most plants showing first pistils)"
@@ -229,6 +231,7 @@ export function ExistingFields({
               />
             </>
           )}
+          {stage === "Drying" && <StepDateField field="harvest" label="Date harvested" startsStage={() => "harvested"} />}
           <StepDateField
             field="zone"
             label="In this zone since"

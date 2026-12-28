@@ -40,8 +40,15 @@ const noDates: StepDates = {
   rooted: unknown,
   to_veg: unknown,
   flower: unknown,
+  harvest: unknown,
   zone: unknown,
 };
+
+test("plants that hang already get a harvest, and their flip can be unknown (T233)", () => {
+  const { events } = run("Drying", "clone", { harvest: ago(3) });
+  expect(events?.map((e) => e.type)).toEqual(["cloned", "harvested", "moved"]);
+  expect(run("Drying", "clone", {}).error).toContain("The harvest date is needed");
+});
 
 type Input = Parameters<typeof existingEvents>[0];
 const run = (
@@ -210,6 +217,7 @@ test("readStepDates reads each kind of answer", () => {
     rooted: unknown,
     to_veg: ago(12),
     flower: ago(NaN),
+    harvest: unknown,
     zone: weeks(3),
   });
 });

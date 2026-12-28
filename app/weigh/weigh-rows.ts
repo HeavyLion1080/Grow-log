@@ -41,7 +41,8 @@ export type WeighBatch = {
 export type ZonePlace = { roomId: string; roomName: string; tableName: string; label: string; spot?: string };
 
 export type WeighRow<B extends WeighBatch = WeighBatch> =
-  | { batch: B; status: "to weigh" }
+  /** `earlier` is what was cut and weighed on another day (T82), e.g. the tops. */
+  | { batch: B; status: "to weigh"; earlier?: WeighedEvent }
   /** Logged on the picked day, maybe from another phone. Can be undone. */
   | { batch: B; status: "done"; event: WeighedEvent }
   /** Logged without a weight, on any day, so the weight can still be added. */
@@ -64,6 +65,7 @@ function rowFor<B extends WeighBatch>(
   step: WeighStep,
   day: string,
   timeZone: string,
+  withHarvested: boolean,
 ): WeighRow<B> | undefined {
   if (!isWeightType(step)) {
     const events = (step === "trimmed" ? batch.trims : batch.heights) ?? [];
@@ -86,7 +88,8 @@ function rowFor<B extends WeighBatch>(
   const event = (step === "harvested" ? batch.harvests : batch.dryDones).at(-1);
   if (!event) return undefined;
   if (event.weightGrams === null) return { batch, status: "no weight", event };
-  return dayIn(timeZone, event.occurredAt) === day ? { batch, status: "done", event } : undefined;
+  if (dayIn(timeZone, event.occurredAt) === day) return { batch, status: "done", event };
+  return withHarvested && step === "harvested" ? { batch, status: "to weigh", earlier: event } : undefined;
 }
 
 /** How many batches still miss this step's weight: the rows of its lists that aren't done (T196). */
@@ -113,9 +116,9 @@ export function weighRooms<B extends WeighBatch>(
   batches: B[],
   places: Map<string, ZonePlace>,
   roomOrder: string[],
-  { step, day, timeZone }: { step: WeighStep; day: string; timeZone: string },
+  { step, day, timeZone, withHarvested = false }: { step: WeighStep; day: string; timeZone: string; /** Also plants that were cut on another day, for the rest of them (T82). */ withHarvested?: boolean },
 ): WeighRoom<B>[] {
-  return inRooms(batches.flatMap((batch) => rowFor(batch, step, day, timeZone) ?? []), places, roomOrder);
+  return inRooms(batches.flatMap((batch) => rowFor(batch, step, day, timeZone, withHarvested) ?? []), places, roomOrder);
 }
 
 /** The rows by room, in the order rooms are given, each sorted by table, zone and name. Also for a hunt's scoring walk (T307). */

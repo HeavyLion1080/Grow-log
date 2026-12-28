@@ -126,6 +126,19 @@ describe("only after a harvest", () => {
     expect(passesWeightError([harvest, sample], "2026-12-12", TZ)).toBeUndefined();
   });
 
+  it("a batch that grew on again needs its next harvest first (T254)", () => {
+    const again = [harvest, sample, on("to_veg", 10), on("flipped", 20)];
+    expect(beforeHarvestError(again, "2026-12-08", TZ)).toBeUndefined();
+    expect(beforeHarvestError(again, "2026-12-22", TZ)).toContain("went back to growing");
+    const second = on("harvested", 25);
+    const cured = on("cured", 28, { weightGrams: 40 });
+    expect(beforeHarvestError([...again, second], "2026-12-27", TZ)).toBeUndefined();
+    expect(leftBehindError([...again, second, cured], second, TZ)).toContain("Undo that first");
+    expect(leftBehindError([...again, second], second, TZ)).toBeUndefined();
+    expect(passesWeightError([...again, cured], "2026-12-15", TZ)).toContain("Dec 28, 2026");
+    expect(passesWeightError([...again, cured], "2026-12-26", TZ)).toBeUndefined();
+  });
+
   it("can't be split, or each part would get the weight", () => {
     expect(canBeSplit([{ type: "trimmed" }])).toBe(false);
   });

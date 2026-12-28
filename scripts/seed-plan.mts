@@ -859,6 +859,7 @@ function startEvents(sample: SampleBatch, clock: Clock): SeedEvent[] {
               rooted: stepDate(clock, start.rooted),
               to_veg: stepDate(clock, start.veg),
               flower: stepDate(clock, start.flower),
+              harvest: stepDate(clock, undefined),
               zone: stepDate(clock, start.zone),
             },
           },

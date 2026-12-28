@@ -137,42 +137,59 @@ export function finishedWeights(history: (DryEvent & Parameters<typeof batchWeig
 
 const isCut = (e: { type: EventType }) => e.type === "harvested" || e.type === "dry_done";
 
-/** Why one of these can't go on this day: only a harvested batch has them. `others` are its other events. */
+const startsAgain = (e: { type: EventType }) => e.type === "to_veg" || e.type === "flipped" || e.type === "flowering";
+
+/**
+ * The harvest or dry done that something from after the harvest is about: one by that day, with no veg or
+ * flower stage started in between, since a batch grown on again needs its next harvest first (T254).
+ * Without a time zone, like on the server when a page loads, only a full day apart counts.
+ */
+function cutBefore(all: DryEvent[], at: { occurredAt: Date } | string, timeZone?: string): DryEvent | undefined {
+  /** Above 0 if `e` is from an earlier day. */
+  const daysBefore = (e: DryEvent) => {
+    if (typeof at !== "string" && !timeZone) return Math.trunc((+at.occurredAt - +e.occurredAt) / 86_400_000);
+    const day = typeof at === "string" ? at : dayIn(timeZone!, at.occurredAt);
+    const own = dayIn(timeZone!, e.occurredAt);
+    return own < day ? 1 : own > day ? -1 : 0;
+  };
+  const since = all.findLastIndex((e) => startsAgain(e) && daysBefore(e) > 0);
+  return all.slice(since + 1).find((e) => isCut(e) && daysBefore(e) >= 0);
+}
+
+/** Why one of these can't go on this day: only a harvested batch has them. `others` are its other events, oldest first. */
 export function beforeHarvestError(others: DryEvent[], day: string, timeZone: string): string | undefined {
+  if (cutBefore(others, day, timeZone)) return undefined;
   const cut = others.find(isCut);
   if (!cut) return "This batch has no harvest yet. Log that first.";
   const cutDay = dayIn(timeZone, cut.occurredAt);
-  return day < cutDay ? `This batch was harvested on ${formatCalendarDay(cutDay)}. Pick that day or later.` : undefined;
+  return day < cutDay
+    ? `This batch was harvested on ${formatCalendarDay(cutDay)}. Pick that day or later.`
+    : "This batch went back to growing after its harvest. Log its next harvest first.";
 }
 
 /**
  * Why a harvest or dry done can't be undone: weights and smoke reviews from after it would be from before the harvest,
- * or on a batch without one. `active` is what counts on the batch, oldest first. Without a time zone,
- * like on the server when a page loads, only a full day apart counts.
+ * or on a batch without one. `active` is what counts on the batch, oldest first.
  */
 export function leftBehindError(active: (DryEvent & { id: string })[], undone: { id: string }, timeZone?: string): string | undefined {
   const event = active.find((e) => e.id === undone.id);
   if (!event || !isCut(event)) return undefined;
-  const cut = active.find((e) => isCut(e) && e.id !== undone.id);
-  const weighed = active.find((e) => isAfterHarvest(e.type));
-  if (!weighed) return undefined;
-  const isBefore =
-    cut &&
-    (timeZone
-      ? dayIn(timeZone, cut.occurredAt) <= dayIn(timeZone, weighed.occurredAt)
-      : +cut.occurredAt - +weighed.occurredAt < 86_400_000);
-  if (isBefore) return undefined;
-  return `The batch has a ${afterHarvestName(weighed)} from after it. Undo that first.`;
+  const without = active.filter((e) => e.id !== undone.id);
+  const left = active.find((e) => isAfterHarvest(e.type) && cutBefore(active, e, timeZone) && !cutBefore(without, e, timeZone));
+  return left && `The batch has a ${afterHarvestName(left)} from after it. Undo that first.`;
 }
 
-/** Why a harvest or dry done can't move to this day: it would pass a weight or smoke review from after it. */
+/** Why a harvest or dry done can't move to this day: it would pass a weight or smoke review from after it. `others` are its other events. */
 export function passesWeightError(others: DryEvent[], day: string, timeZone: string): string | undefined {
-  const weighed = others.find((e) => isAfterHarvest(e.type));
-  if (!weighed) return undefined;
-  const weighedDay = dayIn(timeZone, weighed.occurredAt);
-  const cut = others.find(isCut);
-  if (day <= weighedDay || (cut && dayIn(timeZone, cut.occurredAt) <= weighedDay)) return undefined;
-  return `The batch has a ${afterHarvestName(weighed)} from ${formatCalendarDay(weighedDay)}. Pick that day or earlier, or fix that date first.`;
+  const dayOf = (e: DryEvent) => dayIn(timeZone, e.occurredAt);
+  const left = others.find(
+    (e) =>
+      isAfterHarvest(e.type) &&
+      !cutBefore(others, e, timeZone) &&
+      (day > dayOf(e) || others.some((f) => startsAgain(f) && dayOf(f) > day && dayOf(f) < dayOf(e))),
+  );
+  if (!left) return undefined;
+  return `The batch has a ${afterHarvestName(left)} from ${formatCalendarDay(dayOf(left))}. Pick that day or earlier, or fix that date first.`;
 }
 
 /**

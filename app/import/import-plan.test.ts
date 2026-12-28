@@ -139,6 +139,7 @@ describe("planImport", () => {
         rooted: { kind: "unknown" },
         to_veg: { kind: "ago", days: 77 },
         flower: { kind: "date", day: "2026-10-30" },
+        harvest: { kind: "unknown" },
         zone: { kind: "unknown" },
       },
       timeZone: clock.timeZone,

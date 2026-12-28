@@ -26,8 +26,7 @@ async function LoadedImport() {
             . It opens in Excel and Google Sheets.
           </li>
           <li>
-            Fill in your rooms, your strains and what&apos;s growing now. The first tab says how. Drying
-            plants can&apos;t go in: add them as Flower, then log their harvest here.
+            Fill in your rooms, your strains and what&apos;s growing now. The first tab says how.
           </li>
           <li>Pick it below. You&apos;ll see everything before it&apos;s saved.</li>
         </ol>

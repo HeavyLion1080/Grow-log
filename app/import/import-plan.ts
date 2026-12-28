@@ -220,6 +220,8 @@ const DATE_COLUMNS: Record<StepField, [string, string, string]> = {
   rooted: ["rooted date", "rooted is", "rooted date"],
   to_veg: ["to-veg date", "to-veg is", "to-veg date"],
   flower: ["flip date", "flip is", "flip date"],
+  // Only for plants that are drying (T233).
+  harvest: ["harvest date", "harvest is", "harvest date"],
   zone: ["in this zone since", "zone date is", "zone date"],
 };
 const BATCH_COLUMNS = [
@@ -232,9 +234,9 @@ const BATCH_COLUMNS = [
   "zone",
   "stage now",
   "seed or clone",
-  ...Object.values(DATE_COLUMNS).flatMap(([date, is]) => [date, is]),
+  ...Object.entries(DATE_COLUMNS).flatMap(([field, [date, is]]) => (field === "harvest" ? [] : [date, is])),
 ];
-const OPTIONAL_BATCH_COLUMNS = ["mother", "mother since", "cut from", "sown together", "enter with"];
+const OPTIONAL_BATCH_COLUMNS = ["harvest date", "harvest is", "mother", "mother since", "cut from", "sown together", "enter with"];
 const TOTAL_COLUMNS = ["what", "from this sheet"];
 const TOTALS: [string, keyof Counts][] = [
   ["rooms", "rooms"],
@@ -407,8 +409,9 @@ function stepDate(
 /** Which dates a batch in this stage can have. The forms only show these. */
 function fitsStage(field: StepField, stage: CurrentStage, origin: Origin): boolean {
   if (field === "rooted") return origin === "clone";
-  if (field === "to_veg") return stage === "Veg" || stage === "Flower";
-  if (field === "flower") return stage === "Flower";
+  if (field === "to_veg") return stage === "Veg" || stage === "Flower" || stage === "Drying";
+  if (field === "flower") return stage === "Flower" || stage === "Drying";
+  if (field === "harvest") return stage === "Drying";
   return true;
 }
 
@@ -527,8 +530,7 @@ export function planImport(
 
     const stageText = nameKey(text(r.get("stage now")));
     const stage = CURRENT_STAGES.find((s) => s.toLowerCase() === stageText);
-    if (stageText === "drying") problem("drying plants can't be imported. Add it as Flower, then log Harvested in the app.");
-    else if (!stage) problem(`Stage now must be one of ${CURRENT_STAGES.join(", ")}.`);
+    if (!stage) problem(`Stage now must be one of ${CURRENT_STAGES.join(", ")}.`);
     const originText = nameKey(text(r.get("seed or clone")));
     const origin = isOrigin(originText) ? originText : undefined;
     if (!origin) problem("Seed or clone must be Seed or Clone.");

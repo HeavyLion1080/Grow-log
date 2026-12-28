@@ -6,7 +6,7 @@ import { dayIn, pickedTime } from "./event-time";
 // Shared by the forms (browser) and the server actions. No server-only imports.
 
 /** The stages a batch can be in when it's added after it has already started growing. */
-export const CURRENT_STAGES = ["Seedling", "Clone", "Veg", "Flower"] as const;
+export const CURRENT_STAGES = ["Seedling", "Clone", "Veg", "Flower", "Drying"] as const;
 export type CurrentStage = (typeof CURRENT_STAGES)[number];
 
 export function isCurrentStage(value: unknown): value is CurrentStage {
@@ -30,7 +30,7 @@ export type StepDate =
   | { kind: "weeks"; weeks: number }
   | { kind: "unknown" };
 
-export const STEP_FIELDS = ["start", "rooted", "to_veg", "flower", "zone"] as const;
+export const STEP_FIELDS = ["start", "rooted", "to_veg", "flower", "harvest", "zone"] as const;
 export type StepField = (typeof STEP_FIELDS)[number];
 export type StepDates = Record<StepField, StepDate>;
 
@@ -58,6 +58,7 @@ export function readStepDates(formData: FormData): StepDates {
     rooted: readStepDate(formData, "rooted"),
     to_veg: readStepDate(formData, "to_veg"),
     flower: readStepDate(formData, "flower"),
+    harvest: readStepDate(formData, "harvest"),
     zone: readStepDate(formData, "zone"),
   };
 }
@@ -397,19 +398,22 @@ export function existingEvents({
       : { field: "start", type: "cloned", name: "cloned" },
   ];
   if (origin === "clone") steps.push({ field: "rooted", type: "rooted", name: "rooted" });
-  if (stage === "Veg" || stage === "Flower") {
+  const isPastVeg = stage === "Flower" || stage === "Drying";
+  if (stage === "Veg" || isPastVeg) {
     steps.push({ field: "to_veg", type: "to_veg", name: "veg" });
   }
-  if (stage === "Flower") {
+  if (isPastVeg) {
     steps.push(
       isAutoflower
         ? { field: "flower", type: "flowering", name: "flowering" }
         : { field: "flower", type: "flipped", name: "flip" },
     );
   }
+  // Hanging already when the grower started with the app (T233).
+  if (stage === "Drying") steps.push({ field: "harvest", type: "harvested", name: "harvest" });
 
   const stageField: StepField =
-    stage === "Flower" ? "flower" : stage === "Veg" ? "to_veg" : "start";
+    stage === "Drying" ? "harvest" : stage === "Flower" ? "flower" : stage === "Veg" ? "to_veg" : "start";
   const stageStep = steps.find((s) => s.field === stageField)!;
   if (dates[stageField].kind === "unknown") {
     return { error: `The ${stageStep.name} date is needed. A rough number of days or weeks ago is fine.` };

@@ -15,6 +15,7 @@ import { MAX_NOTES_LENGTH } from "../batches/limits";
 import { OuncesHint, WeighedAsSelect } from "../batches/weight-input";
 import { formatGrams, isWeightType } from "../batches/weights";
 import { formatHeight } from "../batches/growth";
+import { formatDay } from "../batches/format-day";
 import { JUDGED_BY, type JudgedBy } from "@/db/see-and-do";
 import {
   leftToWeigh,
@@ -90,6 +91,8 @@ export function WeighScreen({
   useEffect(() => {
     queueMicrotask(() => pickOpeningStep());
   }, []);
+  // Plants cut in two goes, e.g. the tops first (T82).
+  const [withHarvested, setWithHarvested] = useState(false);
   const [pickedDate, setPickedDate] = useState<string>();
   const [pickedRoomId, setPickedRoomId] = useState<string>();
   // Set once for the whole harvest, so a normal one takes no extra taps.
@@ -124,9 +127,11 @@ export function WeighScreen({
     step,
     day,
     timeZone: deviceTimeZone(),
+    withHarvested,
   });
+  const hasHarvested = batches.some((b) => b.stage === "Drying" && b.harvests.length > 0);
   const room = rooms.find((r) => r.id === pickedRoomId) ?? (rooms.length === 1 ? rooms[0] : undefined);
-  const left = (rows: WeighRow[]) => rows.filter((r) => r.status !== "done").length;
+  const left = (rows: WeighRow[]) => rows.filter((r) => r.status !== "done" && !("earlier" in r && r.earlier)).length;
   const toSave = (room?.rows ?? []).filter((r) => r.status !== "done" && typed.has(r.batch.id));
 
   /** Saves every typed weight in this room, one row at a time. A row that fails keeps its weight. */
@@ -183,6 +188,12 @@ export function WeighScreen({
         <div className="self-start">
           <WeighedAsSelect value={weighedAs} onChange={setWeighedAs} />
         </div>
+      )}
+      {step === "harvested" && hasHarvested && (
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={withHarvested} onChange={(e) => setWithHarvested(e.target.checked)} />
+          List plants that were cut before too, to weigh the rest of them
+        </label>
       )}
       {step === "dry_done" && (
         <label className="flex flex-col gap-1">
@@ -335,6 +346,8 @@ function RowItem({
       formData.set("weighScreen", "on");
       formData.set("weighedAs", weighedAs);
       formData.set("judgedBy", judgedBy);
+      // How many it had when this page loaded, so one saved on another phone since is noticed (T82).
+      formData.set("seenCount", String((step === "harvested" ? batch.harvests : batch.dryDones).length));
     } else {
       formData.set("saveId", (saveId.current ??= crypto.randomUUID()));
     }
@@ -440,6 +453,12 @@ function RowItem({
     >
       {heading}
       {step === "harvested" && <TaggedQuestion batchIds={[batch.id]} day={day} openOnly />}
+      {row.status === "to weigh" && row.earlier && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          Cut before on {formatDay(row.earlier.occurredAt)}
+          {row.earlier.weightGrams !== null && `, ${formatGrams(row.earlier.weightGrams)}`}. Type only what you cut now: the page adds them up.
+        </p>
+      )}
       {row.status === "no weight" && (
         <p className="text-sm text-amber-700 dark:text-amber-500">
           {names.done} with no weight. Add it here.

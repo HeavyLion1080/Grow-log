@@ -19,7 +19,7 @@ export type ImportPreview = {
   skipped: string[];
 };
 
-const START = { sown: "sown", cloned: "cloned", rooted: "rooted", to_veg: "to veg", flipped: "flipped", flowering: "first pistils", mother_start: "a mother since" };
+const START = { sown: "sown", cloned: "cloned", rooted: "rooted", to_veg: "to veg", flipped: "flipped", flowering: "first pistils", harvested: "harvested", mother_start: "a mother since" };
 
 /** Each date that's saved, so a wrong one shows before the import, e.g. "sown Oct 1, 2026". */
 export function datesText(events: PlannedBatch["events"], clock: Clock): string {

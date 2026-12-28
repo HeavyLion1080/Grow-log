@@ -33,7 +33,7 @@ const HOW_TO = [
   "",
   "BATCHES: one row for each group of plants that are the same strain and pheno, started together and stand in one zone.",
   "Label is what's on the tag. Pheno # is the plant's number in a pheno hunt. Not hunting? Use 1.",
-  "Mother: an empty box means No. Stage now: Seedling, Clone, Veg or Flower. Drying plants can't go in: put Flower, and log the harvest in the app.",
+  "Mother: an empty box means No. Stage now: Seedling, Clone, Veg, Flower or Drying. Plants that hang already need their harvest date.",
   "Mother since is the day it became one. Cut from is for clones: the label of the batch they were cut from, which has to be on this tab too.",
   "Sown together is optional: the same name on every row of one seed pop, e.g. October pop.",
   "",
@@ -94,11 +94,12 @@ const SHEETS: NewSheet[] = [
       ...dated("Rooted date (clones)", "Rooted is"),
       ...dated("To-veg date", "To-veg is"),
       ...dated("Flip date (autos: first pistils)", "Flip is"),
+      ...dated("Harvest date (drying plants)", "Harvest is"),
       ...dated("In this zone since", "Zone date is"),
     ],
     // 46296 is 2026-10-01, the way a spreadsheet saves a date.
     rows: [
-      ["EXAMPLE Gelato 3", "EXAMPLE Gelato", 3, 1, "No", null, null, "EXAMPLE Flower room", "Table 1", "A1", "Flower", "Seed", "October pop", 46296, "Exact", null, null, 46317, "Guess", 46357, "Exact", null, "Unknown"],
+      ["EXAMPLE Gelato 3", "EXAMPLE Gelato", 3, 1, "No", null, null, "EXAMPLE Flower room", "Table 1", "A1", "Flower", "Seed", "October pop", 46296, "Exact", null, null, 46317, "Guess", 46357, "Exact", null, null, null, "Unknown"],
     ],
   },
 ];

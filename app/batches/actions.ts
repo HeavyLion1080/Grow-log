@@ -559,7 +559,7 @@ function readFirstEvents(
     const mismatch = stageOriginError(stage, origin);
     if (mismatch) return { error: mismatch };
     // A form opened before the strain changed asked for the other kind of date.
-    if (stage === "Flower" && formData.get("flowerStep") !== flowerStep(isAutoflower)) {
+    if ((stage === "Flower" || stage === "Drying") && formData.get("flowerStep") !== flowerStep(isAutoflower)) {
       return { error: strainChangedError(isAutoflower), strainChanged: true };
     }
     return firstEvents({
@@ -2000,6 +2000,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   // From the weighing screen (/weigh): the weight is needed, and only the batch's first harvest or
   // dry done is taken, so two phones can't weigh the same batch twice.
   const isWeighScreen = formData.get("weighScreen") === "on";
+  const seenCount = Number(formData.get("seenCount") ?? 0);
   const height = type === "height" ? parseHeight(String(formData.get("height") ?? "")) : undefined;
   // A rating form can hold several, and each is saved as an event of its own (T26, T116).
   const seen = readSeen(type, (name) => String(formData.get(name) ?? ""));
@@ -2162,12 +2163,14 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
       }
 
       if (isWeighScreen && isWeightType(type)) {
+        // A second harvest on purpose, or a batch that flowered again, has as many as the screen showed (T82).
         const done = logged.findLast((e) => e.type === type);
-        if (done) return { error: alreadyWeighedError(done, timeZone), isStale: true };
+        if (done && logged.filter((e) => e.type === type).length !== seenCount) return { error: alreadyWeighedError(done, timeZone), isStale: true };
       }
 
       if (isStep(type)) {
-        const loggedTypes = logged.map((e) => e.type);
+        // The screen said it was cut before, so it isn't asked about again.
+        const loggedTypes = logged.map((e) => e.type).filter((t) => !(isWeighScreen && t === type));
         if (type === "rooted" && !loggedTypes.includes("cloned")) {
           return { error: "Only batches that started as clones can be rooted." };
         }
