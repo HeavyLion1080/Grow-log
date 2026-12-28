@@ -23,7 +23,8 @@ import { deviceTimeZone, useToday } from "./use-today";
 import { WaterFields } from "./water-fields";
 import { canWater, couldWater, sameAgain } from "./watering";
 
-type SeveralBatch = FilterBatch & RowBatch & Parameters<typeof sameAgain>[0][number];
+type Watered = Parameters<typeof sameAgain>[0][number];
+type SeveralBatch = FilterBatch & RowBatch & Watered & { earlierWatered?: Watered["lastWatered"] };
 type Props = {
   /** Every current batch. Only those that match the page's search and filters are listed. */
   batches: SeveralBatch[];
@@ -35,7 +36,7 @@ type Props = {
 /** What was saved, and how many ticked batches the filter hid. */
 type FormState = NoteBatchesState & {
   hiddenCount?: number;
-  /** No answer came, e.g. no signal, so the notes may be saved already. */
+  /** No answer came, e.g. no signal, or the database failed, so the notes may be saved already. */
   isUnanswered?: boolean;
 };
 
@@ -85,7 +86,7 @@ export function WaterSeveralForm({
       words={{ title: "Log a watering or feeding", what: "watering", verb: "watered", button: "Log watering on", saved: "Watered" }}
       fields={(ticked) => (
         <>
-          <WaterFields recipes={recipes} plants={plantTotal(ticked)} again={sameAgain(ticked)} />
+          <WaterFields recipes={recipes} plants={plantTotal(ticked)} again={[sameAgain(ticked), sameAgain(ticked.map((b) => ({ lastWatered: b.earlierWatered })))].filter((a) => a !== undefined)} />
           {props.batches.some((b) => b.stage === "Drying" && b.plantCount > 0) && (
             <p className="text-sm text-zinc-600 dark:text-zinc-400">
               Forgot one from before a harvest? Pick its date, and the batches that were harvested after it are listed too.
@@ -216,13 +217,15 @@ function LogSeveralForm({
   const lastSent = useRef<FormData>(undefined);
 
   const [state, save, pending] = useSaveAction(
-    async (_prev: FormState, formData: FormData): Promise<FormState> => ({
-      ...(await send(formData).catch(() => ({
-        error: `No answer from the app, so the ${words.what} may be saved already. Try again: that never saves it twice.`,
+    async (_prev: FormState, formData: FormData): Promise<FormState> => {
+      const result = await send(formData).catch(() => undefined);
+      if (result && !result.isUnsure) return { ...result, hiddenCount };
+      return {
+        error: `${result ? "Something went wrong" : "No answer from the app"}, so the ${words.what} may be saved already. Try again: that never saves it twice.`,
         isUnanswered: true,
-      }))),
-      hiddenCount,
-    }),
+        hiddenCount,
+      };
+    },
     {},
   );
   const isLocked = pending || state.isUnanswered === true;

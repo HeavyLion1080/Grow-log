@@ -141,6 +141,7 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
     zoneId: b.zoneId,
     // For "Same as last time" (T285).
     lastWatered: b.lastWatered && { occurredAt: b.lastWatered.occurredAt, watering: b.lastWatered.watering, isOwn: b.lastWatered.isOwn },
+    earlierWatered: b.earlierWatered,
   }));
   const others = [...split, ...archived].map(phenoRef);
 

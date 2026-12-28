@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canWater, couldWater, gallonsToMix, readWatering, sameAgain, wateringTitle, type WateringInfo } from "./watering";
+import { canWater, couldWater, earlierWatering, gallonsToMix, readWatering, sameAgain, wateringTitle, type WateringInfo } from "./watering";
 
 const read = (fields: Record<string, string>) => readWatering((name) => fields[name] ?? "");
 const none = { amount: null, unit: null, measuredAs: null, ec: null, ph: null, runoffEc: null, runoffPh: null };
@@ -42,6 +42,25 @@ it("only waters what's growing", () => {
   expect(canWater({ stage: "Veg", plantCount: 1 })).toBe(true);
   expect(canWater({ stage: "Veg", plantCount: 0 })).toBe(false);
   expect(canWater({ stage: "Drying", plantCount: 4 })).toBe(false);
+});
+
+describe("earlierWatering (T297)", () => {
+  const w = (more: Partial<WateringInfo>) => ({ type: "watered", watering: { ...none, id: "w", recipeId: null, amount: 1, unit: "gal" as const, measuredAs: "per_plant" as const, batches: 1, ...more } });
+  const feed = w({ recipeId: "r", recipe: "Bloom" });
+  const plain = w({});
+  const bare = w({ amount: null, unit: null, measuredAs: null });
+  it("finds the last different one", () => {
+    expect(earlierWatering([feed, plain])).toBe(feed);
+    expect(earlierWatering([feed, plain, plain, { type: "note" }])).toBe(feed);
+    expect(earlierWatering([plain, plain])).toBeUndefined();
+    expect(earlierWatering([feed])).toBeUndefined();
+    expect(earlierWatering([])).toBeUndefined();
+  });
+  it("skips one with nothing to copy, and looks past an edited recipe", () => {
+    expect(earlierWatering([feed, bare, plain])).toBe(feed);
+    expect(earlierWatering([feed, bare])).toBe(feed);
+    expect(earlierWatering([plain, feed, w({ recipeId: "r2", recipe: "Bloom" })])).toBe(plain);
+  });
 });
 
 describe("sameAgain (T285)", () => {

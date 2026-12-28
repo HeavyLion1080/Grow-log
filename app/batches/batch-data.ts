@@ -2,7 +2,7 @@ import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { batches, events, eventTags, phenos, recipes, runs, strains, waterings } from "@/db/schema";
 import { loadRooms } from "../rooms/room-data";
-import type { WateringInfo } from "./watering";
+import { earlierWatering, type WateringInfo } from "./watering";
 import { zoneName } from "../rooms/zone-names";
 import type { RoomOption, StrainOption } from "./batch-form";
 import {
@@ -291,6 +291,7 @@ export async function loadBatches() {
     const phenoStatusNow = phenoStatus(b.isKeeper, decided.get(b.phenoId)?.latest);
     const ownTime = timeOf(b.phenoTime, b.isAutoflower);
     const lastWatered = history.findLast((e) => e.type === "watered");
+    const earlierWatered = earlierWatering(history);
     const rooted = status.isRooted ? history.find((e) => e.type === "rooted") : undefined;
     return {
       ...b,
@@ -332,6 +333,8 @@ export async function loadBatches() {
       openItems: openItems(history, replaces),
       /** The last time it was watered by hand (T117). */
       lastWatered: lastWatered && { occurredAt: lastWatered.occurredAt, isEstimated: lastWatered.isEstimated, title: eventTitle(lastWatered)!, watering: lastWatered.watering, isOwn: own.includes(lastWatered) },
+      /** The last one that was different, to offer next to it (T297). */
+      earlierWatered: earlierWatered && { occurredAt: earlierWatered.occurredAt, watering: earlierWatered.watering, isOwn: own.includes(earlierWatered) },
       isClone: history.some((e) => e.type === "cloned"),
       /** Harvested or dried, so it can't be split: a weight belongs to one batch (splitBlocker). */
       isHarvested: !canBeSplit(history),

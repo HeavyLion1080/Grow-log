@@ -29,6 +29,20 @@ type Watered = { lastWatered?: { occurredAt: Date; isOwn: boolean; watering?: Wa
 /** What "Same as last time" fills in (T285), and when that was. */
 export type SameAgain = Pick<WateringInfo, "amount" | "unit" | "measuredAs" | "recipeId"> & { text: string; occurredAt: Date };
 
+const isUsable = (w?: WateringInfo) => w !== undefined && (w.amount !== null || w.recipeId !== null);
+
+/**
+ * The last watering that wasn't like the latest one, for growers who switch between feed and plain water
+ * (T297). By the recipe's name, so an edited recipe with the same name isn't another one.
+ */
+export function earlierWatering<E extends { type: string; watering?: WateringInfo }>(history: E[]): E | undefined {
+  const watered = history.filter((e) => e.type === "watered");
+  const latest = watered.at(-1)?.watering;
+  return watered.findLast(
+    ({ watering: w }) => isUsable(w) && !(latest && (["amount", "unit", "measuredAs", "recipe"] as const).every((k) => w![k] === latest[k])),
+  );
+}
+
 /**
  * The last watering of these batches, if they all had the same, or the same for each plant. A total is
  * only right for exactly the batches it was for, before any of them was split. What was measured, like EC, isn't part of it: that's new each time.
@@ -36,7 +50,7 @@ export type SameAgain = Pick<WateringInfo, "amount" | "unit" | "measuredAs" | "r
 export function sameAgain(batches: Watered[]): SameAgain | undefined {
   const last = batches[0]?.lastWatered;
   const w = last?.watering;
-  if (!w || (w.amount === null && !w.recipeId)) return undefined;
+  if (!w || !isUsable(w)) return undefined;
   const isSame = ({ lastWatered: other }: Watered) =>
     w.measuredAs === "total"
       ? other?.isOwn && other.watering?.id === w.id

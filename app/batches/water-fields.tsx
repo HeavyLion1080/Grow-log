@@ -103,30 +103,34 @@ export function Mix({ recipe, gallons, empty }: { recipe: Recipe; gallons?: numb
  * What one watering was (T117). With a recipe and an amount it says how much to mix for the ticked
  * plants. For a program's turn (T24) it starts on the planned amount, and the recipe is the step's.
  */
-export function WaterFields({ recipes = [], plants, again, turn, saved }: { recipes?: Recipe[]; plants?: number; again?: SameAgain; /** A saved one that's being fixed (T283). */ saved?: WateringInfo; turn?: { amount?: Amount; recipe?: Recipe; isFeeding: boolean } }) {
+export function WaterFields({ recipes = [], plants, again = [], turn, saved }: { recipes?: Recipe[]; plants?: number; again?: SameAgain[]; /** A saved one that's being fixed (T283). */ saved?: WateringInfo; turn?: { amount?: Amount; recipe?: Recipe; isFeeding: boolean } }) {
   const [amount, setAmount] = useState(() => amountState(turn?.amount ?? (saved && savedAmount(saved))));
   const [recipeId, setRecipeId] = useState(saved?.recipeId ?? "");
   const recipe = turn ? turn.recipe : recipes.find((r) => r.id === recipeId);
   const gallons = plants === undefined ? 0 : gallonsOf(amount, plants);
-  // Mixed as it is now, if it was changed since.
-  const newest = again?.recipeId ? newestRecipe(recipes, again.recipeId) : undefined;
   // Days follow the device, which the server doesn't know.
   const today = useToday();
   return (
     <>
-      {again && today && (
-        <button
-          type="button"
-          onClick={() => {
-            setAmount(amountState(savedAmount(again)));
-            setRecipeId(newest?.id ?? "");
-          }}
-          className="self-start rounded border border-zinc-300 px-3 py-2 text-left text-sm dark:border-zinc-700"
-        >
-          Same as {formatDay(again.occurredAt)}: {again.text}
-          {newest && newest.id !== again.recipeId && ", a recipe that was changed since"}
-        </button>
-      )}
+      {today &&
+        again.map((a) => {
+          // Mixed as it is now, if it was changed since.
+          const newest = a.recipeId ? newestRecipe(recipes, a.recipeId) : undefined;
+          return (
+            <button
+              key={a.text}
+              type="button"
+              onClick={() => {
+                setAmount(amountState(savedAmount(a)));
+                setRecipeId(newest?.id ?? "");
+              }}
+              className="self-start rounded border border-zinc-300 px-3 py-2 text-left text-sm dark:border-zinc-700"
+            >
+              Same as {formatDay(a.occurredAt)}: {a.text}
+              {newest && newest.id !== a.recipeId && ", a recipe that was changed since"}
+            </button>
+          );
+        })}
       <AmountFields value={amount} onChange={setAmount} plants={plants} />
       {!turn && (
         <>

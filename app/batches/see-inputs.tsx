@@ -52,6 +52,10 @@ export function TrichomeBoxes({ typed, onType, canBeAmberAlone }: {
 }) {
   const filled = Object.values(typed).filter((t) => t.trim() !== "");
   const total = filled.reduce((sum, t) => sum + Number(t), 0);
+  // The third is what's left, once two are filled in.
+  const empty = TRICHOMES.filter(([name]) => typed[name].trim() === "");
+  const isWhole = filled.every((t) => /^\d+$/.test(t.trim()));
+  const left = empty.length === 1 && isWhole && total <= 100 ? { name: empty[0][0], label: empty[0][1], percent: 100 - total } : undefined;
   const isAmberAlone = canBeAmberAlone && filled.length === 1 && typed.amber.trim() !== "";
   return (
     <fieldset className="flex flex-col gap-1">
@@ -77,8 +81,21 @@ export function TrichomeBoxes({ typed, onType, canBeAmberAlone }: {
           </label>
         ))}
       </div>
+      {left && (
+        <button
+          type="button"
+          onClick={(e) => {
+            // The button goes, so a keyboard's place goes to the box it filled.
+            e.currentTarget.closest("fieldset")?.querySelector<HTMLInputElement>(`input[name="${left.name}"]`)?.focus();
+            onType(left.name, String(left.percent));
+          }}
+          className="self-start rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700"
+        >
+          {left.label} is the other {left.percent}%
+        </button>
+      )}
       <p role="status" className="text-sm text-zinc-600 empty:hidden dark:text-zinc-400">
-        {filled.length === 0 || isAmberAlone
+        {filled.length === 0 || isAmberAlone || left
           ? null
           : total !== 100
             ? `${total}% so far. All three add up to 100.`
