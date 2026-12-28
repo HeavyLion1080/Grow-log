@@ -26,7 +26,7 @@ export const SMOKE_HINTS = column(1);
 /** What's picked from a list instead of scored. */
 export const SMOKE_PICKS = {
   breaks: { name: "How it breaks up", choices: { dust: "Turns to dust", nice: "Breaks up nice", leather: "Shreds like leather", wet: "Still wet" } },
-  off_smells: { name: "Off smells", isSeveral: true, choices: { hay: "Hay", ammonia: "Ammonia", musty: "Musty" } },
+  off_smells: { name: "Off smells", isSeveral: true, choices: { hay: "Hay", ammonia: "Ammonia", musty: "Musty", none: "None" } },
   harsh_where: { name: "Where it's harsh", isSeveral: true, choices: { nose: "Nose", throat: "Throat", chest: "Chest" } },
   method: { name: "How it was smoked", choices: { joint: "Joint", bong: "Bong", pipe: "Pipe", vape: "Vape" } },
   high: { name: "What kind of high", isSeveral: true, choices: { head: "Head", body: "Body", energetic: "Energetic", sleepy: "Sleepy" } },

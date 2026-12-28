@@ -6,7 +6,7 @@ import { daysBetween, type Clock } from "../batches/day-counter";
 import { finishedWeights } from "../batches/dry";
 import { dayIn } from "../batches/event-time";
 import { daysToSprout, pistilDays, stretch, toInches } from "../batches/growth";
-import { bagAppeal } from "../batches/smoke";
+import { bagAppeal, curedText, smokedOf } from "../batches/smoke";
 import { rooting, stageLengths } from "../batches/stage-lengths";
 import { batchWeights, formatGrams } from "../batches/weights";
 
@@ -193,6 +193,19 @@ const RATINGS = [
   ...SMOKE_ASPECTS.map((a) => ({ key: `smoke-${a}`, name: `Smoke: ${SMOKE_NAMES[a][0].toLowerCase()}${SMOKE_NAMES[a].slice(1)}`, write: outOfTen })),
 ];
 
+/** "3 reviews, 6 to 30 days after dry", or undefined if the measure isn't from smoke reviews (T261). */
+function smokedText(batches: ProfileBatch[], key: string, timeZone: string): string | undefined {
+  if (!key.startsWith("smoke-")) return undefined;
+  const aspect = SMOKE_ASPECTS.find((a) => key === `smoke-${a}`);
+  // By ID, since the parts of a split share the ones from before it.
+  const smoked = new Map(
+    batches.flatMap(({ history }) =>
+      history.flatMap((e) => (e.type === "smoke_review" && (aspect ? e.review?.[aspect] : bagAppeal(e.review)) ? [[e.id, smokedOf(e, history)] as const] : [])),
+    ),
+  );
+  return `${counted(smoked.size, "review")}, ${curedText([...smoked.values()], timeZone)}`;
+}
+
 /** Every measure the pheno has, in the order they're always shown. One with nothing is left out. */
 export function profileRows(batches: ProfileBatch[], clock: Clock): Row[] {
   const values = new Map<string, Map<string, Value>>();
@@ -213,7 +226,7 @@ export function profileRows(batches: ProfileBatch[], clock: Clock): Row[] {
           name,
           value: write(mean(found.map((v) => v.value))),
           isEstimated: found.some((v) => v.isEstimated),
-          from: found.length === 1 ? "measured once" : `average of ${found.length}`,
+          from: smokedText(batches, key, clock.timeZone) ?? (found.length === 1 ? "measured once" : `average of ${found.length}`),
         },
       ];
     });

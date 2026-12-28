@@ -53,6 +53,33 @@ export function bagAppeal(review: SmokeScores | null | undefined): { score: numb
 
 /** How long after the latest dry done before it. A length of time, so that day isn't counted. */
 type SinceDry = { days: number; isEstimated: boolean };
+/** A review, with every dry done of its batch, so the browser can count the days between: they follow the device. */
+export type Smoked = { at: Date; isEstimated: boolean; dries: { at: Date; isEstimated: boolean }[] };
+type Dated = { type: EventType; occurredAt: Date; isEstimated: boolean };
+
+export const smokedOf = (review: Dated, history: Dated[]): Smoked => ({
+  at: review.occurredAt,
+  isEstimated: review.isEstimated,
+  dries: history.flatMap((d) => (d.type === "dry_done" ? [{ at: d.occurredAt, isEstimated: d.isEstimated }] : [])),
+});
+
+function sinceDry({ at, isEstimated, dries }: Smoked, timeZone: string): SinceDry | undefined {
+  const day = dayIn(timeZone, at);
+  const dry = dries.findLast((d) => dayIn(timeZone, d.at) <= day);
+  return dry && { days: daysBetween(dayIn(timeZone, dry.at), day), isEstimated: dry.isEstimated || isEstimated };
+}
+
+/** "6 to 30 days after dry": weed smoked fresh and a month later isn't the same thing (T261). */
+export function curedText(smoked: Smoked[], timeZone: string): string {
+  const known = smoked.flatMap((s) => sinceDry(s, timeZone) ?? []);
+  if (known.length === 0) return "dry date not known";
+  const days = known.map((k) => k.days);
+  const [from, to] = [Math.min(...days), Math.max(...days)];
+  const about = known.some((k) => k.isEstimated) ? "about " : "";
+  const unknown = smoked.length - known.length;
+  return `${about}${from === to ? "" : `${from} to `}${to} ${to === 1 ? "day" : "days"} after dry${unknown > 0 ? `, ${unknown} with no dry date` : ""}`;
+}
+
 export type ReviewColumn = SmokeFields & {
   id: string;
   occurredAt: Date;
@@ -74,10 +101,8 @@ export function reviewTable(
   history: HistoryEvent[],
   timeZone: string,
 ): { columns: ReviewColumn[]; rows: { key: string; name: string; cells: (string | undefined)[] }[] } {
-  const day = (e: { occurredAt: Date }) => dayIn(timeZone, e.occurredAt);
   const columns = history.flatMap((e): ReviewColumn[] => {
     if (e.type !== "smoke_review" || !e.review) return [];
-    const dry = history.findLast((d) => d.type === "dry_done" && day(d) <= day(e));
     return [
       {
         id: e.id,
@@ -87,7 +112,7 @@ export function reviewTable(
         review: e.review,
         reviewer: e.reviewer ?? null,
         detail: e.detail ?? null,
-        sinceDry: dry && { days: daysBetween(day(dry), day(e)), isEstimated: dry.isEstimated || e.isEstimated },
+        sinceDry: sinceDry(smokedOf(e, history), timeZone),
       },
     ];
   });
@@ -116,7 +141,7 @@ export type DryHint = { key: string; fact: string; why?: string; at: Date; isEst
 
 /**
  * What the reviews say about the dry (T313): how it broke up in the last one that says so, since it
- * changes in the jar, and the off smells of the last one that has any. No advice on a taste from
+ * changes in the jar, and the off smells of the last one that says, so "None" ends an older one (T261). No advice on a taste from
  * before it was dry.
  */
 export function dryHints(history: HistoryEvent[], timeZone: string): DryHint[] {
@@ -150,6 +175,7 @@ export function readSmoke(form: FormData): { value: SmokeFields; error?: undefin
     // In the list's order, whatever order they came in.
     const picked = Object.keys(pick.choices).filter((c) => ticked.includes(c));
     if (picked.length !== ticked.length || (!pick.isSeveral && picked.length > 1)) return { error: `Pick "${pick.name}" from the list.` };
+    if (picked.length > 1 && picked.includes("none")) return { error: `"${pick.name}" can't be None and something else.` };
     if (picked.length > 0) more[key] = pick.isSeveral ? picked : picked[0];
   }
   const [detail, aftertaste, reviewer] = [get("tastesLike"), get("smoke-aftertaste_like"), get("reviewer")];

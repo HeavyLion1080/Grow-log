@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SMOKE_ASPECTS } from "../../db/smoke-review";
 import { canBeSplit } from "./batch-status";
 import { leftBehindError, passesWeightError } from "./dry";
-import { bagAppeal, dryHints, readSmoke, reviewTable, sameReview, smokeTitle } from "./smoke";
+import { bagAppeal, curedText, dryHints, readSmoke, reviewTable, sameReview, smokedOf, smokeTitle } from "./smoke";
 
 const TZ = "America/New_York";
 const on = (type: "smoke_review" | "dry_done" | "harvested", day: number, more = {}) => ({
@@ -73,6 +73,23 @@ it("works out the bag appeal from two parts or more, and never counts a look twi
   expect(bagAppeal({ frost: 9 })).toBeUndefined();
 });
 
+it("says how long after the dry it was smoked (T261)", () => {
+  const cured = (...days: number[]) => {
+    const history = [on("dry_done", 2), ...days.map((d) => on("smoke_review", d))];
+    return curedText(history.slice(1).map((e) => smokedOf(e, history)), TZ);
+  };
+  expect(cured(8)).toBe("6 days after dry");
+  expect(cured(3, 3)).toBe("1 day after dry");
+  expect(cured(8, 30)).toBe("6 to 28 days after dry");
+  expect(cured(1, 8)).toBe("6 days after dry, 1 with no dry date");
+  expect(cured(1)).toBe("dry date not known");
+  const guessed = on("dry_done", 2, { isEstimated: true });
+  expect(curedText([smokedOf(on("smoke_review", 8), [guessed])], TZ)).toBe("about 6 days after dry");
+  // 11 PM on the 7th in New York is the 8th in UTC.
+  const late = on("smoke_review", 8, { occurredAt: new Date(Date.UTC(2026, 11, 8, 4)) });
+  expect(curedText([smokedOf(late, [on("dry_done", 2)])], TZ)).toBe("5 days after dry");
+});
+
 describe("what it says about the dry", () => {
   const review = (day: number, more: object) => on("smoke_review", day, { review: { potency: 5, more } });
   const facts = (...events: Parameters<typeof dryHints>[0]) => dryHints(events, TZ).map((h) => h.fact);
@@ -84,6 +101,11 @@ describe("what it says about the dry", () => {
     expect(dryHints([on("dry_done", 1), review(5, { off_smells: ["hay", "musty"], breaks: "dust" })], TZ)).toMatchObject([
       { fact: "Turned to dust", sinceDry: { days: 4 } }, { fact: "Smelled like hay" }, { fact: "Smelled musty", why: "Check it for mold." },
     ]);
+  });
+  it("forgets an off smell once a later review says there's none (T261)", () => {
+    expect(facts(on("dry_done", 1), review(5, { off_smells: ["hay"] }), review(20, { off_smells: ["none"] }))).toEqual([]);
+    expect(read({ potency: "8", "smoke-off_smells": ["none"] }).value!.review.more).toEqual({ off_smells: ["none"] });
+    expect(read({ potency: "8", "smoke-off_smells": ["none", "hay"] }).error).toContain("can't be None");
   });
   it("gives no advice before it's dry", () => {
     expect(dryHints([review(5, { breaks: "wet" })], TZ)[0].why).toBeUndefined();

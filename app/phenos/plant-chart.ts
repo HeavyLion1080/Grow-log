@@ -1,6 +1,7 @@
 import { FLOWER_ASPECTS, type RatingAspect } from "../../db/see-and-do";
 import { WEIGHED_AS_NAMES } from "../../db/weighed-as";
 import { stagePeriods, stageStartedAt } from "../batches/day-counter";
+import { smokedOf, type Smoked } from "../batches/smoke";
 import { batchWeights, formatGrams } from "../batches/weights";
 import { type ProfileBatch, type ProfileEvent, yieldsOf } from "./pheno-profile";
 
@@ -33,6 +34,8 @@ export type CornerScore = {
   /** When the flower it was in then started. */
   flower?: { startedAt: Date; isEstimated: boolean };
   isEstimated?: boolean;
+  /** The smoke reviews it's from, to say how long after the dry they were (T261). */
+  smoked?: Smoked[];
 };
 export type Chart = {
   scores: Partial<Record<Corner, CornerScore>>;
@@ -91,11 +94,14 @@ function ratedCorners(batches: ProfileBatch[]): Chart {
     };
   }
   // Every review counts, since two are often two people (T29).
-  const reviews = [...new Map(batches.flatMap((b) => b.history.filter((e) => e.type === "smoke_review")).map((e) => [e.id, e])).values()];
+  const reviews = [
+    ...new Map(batches.flatMap(({ history }) => history.flatMap((e) => (e.type === "smoke_review" ? [[e.id, { ...e, smoked: smokedOf(e, history) }] as const] : [])))).values(),
+  ];
   for (const corner of ["smoothness", "potency"] as const) {
-    const given = reviews.flatMap((e) => e.review?.[corner] ?? []);
-    if (given.length === 0) continue;
-    scores[corner] = { score: tenth(mean(given)), from: given.length === 1 ? "one smoke review" : `average of ${given.length} smoke reviews` };
+    const rated = reviews.filter((e) => e.review?.[corner]);
+    if (rated.length === 0) continue;
+    const given = rated.map((e) => e.review![corner]!);
+    scores[corner] = { score: tenth(mean(given)), smoked: rated.map((e) => e.smoked), from: given.length === 1 ? "one smoke review" : `average of ${given.length} smoke reviews` };
   }
   // The last words each batch got: a later score can come without them.
   const smells = [...new Set(batches.flatMap((b) => ratingsOf(b, "terps").findLast(({ event }) => event.detail)?.event.detail ?? []))];

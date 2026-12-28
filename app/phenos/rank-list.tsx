@@ -6,6 +6,7 @@ import { dayNumber } from "../batches/day-counter";
 import { dayIn } from "../batches/event-time";
 import { EstimatedTag } from "../batches/estimated-tag";
 import { formatDay } from "../batches/format-day";
+import { curedText } from "../batches/smoke";
 import { tagClass } from "../batches/tag-class";
 import { deviceTimeZone, useToday } from "../batches/use-today";
 import { tapLinkClass } from "../tap-size";
@@ -31,7 +32,7 @@ const MOST = SERIES.length;
 function SourceOf({ score }: { score: CornerScore }) {
   // The day follows the device, which the server doesn't know.
   const today = useToday();
-  if (score.from) return score.from;
+  if (score.from) return score.smoked && today ? `${score.from}, ${curedText(score.smoked, deviceTimeZone())}` : score.from;
   if (!score.at || !today) return null;
   const timeZone = deviceTimeZone();
   const day = dayIn(timeZone, score.at);
@@ -159,7 +160,7 @@ export function RankList({ rows }: { rows: RankRow[] }) {
             : by === "trim"
               ? "Leafiness turned round, so 10 is the easiest trim."
               : by === "smoothness" || by === "potency"
-                ? "The average of its smoke reviews. One that isn't scored comes after, and doesn't count as 0."
+                ? "The average of its smoke reviews, whenever they were smoked: how long after the dry is under All numbers. One that isn't scored comes after, and doesn't count as 0."
                 : "The last score of each batch. One that isn't scored comes after, and doesn't count as 0."}
         {!isAnyRanked && rows.length > 0 && " Nothing can be ranked on this yet."}
       </p>
