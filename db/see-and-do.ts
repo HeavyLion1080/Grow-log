@@ -2,7 +2,7 @@
 // client components (no Drizzle imports). The database checks the same aspects and limits.
 
 /** What a "rating" is about. 1 to 10, except amber: the trichomes, in percent (T306). */
-export const RATING_ASPECTS = ["vigor", "leafiness", "frost", "density", "stacking", "terps", "amber"] as const;
+export const RATING_ASPECTS = ["vigor", "nodes", "branching", "leafiness", "frost", "density", "stacking", "terps", "amber"] as const;
 /** What a plant doesn't have before flower. */
 export const FLOWER_ASPECTS: readonly string[] = ["frost", "density", "stacking", "amber"];
 /** What kind of "problem" it is. */
@@ -12,13 +12,23 @@ export type RatingAspect = (typeof RATING_ASPECTS)[number];
 export type ScoreAspect = Exclude<RatingAspect, "amber">;
 /** What a 1, a 5 and a 10 is, so a score means the same on the first plant and the fortieth (T306). */
 export const SCORE_WORDS: Record<ScoreAspect, { how?: string; 1: string; 5: string; 10: string }> = {
-  vigor: { 1: "stunted", 5: "steady, normal growth", 10: "has to be held back or it crowds its neighbors" },
+  vigor: { how: "Next to others of its age", 1: "barely grows, thin stem", 5: "steady, keeps up with the rest", 10: "grows the fastest, thick stem, healthy leaves" },
+  nodes: { how: "The gap between nodes on the main stem", 1: "4 inches or more, stretchy", 5: "about 2 inches", 10: "1 inch or less, stacked tight" },
+  branching: { how: "Without topping, if you can", 1: "one main stem, hardly any side branches", 5: "side branches that stay below the top", 10: "strong side branches that catch up with the top by themselves" },
   leafiness: { how: "In flower, on the buds", 1: "hardly any sugar leaf", 5: "a normal trim", 10: "more leaf than bud" },
   frost: { 1: "hardly any", 5: "frosty on the buds", 10: "white all over, also the sugar leaves" },
-  density: { how: "Squeeze a bud gently", 1: "airy", 5: "gives and springs back", 10: "rock hard" },
+  density: { how: "Squeeze a bud gently", 1: "airy or foxtailing", 5: "gives and springs back", 10: "rock hard" },
   stacking: { 1: "small separate nugs", 5: "nugs that nearly touch", 10: "one solid cola" },
   terps: { how: "How strong it smells", 1: "nothing until you rub it", 5: "you smell it up close", 10: "you smell it from a step away" },
 };
+/** How long one of a grower's own words can be. */
+export const MAX_SCORE_WORDS = 80;
+export const SCORE_STEPS = [1, 5, 10] as const;
+/** The words a grower changed in Settings. */
+export type OwnScoreWords = Partial<Record<ScoreAspect, Partial<Record<(typeof SCORE_STEPS)[number], string>>>>;
+export const SCORE_ASPECTS = Object.keys(SCORE_WORDS) as ScoreAspect[];
+export const withOwnWords = (own: OwnScoreWords) =>
+  Object.fromEntries(SCORE_ASPECTS.map((a) => [a, { ...SCORE_WORDS[a], ...own[a] }])) as typeof SCORE_WORDS;
 export type ProblemAspect = (typeof PROBLEM_ASPECTS)[number];
 /** How a dry done was judged (T89), and "more" on a trimmed weight with more to come (T81). */
 export type JudgedBy = "stem_snap" | "feel" | "water_activity" | "moisture_meter";
@@ -40,6 +50,8 @@ export const ASPECT_NAMES: Record<Aspect, string> = {
   ...JAR_ACTIONS,
   more: "More to trim later",
   vigor: "Vigor",
+  nodes: "Node spacing",
+  branching: "Branching",
   leafiness: "Leafiness",
   frost: "Frost",
   density: "Density",

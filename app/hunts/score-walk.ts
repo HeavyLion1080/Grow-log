@@ -33,6 +33,8 @@ type Clock = { day: string; timeZone: string };
 /** The boxes of a score, by the names readSeen knows. */
 export const BOXES: Record<RatingAspect, readonly Box[]> = {
   vigor: ["vigor"],
+  nodes: ["nodes"],
+  branching: ["branching"],
   leafiness: ["leafiness"],
   frost: ["frost"],
   density: ["density"],
@@ -58,8 +60,17 @@ export type Draft = {
 /** What a score is called here. The amber one is all three trichomes. */
 export const scoreName = (aspect: RatingAspect) => (aspect === "amber" ? "Trichomes" : ASPECT_NAMES[aspect]);
 
-/** The scores that say something at this point: buds from flower week 4, and leafiness once they fill out. Trichomes need a loupe, so those are only picked. */
+/** From this day of veg on a plant shows how it branches. */
+const BRANCHING_DAY = 15;
+/** How a plant is built. It hardly changes from week to week, so a hunt asks it once in veg. */
+export const BUILD: readonly RatingAspect[] = ["nodes", "branching"];
+
+/** The scores that say something at this point: its build once it has grown a while in veg, buds from flower week 4, and leafiness once they fill out. Trichomes need a loupe, so those are only picked. */
 export function startingScores(plant: Pick<ScorePlant, "stage" | "stageStartedAt">, { day, timeZone }: Clock): RatingAspect[] {
+  if (plant.stage === "Veg") {
+    const vegDay = plant.stageStartedAt && dayNumber(plant.stageStartedAt, { today: day, timeZone });
+    return vegDay === undefined || vegDay >= BRANCHING_DAY ? ["vigor", ...BUILD] : ["vigor"];
+  }
   if (plant.stage !== "Flower") return ["vigor"];
   // With no start date the week isn't known, so it asks what most of flower does.
   const flowerDay = plant.stageStartedAt ? dayNumber(plant.stageStartedAt, { today: day, timeZone }) : 22;

@@ -34,6 +34,7 @@ import { Jars } from "./jars";
 import { RoomConditions } from "./room-conditions";
 import { batchConditions } from "../../rooms/reading-data";
 import { TimelineList } from "./timeline-list";
+import { ScoreWordsProvider } from "../score-words";
 import { WeighedAsProvider } from "../weighed-as-default";
 import { loadSettings } from "../../settings/load-settings";
 import { MovePop } from "../move-pop-form";
@@ -179,6 +180,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
     <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
       <TagsProvider value={tags}>
         <WeighedAsProvider value={settings.weighedAs}>
+        <ScoreWordsProvider own={settings.scoreWords}>
           <ZoneUseProvider value={zoneUse(batches)}>
             <section className="flex flex-col gap-1">
               {title}
@@ -462,6 +464,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               )}
             </section>
           </ZoneUseProvider>
+        </ScoreWordsProvider>
         </WeighedAsProvider>
       </TagsProvider>
     </TestDatabaseProvider>

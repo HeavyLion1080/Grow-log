@@ -28,7 +28,7 @@ import { FILL_KINDS, RECIPE_UNITS } from "./recipe-units";
 import { ROOM_TYPES } from "./room-types";
 import { CHECK_INS, COUNTS_FROM } from "./schedule-types";
 import type { SmokeScores } from "./smoke-review";
-import type { Aspect } from "./see-and-do";
+import type { Aspect, OwnScoreWords } from "./see-and-do";
 import { PROGRAM_KINDS } from "./program-kinds";
 import { WATER_UNITS, WATERED_AS } from "./watering";
 import { WEIGHED_AS } from "./weighed-as";
@@ -49,6 +49,8 @@ export const users = pgTable("users", {
   archivesMales: boolean("archives_males").notNull().default(true),
   // Scanning a plant's code opens its log form at once, instead of its page (T138).
   scanOpensForm: boolean("scan_opens_form").notNull().default(false),
+  // What a 1, a 5 and a 10 is for this grower, only where it isn't the app's own words (SCORE_WORDS).
+  scoreWords: jsonb("score_words").$type<OwnScoreWords>().notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -602,7 +604,7 @@ export const events = pgTable(
     // NULL, which would let a row through.
     check(
       "events_aspect_fits_type",
-      sql`CASE ${t.type}::text WHEN 'rating' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('vigor', 'leafiness', 'frost', 'terps', 'amber', 'density', 'stacking') WHEN 'problem' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('pest', 'disease', 'deficiency', 'toxicity') WHEN 'dry_done' THEN ${t.aspect} IS NULL OR ${t.aspect} IN ('stem_snap', 'feel', 'water_activity', 'moisture_meter') WHEN 'trimmed' THEN ${t.aspect} IS NULL OR ${t.aspect} = 'more' WHEN 'jar' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('filled', 'opened', 'checked') ELSE ${t.aspect} IS NULL END`,
+      sql`CASE ${t.type}::text WHEN 'rating' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('vigor', 'leafiness', 'frost', 'terps', 'amber', 'density', 'stacking', 'nodes', 'branching') WHEN 'problem' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('pest', 'disease', 'deficiency', 'toxicity') WHEN 'dry_done' THEN ${t.aspect} IS NULL OR ${t.aspect} IN ('stem_snap', 'feel', 'water_activity', 'moisture_meter') WHEN 'trimmed' THEN ${t.aspect} IS NULL OR ${t.aspect} = 'more' WHEN 'jar' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('filled', 'opened', 'checked') ELSE ${t.aspect} IS NULL END`,
     ),
     check(
       "events_detail_fits_type",
@@ -618,7 +620,7 @@ export const events = pgTable(
     // and never empty. Also keeps older code from logging a fixed review again without it.
     check(
       "events_review_fits_type",
-      sql`CASE WHEN ${t.type}::text <> 'smoke_review' THEN ${t.review} IS NULL WHEN ${t.review} IS NULL OR jsonb_typeof(${t.review}) <> 'object' THEN FALSE ELSE (${t.review} - 'more') <> '{}'::jsonb AND (${t.review} - ARRAY['structure', 'look', 'frost', 'color', 'bud_smell', 'sticky', 'broken_smell', 'taste', 'smoothness', 'aftertaste', 'ash', 'potency', 'more']::text[]) = '{}'::jsonb AND NOT jsonb_path_exists(${t.review} - 'more', 'strict $.* ? (@.type() != "number" || @ < 1 || @ > 10 || @.floor() != @)') AND CASE WHEN NOT jsonb_exists(${t.review}, 'more') THEN TRUE WHEN jsonb_typeof(${t.review} -> 'more') <> 'object' THEN FALSE ELSE (${t.review} -> 'more') <> '{}'::jsonb AND ((${t.review} -> 'more') - ARRAY['breaks', 'off_smells', 'harsh_where', 'method', 'high', 'onset', 'lasts', 'when', 'bad', 'aftertaste_like']::text[]) = '{}'::jsonb AND NOT jsonb_path_exists(${t.review} -> 'more', 'strict $.* ? ((@.type() != "string" && @.type() != "array") || (@.type() == "array" && @.size() == 0))') AND NOT jsonb_path_exists(${t.review} -> 'more', 'lax $.*[*] ? (@.type() != "string" || !(@ like_regex "^.{1,60}$"))') END END`,
+      sql`CASE WHEN ${t.type}::text <> 'smoke_review' THEN ${t.review} IS NULL WHEN ${t.review} IS NULL OR jsonb_typeof(${t.review}) <> 'object' THEN FALSE ELSE (${t.review} - 'more') <> '{}'::jsonb AND (${t.review} - ARRAY['structure', 'look', 'frost', 'color', 'bud_smell', 'sticky', 'broken_smell', 'taste', 'smoothness', 'aftertaste', 'ash', 'potency', 'again', 'more']::text[]) = '{}'::jsonb AND NOT jsonb_path_exists(${t.review} - 'more', 'strict $.* ? (@.type() != "number" || @ < 1 || @ > 10 || @.floor() != @)') AND CASE WHEN NOT jsonb_exists(${t.review}, 'more') THEN TRUE WHEN jsonb_typeof(${t.review} -> 'more') <> 'object' THEN FALSE ELSE (${t.review} -> 'more') <> '{}'::jsonb AND ((${t.review} -> 'more') - ARRAY['breaks', 'off_smells', 'harsh_where', 'method', 'high', 'onset', 'lasts', 'when', 'bad', 'aftertaste_like']::text[]) = '{}'::jsonb AND NOT jsonb_path_exists(${t.review} -> 'more', 'strict $.* ? ((@.type() != "string" && @.type() != "array") || (@.type() == "array" && @.size() == 0))') AND NOT jsonb_path_exists(${t.review} -> 'more', 'lax $.*[*] ? (@.type() != "string" || !(@ like_regex "^.{1,60}$"))') END END`,
     ),
     check("events_watering_only_on_watered", sql`(${t.type}::text = 'watered') = (${t.wateringId} IS NOT NULL)`),
     index("events_watering_id_index").on(t.wateringId),

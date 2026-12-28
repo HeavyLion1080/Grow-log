@@ -40,22 +40,17 @@ export type BackupBatch = {
 };
 
 /**
- * What still keeps a batch's pheno alive once that batch is chopped: other batches of clones, plants in veg outside
- * the hunt, and mothers that aren't in flower. A plant in veg in the hunt itself is flipped along with
- * the rest, so it's no backup unless it's a mother. Only a mother can be her own. `inHunt` has the IDs
- * of the hunt's batches.
+ * What still keeps a batch's pheno alive once that batch is chopped: any other living plant of it that
+ * wasn't put to flower, in the hunt or not (Abdul, Dec 28). Only a mother can be her own.
  */
 export function backupsOf<T extends BackupBatch>(
   batch: { id: string; phenoId: string },
   batches: T[],
-  inHunt: ReadonlySet<string>,
 ): T[] {
   return batches.filter((b) => {
     if (b.id === batch.id && !b.isMother) return false;
     if (b.phenoId !== batch.phenoId || b.plantCount === 0 || b.isSplitUndone || b.splitInto) return false;
-    if (b.stage === "Clone") return true;
-    if (b.stage === "Veg") return b.isMother || !inHunt.has(b.id);
-    return b.stage === "Seedling" && b.isMother;
+    return b.stage === "Clone" || b.stage === "Seedling" || b.stage === "Veg";
   });
 }
 
@@ -66,9 +61,8 @@ export function backupsOf<T extends BackupBatch>(
 export function lostBackup(
   batch: { id: string; phenoId: string },
   batches: (BackupBatch & { lastStage?: Stage })[],
-  inHunt: ReadonlySet<string>,
 ): boolean {
-  if (backupsOf(batch, batches, inHunt).length > 0) return false;
+  if (backupsOf(batch, batches).length > 0) return false;
   const gone = batches.filter((b) => b.stage === "Archived" || b.plantCount === 0);
-  return backupsOf(batch, gone.map((b) => ({ ...b, stage: b.lastStage, plantCount: 1 })), inHunt).length > 0;
+  return backupsOf(batch, gone.map((b) => ({ ...b, stage: b.lastStage, plantCount: 1 }))).length > 0;
 }

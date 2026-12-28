@@ -55,7 +55,7 @@ async function HuntDetail({ params }: { params: Promise<{ id: string }> }) {
   const needsBackup = (b: Batch) => !b.isAutoflower && b.sex !== "male" && b.phenoStatus !== "dropped";
   // The safest first: a mother, then what's in veg, then cuts that rooted.
   const safety = (b: Batch) => (b.isMother ? 0 : b.stage === "Veg" ? 1 : b.isRooted ? 2 : 3);
-  const backups = (b: Batch) => backupsOf(b, counting, hunt.batchIds).toSorted((x, y) => safety(x) - safety(y));
+  const backups = (b: Batch) => backupsOf(b, counting).toSorted((x, y) => safety(x) - safety(y));
   const phenosAtRisk = Map.groupBy(inHunt.filter((b) => isPastVeg(b) && needsBackup(b)), (b) => b.phenoId);
   const missing = [...phenosAtRisk.values()].filter(([b]) => backups(b).length === 0).length;
 

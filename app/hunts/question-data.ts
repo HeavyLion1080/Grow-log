@@ -38,8 +38,8 @@ export function questionPlants(hunt: Hunt, batches: Batch[]): QuestionPlant[] {
       isAutoflower: b.isAutoflower,
       isSexKnown: b.sex !== null,
       isMother: b.isMother,
-      hasBackup: backupsOf(b, counting, hunt.batchIds).length > 0,
-      isBackupLost: lostBackup(b, counting, hunt.batchIds),
+      hasBackup: backupsOf(b, counting).length > 0,
+      isBackupLost: lostBackup(b, counting),
       ratings: b.history.filter((e) => e.type === "rating").map((e) => ({ aspect: e.aspect as RatingAspect, occurredAt: e.occurredAt })),
       events: b.history
         .filter((e) => ASKED_EVENTS.includes(e.type))

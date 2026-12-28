@@ -16,7 +16,8 @@ const plant = (change: Partial<ScorePlant> = {}): ScorePlant => ({
 describe("what a plant is asked", () => {
   const onDay = (day: number) => ({ stage: "Flower" as const, stageStartedAt: new Date(Date.UTC(2026, 11, 29 - day, 12)) });
   it("follows the stage and the flower week", () => {
-    expect(startingScores({ stage: "Veg" }, clock)).toEqual(["vigor"]);
+    expect(startingScores({ ...onDay(14), stage: "Veg" }, clock)).toEqual(["vigor"]);
+    expect(startingScores({ ...onDay(15), stage: "Veg" }, clock)).toEqual(["vigor", "nodes", "branching"]);
     expect(startingScores(onDay(21), clock)).toEqual(["vigor"]);
     expect(startingScores(onDay(22), clock)).toEqual(["frost", "density", "stacking", "terps"]);
     expect(startingScores(onDay(36), clock)).toEqual(["leafiness", "frost", "density", "stacking", "terps"]);

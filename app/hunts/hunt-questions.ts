@@ -3,7 +3,7 @@ import { ASPECT_NAMES, RATING_ASPECTS, type RatingAspect } from "../../db/see-an
 import type { Stage } from "../batches/batch-status";
 import { dayNumber, daysBetween } from "../batches/day-counter";
 import { dayIn } from "../batches/event-time";
-import { startingScores } from "./score-walk";
+import { BUILD, startingScores } from "./score-walk";
 
 // What a hunt asks about each plant this week (T310), worked out from what's logged, so nothing is
 // asked twice. Used in the browser, since weeks follow the device's days.
@@ -66,6 +66,10 @@ function isThisWeek(plant: WeekPlant, at: Date, clock: Clock): boolean {
   return ago <= 2 || ago <= (now === undefined ? 6 : (now - 1) % 7);
 }
 
+/** True if a score from then still answers for this week, or for the whole of veg for how it's built. */
+const isStillAnswered = (plant: WeekPlant, { aspect, occurredAt }: WeekPlant["ratings"][number], clock: Clock) =>
+  BUILD.includes(aspect) ? !plant.stageStartedAt || occurredAt >= plant.stageStartedAt : isThisWeek(plant, occurredAt, clock);
+
 /** The scores of the plant's week: what the walk starts with, without cuts, and trichomes near the end. */
 function weeklyScores(plant: WeekPlant, clock: Clock): RatingAspect[] {
   if (!plant.isAsked || !["Seedling", "Veg", "Flower"].includes(plant.stage ?? "")) return [];
@@ -82,7 +86,7 @@ function weeklyScores(plant: WeekPlant, clock: Clock): RatingAspect[] {
  */
 export function weekScoresToAsk(plant: WeekPlant, clock: Clock): RatingAspect[] {
   const isAnswered = (a: RatingAspect) =>
-    plant.ratings.some((r) => r.aspect === a && dayIn(clock.timeZone, r.occurredAt) < clock.day && isThisWeek(plant, r.occurredAt, clock));
+    plant.ratings.some((r) => r.aspect === a && dayIn(clock.timeZone, r.occurredAt) < clock.day && isStillAnswered(plant, r, clock));
   return weeklyScores(plant, clock).filter((a) => !isAnswered(a));
 }
 
@@ -109,7 +113,7 @@ export function questionsLeft(plant: QuestionPlant, clock: Clock): Question[] {
   const from = (first: number, last = Infinity) => day !== undefined && day >= first && day <= last;
   const latest = (type: EventType) => plant.events.findLast((e) => e.type === type);
   const left: Question[] = weeklyScores(plant, clock).filter(
-    (a) => !plant.ratings.some((r) => r.aspect === a && isThisWeek(plant, r.occurredAt, clock)),
+    (a) => !plant.ratings.some((r) => r.aspect === a && isStillAnswered(plant, r, clock)),
   );
   if (plant.stage === "Clone" && !plant.isRooted && from(8)) left.push("rooted");
   if (plant.stage === "Veg" || plant.stage === "Flower") {

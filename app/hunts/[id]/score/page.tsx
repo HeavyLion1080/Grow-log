@@ -7,6 +7,8 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { loadBatches } from "../../../batches/batch-data";
+import { ScoreWordsProvider } from "../../../batches/score-words";
+import { loadSettings } from "../../../settings/load-settings";
 import { TestDatabaseProvider } from "../../../batches/test-database";
 import { countsInRun } from "../../../runs/run-summary";
 import type { ZonePlace } from "../../../weigh/weigh-rows";
@@ -19,7 +21,7 @@ async function Score({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   await connection();
   await requirePageAccess();
-  const [hunts, { batches, roomOptions }] = await Promise.all([loadHunts(), loadBatches()]);
+  const [hunts, { batches, roomOptions }, settings] = await Promise.all([loadHunts(), loadBatches(), loadSettings()]);
   const hunt = hunts.find((h) => h.id === id.toLowerCase());
   if (!hunt) notFound();
 
@@ -46,6 +48,7 @@ async function Score({ params }: { params: Promise<{ id: string }> }) {
         <h1 className="text-2xl font-semibold">Score plants</h1>
         <p className="text-sm text-zinc-600 wrap-anywhere dark:text-zinc-400">{hunt.name}</p>
       </div>
+      <ScoreWordsProvider own={settings.scoreWords}>
       <ScoreScreen
         huntId={hunt.id}
         plants={growing.map((b) => ({
@@ -76,6 +79,7 @@ async function Score({ params }: { params: Promise<{ id: string }> }) {
         places={places}
         roomOrder={roomOptions.map((r) => r.id)}
       />
+      </ScoreWordsProvider>
     </TestDatabaseProvider>
   );
 }

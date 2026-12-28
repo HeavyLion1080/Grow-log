@@ -6,7 +6,7 @@ import {
   MAX_DETAIL,
   PROBLEM_ASPECTS,
   PROBLEM_CHOICES,
-  SCORE_WORDS,
+  type SCORE_WORDS,
   TRAINING_CHOICES,
   type ProblemAspect,
   type RatingAspect,
@@ -15,6 +15,7 @@ import { isDryWeight, type DryFields } from "./dry";
 import { JarFixInput } from "./jar-inputs";
 import type { JarFields } from "./jars";
 import { DryWeightInput, JudgedInput } from "./dry-inputs";
+import { useScoreWords } from "./score-words";
 import { Scores } from "./scores";
 import { SOMETHING_ELSE } from "./follow-ups";
 import type { SmokeFields } from "./smoke";
@@ -163,13 +164,14 @@ export function RatingInput({ aspect, isFix, score, smell, cloudy }: {
   /** Trichomes only. */
   cloudy?: number | null;
 }) {
+  const words = useScoreWords();
   if (aspect === "amber") return <TrichomesInput amber={score} cloudy={cloudy} isFix={isFix} />;
   return (
     <>
       <Scores
         name={aspect}
         label={ASPECT_NAMES[aspect]}
-        words={SCORE_WORDS[aspect]}
+        words={words[aspect]}
         empty={isFix ? "Pick 1 to 10" : "Not rated"}
         required={isFix}
         defaultValue={score ? String(score) : undefined}

@@ -42,9 +42,11 @@ describe("by stage", () => {
   it("asks veg for vigor and height, then a backup and sex", () => {
     const unknown = { isSexKnown: false, hasBackup: false };
     expect(ask(plant("Veg", 14, unknown))).toEqual(["vigor", "height"]);
-    expect(ask(plant("Veg", 15, unknown))).toEqual(["vigor", "height", "backup"]);
-    expect(ask(plant("Veg", 22, unknown))).toEqual(["vigor", "height", "sex", "backup"]);
-    expect(ask(plant("Veg", 22, { ...unknown, isAutoflower: true }))).toEqual(["vigor", "height", "sex"]);
+    expect(ask(plant("Veg", 15, unknown))).toEqual(["vigor", "nodes", "branching", "height", "backup"]);
+    // How it's built is asked once in veg, not every week.
+    const built = rated("2026-12-20", "nodes", "branching");
+    expect(ask(plant("Veg", 22, { ...unknown, ratings: built }))).toEqual(["vigor", "height", "sex", "backup"]);
+    expect(ask(plant("Veg", 22, { ...unknown, ratings: built, isAutoflower: true }))).toEqual(["vigor", "height", "sex"]);
   });
   it("asks early flower for the stretch, pistils and a late backup, and buds from week 4", () => {
     const flipped = { events: [event("flipped", "2026-12-01")] };
@@ -73,7 +75,7 @@ describe("by week", () => {
     const p = plant("Veg", 10, { ratings: rated("2026-12-26", "vigor"), events: [event("height", "2026-12-25")] });
     expect(ask(p)).toEqual(["height"]);
     expect(ask(p, { ...clock, day: "2027-01-01" })).toEqual(["height"]);
-    expect(ask(p, { ...clock, day: "2027-01-02" })).toEqual(["vigor", "height"]);
+    expect(ask(p, { ...clock, day: "2027-01-02" })).toEqual(["vigor", "nodes", "branching", "height"]);
   });
   it("doesn't ask again right after a score from the last day of a week", () => {
     expect(ask(plant("Veg", 8, { ratings: rated("2026-12-27", "vigor"), events: [event("height", "2026-12-26")] }))).toEqual([]);

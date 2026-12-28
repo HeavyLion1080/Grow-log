@@ -2,6 +2,7 @@
 
 import { startTransition } from "react";
 import { useSaveAction } from "@/app/save-form";
+import { ASPECT_NAMES, MAX_SCORE_WORDS, SCORE_ASPECTS, SCORE_STEPS, SCORE_WORDS } from "@/db/see-and-do";
 import { WEIGHED_AS, WEIGHED_AS_NAMES } from "@/db/weighed-as";
 import { updateSettings, type UpdateSettingsState } from "./actions";
 import { settingsValues, type Settings } from "./settings";
@@ -60,6 +61,34 @@ export function SettingsForm({ settings }: { settings: Settings }) {
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           Left off, scanning a plant&apos;s code opens its page, with buttons for a note, a problem and a herm at the top.
         </p>
+      </fieldset>
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="font-medium">What a 1, a 5 and a 10 is</legend>
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          Your own words, shown wherever you rate a plant. Scores you gave before don&apos;t change. Empty a box to get the app&apos;s words back.
+        </p>
+        {SCORE_ASPECTS.map((a) => (
+          <details key={a}>
+            <summary className="cursor-pointer text-sm underline">{ASPECT_NAMES[a]}</summary>
+            <div className="flex flex-col gap-2 py-2">
+              {SCORE_WORDS[a].how && <p className="text-sm text-zinc-600 dark:text-zinc-400">{SCORE_WORDS[a].how}.</p>}
+              {SCORE_STEPS.map((n) => (
+                <label key={n} className="flex items-center gap-2">
+                  <span className="w-6 text-right text-sm font-medium">{n}</span>
+                  <input
+                    name={`words-${a}-${n}`}
+                    aria-label={`${ASPECT_NAMES[a]} ${n}`}
+                    maxLength={MAX_SCORE_WORDS}
+                    placeholder={SCORE_WORDS[a][n]}
+                    defaultValue={settings.scoreWords[a]?.[n] ?? SCORE_WORDS[a][n]}
+                    className="min-w-0 grow rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900"
+                  />
+                </label>
+              ))}
+            </div>
+          </details>
+        ))}
       </fieldset>
 
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}

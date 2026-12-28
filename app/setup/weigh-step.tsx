@@ -5,7 +5,7 @@ import { startTransition } from "react";
 import { useSaveAction } from "@/app/save-form";
 import { WEIGHED_AS, WEIGHED_AS_NAMES } from "@/db/weighed-as";
 import { updateSettings, type UpdateSettingsState } from "../settings/actions";
-import { settingsValues, type Settings } from "../settings/settings";
+import { settingsValues, type Settings, wordBoxes } from "../settings/settings";
 
 /** Only the way of weighing (T80), saved with the Settings page's own action. */
 export function WeighStep({ settings, nextHref }: { settings: Settings; nextHref: string }) {
@@ -28,6 +28,7 @@ export function WeighStep({ settings, nextHref }: { settings: Settings; nextHref
         // The action saves every setting, so the ones not asked here go along as they are.
         if (settings.archivesMales) formData.set("archivesMales", "on");
         if (settings.scanOpensForm) formData.set("scanOpensForm", "on");
+        for (const [name, words] of wordBoxes(settings.scoreWords)) formData.set(name, words);
         formData.set("opened", settingsValues(settings));
         startTransition(() => save(formData));
       }}

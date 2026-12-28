@@ -20,6 +20,7 @@ import { MoveBatch } from "./move-form";
 import { phenoNumbering } from "./pop-numbers";
 import { ProblemTags } from "./problem-tags";
 import { SexTags } from "./sex-tags";
+import { ScoreWordsProvider } from "./score-words";
 import { WeighedAsProvider } from "./weighed-as-default";
 import { ZoneUseProvider } from "./zone-use-provider";
 import { zoneUse } from "./zone-use";
@@ -274,6 +275,7 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
     <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
       <TagsProvider value={tags}>
         <WeighedAsProvider value={settings.weighedAs}>
+        <ScoreWordsProvider own={settings.scoreWords}>
           <ZoneUseProvider value={zoneUse(batches)}>
             <RememberListView>
               <BatchForms
@@ -318,6 +320,7 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
               </BatchForms>
             </RememberListView>
           </ZoneUseProvider>
+        </ScoreWordsProvider>
         </WeighedAsProvider>
       </TagsProvider>
     </TestDatabaseProvider>

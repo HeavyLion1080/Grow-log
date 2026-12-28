@@ -16,6 +16,7 @@ const SCORES = {
   aftertaste: ["Aftertaste strength", "10 is the strongest"],
   ash: ["How it burns", "10 burns even and light"],
   potency: ["Potency", "10 is the strongest"],
+  again: ["Would you smoke it again?", "10 is any time, 1 is never"],
 } as const;
 export type SmokeAspect = keyof typeof SCORES;
 export const SMOKE_ASPECTS = Object.keys(SCORES) as SmokeAspect[];
@@ -47,7 +48,7 @@ export const SMOKE_PARTS: { title: string; quick: SmokeItem[]; more: SmokeItem[]
   { title: "First look", quick: ["structure", "look", "frost", "bud_smell"], more: ["color"] },
   { title: "Breaking it up", quick: ["breaks", "off_smells"], more: ["sticky", "broken_smell"] },
   { title: "Smoking it", quick: ["taste", "detail", "smoothness"], more: ["harsh_where", "aftertaste", "aftertaste_like", "ash", "method"] },
-  { title: "The high", quick: ["potency", "high"], more: ["onset", "lasts", "when", "bad"] },
+  { title: "The high", quick: ["potency", "high", "again"], more: ["onset", "lasts", "when", "bad"] },
 ];
 
 export const MAX_REVIEWER = 40;

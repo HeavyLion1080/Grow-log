@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { MAX_DETAIL, RATING_ASPECTS, SCORE_WORDS, type RatingAspect } from "@/db/see-and-do";
+import { MAX_DETAIL, RATING_ASPECTS, type RatingAspect } from "@/db/see-and-do";
 import { fixDetails, seeBatches } from "../../../batches/actions";
 import { plantCountLabel } from "../../../batches/batch-count";
 import { dayIn } from "../../../batches/event-time";
 import { KeepInView } from "../../../batches/form-bar";
 import { formatCalendarDay } from "../../../batches/format-day";
 import { MAX_NOTES_LENGTH } from "../../../batches/limits";
+import { useScoreWords } from "../../../batches/score-words";
 import { TapScore, TrichomeBoxes } from "../../../batches/see-inputs";
 import { StageDay } from "../../../batches/stage-day";
 import { tagClass } from "../../../batches/tag-class";
@@ -525,6 +526,7 @@ function PlantCard({ plant, zone, clock, asked, draft, isOpen, opened, isLanding
   onSave: () => void;
   onDrop: () => void;
 }) {
+  const words = useScoreWords();
   const [hasNote, setHasNote] = useState(false);
   const headingRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -624,7 +626,7 @@ function PlantCard({ plant, zone, clock, asked, draft, isOpen, opened, isLanding
                   name={`${plant.id} ${a}`}
                   label={scoreName(a)}
                   was={was}
-                  words={SCORE_WORDS[a]}
+                  words={words[a]}
                   value={draft?.typed[a] ?? ""}
                   onPick={(text) => onType(a, a, text)}
                 />

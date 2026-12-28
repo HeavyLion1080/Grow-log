@@ -10,27 +10,16 @@ const batch = (change: Partial<BackupBatch>): BackupBatch => ({
   isSplitUndone: false,
   ...change,
 });
-const isBackup = (change: Partial<BackupBatch>, inHunt: string[] = []) =>
-  backupsOf({ id: "asked", phenoId: "p1" }, [batch(change)], new Set(inHunt)).length === 1;
+const isBackup = (change: Partial<BackupBatch>) => backupsOf({ id: "asked", phenoId: "p1" }, [batch(change)]).length === 1;
 
 describe("backupsOf", () => {
-  it("counts clones, in the hunt or not", () => {
-    expect(isBackup({})).toBe(true);
-    expect(isBackup({}, ["other"])).toBe(true);
+  it("counts any living plant that isn't in flower", () => {
+    for (const stage of ["Clone", "Seedling", "Veg"] as const) expect(isBackup({ stage })).toBe(true);
   });
   it("never counts the batch itself, unless it's a mother", () => {
     expect(isBackup({ id: "asked" })).toBe(false);
     expect(isBackup({ id: "asked", stage: "Veg" })).toBe(false);
     expect(isBackup({ id: "asked", stage: "Veg", isMother: true })).toBe(true);
-  });
-  it("counts veg outside the hunt, but in it only a mother", () => {
-    expect(isBackup({ stage: "Veg" })).toBe(true);
-    expect(isBackup({ stage: "Veg" }, ["other"])).toBe(false);
-    expect(isBackup({ stage: "Veg", isMother: true }, ["other"])).toBe(true);
-  });
-  it("counts a seedling only if it's a mother", () => {
-    expect(isBackup({ stage: "Seedling" })).toBe(false);
-    expect(isBackup({ stage: "Seedling", isMother: true })).toBe(true);
   });
   it("never counts one in flower or past it, also a mother", () => {
     for (const stage of ["Flower", "Drying", "Dried", "Archived"] as const) {
@@ -46,7 +35,7 @@ describe("backupsOf", () => {
 });
 
 describe("lostBackup (T322)", () => {
-  const isLost = (...others: Parameters<typeof lostBackup>[1]) => lostBackup({ id: "asked", phenoId: "p1" }, others, new Set(["asked"]));
+  const isLost = (...others: Parameters<typeof lostBackup>[1]) => lostBackup({ id: "asked", phenoId: "p1" }, others);
   it("counts cuts that died and a mother that was archived", () => {
     expect(isLost({ ...batch({ plantCount: 0 }), lastStage: "Clone" })).toBe(true);
     expect(isLost({ ...batch({ stage: "Archived", isMother: true }), lastStage: "Veg" })).toBe(true);
