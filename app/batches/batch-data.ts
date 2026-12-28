@@ -1,7 +1,8 @@
 import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { batches, events, eventTags, phenos, runs, strains } from "@/db/schema";
+import { batches, events, eventTags, phenos, recipes, runs, strains, waterings } from "@/db/schema";
 import { loadRooms } from "../rooms/room-data";
+import type { WateringInfo } from "./watering";
 import { zoneName } from "../rooms/zone-names";
 import type { RoomOption, StrainOption } from "./batch-form";
 import {
@@ -154,6 +155,7 @@ export async function loadBatches() {
         followsEventId: events.followsEventId,
         review: events.review,
         reviewer: events.reviewer,
+        wateringId: events.wateringId,
         voidsEventId: events.voidsEventId,
         replacesEventId: events.replacesEventId,
         occurredAt: events.occurredAt,
@@ -166,6 +168,8 @@ export async function loadBatches() {
     // Which tags each note has (T61).
     db.select().from(eventTags).orderBy(asc(eventTags.tagId)),
     loadDecisions(),
+    // What each watering by hand was (T117), with its recipe's name back then.
+    db.select({ watering: waterings, recipe: recipes.name }).from(waterings).leftJoin(recipes, eq(recipes.id, waterings.recipeId)),
   ]);
   let loaded = await read();
   // The queries aren't one snapshot: a split saved in between can have batches before its event.
@@ -174,10 +178,20 @@ export async function loadBatches() {
     return found.some((b) => b.splitEventId && !ids.has(b.splitEventId));
   };
   if (isSplitMissing(loaded)) loaded = await read();
-  const [savedRows, savedEvents, roomOptions, savedTags, decided] = loaded;
+  const [savedRows, savedEvents, roomOptions, savedTags, decided, savedWaterings] = loaded;
   const tagsByEvent = Map.groupBy(savedTags, (t) => t.eventId);
+  const wateringsById = new Map(savedWaterings.map((w) => [w.watering.id, w]));
+  // On how many batches each still counts.
+  const watered = Map.groupBy(activeEvents(savedEvents).filter((e) => e.wateringId), (e) => e.wateringId);
+  const wateringOf = (id: string | null): WateringInfo | undefined => {
+    const saved = wateringsById.get(id ?? "");
+    if (!saved) return undefined;
+    const { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh } = saved.watering;
+    return { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh, recipe: saved.recipe ?? undefined, batches: watered.get(id)?.length ?? 0 };
+  };
   const allEvents = savedEvents.map((e) => ({
     ...e,
+    watering: wateringOf(e.wateringId),
     tagIds: tagsByEvent.get(e.id)?.map((t) => t.tagId),
   }));
 
@@ -272,6 +286,7 @@ export async function loadBatches() {
     const status = batchStatus(b.startingPlantCount, history);
     const phenoStatusNow = phenoStatus(b.isKeeper, decided.get(b.phenoId)?.latest);
     const ownTime = timeOf(b.phenoTime, b.isAutoflower);
+    const lastWatered = history.findLast((e) => e.type === "watered");
     const rooted = status.isRooted ? history.find((e) => e.type === "rooted") : undefined;
     return {
       ...b,
@@ -311,6 +326,8 @@ export async function loadBatches() {
       hasFlowered: history.some((e) => e.type === "flipped" || e.type === "flowering"),
       /** Trainings waiting for a response and problems not dealt with, whatever the stage (T27, T116). */
       openItems: openItems(history, replaces),
+      /** The last time it was watered by hand (T117). */
+      lastWatered: lastWatered && { occurredAt: lastWatered.occurredAt, isEstimated: lastWatered.isEstimated, title: eventTitle(lastWatered)! },
       isClone: history.some((e) => e.type === "cloned"),
       /** Harvested or dried, so it can't be split: a weight belongs to one batch (splitBlocker). */
       isHarvested: !canBeSplit(history),

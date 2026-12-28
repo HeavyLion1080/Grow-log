@@ -34,6 +34,7 @@ export async function readActiveEvents(tx: Transaction, ...batchIds: string[]) {
       followsEventId: events.followsEventId,
       review: events.review,
       reviewer: events.reviewer,
+      wateringId: events.wateringId,
       voidsEventId: events.voidsEventId,
       occurredAt: events.occurredAt,
       isEstimated: events.isEstimated,
@@ -239,7 +240,7 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
       .flatMap((r) => r.slice(i, i + 1))
       .map((e) => ({ ...e, newId: crypto.randomUUID() }));
     await tx.insert(events).values(
-      next.map(({ id, newId, type, occurredAt, isEstimated, batchId, zoneId, lossCount, weightGrams, weighedAs, trimGrams, larfGrams, meterReading, heightCm, scheduleTaskId, taskName, taskSkipped, aspect, detail, score, followsEventId, review, reviewer, notes, ...e }) => ({
+      next.map(({ id, newId, type, occurredAt, isEstimated, batchId, zoneId, lossCount, weightGrams, weighedAs, trimGrams, larfGrams, meterReading, heightCm, scheduleTaskId, taskName, taskSkipped, aspect, detail, score, followsEventId, review, reviewer, wateringId, notes, ...e }) => ({
           id: newId,
           replacesEventId: id,
           type,
@@ -271,6 +272,8 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
           // Smoke reviews only (T29).
           review,
           reviewer,
+          // Waterings only (T117).
+          wateringId,
           notes,
           // The real clock, not now(), which is from before any wait for the batch lock.
           // The old one is copied inside the database, because a JavaScript date would round it.

@@ -8,6 +8,7 @@ import { sameReview } from "./smoke";
 import type { SmokeScores } from "@/db/smoke-review";
 import { eventTitle } from "./follow-ups";
 import type { Aspect } from "@/db/see-and-do";
+import type { WateringInfo } from "./watering";
 
 type LoggedEvent = {
   id: string;
@@ -33,6 +34,8 @@ type LoggedEvent = {
   /** Smoke reviews only (T29). */
   review?: SmokeScores | null;
   reviewer?: string | null;
+  /** Waterings only (T117). */
+  watering?: WateringInfo;
   /** Notes only (T61). */
   tagIds?: string[];
   voidsEventId: string | null;

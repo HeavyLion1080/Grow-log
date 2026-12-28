@@ -11,10 +11,11 @@ import { Pool } from "@neondatabase/serverless";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import * as schema from "../db/schema.ts";
-import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, phenoDecisions, readings, recipeProducts, recipes, reservoirFills, reservoirs, roomLights, rooms, roomTargets, tableReservoirs, tables, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users, zones } from "../db/schema.ts";
+import { batches, DEFAULT_USER_ID, events, eventTags, type NewReading, phenoDecisions, readings, recipeProducts, recipes, reservoirFills, reservoirs, roomLights, rooms, roomTargets, tableReservoirs, tables, waterings, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks, users, zones } from "../db/schema.ts";
 import { dayIn } from "../app/batches/event-time.ts";
 import type { Transaction } from "../app/batches/saved-events.ts";
 import { insertRoom, insertTable } from "../app/rooms/new-room.ts";
+import { activeEvents } from "../app/batches/batch-status.ts";
 import { dayRangeTime, fToC } from "../app/rooms/readings.ts";
 import { zoneName } from "../app/rooms/zone-names.ts";
 import { insertStrain } from "../app/strains/new-strain.ts";
@@ -28,7 +29,7 @@ import {
   notEmptyProblems,
   PAST_RUN,
   readOptions,
-  LIGHTS, READINGS, RECIPES, RESERVOIRS, TARGETS,
+  LIGHTS, WATERING, READINGS, RECIPES, RESERVOIRS, TARGETS,
   ROOMS,
   RUN,
   SCHEDULE,
@@ -336,6 +337,25 @@ try {
           })),
       );
     }
+
+    // Everything that's in Veg room now, watered together by hand (T117).
+    const vegZones = new Set([...zoneIds].flatMap(([name, id]) => (name.startsWith("Veg room ") ? [id] : [])));
+    const inVeg = activeEvents(await tx.select().from(events).orderBy(asc(events.occurredAt), asc(events.createdAt)));
+    const watered = [...plan.originals, ...plan.parts].filter((b) => {
+      const own = inVeg.filter((e) => e.batchId === b.id);
+      const isDone = own.some((e) => e.type === "archived" || e.type === "split");
+      const last = own.at(-1)!.occurredAt;
+      return !isDone && last < at(WATERING.ago) && vegZones.has(own.findLast((e) => e.type === "moved")?.zoneId ?? "");
+    });
+    const wateringId = crypto.randomUUID();
+    const [recipe] = await tx.select({ id: recipes.id }).from(recipes).where(eq(recipes.name, WATERING.recipe));
+    const { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh } = WATERING;
+    await tx.insert(waterings).values({
+      id: wateringId, amount, unit, measuredAs, ec, ph, runoffEc, runoffPh, recipeId: recipe.id, userId: DEFAULT_USER_ID,
+    });
+    await tx.insert(events).values(
+      watered.map((b) => ({ id: crypto.randomUUID(), type: "watered" as const, occurredAt: at(WATERING.ago), batchId: b.id, userId: DEFAULT_USER_ID, wateringId })),
+    );
 
     const savedBatches = await tx.select().from(batches);
     const savedEvents = await tx.select().from(events).orderBy(asc(events.occurredAt), asc(events.createdAt));

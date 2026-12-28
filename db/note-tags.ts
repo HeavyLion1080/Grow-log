@@ -17,6 +17,8 @@ export const READY_TAGS = [
  * ID, since its name can be changed. It's never saved on the event.
  */
 export function readyTagOf({ type, aspect }: { type: string; aspect?: string | null }): string[] {
+  // Fed or only watered (T117).
+  if (type === "watered") return [READY_TAGS[4].id];
   const index = { pest: 0, disease: 1, deficiency: 2, toxicity: 4 }[aspect ?? ""] ?? (type === "note" ? -1 : 5);
   return index < 0 ? [] : [READY_TAGS[index].id];
 }

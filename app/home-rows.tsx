@@ -10,6 +10,8 @@ import { SexTags } from "./batches/sex-tags";
 import { AutoflowerAge, RootedTag, StageDay, StageDayRange } from "./batches/stage-day";
 import { isKeptMother } from "./batches/stage-groups";
 import { tagClass } from "./batches/tag-class";
+import { LastWatered } from "./batches/water-buttons";
+import { canWater } from "./batches/watering";
 import { freeText } from "./batches/zone-use";
 import { HomeNote } from "./home-note";
 import { tapLinkClass } from "./tap-size";
@@ -59,18 +61,21 @@ export function BatchList({
   zoneLabels,
   hidePlace,
   canNote,
+  showWatered,
 }: {
   batches: HomeBatch[];
   zoneNames: ZoneNames;
   zoneLabels?: ZoneNames;
   hidePlace?: boolean;
   canNote?: boolean;
+  showWatered?: boolean;
 }) {
   return (
     <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
       {batches.map((b) => (
         <li key={b.id} className="py-2">
           <BatchRow b={b} zoneNames={zoneNames} zoneLabels={zoneLabels} hidePlace={hidePlace} />
+          {showWatered && canWater(b) && <LastWatered watered={b.lastWatered} />}
           {/* By room, then by location only (T190). */}
           {canNote && <HomeNote batchId={b.id} />}
         </li>
@@ -89,12 +94,15 @@ export function TableView({
   isOpen,
   zoneNames,
   fedBy,
+  showWatered,
 }: {
   t: TableGroup<HomeBatch>;
   isOpen: boolean;
   zoneNames: ZoneNames;
   /** Its reservoir and last fill (T23), under its name. */
   fedBy?: ReactNode;
+  /** Says when each batch was last watered by hand (T117), only on a room's Plants page: Home is full enough. */
+  showWatered?: boolean;
 }) {
   if (t.batches.length === 0) {
     return (
@@ -135,7 +143,7 @@ export function TableView({
                 <ZoneTag label={z.label} />
                 {z.hasDried && <span className="text-sm text-zinc-500">also holds a dried batch</span>}
               </div>
-              <BatchList batches={z.batches} zoneNames={zoneNames} hidePlace canNote />
+              <BatchList batches={z.batches} zoneNames={zoneNames} hidePlace canNote showWatered={showWatered} />
             </li>
           ),
         )}

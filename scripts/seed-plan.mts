@@ -628,6 +628,11 @@ export const RECIPES: { name: string; isHidden?: boolean; products: [string, num
   { name: "Veg", products: [["Core", 1.5, "g"], ["Grow", 2.5, "g"]] },
 ];
 
+/** Veg room, watered by hand (T117). */
+export const WATERING = {
+  ago: 2, amount: 0.5, unit: "gal", measuredAs: "per_plant", recipe: "Veg", ec: 1.8, ph: 5.8, runoffEc: 2.1, runoffPh: 6,
+} as const;
+
 /** The sample run (T15): batches in flower on different days, one flip a guess, one split since, and two still in veg. */
 export const RUN = {
   name: "Winter 1",

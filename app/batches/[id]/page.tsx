@@ -35,6 +35,8 @@ import { loadSettings } from "../../settings/load-settings";
 import { MovePop } from "../move-pop-form";
 import { EditPhenoSex } from "../../strains/edit-pheno-sex-form";
 import { SexTags } from "../sex-tags";
+import { LastWatered } from "../water-buttons";
+import { canWater } from "../watering";
 import { ZoneUseProvider } from "../zone-use-provider";
 import { zoneUse } from "../zone-use";
 import { loadTags } from "../../notes/tag-data";
@@ -175,6 +177,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                     {batch.plantCount} {batch.plantCount === 1 ? "plant" : "plants"} ·{" "}
                     {(batch.zoneId && zoneNames.get(batch.zoneId)) ?? "No zone yet"}
                   </p>
+                  {canWater(batch) && <LastWatered watered={batch.lastWatered} isFull />}
                 </>
               )}
               {batch.runId && (

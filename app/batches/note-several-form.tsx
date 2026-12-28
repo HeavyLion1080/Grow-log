@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useRef, useState, useTransition } from "react";
+import { startTransition, useActionState, useRef, useState, useTransition, type ReactNode } from "react";
 import { TagPicker } from "../notes/tag-picker";
+import type { Recipe } from "../recipes/recipes";
 import { tapLinkClass } from "../tap-size";
-import { noteBatches, undoNotes, type NoteBatchesState } from "./actions";
+import { noteBatches, undoNotes, waterBatches, type NoteBatchesState } from "./actions";
 import { BatchChecklist, BatchRow, tickedWith, type RowBatch } from "./batch-checklist";
 import { batchAndPlantCount, batchCount, plantTotal } from "./batch-count";
 import type { RoomOption } from "./batch-form";
@@ -16,6 +17,8 @@ import { MAX_NOTES_LENGTH } from "./limits";
 import { HiddenTicks, useListFilter } from "./list-filter";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
+import { WaterFields } from "./water-fields";
+import { canWater } from "./watering";
 
 type Props = {
   /** Every current batch. Only those that match the page's search and filters are listed. */
@@ -36,9 +39,94 @@ const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
 /** Logs one note on every ticked batch (T59), e.g. gnats in a whole room. */
-export function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { onClose: () => void }) {
+export function NoteSeveralForm(props: Props & { onClose: () => void }) {
+  return (
+    <LogSeveralForm
+      {...props}
+      save={noteBatches}
+      words={{
+        title: "One note on several batches",
+        what: "note",
+        verb: "noted",
+        button: "Add to",
+        saved: "Added to",
+      }}
+      fields={() => (
+        <>
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium">What did you notice or do?</span>
+            <textarea name="notes" rows={4} required maxLength={MAX_NOTES_LENGTH} className={inputClass} />
+            <span className="text-xs text-zinc-500">Saved on every batch you tick.</span>
+          </label>
+          <TagPicker />
+        </>
+      )}
+    />
+  );
+}
+
+/** Logs one watering or feeding by hand on the ticked batches (T117), also on just one. */
+export function WaterSeveralForm({
+  recipes,
+  batches,
+  startIds,
+  ...props
+}: Props & { recipes: Recipe[]; /** Ticked already, e.g. a whole table from its room's page. */ startIds?: string[]; onClose: () => void }) {
+  return (
+    <LogSeveralForm
+      {...props}
+      batches={batches.filter(canWater)}
+      // Not listed, but the filter has to know their strains, or a link to one only they have matches everything.
+      others={[...props.others, ...batches.filter((b) => !canWater(b))]}
+      startIds={startIds}
+      hasWateringId
+      save={waterBatches}
+      words={{ title: "Log a watering or feeding", what: "watering", verb: "watered", button: "Log watering on", saved: "Watered" }}
+      fields={(plants) => (
+        <>
+          <WaterFields recipes={recipes} plants={plants} />
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium">Notes (optional)</span>
+            <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
+          </label>
+        </>
+      )}
+    />
+  );
+}
+
+type Words = {
+  title: string;
+  /** "note", in messages. */
+  what: string;
+  /** "noted", for batches the filter hides. */
+  verb: "noted" | "watered";
+  /** Before the count, on the button and once it's saved. */
+  button: string;
+  saved: string;
+};
+
+function LogSeveralForm({
+  batches,
+  others,
+  rooms,
+  startIds,
+  hasWateringId,
+  save: send,
+  words,
+  fields,
+  onClose,
+}: Props & {
+  startIds?: string[];
+  hasWateringId?: boolean;
+  save: (formData: FormData) => Promise<NoteBatchesState>;
+  words: Words;
+  /** The boxes above the date, given how many plants are ticked. */
+  fields: (plants: number) => ReactNode;
+  onClose: () => void;
+}) {
   // Also the ones the filter hides now, so a grower can tick one room, then another.
-  const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(new Set());
+  const [tickedIds, setTickedIds] = useState<ReadonlySet<string>>(new Set(startIds));
   const [pickedDate, setPickedDate] = useState<string>();
   const today = useToday();
   const { matching, isFiltered, filterName, stage } = useListFilter(batches, others, rooms);
@@ -54,8 +142,8 @@ export function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { o
 
   const [state, save, pending] = useActionState(
     async (_prev: FormState, formData: FormData): Promise<FormState> => ({
-      ...(await noteBatches(formData).catch(() => ({
-        error: "No answer from the app, so the note may be saved already. Try again: that never saves it twice.",
+      ...(await send(formData).catch(() => ({
+        error: `No answer from the app, so the ${words.what} may be saved already. Try again: that never saves it twice.`,
         isUnanswered: true,
       }))),
       hiddenCount,
@@ -68,7 +156,7 @@ export function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { o
   if (state.saved) {
     return (
       <KeepInView key="saved">
-        <Saved saved={state.saved} hiddenCount={state.hiddenCount ?? 0} onClose={onClose} />
+        <Saved words={words} saved={state.saved} hiddenCount={state.hiddenCount ?? 0} onClose={onClose} />
       </KeepInView>
     );
   }
@@ -94,6 +182,7 @@ export function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { o
           const formData = new FormData(e.currentTarget);
           formData.set("timeZone", deviceTimeZone());
           formData.set("acceptedWarning", warning?.key ?? "");
+          if (hasWateringId) formData.set("wateringId", crypto.randomUUID());
           for (const b of ticked) formData.append("note", `${b.id}:${crypto.randomUUID()}`);
           lastSent.current = formData;
           setAskedFor(askedKey);
@@ -101,7 +190,7 @@ export function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { o
         }}
         className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
       >
-        <h2 tabIndex={-1} className="font-medium">One note on several batches</h2>
+        <h2 tabIndex={-1} className="font-medium">{words.title}</h2>
 
         {/* Too long for the bar, so the page goes to it instead. */}
         {warning && (
@@ -109,7 +198,7 @@ export function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { o
             <p className="text-sm text-amber-700 dark:text-amber-500">
               {formatCalendarDay(warning.day)} is before the start date of{" "}
               <BatchNames batches={warning.batches} />, which is only a guess. The start would move
-              back to fit the note, and day counts from it would change. Check the date, or save it
+              back to fit the {words.what}, and day counts from it would change. Check the date, or save it
               anyway.
             </p>
           </KeepInView>
@@ -117,13 +206,7 @@ export function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { o
 
         {/* Nothing changed while saving would count, or after no answer. */}
         <fieldset disabled={isLocked} className="contents">
-          <label className="flex flex-col gap-1">
-            <span className="text-sm font-medium">What did you notice or do?</span>
-            <textarea name="notes" rows={4} required maxLength={MAX_NOTES_LENGTH} className={inputClass} />
-            <span className="text-xs text-zinc-500">Saved on every batch you tick.</span>
-          </label>
-
-          <TagPicker />
+          {fields(plantTotal(ticked))}
 
           <label className="flex flex-col gap-1">
             <span className="text-sm font-medium">Date</span>
@@ -191,7 +274,7 @@ export function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { o
                     ? "Tick some batches"
                     : warning
                       ? "Save anyway"
-                      : `Add to ${batchAndPlantCount(ticked.length, plantTotal(ticked))}`}
+                      : `${words.button} ${batchAndPlantCount(ticked.length, plantTotal(ticked))}`}
               </button>
               <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
                 Cancel
@@ -211,7 +294,7 @@ export function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { o
             </p>
           )}
           <TestDatabaseNote />
-          <HiddenTicks count={hiddenCount} verb="noted" />
+          <HiddenTicks count={hiddenCount} verb={words.verb} />
         </FormBar>
       </form>
     </KeepInView>
@@ -219,10 +302,12 @@ export function NoteSeveralForm({ batches, others, rooms, onClose }: Props & { o
 }
 
 function Saved({
+  words,
   saved: { eventIds, plants, movedStarts },
   hiddenCount,
   onClose,
 }: {
+  words: Words;
   saved: NonNullable<NoteBatchesState["saved"]>;
   hiddenCount: number;
   onClose: () => void;
@@ -233,10 +318,10 @@ function Saved({
     <div className="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
       <p role="status" className="text-green-700">
         {undone.ok
-          ? `Undone. The note no longer counts on ${batchCount(eventIds.length)}.`
-          : `Added to ${batchAndPlantCount(eventIds.length, plants)}.`}
+          ? `Undone. The ${words.what} no longer counts on ${batchCount(eventIds.length)}.`
+          : `${words.saved} ${batchAndPlantCount(eventIds.length, plants)}.`}
       </p>
-      {!undone.ok && <HiddenTicks count={hiddenCount} verb="noted" isSaved />}
+      {!undone.ok && <HiddenTicks count={hiddenCount} verb={words.verb} isSaved />}
       {movedStarts > 0 && (
         <p className="text-amber-700 dark:text-amber-500">
           {undone.ok
@@ -251,11 +336,13 @@ function Saved({
       )}
       {!undone.ok && (
         <>
-          <p>
-            <Link href="/notes" className={tapLinkClass}>
-              See all notes
-            </Link>
-          </p>
+          {words.what === "note" && (
+            <p>
+              <Link href="/notes" className={tapLinkClass}>
+                See all notes
+              </Link>
+            </p>
+          )}
           <button
             type="button"
             disabled={pending}

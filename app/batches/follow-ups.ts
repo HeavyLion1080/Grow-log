@@ -14,6 +14,7 @@ import { dryTitle } from "./dry";
 import { smokeTitle } from "./smoke";
 import type { SmokeScores } from "../../db/smoke-review";
 import { dayIn } from "./event-time";
+import { wateringTitle, type WateringInfo } from "./watering";
 
 // Ratings, problems, trainings and what followed them (T116, T26, T27). What's still waiting is
 // worked out from the events, never stored. Used in the browser and on the server.
@@ -32,6 +33,8 @@ export type SeenEvent = {
   /** Smoke reviews only (T29). */
   review?: SmokeScores | null;
   reviewer?: string | null;
+  /** Waterings only (T117). */
+  watering?: WateringInfo;
 };
 
 /** A training, also a ticked task that is one, or a problem. Undefined for anything else. */
@@ -80,6 +83,8 @@ export function eventTitle(
       return e.score
         ? `${targetName(target, "Training")} responded ${e.score} of 10`
         : `${targetName(target, "Training")}: no response needed`;
+    case "watered":
+      return wateringTitle(e.watering);
     default:
       return smokeTitle(e) ?? dryTitle(e);
   }

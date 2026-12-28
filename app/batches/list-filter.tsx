@@ -40,7 +40,7 @@ export function HiddenTicks({
 }: {
   count: number;
   /** "noted": Note several (T59). */
-  verb: "moved" | "harvested" | "noted";
+  verb: "moved" | "harvested" | "noted" | "watered";
   /** After the save, instead of before it. */
   isSaved?: boolean;
 }) {

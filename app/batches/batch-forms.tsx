@@ -10,9 +10,11 @@ import { harvestCheck } from "./harvest";
 import { HarvestSeveralForm } from "./harvest-several-form";
 import { MoveSeveralForm } from "./move-several-form";
 import type { MotherOption } from "./mothers";
-import { NoteSeveralForm } from "./note-several-form";
+import { NoteSeveralForm, WaterSeveralForm } from "./note-several-form";
 import { PopSeedsForm, type PopStrainOption } from "./pop-seeds-form";
 import type { Cut } from "./same-day-cuts";
+import type { Recipe } from "../recipes/recipes";
+import { canWater } from "./watering";
 import { SeveralStartContext, takeStart, type SeveralStart } from "./several-start";
 
 type Props = {
@@ -28,6 +30,8 @@ type Props = {
   /** The archived and split batches, for useListFilter. */
   others: PhenoRef[];
   rooms: RoomOption[];
+  /** For Log watering (T117), hidden ones too. */
+  recipes: Recipe[];
   /** What's needed before a batch can be added. */
   needs?: ReactNode;
   isEmpty: boolean;
@@ -60,6 +64,7 @@ export function BatchForms({
   batches,
   others,
   rooms,
+  recipes,
   needs,
   isEmpty,
   children,
@@ -221,6 +226,7 @@ export function BatchForms({
     hasRoom,
     currentCount: batches.length,
     harvestableCount: batches.filter((b) => harvestCheck(b) === "harvest").length,
+    waterableCount: batches.filter(canWater).length,
   });
   // An unfinished form stays in the menu, so it can be got back to.
   const listed = (Object.keys(FORM_NAMES) as FormKind[]).filter(
@@ -276,6 +282,15 @@ export function BatchForms({
         );
       case "note":
         return <NoteSeveralForm {...several} onClose={onClose} />;
+      case "water":
+        return (
+          <WaterSeveralForm
+            {...several}
+            recipes={recipes}
+            startIds={start?.kind === "water" ? start.batchIds : undefined}
+            onClose={onClose}
+          />
+        );
     }
   }
 
