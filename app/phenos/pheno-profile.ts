@@ -6,6 +6,7 @@ import { daysBetween, type Clock } from "../batches/day-counter";
 import { finishedWeights } from "../batches/dry";
 import { dayIn } from "../batches/event-time";
 import { daysToSprout, pistilDays, stretch, toInches } from "../batches/growth";
+import { bagAppeal } from "../batches/smoke";
 import { rooting, stageLengths } from "../batches/stage-lengths";
 import { batchWeights, formatGrams } from "../batches/weights";
 
@@ -126,6 +127,8 @@ function valuesOf({ history, isAutoflower, isMother }: ProfileBatch, clock: Cloc
     if (rated.length === 0) continue;
     add(`smoke-${aspect}`, rated.map((e) => e.id).join(), mean(rated.map((e) => e.review![aspect]!)), false);
   }
+  const appeals = reviews.flatMap((e) => bagAppeal(e.review) ?? []);
+  if (appeals.length > 0) add("smoke-bag", reviews.filter((e) => bagAppeal(e.review)).map((e) => e.id).join(), mean(appeals.map((a) => a.score)), false);
   return all;
 }
 
@@ -184,6 +187,8 @@ const RATINGS = [
   // Amber is a percent on one day, so an average says nothing.
   ...RATING_ASPECTS.filter((a) => a !== "amber").map((a) => ({ key: a as string, name: ASPECT_NAMES[a], write: outOfTen })),
   { key: "response", name: "Response to training", write: outOfTen },
+  // Worked out from the look of the bud, so older reviews and new ones have one number in common (T313).
+  { key: "smoke-bag", name: "Smoke: bag appeal", write: outOfTen },
   // Named apart from the living plant's terps.
   ...SMOKE_ASPECTS.map((a) => ({ key: `smoke-${a}`, name: `Smoke: ${SMOKE_NAMES[a][0].toLowerCase()}${SMOKE_NAMES[a].slice(1)}`, write: outOfTen })),
 ];

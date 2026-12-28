@@ -28,6 +28,7 @@ import { VoidEvent } from "../void-event-form";
 import { DayCounts } from "./day-counts";
 import { Heights } from "./heights";
 import { OpenItems } from "./open-items";
+import { DryHints } from "./dry-hints";
 import { RoomConditions } from "./room-conditions";
 import { batchConditions } from "../../rooms/reading-data";
 import { TimelineList } from "./timeline-list";
@@ -137,6 +138,11 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
     zoneId,
     notes,
   }));
+  const smokeEvents = batch.history
+    .filter((e) => e.type === "smoke_review" || e.type === "dry_done")
+    .map(({ id, type, occurredAt, isEstimated, notes, detail, review, reviewer }) => ({
+      id, type, occurredAt, isEstimated, notes, detail, review, reviewer,
+    }));
   const conditions = await batchConditions(conditionHistory, roomOptions);
   // A split original isn't in the run's lists any more, only the batches it was split into.
   const isInRun = batch.runId && !batch.splitInto;
@@ -383,18 +389,16 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               (batch.isHarvested && (batch.stage === "Dried" || batch.stage === "Archived"))) && (
               <SmokeReviews
                 batchId={batch.id}
-                events={batch.history
-                  .filter((e) => e.type === "smoke_review" || e.type === "dry_done")
-                  .map(({ id, type, occurredAt, isEstimated, notes, detail, review, reviewer }) => ({
-                    id, type, occurredAt, isEstimated, notes, detail, review, reviewer,
-                  }))}
+                events={smokeEvents}
                 reviewers={[...new Set(batches.flatMap((b) => b.history.flatMap((e) => e.reviewer ?? [])))].sort()}
               />
             )}
 
+            {!conditions && <DryHints events={smokeEvents} />}
             {conditions && (
               <section className="flex flex-col gap-3">
                 <h2 className="text-lg font-medium">Room conditions</h2>
+                <DryHints events={smokeEvents} />
                 <RoomConditions history={conditionHistory} {...conditions} />
               </section>
             )}

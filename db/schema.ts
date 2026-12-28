@@ -533,7 +533,7 @@ export const events = pgTable(
     // Follow-ups only: the training or problem it answers. That one can be fixed since, so compare them
     // with rootId in app/batches/follow-ups.ts. A trigger (drizzle/0032_see_and_do.sql) checks it.
     followsEventId: uuid("follows_event_id").references((): AnyPgColumn => events.id),
-    // Smoke reviews only (T29): what was rated, 1 to 10 (db/smoke-review.ts), and who by.
+    // Smoke reviews only (T29): what was rated, 1 to 10, and what was picked in "more" (T313) (db/smoke-review.ts), and who by.
     review: jsonb("review").$type<SmokeScores>(),
     reviewer: text("reviewer"),
     // Waterings only (T117): what it was, shared by the batches watered together.
@@ -601,10 +601,11 @@ export const events = pgTable(
       sql`CASE WHEN ${t.type}::text IN ('problem', 'training') THEN ${t.detail} IS NOT NULL WHEN ${t.type}::text = 'rating' THEN ${t.detail} IS NULL OR ${t.aspect} IS NOT DISTINCT FROM 'terps' WHEN ${t.type}::text = 'task' THEN ${t.detail} IS NULL OR ${t.taskSkipped} IS FALSE WHEN ${t.type}::text IN ('sample_weight', 'smoke_review') THEN TRUE ELSE ${t.detail} IS NULL END`,
     ),
     // At least one score, each one that's in SMOKE_ASPECTS (db/smoke-review.ts) and a whole number from 1
-    // to 10. Also keeps older code from logging a fixed review again without it.
+    // to 10. What was picked is in "more" (T313): the names in SMOKE_PICKS, each text or a list of texts,
+    // and never empty. Also keeps older code from logging a fixed review again without it.
     check(
       "events_review_fits_type",
-      sql`CASE WHEN ${t.type}::text <> 'smoke_review' THEN ${t.review} IS NULL WHEN ${t.review} IS NULL OR jsonb_typeof(${t.review}) <> 'object' THEN FALSE ELSE ${t.review} <> '{}'::jsonb AND ${t.review} - ARRAY['structure', 'look', 'bud_smell', 'broken_smell', 'taste', 'smoothness', 'ash', 'potency']::text[] = '{}'::jsonb AND NOT jsonb_path_exists(${t.review}, 'strict $.* ? (@.type() != "number" || @ < 1 || @ > 10 || @.floor() != @)') END`,
+      sql`CASE WHEN ${t.type}::text <> 'smoke_review' THEN ${t.review} IS NULL WHEN ${t.review} IS NULL OR jsonb_typeof(${t.review}) <> 'object' THEN FALSE ELSE (${t.review} - 'more') <> '{}'::jsonb AND (${t.review} - ARRAY['structure', 'look', 'frost', 'color', 'bud_smell', 'sticky', 'broken_smell', 'taste', 'smoothness', 'aftertaste', 'ash', 'potency', 'more']::text[]) = '{}'::jsonb AND NOT jsonb_path_exists(${t.review} - 'more', 'strict $.* ? (@.type() != "number" || @ < 1 || @ > 10 || @.floor() != @)') AND CASE WHEN NOT jsonb_exists(${t.review}, 'more') THEN TRUE WHEN jsonb_typeof(${t.review} -> 'more') <> 'object' THEN FALSE ELSE (${t.review} -> 'more') <> '{}'::jsonb AND ((${t.review} -> 'more') - ARRAY['breaks', 'off_smells', 'harsh_where', 'method', 'high', 'onset', 'lasts', 'when', 'bad', 'aftertaste_like']::text[]) = '{}'::jsonb AND NOT jsonb_path_exists(${t.review} -> 'more', 'strict $.* ? ((@.type() != "string" && @.type() != "array") || (@.type() == "array" && @.size() == 0))') AND NOT jsonb_path_exists(${t.review} -> 'more', 'lax $.*[*] ? (@.type() != "string" || !(@ like_regex "^.{1,60}$"))') END END`,
     ),
     check("events_watering_only_on_watered", sql`(${t.type}::text = 'watered') = (${t.wateringId} IS NOT NULL)`),
     index("events_watering_id_index").on(t.wateringId),

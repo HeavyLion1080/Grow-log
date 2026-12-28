@@ -1,6 +1,5 @@
 "use client";
 
-import { SMOKE_NAMES } from "@/db/smoke-review";
 import { EstimatedTag } from "../estimated-tag";
 import { formatDay } from "../format-day";
 import { AddSmokeReview } from "../log-event-form";
@@ -47,30 +46,18 @@ export function SmokeReviews({ batchId, events, reviewers }: {
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-              {rows.map((a) => (
-                <tr key={a}>
-                  <th scope="row" className="min-w-28 py-2 pr-4 font-normal">
-                    {SMOKE_NAMES[a]}
+              {rows.map(({ key, name, cells }) => (
+                <tr key={key}>
+                  <th scope="row" className="min-w-28 py-2 pr-4 align-top font-normal">
+                    {name}
                   </th>
-                  {columns.map((c) => (
-                    <td key={c.id} className="py-2 pr-4">
-                      {c.review[a] ?? <span className="text-zinc-500">–</span>}
+                  {columns.map((c, i) => (
+                    <td key={c.id} className="max-w-52 py-2 pr-4 align-top wrap-anywhere">
+                      {cells[i] ?? <span className="text-zinc-500">–</span>}
                     </td>
                   ))}
                 </tr>
               ))}
-              {columns.some((c) => c.detail) && (
-                <tr>
-                  <th scope="row" className="py-2 pr-4 font-normal">
-                    Tastes like
-                  </th>
-                  {columns.map((c) => (
-                    <td key={c.id} className="py-2 pr-4 wrap-anywhere">
-                      {c.detail ?? <span className="text-zinc-500">–</span>}
-                    </td>
-                  ))}
-                </tr>
-              )}
               {columns.some((c) => c.notes) && (
                 <tr>
                   <th scope="row" className="py-2 pr-4 align-top font-normal">

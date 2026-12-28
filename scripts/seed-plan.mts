@@ -519,7 +519,7 @@ export const BATCHES: SampleBatch[] = [
       { type: "trimmed", ago: 8, grams: 340, trimGrams: 74, larfGrams: 31 },
       // Two smoke reviews (T29): fresh off the rack, then after a week in the jar.
       { type: "smoke_review", ago: 9, reviewer: "Sam", detail: "Hay, garlic", review: { structure: 8, look: 9, bud_smell: 6, broken_smell: 7, smoothness: 4, potency: 8 }, notes: "Too fresh." },
-      { type: "smoke_review", ago: 2, reviewer: "Alex", detail: "Garlic, gas", review: { bud_smell: 8, broken_smell: 9, taste: 8, smoothness: 7, ash: 8, potency: 8 }, notes: "Heavy, lasts about 3 hours." },
+      { type: "smoke_review", ago: 2, reviewer: "Alex", detail: "Garlic, gas", review: { bud_smell: 8, broken_smell: 9, taste: 8, smoothness: 7, ash: 8, potency: 8, structure: 8, frost: 9, more: { breaks: "dust", off_smells: ["hay"], high: ["body", "sleepy"], lasts: "long" } }, notes: "Heavy, lasts about 3 hours." },
     ],
     expect: { kind: "current", stage: "Dried", plants: 4, zone: rack("A5") },
   },

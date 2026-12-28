@@ -103,7 +103,7 @@ it("averages smoke reviews, apart from the living plant's terps", () => {
   expect(values(twice, batch([review(90, { potency: 9 })]))).toEqual({
     terps: "3 of 10", "smoke-bud_smell": "6 of 10", "smoke-potency": "8 of 10",
   });
-  expect(compareRows([profileRows([twice], clock)]).map((r) => r.name)).toContain("Smoke: terps, whole bud");
+  expect(compareRows([profileRows([twice], clock)]).map((r) => r.name)).toContain("Smoke: smell, whole bud");
 });
 
 it("counts herms per batch and problems by name", () => {

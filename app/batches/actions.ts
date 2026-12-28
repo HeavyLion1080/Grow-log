@@ -1815,7 +1815,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   const seen = readSeen(type, (name) => String(formData.get(name) ?? ""));
   // A weight after the harvest, or how a dry done was judged (T88, T81, T89).
   const dry = readDry(type, (name) => String(formData.get(name) ?? ""));
-  const smoke = type === "smoke_review" ? readSmoke((name) => String(formData.get(name) ?? "")) : undefined;
+  const smoke = type === "smoke_review" ? readSmoke(formData) : undefined;
   // Training only: it never waits for a response (T27).
   const needsNoResponse = type === "training" && formData.get("noResponse") === "on";
   const [heightAnswer, answeredId] = String(formData.get("heightAnswer") ?? "").split(":");
@@ -3817,7 +3817,7 @@ export async function fixDetails(formData: FormData): Promise<VoidState> {
       if (!event) return { error: (await missingEvent(tx, batchId, eventId)).message };
       const get = (name: string) => String(formData.get(name) ?? "");
       if (event.type === "smoke_review") {
-        const smoke = readSmoke(get);
+        const smoke = readSmoke(formData);
         if (smoke.error !== undefined) return { error: smoke.error };
         if (sameReview(event, smoke.value)) return { error: "That's what it says already." };
         await replaceEvents(tx, batchId, [{ ...event, ...smoke.value, reason: notes || null, keepsCreatedAt: true }]);

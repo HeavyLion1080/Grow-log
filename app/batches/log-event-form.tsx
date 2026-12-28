@@ -440,9 +440,7 @@ function LogEventForm({
               ? "Reason (optional)"
               : type === "rating"
                 ? "Notes (optional, saved with the first rating)"
-                : type === "smoke_review"
-                  ? "Notes (optional), e.g. how it hits and how long it lasts"
-                  : "Notes (optional)"}
+                : "Notes (optional)"}
           </span>
           <textarea name="notes" rows={2} maxLength={MAX_NOTES_LENGTH} className={inputClass} />
         </label>
