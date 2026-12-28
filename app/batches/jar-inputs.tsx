@@ -55,6 +55,16 @@ export function JarsInput({ names }: { names: string[] }) {
           </label>
           <Grams name="jarWeight" label="Flower in it" />
         </>
+      ) : action === "emptied" ? (
+        <fieldset className="flex flex-col">
+          <legend className="text-sm font-medium">Which jars are empty now?</legend>
+          {names.map((name) => (
+            <label key={name} className="flex min-h-11 items-center gap-2">
+              <input type="checkbox" name="jarEmptied" value={name} />
+              <span className="min-w-0 wrap-anywhere">{name}</span>
+            </label>
+          ))}
+        </fieldset>
       ) : (
         <fieldset className="flex flex-col gap-1">
           <legend className="text-sm font-medium">{action === "opened" ? "Which jars, and their humidity (optional)" : "Humidity in each jar"}</legend>
@@ -96,7 +106,7 @@ export function JarFixInput({ event }: { event: Partial<JarFields> }) {
       </label>
       {action === "filled" ? (
         <Grams name="jarWeight" label="Flower in it" defaultValue={event.weightGrams} />
-      ) : (
+      ) : action === "emptied" ? null : (
         <div className="flex flex-col gap-1">
           <span className="text-sm font-medium">Humidity in it, in percent{action === "opened" && " (optional)"}</span>
           <Humidity label="Humidity in it, in percent" value={event.meterReading} />

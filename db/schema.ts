@@ -52,10 +52,13 @@ export const users = pgTable("users", {
   scanOpensForm: boolean("scan_opens_form").notNull().default(false),
   // Home opens by room instead of by stage (T225).
   homeByRoom: boolean("home_by_room").notNull().default(false),
+  // The humidity a jar should stay between in the cure, in percent (T325).
+  jarLow: smallint("jar_low").notNull().default(55),
+  jarHigh: smallint("jar_high").notNull().default(65),
   // What a 1, a 5 and a 10 is for this grower, only where it isn't the app's own words (SCORE_WORDS).
   scoreWords: jsonb("score_words").$type<OwnScoreWords>().notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [check("users_jar_humidity_fits", sql`${t.jarLow} >= 40 AND ${t.jarHigh} <= 80 AND ${t.jarLow} < ${t.jarHigh}`)]);
 
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
@@ -664,7 +667,7 @@ export const events = pgTable(
     // NULL, which would let a row through.
     check(
       "events_aspect_fits_type",
-      sql`CASE ${t.type}::text WHEN 'rating' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('vigor', 'leafiness', 'frost', 'terps', 'amber', 'density', 'stacking', 'nodes', 'branching') WHEN 'problem' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('pest', 'disease', 'deficiency', 'toxicity') WHEN 'dry_done' THEN ${t.aspect} IS NULL OR ${t.aspect} IN ('stem_snap', 'feel', 'water_activity', 'moisture_meter') WHEN 'trimmed' THEN ${t.aspect} IS NULL OR ${t.aspect} = 'more' WHEN 'jar' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('filled', 'opened', 'checked') ELSE ${t.aspect} IS NULL END`,
+      sql`CASE ${t.type}::text WHEN 'rating' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('vigor', 'leafiness', 'frost', 'terps', 'amber', 'density', 'stacking', 'nodes', 'branching') WHEN 'problem' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('pest', 'disease', 'deficiency', 'toxicity') WHEN 'dry_done' THEN ${t.aspect} IS NULL OR ${t.aspect} IN ('stem_snap', 'feel', 'water_activity', 'moisture_meter') WHEN 'trimmed' THEN ${t.aspect} IS NULL OR ${t.aspect} = 'more' WHEN 'jar' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('filled', 'opened', 'checked', 'emptied') ELSE ${t.aspect} IS NULL END`,
     ),
     check(
       "events_detail_fits_type",
@@ -673,7 +676,7 @@ export const events = pgTable(
     // Jars (T314): one with no name is every jar, and only filling one has a weight.
     check(
       "events_jar_fits",
-      sql`CASE WHEN ${t.type}::text <> 'jar' THEN TRUE WHEN ${t.aspect} IS NOT DISTINCT FROM 'filled' THEN ${t.detail} IS NOT NULL AND ${t.meterReading} IS NULL WHEN ${t.aspect} IS NOT DISTINCT FROM 'opened' THEN ${t.weightGrams} IS NULL AND (${t.detail} IS NOT NULL OR ${t.meterReading} IS NULL) ELSE ${t.weightGrams} IS NULL AND ${t.detail} IS NOT NULL AND ${t.meterReading} IS NOT NULL END`,
+      sql`CASE WHEN ${t.type}::text <> 'jar' THEN TRUE WHEN ${t.aspect} IS NOT DISTINCT FROM 'filled' THEN ${t.detail} IS NOT NULL AND ${t.meterReading} IS NULL WHEN ${t.aspect} IS NOT DISTINCT FROM 'opened' THEN ${t.weightGrams} IS NULL AND (${t.detail} IS NOT NULL OR ${t.meterReading} IS NULL) WHEN ${t.aspect} IS NOT DISTINCT FROM 'emptied' THEN ${t.weightGrams} IS NULL AND ${t.detail} IS NOT NULL AND ${t.meterReading} IS NULL ELSE ${t.weightGrams} IS NULL AND ${t.detail} IS NOT NULL AND ${t.meterReading} IS NOT NULL END`,
     ),
     // At least one score, each one that's in SMOKE_ASPECTS (db/smoke-review.ts) and a whole number from 1
     // to 10. What was picked is in "more" (T313): the names in SMOKE_PICKS, each text or a list of texts,
@@ -1014,6 +1017,8 @@ export const waterings = pgTable(
     ph: numeric("ph", { precision: 4, scale: 2, mode: "number" }),
     runoffEc: numeric("runoff_ec", { precision: 4, scale: 2, mode: "number" }),
     runoffPh: numeric("runoff_ph", { precision: 4, scale: 2, mode: "number" }),
+    // How much of what went in ran off, in percent (T284).
+    runoffPercent: smallint("runoff_percent"),
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id),
@@ -1029,6 +1034,7 @@ export const waterings = pgTable(
     check("waterings_ph_in_range", sql`${t.ph} BETWEEN 0 AND 14`),
     check("waterings_runoff_ec_in_range", sql`${t.runoffEc} BETWEEN 0 AND 20`),
     check("waterings_runoff_ph_in_range", sql`${t.runoffPh} BETWEEN 0 AND 14`),
+    check("waterings_runoff_percent_in_range", sql`${t.runoffPercent} BETWEEN 0 AND 100`),
   ],
 );
 

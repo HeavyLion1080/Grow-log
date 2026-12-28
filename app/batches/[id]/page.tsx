@@ -49,6 +49,7 @@ import { loadTags } from "../../notes/tag-data";
 import { loadRecipes } from "../../recipes/recipe-data";
 import { TagsProvider } from "../../notes/tags-provider";
 import { SmokeReviews } from "./smoke-reviews";
+import { RunoffGraph } from "./runoff-graph";
 import { WeightList } from "./weight-list";
 import { motherOptions } from "../mothers";
 import { harvestRoomFor } from "../batch-menu";
@@ -418,18 +419,19 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               isAutoflower={batch.isAutoflower}
             />
 
+            <RunoffGraph events={batch.history.flatMap(({ id, occurredAt, watering }) => (watering ? [{ id, occurredAt, watering }] : []))} />
+
             <WeightList events={batch.history} startingPlantCount={batch.yieldPlants} />
 
             {/* While it dries too, for a part that's done sooner. */}
-            {(batch.history.some((e) => e.type === "jar") ||
-              (batch.isHarvested && (batch.stage === "Drying" || batch.stage === "Dried" || batch.stage === "Archived"))) && (
-              <Jars
-                batchId={batch.id}
-                events={batch.history.map(({ type, occurredAt, isEstimated, aspect, detail, meterReading, weightGrams }) => ({
-                  type, occurredAt, isEstimated, aspect, detail, meterReading, weightGrams,
-                }))}
-              />
-            )}
+            <Jars
+              batchId={batch.id}
+              events={batch.history.map(({ type, occurredAt, isEstimated, aspect, detail, meterReading, weightGrams }) => ({
+                type, occurredAt, isEstimated, aspect, detail, meterReading, weightGrams,
+              }))}
+              limits={{ jarLow: settings.jarLow, jarHigh: settings.jarHigh }}
+              canAdd={batch.isHarvested && (batch.stage === "Drying" || batch.stage === "Dried" || batch.stage === "Archived")}
+            />
 
             {/* Asked for once it's dry. One that went back to veg still shows the reviews it has. */}
             {(batch.history.some((e) => e.type === "smoke_review") ||

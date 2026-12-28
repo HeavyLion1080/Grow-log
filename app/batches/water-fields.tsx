@@ -159,7 +159,7 @@ export function WaterFields({ recipes = [], plants, again = [], turn, saved }: {
         <Mix recipe={recipe} gallons={gallons} empty={readAmount(amount.amount).value ? "Tick the batches to see how much to mix" : "Type how much to see what to mix"} />
       )}
       {(!turn || turn.isFeeding) && (
-      <details open={saved && [saved.ec, saved.ph, saved.runoffEc, saved.runoffPh].some((n) => n !== null)}>
+      <details open={saved && [saved.ec, saved.ph, saved.runoffEc, saved.runoffPh, saved.runoffPercent].some((n) => n !== null)}>
         <summary className="text-sm font-medium">EC, pH and runoff (optional)</summary>
         <div className="flex flex-col gap-3 pt-1">
           <fieldset>
@@ -174,6 +174,7 @@ export function WaterFields({ recipes = [], plants, again = [], turn, saved }: {
             <div className="flex flex-wrap gap-3">
               <NumberField name="runoffEc" label="Runoff EC" unit="mS/cm" defaultValue={saved?.runoffEc ?? undefined} />
               <NumberField name="runoffPh" label="Runoff pH" defaultValue={saved?.runoffPh ?? undefined} />
+              <NumberField name="runoffPercent" label="Ran off, %" defaultValue={saved?.runoffPercent ?? undefined} />
             </div>
           </fieldset>
         </div>

@@ -16,6 +16,8 @@ export type WateringValues = {
   ph: number | null;
   runoffEc: number | null;
   runoffPh: number | null;
+  /** How much of what went in ran off (T284). */
+  runoffPercent: number | null;
 };
 /** As it shows on a batch: `batches` is how many it still counts on, since a total is for all of them. */
 export type WateringInfo = WateringValues & { id: string; recipeId: string | null; recipe?: string; batches: number };
@@ -95,12 +97,15 @@ export function readWatering(get: (name: string) => string): (WateringValues & {
   if (went.error !== undefined) return { error: went.error };
   const runoff = pair(get("runoffEc"), get("runoffPh"));
   if (runoff.error !== undefined) return { error: `Runoff: ${runoff.error}` };
+  const percent = readNumber(get("runoffPercent"), "How much ran off", 0, 100, "%", 0);
+  if (percent.error !== undefined) return { error: percent.error };
   return {
     ...amount,
     ec: went.ec,
     ph: went.ph,
     runoffEc: runoff.ec,
     runoffPh: runoff.ph,
+    runoffPercent: percent.value,
   };
 }
 
@@ -127,7 +132,7 @@ export function amountOver(w: Pick<WateringValues, "amount" | "unit" | "measured
 export function wateringTitle(w: Omit<WateringInfo, "id" | "recipeId"> | undefined): string {
   if (!w) return "Watered";
   const amount = amountOver(w, w.batches);
-  const runoff = pairText(w.runoffEc, w.runoffPh);
+  const runoff = [w.runoffPercent !== null && `${w.runoffPercent}%`, pairText(w.runoffEc, w.runoffPh)].filter(Boolean).join(", ");
   return [
     ["Watered", amount, w.recipe && `with ${w.recipe}`].filter(Boolean).join(" "),
     pairText(w.ec, w.ph),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { humidityAdvice, jarsOf, jarTitle, onlyShown, readJar, readJars, strandedJarError, unfilledError, type JarFields } from "./jars";
+import { humidityAdvice, jarsOf, jarTitle, olderJarsOf, onlyShown, readJar, readJars, strandedJarError, unfilledError, type JarFields } from "./jars";
 
 const form = (fields: Record<string, string | string[]>) => {
   const data = new FormData();
@@ -38,8 +38,36 @@ describe("a batch's jars", () => {
   });
 });
 
+describe("an emptied jar (T325)", () => {
+  const log = [jar(1, { aspect: "filled", detail: "1" }), jar(1, { aspect: "filled", detail: "2" }), jar(3, { aspect: "emptied", detail: "1" }), jar(4, { aspect: "opened" })];
+  it("isn't part of every jar anymore, until it's refilled", () => {
+    expect(jarsOf(log).map((j) => [j.name, j.opened.length, !!j.emptied])).toEqual([["1", 0, true], ["2", 1, false]]);
+    expect(jarsOf([...log, jar(5, { aspect: "filled", detail: "1" })])[0].emptied).toBeUndefined();
+  });
+  it("can't be opened later, but can be on its last day", () => {
+    const opened = [{ aspect: "opened" as const, detail: "1" }];
+    expect(unfilledError(opened, log, "2026-12-03", "UTC")).toBeUndefined();
+    expect(unfilledError(opened, log, "2026-12-04", "UTC")).toContain("emptied");
+    expect(unfilledError(opened, [...log, jar(5, { aspect: "filled", detail: "1" })], "2026-12-05", "UTC")).toBeUndefined();
+    expect(strandedJarError(log, "UTC")).toBeUndefined();
+    const every = [{ ...none, aspect: "opened" as const }];
+    expect(onlyShown(every, ["2"], log, "2026-12-03", "UTC")).toBe(every);
+  });
+  it("reads the ticked ones", () => {
+    expect(readJars(form({ jarAction: "emptied", jarEmptied: ["1", "2"] })).value?.map((r) => [r.aspect, r.detail])).toEqual([["emptied", "1"], ["emptied", "2"]]);
+    expect(readJars(form({ jarAction: "emptied" })).error).toBe("Tick the jars you emptied.");
+  });
+});
+
+it("keeps the jars of each older harvest, newest first", () => {
+  const flip = (day: number) => ({ type: "flipped" as const, occurredAt: new Date(Date.UTC(2026, 11, day)), isEstimated: false });
+  const history = [flip(1), jar(2, { aspect: "filled", detail: "a" }), flip(5), flip(6), jar(7, { aspect: "filled", detail: "b" }), flip(9), jar(10, { aspect: "filled", detail: "c" })];
+  expect(olderJarsOf(history).map((h) => h.map((j) => j.name))).toEqual([["b"], ["a"]]);
+  expect(jarsOf(history).map((j) => j.name)).toEqual(["c"]);
+});
+
 it("only says something outside 55 to 65", () => {
-  expect([54.9, 55, 65, 65.1, 70, 70.1].map((h) => humidityAdvice(h)?.slice(0, 7))).toEqual(["Getting", undefined, undefined, "A bit w", "A bit w", "Too wet"]);
+  expect([54.9, 55, 65, 65.1, 70, 70.1].map((h) => humidityAdvice(h, { jarLow: 55, jarHigh: 65 })?.slice(0, 7))).toEqual(["Getting", undefined, undefined, "A bit w", "A bit w", "Too wet"]);
 });
 
 describe("what's typed", () => {

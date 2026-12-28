@@ -6,7 +6,7 @@ import type { Settings } from "./settings";
 
 // Server-side only.
 
-const columns = { weighedAs: users.weighedAs, archivesMales: users.archivesMales, scanOpensForm: users.scanOpensForm, homeByRoom: users.homeByRoom, scoreWords: users.scoreWords };
+const columns = { weighedAs: users.weighedAs, archivesMales: users.archivesMales, scanOpensForm: users.scanOpensForm, homeByRoom: users.homeByRoom, jarLow: users.jarLow, jarHigh: users.jarHigh, scoreWords: users.scoreWords };
 
 /** The grower's settings. TODO: the logged-in user's, once logins exist (T34). */
 export async function loadSettings(): Promise<Settings> {

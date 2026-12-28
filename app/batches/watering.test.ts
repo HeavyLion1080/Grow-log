@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { canWater, couldWater, earlierWatering, gallonsToMix, readWatering, sameAgain, wateringTitle, type WateringInfo } from "./watering";
 
 const read = (fields: Record<string, string>) => readWatering((name) => fields[name] ?? "");
-const none = { amount: null, unit: null, measuredAs: null, ec: null, ph: null, runoffEc: null, runoffPh: null };
+const none = { amount: null, unit: null, measuredAs: null, ec: null, ph: null, runoffEc: null, runoffPh: null, runoffPercent: null };
 
 describe("readWatering", () => {
   it("takes nothing but the watering itself", () => {
@@ -10,13 +10,15 @@ describe("readWatering", () => {
   });
   it("reads an amount and both pairs of numbers", () => {
     expect(read({ amount: "200", unit: "ml", measuredAs: "per_plant", ec: "2.4", ph: "5.8", runoffEc: "2.8" })).toEqual({
-      amount: 200, unit: "ml", measuredAs: "per_plant", ec: 2.4, ph: 5.8, runoffEc: 2.8, runoffPh: null,
+      amount: 200, unit: "ml", measuredAs: "per_plant", ec: 2.4, ph: 5.8, runoffEc: 2.8, runoffPh: null, runoffPercent: null,
     });
   });
   it("refuses what can't be", () => {
     expect(read({ amount: "2", unit: "cups", measuredAs: "total" }).error).toBe("Pick gal, L or ml.");
     expect(read({ amount: "2", unit: "gal" }).error).toMatch(/each plant/);
     expect(read({ amount: "0", unit: "gal", measuredAs: "total" }).error).toMatch(/^How much must be/);
+    expect(read({ runoffPercent: "12.5" }).error).toMatch(/whole number/);
+    expect(read({ runoffPercent: "101" }).error).toMatch(/from 0 to 100/);
     expect(read({ runoffEc: "1200" }).error).toMatch(/^Runoff: Type EC in mS\/cm/);
   });
 });
@@ -28,6 +30,7 @@ it("says what a watering was", () => {
   expect(wateringTitle({ ...w, amount: 1, unit: "gal", measuredAs: "per_plant", recipe: "Bloom", ec: 2.4, ph: 5.8, runoffEc: 2.8 })).toBe(
     "Watered 1 gal a plant with Bloom · EC 2.4, pH 5.8 · runoff EC 2.8",
   );
+  expect(wateringTitle({ ...w, runoffPercent: 15, runoffPh: 6.1 })).toBe("Watered · runoff 15%, pH 6.1");
   expect(wateringTitle({ ...w, amount: 20, unit: "gal", measuredAs: "total" })).toBe("Watered 20 gal over 6 batches");
   expect(wateringTitle({ ...w, amount: 20, unit: "gal", measuredAs: "total", batches: 1 })).toBe("Watered 20 gal in total");
 });

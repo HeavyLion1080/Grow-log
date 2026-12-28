@@ -4,6 +4,7 @@ import { startTransition } from "react";
 import { useSaveAction } from "@/app/save-form";
 import { ASPECT_NAMES, MAX_SCORE_WORDS, SCORE_ASPECTS, SCORE_STEPS, SCORE_WORDS } from "@/db/see-and-do";
 import { WEIGHED_AS, WEIGHED_AS_NAMES } from "@/db/weighed-as";
+import { NumberField } from "../rooms/moment-fields";
 import { updateSettings, type UpdateSettingsState } from "./actions";
 import { settingsValues, type Settings } from "./settings";
 
@@ -71,6 +72,15 @@ export function SettingsForm({ settings }: { settings: Settings }) {
             {v === "yes" ? "By room" : "By stage"}
           </label>
         ))}
+      </fieldset>
+
+      <fieldset className="flex flex-col gap-1">
+        <legend className="font-medium">Humidity in a jar</legend>
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">A jar outside this says what to do about it. Most guides say 55 to 65%.</p>
+        <div className="flex flex-wrap items-end gap-3">
+          <NumberField name="jarLow" label="Lowest" unit="%" defaultValue={settings.jarLow} />
+          <NumberField name="jarHigh" label="Highest" unit="%" defaultValue={settings.jarHigh} />
+        </div>
       </fieldset>
 
       <fieldset className="flex flex-col gap-2">

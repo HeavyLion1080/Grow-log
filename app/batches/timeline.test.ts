@@ -12,7 +12,7 @@ import {
   isAppReason,
 } from "./app-reasons";
 import { activeEvents, batchStatus, carriedOver } from "./batch-status";
-import { fixCount, timelineOf, wasZoneFixed, type TimelineBatch } from "./timeline";
+import { foldRuns, fixCount, timelineOf, wasZoneFixed, type TimelineBatch } from "./timeline";
 
 const event = (id: string, type: EventType, day: number, more = {}) => ({
   id,
@@ -117,7 +117,7 @@ describe("timelineOf", () => {
   });
 
   test("a changed watering says what was changed, and another date is only a date (T283)", () => {
-    const watering = (id: string) => ({ id, recipeId: null, amount: 20, unit: "gal" as const, measuredAs: "total" as const, ec: null, ph: null, runoffEc: null, runoffPh: null, batches: 2 });
+    const watering = (id: string) => ({ id, recipeId: null, amount: 20, unit: "gal" as const, measuredAs: "total" as const, ec: null, ph: null, runoffEc: null, runoffPh: null, runoffPercent: null, batches: 2 });
     const fixOf = (day: number, id: string) =>
       timeline({
         id: "watered",
@@ -581,5 +581,26 @@ describe("tags on a note (T61)", () => {
     const moved = { occurredAt: new Date(Date.UTC(2026, 10, 4, 12)) };
     expect(fixed({ tagIds: ["p"] }, { ...moved, tagIds: ["p"] }).old?.fix).toBe("date");
     expect(fixed({ tagIds: ["p"] }, moved).old?.fix).toBe("date");
+  });
+});
+
+describe("foldRuns", () => {
+  const items = (types: string) =>
+    [...types].map((t, i) => ({
+      id: String(i), type: t === "w" || t === "n" ? "watered" : t === "m" ? "moved" : "jar", occurredAt: new Date(0),
+      notes: t === "n" ? "Dry" : null, title: { j: 'Jar "1", opened', f: 'Jar "1", filled, 5 g (0.18 oz)', e: 'Jar "1", emptied' }[t],
+    })) as unknown as Parameters<typeof foldRuns>[0];
+  const sizes = (types: string, apart: string[] = []) => foldRuns(items(types), (item) => apart.includes(item.id)).map((r) => r.length);
+
+  test("folds three or more of the same in a row, never one with notes or a jar filled or emptied", () => {
+    expect(sizes("wwwmww")).toEqual([3, 1, 1, 1]);
+    expect(sizes("wwwjjj")).toEqual([3, 3]);
+    expect(sizes("wwwnww")).toEqual([3, 1, 1, 1]);
+    expect(sizes("jjjfjjj")).toEqual([3, 1, 3]);
+    expect(sizes("jjjejjj")).toEqual([3, 1, 3]);
+  });
+
+  test("breaks where a photo shows", () => {
+    expect(sizes("wwwwww", ["3"])).toEqual([3, 3]);
   });
 });

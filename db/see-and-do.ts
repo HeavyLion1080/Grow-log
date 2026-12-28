@@ -35,7 +35,7 @@ export type JudgedBy = "stem_snap" | "feel" | "water_activity" | "moisture_meter
 export type Aspect = RatingAspect | ProblemAspect | JudgedBy | JarAction | "more";
 
 /** What was done with a jar in the cure (T314). */
-export const JAR_ACTIONS = { opened: "Opened (burped)", checked: "Only checked the humidity", filled: "Filled" } as const;
+export const JAR_ACTIONS = { opened: "Opened (burped)", checked: "Only checked the humidity", filled: "Filled", emptied: "Emptied" } as const;
 export type JarAction = keyof typeof JAR_ACTIONS;
 
 export const JUDGED_BY: Record<JudgedBy, string> = {

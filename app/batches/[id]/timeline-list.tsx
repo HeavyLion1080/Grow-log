@@ -9,7 +9,7 @@ import { EVENT_NAMES } from "../event-names";
 import { fixLabel } from "../fix-label";
 import { formatDay, formatDayTime } from "../format-day";
 import { formatHeight } from "../growth";
-import { fixCount, type TimelineItem } from "../timeline";
+import { fixCount, foldRuns, type TimelineItem } from "../timeline";
 import { deviceTimeZone, useToday } from "../use-today";
 import { photoGroups, type PhotoGroup, type ShownPhoto } from "../../photos/photo-rules";
 import { PhotoRow } from "../../photos/photo-row";
@@ -34,6 +34,7 @@ export function TimelineList({ items, plantOf = {}, photos = [], history = [] }:
   // Each group of photos goes before the first entry that's older.
   const before = (item: TimelineItem | undefined, newer: TimelineItem | undefined) =>
     groups.filter((g) => (!item || g.takenAt >= item.occurredAt) && (!newer || g.takenAt < newer.occurredAt));
+  const rows = foldRuns(shown, (item, newer) => before(item, newer).length > 0);
 
   return (
     <div className="flex flex-col gap-3">
@@ -47,66 +48,30 @@ export function TimelineList({ items, plantOf = {}, photos = [], history = [] }:
         </button>
       )}
       <ol className="flex flex-col gap-3">
-        {shown.map((item, i) => (
-          <Fragment key={item.id}>
-            {before(item, shown[i - 1]).map((g) => (
+        {rows.map((row, i) => (
+          <Fragment key={row[0].id}>
+            {before(row[0], rows[i - 1]?.at(-1)).map((g) => (
               <PhotoItem key={g.key} group={g} history={history} />
             ))}
-            <li
-              className="border-l-2 border-zinc-300 pl-3 text-sm dark:border-zinc-700"
-            >
-              <div className={item.voided && "text-zinc-500 line-through"}>
-                <span className="font-medium">
-                  <ItemName item={item} />
-                </span>
-                {today && ` · ${formatDay(item.occurredAt)}`}
-                {item.isEstimated && <EstimatedTag />}
-                {/* Its text was fixed (T164). The old text is under Show fixes. */}
-                {plantOf[item.id] && (
-                  <>
-                    {" · "}
-                    <Link href={`/plants/${plantOf[item.id].id}`} className={tapLinkClass}>
-                      Plant {plantOf[item.id].code}
-                    </Link>
-                  </>
-                )}
-                {item.isEdited && <span className={`${tagClass} ml-1`}>edited</span>}
-                {item.notes && (
-                  <p className="whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">
-                    {item.notes}
-                  </p>
-                )}
-                {item.tags && (
-                  <p className="flex flex-wrap gap-x-4">
-                    {/* Every note with the tag, on every batch (T61). */}
-                    {item.tags.map((t) => (
-                      <Link
-                        key={t.id}
-                        href={`/notes?tag=${t.id}`}
-                        className={tapLinkClass}
-                        aria-label={`Notes tagged ${t.name}`}
-                      >
-                        {t.name}
-                      </Link>
+            {row.length === 1 ? (
+              <Entry item={row[0]} today={today} plant={plantOf[row[0].id]} />
+            ) : (
+              <li className="border-l-2 border-zinc-300 pl-3 text-sm dark:border-zinc-700">
+                <details>
+                  <summary>
+                    <span className="font-medium">
+                      {row.length} {row[0].type === "watered" ? "waterings" : "jar openings and checks"}
+                    </span>
+                    {today && ` · ${daySpan(row)}`}
+                  </summary>
+                  <ol className="flex flex-col gap-3 pt-2">
+                    {row.map((item) => (
+                      <Entry key={item.id} item={item} today={today} plant={plantOf[item.id]} />
                     ))}
-                  </p>
-                )}
-              </div>
-              {item.voided && (
-                <p className="whitespace-pre-wrap text-zinc-500">
-                  {/* Told apart from the grower's own fixes at a glance (T54, T53). */}
-                  {item.voided.isAppChange && (
-                    <span className={`${tagClass} mr-1`}>changed along with it</span>
-                  )}
-                  <FixText item={item} />
-                  {today && ` · fixed ${formatDayTime(item.voided.at)}`}
-                  {item.voided.reason && `: ${item.voided.reason}`}
-                </p>
-              )}
-              {item.loggedOn && item.type !== "split" && (
-                <p className="text-zinc-500">Before the split, on {item.loggedOn.label}</p>
-              )}
-            </li>
+                  </ol>
+                </details>
+              </li>
+            )}
           </Fragment>
         ))}
         {before(undefined, shown.at(-1)).map((g) => (
@@ -114,6 +79,72 @@ export function TimelineList({ items, plantOf = {}, photos = [], history = [] }:
         ))}
       </ol>
     </div>
+  );
+}
+
+/** From the oldest to the newest of a folded run. */
+function daySpan(row: TimelineItem[]): string {
+  const [from, to] = [formatDay(row.at(-1)!.occurredAt), formatDay(row[0].occurredAt)];
+  return from === to ? to : `${from} to ${to}`;
+}
+
+function Entry({ item, today, plant }: { item: TimelineItem; today: string; plant?: { id: string; code: number } }) {
+  return (
+    <li
+      className="border-l-2 border-zinc-300 pl-3 text-sm dark:border-zinc-700"
+    >
+      <div className={item.voided && "text-zinc-500 line-through"}>
+        <span className="font-medium">
+          <ItemName item={item} />
+        </span>
+        {today && ` · ${formatDay(item.occurredAt)}`}
+        {item.isEstimated && <EstimatedTag />}
+        {/* Its text was fixed (T164). The old text is under Show fixes. */}
+        {plant && (
+          <>
+            {" · "}
+            <Link href={`/plants/${plant.id}`} className={tapLinkClass}>
+              Plant {plant.code}
+            </Link>
+          </>
+        )}
+        {item.isEdited && <span className={`${tagClass} ml-1`}>edited</span>}
+        {item.notes && (
+          <p className="whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">
+            {item.notes}
+          </p>
+        )}
+        {item.tags && (
+          <p className="flex flex-wrap gap-x-4">
+            {/* Every note with the tag, on every batch (T61). */}
+            {item.tags.map((t) => (
+              <Link
+                key={t.id}
+                href={`/notes?tag=${t.id}`}
+                className={tapLinkClass}
+                aria-label={`Notes tagged ${t.name}`}
+              >
+                {t.name}
+              </Link>
+            ))}
+          </p>
+        )}
+      </div>
+      {item.voided && (
+        <p className="whitespace-pre-wrap text-zinc-500">
+          {/* Told apart from the grower's own fixes at a glance (T54, T53). */}
+          {item.voided.isAppChange && (
+            <span className={`${tagClass} mr-1`}>changed along with it</span>
+          )}
+          <FixText item={item} />
+          {today && ` · fixed ${formatDayTime(item.voided.at)}`}
+          {item.voided.reason && `: ${item.voided.reason}`}
+        </p>
+      )}
+      {item.loggedOn && item.type !== "split" && (
+        <p className="text-zinc-500">Before the split, on {item.loggedOn.label}</p>
+      )}
+    </li>
   );
 }
 

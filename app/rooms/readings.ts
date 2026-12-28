@@ -64,11 +64,12 @@ export function readNumber(
   min: number,
   max: number,
   unit: string,
-  decimals: 1 | 2 = 1,
+  decimals: 0 | 1 | 2 = 1,
 ): Parsed {
   // Some iPhone keypads have a comma for the decimal key.
   const trimmed = text.trim().replace(",", ".");
   if (!trimmed) return { value: null };
+  if (decimals === 0 && !/^-?\d+$/.test(trimmed)) return { error: `${name}: type a whole number.` };
   if (!(decimals === 1 ? /^-?\d+(\.\d)?$/ : /^-?\d+(\.\d{1,2})?$/).test(trimmed))
     return { error: `${name}: type a number with at most ${decimals === 1 ? "1 decimal" : "2 decimals"}.` };
   const value = Number(trimmed);

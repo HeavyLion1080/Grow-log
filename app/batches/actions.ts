@@ -1934,6 +1934,10 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
       if (tagError) return { error: tagError };
       if (isAfterHarvest(type)) {
         const blocker = beforeHarvestError(logged, day, timeZone) ?? unfilledError(jars?.value ?? [], logged, day, timeZone);
+        // Emptied before something that's already logged on that jar (T325).
+        const emptied = (jars?.value ?? []).filter((j) => j.aspect === "emptied").map((j) => ({ ...j, type: "jar" as const, occurredAt }));
+        const strandedJar = !blocker && emptied.length > 0 && strandedJarError([...logged, ...emptied], timeZone);
+        if (strandedJar) return { error: strandedJar };
         if (blocker) return { error: blocker };
       }
       if (isObservation(type)) {
@@ -2193,7 +2197,7 @@ export async function waterBatches(formData: FormData): Promise<NoteBatchesState
   if (!isId(wateringId) || (recipeId && !isId(recipeId))) return { error: "Reload the page and try again." };
   const read = readWatering(get);
   if (read.error !== undefined) return { error: read.error };
-  const { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh } = read;
+  const { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh, runoffPercent } = read;
   return logOnBatches(formData, {
     type: "watered",
     wateringId,
@@ -2205,7 +2209,7 @@ export async function waterBatches(formData: FormData): Promise<NoteBatchesState
       return recipe ? undefined : "That recipe doesn't exist anymore. Nothing was saved.";
     },
     before: async (tx) => {
-      await tx.insert(waterings).values({ id: wateringId, amount, unit, measuredAs, recipeId: recipeId || null, ec, ph, runoffEc, runoffPh, userId: DEFAULT_USER_ID });
+      await tx.insert(waterings).values({ id: wateringId, amount, unit, measuredAs, recipeId: recipeId || null, ec, ph, runoffEc, runoffPh, runoffPercent, userId: DEFAULT_USER_ID });
     },
   });
 }
@@ -2446,8 +2450,8 @@ async function fixWatering(tx: Transaction, formData: FormData): Promise<VoidSta
   const { rows, all } = locked;
 
   const [saved] = await tx.select().from(waterings).where(eq(waterings.id, locked.wateringId));
-  const { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh } = read;
-  const values = { amount, unit, measuredAs, recipeId, ec, ph, runoffEc, runoffPh };
+  const { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh, runoffPercent } = read;
+  const values = { amount, unit, measuredAs, recipeId, ec, ph, runoffEc, runoffPh, runoffPercent };
   if ((Object.keys(values) as (keyof typeof values)[]).every((k) => values[k] === saved[k])) {
     return { error: "That's what it says already." };
   }
@@ -2530,7 +2534,7 @@ export async function tickProgram(formData: FormData): Promise<TickProgramState>
   }
   const read = readWatering(get);
   if (read.error !== undefined) return { error: read.error };
-  const { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh } = read;
+  const { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh, runoffPercent } = read;
   const pairs = formData.getAll("note").map((pair) => String(pair).toLowerCase().split(":"));
   const batchIds = pairs.map(([batchId]) => batchId);
 
@@ -2580,7 +2584,7 @@ export async function tickProgram(formData: FormData): Promise<TickProgramState>
         id, tableProgramId, turn, programStepId: stepId, stepName, day: get("date"), eventIds: pairs.map(([, eventId]) => eventId), userId: DEFAULT_USER_ID,
       });
       if (!isFeeding) return;
-      await tx.insert(waterings).values({ id: wateringId, amount, unit, measuredAs, recipeId: recipeId || null, ec, ph, runoffEc, runoffPh, userId: DEFAULT_USER_ID });
+      await tx.insert(waterings).values({ id: wateringId, amount, unit, measuredAs, recipeId: recipeId || null, ec, ph, runoffEc, runoffPh, runoffPercent, userId: DEFAULT_USER_ID });
     },
     write: (tx, rows) => insertEventTags(tx, rows.map((r) => ({ id: r.id, tagIds }))),
   });

@@ -40,17 +40,33 @@ export type Jar = {
   /** Since then, oldest first. */
   readings: (At & { humidity: number })[];
   opened: At[];
+  /** Used up, or moved to another jar (T325). "Every jar" leaves it out from then on. */
+  emptied?: At;
 };
 
+type HistoryEvent = JarEvent & { isEstimated: boolean };
+const isInFlower = (e: JarEvent) => ["to_veg", "flipped", "flowering"].includes(e.type);
+
 /** The jars filled since the batch was last in flower, so an older harvest's jar "1" is another one. */
-export function jarsOf(history: (JarEvent & { isEstimated: boolean })[]): Jar[] {
-  const flower = history.findLastIndex((e) => ["to_veg", "flipped", "flowering"].includes(e.type));
+export const jarsOf = (history: HistoryEvent[]): Jar[] => jarsIn(history.slice(history.findLastIndex(isInFlower) + 1));
+
+/** The jars of each harvest before that, newest first (T325). */
+export function olderJarsOf(history: HistoryEvent[]): Jar[][] {
+  const harvests: HistoryEvent[][] = [[]];
+  for (const e of history) {
+    if (isInFlower(e)) harvests.push([]);
+    else harvests.at(-1)!.push(e);
+  }
+  return harvests.slice(0, -1).map(jarsIn).filter((jars) => jars.length > 0).reverse();
+}
+
+function jarsIn(events: HistoryEvent[]): Jar[] {
   const jars = new Map<string, Jar>();
-  for (const e of history.slice(flower + 1)) {
+  for (const e of events) {
     if (e.type !== "jar") continue;
     const at = { occurredAt: e.occurredAt, isEstimated: e.isEstimated };
     if (!e.detail) {
-      for (const jar of jars.values()) jar.opened.push(at);
+      for (const jar of jars.values()) if (!jar.emptied) jar.opened.push(at);
       continue;
     }
     const key = keyOf(e.detail);
@@ -62,6 +78,7 @@ export function jarsOf(history: (JarEvent & { isEstimated: boolean })[]): Jar[] 
       jars.set(key, jar.filled ? { name: e.detail, filled, readings: [], opened: [] } : { ...jar, name: e.detail, filled });
       continue;
     }
+    if (e.aspect === "emptied") jar.emptied = at;
     if (e.aspect === "opened") jar.opened.push(at);
     if (e.meterReading != null) jar.readings.push({ ...at, humidity: e.meterReading });
     jars.set(key, jar);
@@ -69,16 +86,25 @@ export function jarsOf(history: (JarEvent & { isEstimated: boolean })[]): Jar[] 
   return [...jars.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
 }
 
-/** What a jar's latest humidity asks for. Nothing from 55% to 65%, where guides put a good cure. */
-export function humidityAdvice(humidity: number): string | undefined {
-  if (humidity > 70) return "Too wet. Take the buds out for half a day, check for mold, then close it and read it again.";
-  if (humidity > 65) return "A bit wet. Open it longer and more often, and check for mold.";
-  if (humidity < 55) return "Getting too dry. Open it less often. A humidity pack can help.";
+/** What a jar's latest humidity asks for. Nothing between the grower's own limits, 55% and 65% unless they changed them in Settings. */
+export function humidityAdvice(humidity: number, { jarLow, jarHigh }: { jarLow: number; jarHigh: number }): string | undefined {
+  if (humidity > jarHigh + 5) return "Too wet. Take the buds out for half a day, check for mold, then close it and read it again.";
+  if (humidity > jarHigh) return "A bit wet. Open it longer and more often, and check for mold.";
+  if (humidity < jarLow) return "Getting too dry. Open it less often. A humidity pack can help.";
   return undefined;
 }
 
-const filledBy = (events: JarEvent[], day: string, timeZone: string) =>
-  new Set(events.flatMap((e) => (e.type === "jar" && e.aspect === "filled" && dayIn(timeZone, e.occurredAt) <= day ? [keyOf(e.detail!)] : [])));
+/** The jars with flower in them on a day. One emptied that day still counts, unless `isAfter`. */
+function filledBy(events: JarEvent[], day: string, timeZone: string, isAfter = false): Set<string> {
+  const filled = new Set<string>();
+  for (const e of events.toSorted((a, b) => +a.occurredAt - +b.occurredAt)) {
+    if (e.type !== "jar" || !e.detail) continue;
+    const on = dayIn(timeZone, e.occurredAt);
+    if (e.aspect === "filled" && on <= day) filled.add(keyOf(e.detail));
+    if (e.aspect === "emptied" && (on < day || (isAfter && on === day))) filled.delete(keyOf(e.detail));
+  }
+  return filled;
+}
 
 /**
  * Why a jar's fill can't be undone, moved or renamed: what was logged on it later would be on a jar that
@@ -89,7 +115,7 @@ export function strandedJarError(after: JarEvent[], timeZone: string): string | 
     if (e.type !== "jar" || e.aspect === "filled") continue;
     const day = dayIn(timeZone, e.occurredAt);
     if (unfilledError([e], after, day, timeZone)) {
-      return `${e.detail ? `Jar "${e.detail}" was` : "Every jar was"} ${e.aspect} on ${formatCalendarDay(day)}, before any fill that would be left. Fix or undo that first.`;
+      return `${e.detail ? `Jar "${e.detail}" was` : "Every jar was"} ${e.aspect} on ${formatCalendarDay(day)}, when it would have nothing in it. Fix or undo that first.`;
     }
   }
   return undefined;
@@ -98,7 +124,7 @@ export function strandedJarError(after: JarEvent[], timeZone: string): string | 
 /** "Every jar" from a page that didn't have them all yet, e.g. one filled on another phone: only the ones it showed. */
 export function onlyShown(rows: JarFields[], shown: string[], others: JarEvent[], day: string, timeZone: string): JarFields[] {
   const names = new Map(shown.map((n) => [keyOf(readName(n)), readName(n)]));
-  if ([...filledBy(others, day, timeZone)].every((key) => names.has(key))) return rows;
+  if ([...filledBy(others, day, timeZone, true)].every((key) => names.has(key))) return rows;
   return rows.flatMap((row) => (row.detail ? [row] : [...names.values()].map((detail) => ({ ...row, detail }))));
 }
 
@@ -107,8 +133,8 @@ export function unfilledError(rows: Pick<JarEvent, "aspect" | "detail">[], other
   const filled = filledBy(others, day, timeZone);
   for (const { aspect, detail } of rows) {
     if (aspect === "filled") continue;
-    if (!detail && filled.size === 0) return "No jar was filled by that day. Log filling it first.";
-    if (detail && !filled.has(keyOf(detail))) return `Jar "${detail}" wasn't filled by that day. Log filling it first, or pick another day.`;
+    if (!detail && filled.size === 0) return "No jar was filled by that day, or they were emptied before it. Log filling one first.";
+    if (detail && !filled.has(keyOf(detail))) return `Jar "${detail}" wasn't filled by that day, or was emptied before it. Log filling it first, or pick another day.`;
   }
   return undefined;
 }
@@ -136,6 +162,7 @@ export function readJar(form: FormData): Read<JarFields> {
     if (weight.error !== undefined) return { error: weight.error };
     return { value: { aspect, detail, meterReading: null, weightGrams: weight.grams } };
   }
+  if (aspect === "emptied") return { value: { aspect, detail, meterReading: null, weightGrams: null } };
   const humidity = readHumidity(get("jarHumidity"));
   if (humidity.error !== undefined) return { error: humidity.error };
   if (aspect === "checked" && humidity.value === null) return { error: "Type the humidity in the jar." };
@@ -148,6 +175,12 @@ export function readJar(form: FormData): Read<JarFields> {
  * tick. All ticked is one "every jar" entry, so opening ten jars twice a day doesn't fill the timeline.
  */
 export function readJars(form: FormData): Read<JarFields[]> {
+  if (form.get("jarAction") === "emptied") {
+    const names = form.getAll("jarEmptied").map((n) => readName(String(n)));
+    if (names.length === 0) return { error: "Tick the jars you emptied." };
+    if (names.some((n) => !n || n.length > MAX_DETAIL)) return { error: "Fill a jar first." };
+    return { value: names.map((detail) => ({ aspect: "emptied" as const, detail, meterReading: null, weightGrams: null })) };
+  }
   if (form.get("jarAction") !== "opened" && form.get("jarAction") !== "checked") {
     const one = readJar(form);
     return one.error !== undefined ? { error: one.error } : { value: [one.value] };

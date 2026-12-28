@@ -204,6 +204,24 @@ function wasFixed(kind: FixKind, event: LoggedEvent, byId: Map<string, LoggedEve
   return false;
 }
 
+/** Waterings and jar openings, which come daily and mostly say the same. Never one with notes, or a jar being filled or emptied. */
+const foldKind = (item: TimelineItem): "watered" | "jar" | undefined =>
+  item.voided || item.notes || (item.type !== "watered" && item.type !== "jar") || (item.type === "jar" && /, (filled|emptied)(,|$)/.test(item.title ?? "")) ? undefined : item.type;
+
+/** From this many in a row they're one line that folds open (T284, T325). */
+const MIN_FOLDED = 3;
+
+/** The timeline's entries, with each run of waterings or jar openings in one. `isApart` is true if something shows right before an entry, e.g. a photo. */
+export function foldRuns(items: TimelineItem[], isApart: (item: TimelineItem, newer: TimelineItem | undefined) => boolean): TimelineItem[][] {
+  const rows: TimelineItem[][] = [];
+  items.forEach((item, i) => {
+    const kind = foldKind(item);
+    if (kind && i > 0 && foldKind(items[i - 1]) === kind && !isApart(item, items[i - 1])) rows.at(-1)!.push(item);
+    else rows.push([item]);
+  });
+  return rows.flatMap((row) => (row.length >= MIN_FOLDED ? [row] : row.map((item) => [item])));
+}
+
 /**
  * Every event on a batch's timeline, newest first. A batch made by a split starts with the events
  * of the batch it came from that still count, without losses: those plants were never part of it.

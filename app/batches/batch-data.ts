@@ -193,8 +193,8 @@ export async function loadBatches() {
   const wateringOf = (id: string | null): WateringInfo | undefined => {
     const saved = wateringsById.get(id ?? "");
     if (!saved) return undefined;
-    const { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh } = saved.watering;
-    return { id: saved.watering.id, recipeId: saved.watering.recipeId, amount, unit, measuredAs, ec, ph, runoffEc, runoffPh, recipe: saved.recipe ?? undefined, batches: watered.get(id)?.length ?? new Set(everWatered.get(id)?.map((e) => e.batchId)).size };
+    const { amount, unit, measuredAs, ec, ph, runoffEc, runoffPh, runoffPercent } = saved.watering;
+    return { id: saved.watering.id, recipeId: saved.watering.recipeId, amount, unit, measuredAs, ec, ph, runoffEc, runoffPh, runoffPercent, recipe: saved.recipe ?? undefined, batches: watered.get(id)?.length ?? new Set(everWatered.get(id)?.map((e) => e.batchId)).size };
   };
   // By the first version, so it's still known once the event was fixed.
   const saved = new Map(savedEvents.map((e) => [e.id, e.replacesEventId]));

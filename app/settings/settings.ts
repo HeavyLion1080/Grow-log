@@ -1,4 +1,5 @@
 import { ASPECT_NAMES, MAX_SCORE_WORDS, type OwnScoreWords, SCORE_ASPECTS, SCORE_STEPS, SCORE_WORDS } from "../../db/see-and-do";
+import { readNumber } from "../rooms/readings";
 import { isWeighedAs, type WeighedAs } from "../../db/weighed-as";
 
 // The Settings page's choices (T80, T124). Shared by the form (browser) and the server. No server-only
@@ -13,12 +14,15 @@ export type Settings = {
   scanOpensForm: boolean;
   /** Home opens by room instead of by stage (T225). */
   homeByRoom: boolean;
+  /** The humidity a jar should stay between in the cure (T325). */
+  jarLow: number;
+  jarHigh: number;
   /** What a 1, a 5 and a 10 is, only where the grower changed the app's own words. */
   scoreWords: OwnScoreWords;
 };
 
 /** The settings as one text. The form sends them as they were when it opened, like strainValues. */
-export const settingsValues = (s: Settings) => JSON.stringify([s.weighedAs, s.archivesMales, s.scanOpensForm, s.homeByRoom, wordBoxes(s.scoreWords)]);
+export const settingsValues = (s: Settings) => JSON.stringify([s.weighedAs, s.archivesMales, s.scanOpensForm, s.homeByRoom, s.jarLow, s.jarHigh, wordBoxes(s.scoreWords)]);
 
 /** Every box with words, by name, with what it says now. */
 export const wordBoxes = (own: OwnScoreWords): [string, string][] =>
@@ -37,5 +41,12 @@ export function readSettings(formData: FormData): (Settings & { error?: undefine
       if (words && words !== SCORE_WORDS[a][n]) scoreWords[a] = { ...scoreWords[a], [n]: words };
     }
   }
-  return { weighedAs, archivesMales: formData.get("archivesMales") === "on", scanOpensForm: formData.get("scanOpensForm") === "on", homeByRoom: formData.get("homeByRoom") === "yes", scoreWords };
+  const jarLow = readNumber(String(formData.get("jarLow") ?? ""), "The lowest humidity for a jar", 40, 80, "%", 0);
+  if (jarLow.error !== undefined) return { error: jarLow.error };
+  const jarHigh = readNumber(String(formData.get("jarHigh") ?? ""), "The highest humidity for a jar", 40, 80, "%", 0);
+  if (jarHigh.error !== undefined) return { error: jarHigh.error };
+  // Emptied goes back to what most guides say.
+  const jar = { jarLow: jarLow.value ?? 55, jarHigh: jarHigh.value ?? 65 };
+  if (jar.jarLow >= jar.jarHigh) return { error: "The highest humidity for a jar has to be above the lowest." };
+  return { ...jar, weighedAs, archivesMales: formData.get("archivesMales") === "on", scanOpensForm: formData.get("scanOpensForm") === "on", homeByRoom: formData.get("homeByRoom") === "yes", scoreWords };
 }

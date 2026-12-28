@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { formatCalendarDay, formatDay } from "../batches/format-day";
-import type { Band, Series } from "./climate-chart";
+import type { Band, Point, Series } from "./climate-chart";
 
 // The parts of a graph over time, for a room (T188) and a reservoir (T280).
 
@@ -94,6 +94,7 @@ export function Plot({
   note,
   label,
   series,
+  second = [],
   bands = [],
   ticks,
   marks = [],
@@ -105,6 +106,8 @@ export function Plot({
   /** The whole graph in words, for a screen reader. */
   label: string;
   series: Series;
+  /** A second measure on the same scale, drawn dashed in another color, e.g. the runoff's. */
+  second?: Point[][];
   bands?: Band[];
   ticks: number[];
   marks?: { at: number; isShort?: boolean }[];
@@ -174,6 +177,15 @@ export function Plot({
         {picked !== undefined && (
           <line x1={x(picked)} x2={x(picked)} y1={PAD} y2={HEIGHT - PAD} className="stroke-zinc-400 dark:stroke-zinc-500" />
         )}
+        <g className="fill-amber-700 stroke-amber-700 dark:fill-amber-500 dark:stroke-amber-500">
+          {second.map((line, i) => (
+            <polyline key={i} points={line.map((p) => `${x(p.at)},${y(p.value)}`).join(" ")} fill="none" strokeWidth={2} strokeDasharray="5 4" strokeLinejoin="round" />
+          ))}
+          {/* Diamonds, so they're told apart without the color. */}
+          {second.flat().map((p, i) => (
+            <path key={i} d={`M${x(p.at)} ${y(p.value) - 5}l5 5l-5 5l-5 -5z`} strokeWidth={0} />
+          ))}
+        </g>
         <g className="fill-[#257de0] stroke-[#257de0] dark:fill-[#338ced] dark:stroke-[#338ced]">
           {series.bars.map((b) => (
             <line key={b.at} x1={x(b.at)} x2={x(b.at)} y1={y(b.low) + 1} y2={y(b.high) - 1} strokeWidth={4} strokeLinecap="round" opacity={0.5} />

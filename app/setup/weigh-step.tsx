@@ -28,6 +28,8 @@ export function WeighStep({ settings, nextHref }: { settings: Settings; nextHref
         // The action saves every setting, so the ones not asked here go along as they are.
         if (settings.archivesMales) formData.set("archivesMales", "on");
         if (settings.homeByRoom) formData.set("homeByRoom", "yes");
+        formData.set("jarLow", String(settings.jarLow));
+        formData.set("jarHigh", String(settings.jarHigh));
         if (settings.scanOpensForm) formData.set("scanOpensForm", "on");
         for (const [name, words] of wordBoxes(settings.scoreWords)) formData.set(name, words);
         formData.set("opened", settingsValues(settings));
