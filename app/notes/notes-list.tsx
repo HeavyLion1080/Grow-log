@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import type { Choice } from "../batches/batch-view";
+import { dayNumber, hasDayCount, stageDayLabel } from "../batches/day-counter";
 import { EstimatedTag } from "../batches/estimated-tag";
 import { formatCalendarDay } from "../batches/format-day";
 import { Pick, SearchBox } from "../batches/list-controls";
@@ -135,6 +136,14 @@ function Note({ group: { day, text, notes }, tags, rooms }: { group: NoteGroup; 
             {n.label}
             {n.roomId && ` · ${rooms.find((r) => r.value === n.roomId)?.label ?? ""}`}
           </span>
+          {n.stage && hasDayCount(n.stage) && (
+            <span className="text-zinc-500">
+              {n.stageStartedAt
+                ? stageDayLabel(n.stage, dayNumber(n.stageStartedAt, { today: day, timeZone: deviceTimeZone() }))
+                : `${n.stage} (start date unknown)`}
+              {n.stageStartedAt && n.isStageStartEstimated && !n.isEstimated && <EstimatedTag />}
+            </span>
+          )}
           {n.isEstimated && <EstimatedTag />}
           {n.isArchived && <span className={tagClass}>Archived</span>}
           {n.isSplit && <span className={tagClass}>Split since</span>}

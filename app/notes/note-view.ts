@@ -1,4 +1,6 @@
+import { MALE_ARCHIVE_NOTE } from "../batches/app-reasons";
 import { matchesSearch, searchable, type PhenoRef } from "../batches/batch-view";
+import type { Stage } from "../batches/batch-status";
 import { dayIn } from "../batches/event-time";
 
 // What the Notes page shows (T61): every note, filtered from the page's link, with the same note on
@@ -8,7 +10,11 @@ import { dayIn } from "../batches/event-time";
 export type NoteRow = PhenoRef & {
   id: string;
   /** A problem or training is listed too, under the ready-made tag for it (T116, T27). */
-  kind: "note" | "problem" | "training" | "watering";
+  kind: "note" | "problem" | "training" | "watering" | "other";
+  /** The stage the batch was in then, and since when, if that's known. */
+  stage?: Stage;
+  stageStartedAt?: Date;
+  isStageStartEstimated: boolean;
   /** Waterings only (T117): the same on every batch watered together. */
   wateringId?: string;
   batchId: string;
@@ -112,11 +118,19 @@ export function groupNotes(notes: NoteRow[], timeZone: string): NoteGroup[] {
   return [...groups.values()];
 }
 
-/** The zone a batch was in when an event was logged: that of its last move before it, if any. */
+/**
+ * Whether an event other than a note, problem, training or watering is listed: any with the grower's own
+ * notes, and every herm. Not a change to the batch itself, or what the app wrote by itself.
+ */
+export function isOtherNote({ type, notes }: { type: string; notes: string | null }, own: string | null): boolean {
+  return type === "herm" || (!!own && type !== "edited" && notes !== MALE_ARCHIVE_NOTE);
+}
+
+/** The zone a batch was in when an event was logged: that of its last move, which can be the event itself. */
 export function zoneAt(
   history: { id: string; type: string; zoneId: string | null }[],
   eventId: string,
 ): string | undefined {
   const at = history.findIndex((e) => e.id === eventId);
-  return history.slice(0, Math.max(at, 0)).findLast((e) => e.type === "moved")?.zoneId ?? undefined;
+  return history.slice(0, at + 1).findLast((e) => e.type === "moved")?.zoneId ?? undefined;
 }

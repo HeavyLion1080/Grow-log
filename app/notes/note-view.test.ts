@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { groupNotes, matchesNote, noteViewQuery, readNoteView, zoneAt, type NoteRow } from "./note-view";
+import { MALE_ARCHIVE_NOTE } from "../batches/app-reasons";
+import { groupNotes, isOtherNote, matchesNote, noteViewQuery, readNoteView, zoneAt, type NoteRow } from "./note-view";
 
 const note = (id: string, more: Partial<NoteRow> = {}): NoteRow => ({
   id,
@@ -7,6 +8,7 @@ const note = (id: string, more: Partial<NoteRow> = {}): NoteRow => ({
   batchId: `batch-${id}`,
   occurredAt: new Date("2026-12-20T12:00:00Z"),
   isEstimated: false,
+  isStageStartEstimated: false,
   text: "Found thrips",
   tagIds: ["pest"],
   isArchived: false,
@@ -70,6 +72,17 @@ test("the link keeps what's picked and drops what doesn't exist", () => {
   expect(noteViewQuery({})).toBe("");
 });
 
+test("other events are listed with the grower's own notes, and a herm always", () => {
+  const listed = (type: string, notes: string | null, own = notes) => isOtherNote({ type, notes }, own);
+  expect(listed("harvested", "Cut a bit early")).toBe(true);
+  expect(listed("herm", null)).toBe(true);
+  expect(listed("harvested", null)).toBe(false);
+  // Only how its date was guessed.
+  expect(listed("cloned", "Start date unknown.", null)).toBe(false);
+  expect(listed("edited", "Label changed")).toBe(false);
+  expect(listed("archived", MALE_ARCHIVE_NOTE)).toBe(false);
+});
+
 test("a note's zone is where the batch was at the time", () => {
   const history = [
     { id: "a", type: "cloned", zoneId: null },
@@ -80,5 +93,7 @@ test("a note's zone is where the batch was at the time", () => {
   ];
   expect(zoneAt(history, "c")).toBe("veg");
   expect(zoneAt(history, "e")).toBe("flower");
+  expect(zoneAt(history, "d")).toBe("flower");
+  expect(zoneAt(history, "gone")).toBeUndefined();
   expect(zoneAt(history.slice(2), "c")).toBeUndefined();
 });
