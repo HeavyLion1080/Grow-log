@@ -392,9 +392,15 @@ export const events = pgTable(
     zoneId: uuid("zone_id").references(() => zones.id),
     // Losses only: how many plants were lost. The reason goes in notes.
     lossCount: integer("loss_count"),
-    // Harvests and dry dones only, and optional: what the whole batch weighed, in grams. Fixed by
+    // What the whole batch weighed, in grams: optional on harvests and dry dones, and always there on
+    // sample, trimmed and cured weights (T88, T81; a sample's is only the sample's). Fixed by
     // voiding the event and logging it again (fixWeight in app/batches/actions.ts).
     weightGrams: numeric("weight_grams", { precision: 8, scale: 1, mode: "number" }),
+    // Trimmed only (T81), and optional: the trim and the larf, in grams.
+    trimGrams: numeric("trim_grams", { precision: 8, scale: 1, mode: "number" }),
+    larfGrams: numeric("larf_grams", { precision: 8, scale: 1, mode: "number" }),
+    // Dry dones judged with a meter only (T89): water activity from 0 to 1, or moisture in percent.
+    meterReading: numeric("meter_reading", { precision: 6, scale: 3, mode: "number" }),
     // Weighed harvests only: how the plant went on the scale, e.g. whole or with fan leaves off.
     weighedAs: weighedAs("weighed_as"),
     // Heights only (T25): how tall the batch is. Saved in cm, shown in inches.
@@ -403,10 +409,11 @@ export const events = pgTable(
     scheduleTaskId: uuid("schedule_task_id").references(() => scheduleTasks.id),
     taskName: text("task_name"),
     taskSkipped: boolean("task_skipped"),
-    // Ratings and problems only (T26, T116): what it's about, from db/see-and-do.ts.
+    // What a rating or problem is about (T26, T116), how a dry done was judged (T89), or "more" on a
+    // trimmed weight with more to come (T81). From db/see-and-do.ts.
     aspect: text("aspect").$type<Aspect>(),
     // Which pest or nutrient, what training was done (also on a ticked task that's training), or what
-    // terps smell like.
+    // terps smell like, or a sample's name (T88).
     detail: text("detail"),
     // Ratings, and a training's response: 1 to 10, or a percent for amber.
     score: smallint("score"),
@@ -431,7 +438,7 @@ export const events = pgTable(
     check("events_loss_count_positive", sql`${t.lossCount} >= 1`),
     check(
       "events_weight_only_on_harvest_and_dry",
-      sql`${t.weightGrams} IS NULL OR ${t.type}::text IN ('harvested', 'dry_done')`,
+      sql`CASE WHEN ${t.type}::text IN ('sample_weight', 'trimmed', 'cured') THEN ${t.weightGrams} IS NOT NULL ELSE ${t.weightGrams} IS NULL OR ${t.type}::text IN ('harvested', 'dry_done') END`,
     ),
     // Every weighed harvest says how it was weighed, and nothing else does.
     check(
@@ -442,6 +449,17 @@ export const events = pgTable(
     check(
       "events_weight_in_range",
       sql`${t.weightGrams} > 0 AND ${t.weightGrams} <= 100000`,
+    ),
+    check(
+      "events_trim_only_on_trimmed",
+      sql`${t.type}::text = 'trimmed' OR (${t.trimGrams} IS NULL AND ${t.larfGrams} IS NULL)`,
+    ),
+    check("events_trim_in_range", sql`${t.trimGrams} > 0 AND ${t.trimGrams} <= 100000`),
+    check("events_larf_in_range", sql`${t.larfGrams} > 0 AND ${t.larfGrams} <= 100000`),
+    // Never comes out as NULL, which would let a row through.
+    check(
+      "events_meter_reading_fits",
+      sql`CASE WHEN ${t.meterReading} IS NULL THEN TRUE WHEN ${t.type}::text <> 'dry_done' THEN FALSE WHEN ${t.aspect} IS NOT DISTINCT FROM 'water_activity' THEN ${t.meterReading} > 0 AND ${t.meterReading} <= 1 WHEN ${t.aspect} IS NOT DISTINCT FROM 'moisture_meter' THEN ${t.meterReading} > 0 AND ${t.meterReading} <= 100 ELSE FALSE END`,
     ),
     // Compared as text, since "height" is a new enum value (T25). Also keeps older code from logging a
     // fixed height again without it.
@@ -458,11 +476,11 @@ export const events = pgTable(
     // NULL, which would let a row through.
     check(
       "events_aspect_fits_type",
-      sql`CASE ${t.type}::text WHEN 'rating' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('vigor', 'leafiness', 'frost', 'terps', 'amber') WHEN 'problem' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('pest', 'disease', 'deficiency', 'toxicity') ELSE ${t.aspect} IS NULL END`,
+      sql`CASE ${t.type}::text WHEN 'rating' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('vigor', 'leafiness', 'frost', 'terps', 'amber') WHEN 'problem' THEN ${t.aspect} IS NOT NULL AND ${t.aspect} IN ('pest', 'disease', 'deficiency', 'toxicity') WHEN 'dry_done' THEN ${t.aspect} IS NULL OR ${t.aspect} IN ('stem_snap', 'feel', 'water_activity', 'moisture_meter') WHEN 'trimmed' THEN ${t.aspect} IS NULL OR ${t.aspect} = 'more' ELSE ${t.aspect} IS NULL END`,
     ),
     check(
       "events_detail_fits_type",
-      sql`CASE WHEN ${t.type}::text IN ('problem', 'training') THEN ${t.detail} IS NOT NULL WHEN ${t.type}::text = 'rating' THEN ${t.detail} IS NULL OR ${t.aspect} IS NOT DISTINCT FROM 'terps' WHEN ${t.type}::text = 'task' THEN ${t.detail} IS NULL OR ${t.taskSkipped} IS FALSE ELSE ${t.detail} IS NULL END`,
+      sql`CASE WHEN ${t.type}::text IN ('problem', 'training') THEN ${t.detail} IS NOT NULL WHEN ${t.type}::text = 'rating' THEN ${t.detail} IS NULL OR ${t.aspect} IS NOT DISTINCT FROM 'terps' WHEN ${t.type}::text = 'task' THEN ${t.detail} IS NULL OR ${t.taskSkipped} IS FALSE WHEN ${t.type}::text = 'sample_weight' THEN TRUE ELSE ${t.detail} IS NULL END`,
     ),
     // The same limit as MAX_DETAIL in db/see-and-do.ts.
     check("events_detail_length", sql`char_length(btrim(${t.detail})) BETWEEN 1 AND 60`),

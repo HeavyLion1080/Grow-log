@@ -18,6 +18,7 @@ import {
   zoneFixBlocker,
 } from "./batch-status";
 import { ageStart, currentStageStart, isStageStartEstimated, stageStartedAt } from "./day-counter";
+import { leftBehindError } from "./dry";
 import { popSprouts } from "./growth";
 import { eventTitle, followable, openItems, rootId } from "./follow-ups";
 import { moveSavedWithHarvest } from "./existing-steps";
@@ -116,6 +117,9 @@ export async function loadBatches() {
         lossCount: events.lossCount,
         weightGrams: events.weightGrams,
         weighedAs: events.weighedAs,
+        trimGrams: events.trimGrams,
+        larfGrams: events.larfGrams,
+        meterReading: events.meterReading,
         heightCm: events.heightCm,
         scheduleTaskId: events.scheduleTaskId,
         taskName: events.taskName,
@@ -283,13 +287,17 @@ export async function loadBatches() {
           aspect: e.aspect,
           detail: e.detail,
           score: e.score,
+          /** Trimmed weights and dry dones only (T81, T89). */
+          trimGrams: e.trimGrams,
+          larfGrams: e.larfGrams,
+          meterReading: e.meterReading,
           follows: e.type === "follow_up" ? followable(targetOf(e) ?? { type: "training" }) : undefined,
           /** Notes only (T61). */
           tagIds: e.tagIds,
           /** Moves only (T198). */
           isZoneFixed: (e.type === "moved" && wasZoneFixed(e, eventsById)) || undefined,
           // What the server refuses on an archived batch, so the form shows it too (T162).
-          voidBlocker: archivedFixBlocker(e.type, status.stage) ?? voidBlocker(e.type, own) ?? (followable(e) && followed.has(rootId(e.id, replaces)) ? followedError(followable(e)!) : undefined),
+          voidBlocker: archivedFixBlocker(e.type, status.stage) ?? voidBlocker(e.type, own) ?? leftBehindError(own, e) ?? (followable(e) && followed.has(rootId(e.id, replaces)) ? followedError(followable(e)!) : undefined),
           dateFixBlocker: archivedFixBlocker(e.type, status.stage) ?? dateFixBlocker(e.type, own),
           zoneFixBlocker: archivedFixBlocker(e.type, status.stage) ?? zoneFixBlocker(e.type),
           weightFixBlocker:

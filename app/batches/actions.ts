@@ -90,6 +90,15 @@ import {
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
 import { flowerStep, strainChangedError } from "./flower-event";
 import { formatHeight, heightClash, parseHeight, pistilsBlocker, sproutWarning } from "./growth";
+import {
+  beforeHarvestError,
+  DRY_WEIGHTS,
+  heavierWarning,
+  isDryWeight,
+  leftBehindError,
+  passesWeightError,
+  readDry,
+} from "./dry";
 import { followable, readFixedDetails, readResponse, readSeen, rootId } from "./follow-ups";
 import {
   batchName,
@@ -1430,7 +1439,7 @@ function noteWarning(day: string, movedStart: Replacement[], what: string): stri
 }
 
 /** What logEvent takes, next to the stage events. */
-const LOGGED_HERE = ["loss", "note", "herm", "height", "first_pistils", "sprouted", "rating", "problem", "training"] as const;
+const LOGGED_HERE = ["loss", "note", "herm", "height", "first_pistils", "sprouted", "rating", "problem", "training", ...DRY_WEIGHTS] as const;
 const isLoggedHere = (type: unknown): type is (typeof LOGGED_HERE)[number] =>
   LOGGED_HERE.some((t) => t === type);
 
@@ -1535,6 +1544,8 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   const height = type === "height" ? parseHeight(String(formData.get("height") ?? "")) : undefined;
   // A rating form can hold several, and each is saved as an event of its own (T26, T116).
   const seen = readSeen(type, (name) => String(formData.get(name) ?? ""));
+  // A weight after the harvest, or how a dry done was judged (T88, T81, T89).
+  const dry = readDry(type, (name) => String(formData.get(name) ?? ""));
   // Training only: it never waits for a response (T27).
   const needsNoResponse = type === "training" && formData.get("noResponse") === "on";
   const [heightAnswer, answeredId] = String(formData.get("heightAnswer") ?? "").split(":");
@@ -1547,6 +1558,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   if (![batchId, ...alsoBatchIds].every(isId)) return { error: "That batch doesn't exist." };
   if (height?.error !== undefined) return { error: height.error };
   if (seen.error !== undefined) return { error: seen.error };
+  if (dry.error !== undefined) return { error: dry.error };
   if (lossCount !== null && (!Number.isInteger(lossCount) || lossCount < 1)) {
     return { error: "Plants lost must be a whole number of 1 or more." };
   }
@@ -1603,8 +1615,17 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
 
       const tagError = await checkTags(tx, tagIds);
       if (tagError) return { error: tagError };
+      if (isDryWeight(type)) {
+        const blocker = beforeHarvestError(logged, day, timeZone);
+        if (blocker) return { error: blocker };
+      }
       if (isObservation(type)) {
-        const warning = noteWarning(day, movedStart, what);
+        const warning = [
+          noteWarning(day, movedStart, what),
+          isDryWeight(type) && heavierWarning(logged, startingPlantCount, type, dry.value),
+        ]
+          .filter(Boolean)
+          .join(" ");
         if (warning && warning !== acceptedWarning) return { warning };
       }
 
@@ -1678,6 +1699,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
           weightGrams,
           weighedAs: weighed.weighedAs,
           heightCm: height?.cm,
+          ...dry.value,
           // Only once, on the first of several ratings.
           notes: i === 0 ? notes || null : null,
           // The real clock, not now(), which is from before any wait for the lock above.
@@ -1985,7 +2007,7 @@ async function voidStepOnBatches(
       ? "It was split, so the batches split from it would change too. Undo it there by itself."
       : hasLaterStage(batch.own, event)
         ? "It has a later stage, so undoing this wouldn't bring back the stage before. Undo that one first."
-        : (voidBlocker(event.type, batch.own) ?? along.error);
+        : (voidBlocker(event.type, batch.own) ?? leftBehindError(batch.own, event, ticked.timeZone) ?? along.error);
     if (blocker) blocked.push({ id, name, reason: blocker });
     if (along.move) movesToo.push(along.move);
   }
@@ -2063,7 +2085,9 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
       const event = batch.own.find((e) => e.id === eventId);
       if (!event) return { error: (await missingEvent(tx, batchId, eventId)).message };
       const blocker =
-        archivedFixBlocker(event.type, archivedStage(batch)) ?? voidBlocker(event.type, batch.own);
+        archivedFixBlocker(event.type, archivedStage(batch)) ??
+        voidBlocker(event.type, batch.own) ??
+        leftBehindError(batch.own, event, String(formData.get("timeZone") ?? "") || undefined);
       if (blocker) return { error: blocker };
       const kind = followable(event);
       const answers = kind ? await followUpsOn(tx, event) : [];
@@ -2074,6 +2098,8 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
       if (along.error) return { error: along.error };
       const pair = pairedHarvest(batch, event, formData);
       if (pair.error !== undefined) return { error: pair.error };
+      const left = pair.harvest && leftBehindError(batch.own, pair.harvest, String(formData.get("timeZone") ?? "") || undefined);
+      if (left) return { error: `${left} Or untick the harvest.` };
 
       await insertVoids(tx, [
         ...(pair.harvest ? [{ ...pair.harvest, reason: UNDONE_WITH_MOVE }] : []),
@@ -2342,6 +2368,14 @@ async function planDateFix(
     // On the same day, it still shows before its follow-up.
     if (first && occurredAt >= first.occurredAt) occurredAt = new Date(first.occurredAt.getTime() - 1);
   }
+
+  // Weights after the harvest stay after it, whichever of them moves (T88, T81).
+  const dryError = isDryWeight(type)
+    ? beforeHarvestError(others, day, timeZone)
+    : isWeightType(type)
+      ? passesWeightError(others, day, timeZone)
+      : undefined;
+  if (dryError) return { error: dryError };
 
   let warning: string | undefined;
   if (isObservation(type)) warning = noteWarning(day, movedStart, observationName(type));
@@ -3031,7 +3065,7 @@ export async function fixHeight(formData: FormData): Promise<VoidState> {
 
 /**
  * Changes what a rating, problem, training or response says (T26, T116, T27), e.g. another number or
- * pest: voids it and logs it again. Its date, notes, "estimated" tag and place stay, and so does what
+ * pest, how a dry done was judged (T89), or a weight after the harvest (T88, T81): voids it and logs it again. Its date, notes, "estimated" tag and place stay, and so does what
  * answers it. Also on an archived batch or a split original, like a note's text.
  */
 export async function fixDetails(formData: FormData): Promise<VoidState> {
@@ -3055,13 +3089,23 @@ export async function fixDetails(formData: FormData): Promise<VoidState> {
       if (batch.error !== undefined) return { error: batch.error };
       const event = batch.own.find((e) => e.id === eventId);
       if (!event) return { error: (await missingEvent(tx, batchId, eventId)).message };
+      const get = (name: string) => String(formData.get(name) ?? "");
+      if (event.type === "dry_done" || isDryWeight(event.type)) {
+        const dry = readDry(event.type, get);
+        if (dry.error !== undefined) return { error: dry.error };
+        const changed = { ...event, ...dry.value };
+        const isSame = (Object.keys(dry.value) as (keyof typeof dry.value)[]).every((k) => changed[k] === event[k]);
+        if (isSame) return { error: "That's what it says already." };
+        await replaceEvents(tx, batchId, [{ ...changed, reason: notes || null, keepsCreatedAt: true }]);
+        return { ok: true };
+      }
       const [target] = event.followsEventId
         ? await tx
             .select({ type: events.type, detail: events.detail })
             .from(events)
             .where(eq(events.id, event.followsEventId))
         : [];
-      const read = readFixedDetails(event, target && followable(target), (name) => String(formData.get(name) ?? ""));
+      const read = readFixedDetails(event, target && followable(target), get);
       if (read.error !== undefined) return { error: read.error };
       const { detail, score } = read.value;
       if (detail === event.detail && score === event.score) return { error: "That's what it says already." };

@@ -1,4 +1,5 @@
 import type { EventType } from "@/db/event-types";
+import { isDryWeight } from "./dry";
 import { followable } from "./follow-ups";
 import { isWeightType } from "./weights";
 
@@ -31,16 +32,17 @@ export function fixBlocker(fix: Fix, e: FixChoice): string | undefined {
       return e.zoneFixBlocker;
     case "weight":
       // fixWeight voids it and logs it again, so it's like voiding, except on an archived batch (T162).
-      return isWeightType(e.type) ? e.weightFixBlocker : "Only a harvest or dry done has a weight.";
+      return isWeightType(e.type) ? e.weightFixBlocker : isDryWeight(e.type) ? "For this weight, pick Wrong choice or number." : "Only a harvest or dry done has a weight.";
     case "height":
       // Changes nothing but the height, so like the text, also on an archived batch.
       return e.type === "height" ? e.textFixBlocker : "Only a height can be changed this way.";
     case "details":
       // A rating, which pest, what training, or a response. Like the text, also on an archived batch.
       if (e.follows === "problem") return "This only says it cleared up. If it wasn't, pick Didn't happen.";
-      return e.type === "rating" || e.follows || followable(e)
+      // How dry done was judged, and the weights after the harvest too (T89, T88, T81).
+      return e.type === "rating" || e.follows || followable(e) || e.type === "dry_done" || isDryWeight(e.type)
         ? e.textFixBlocker
-        : "Only a rating, problem, training or response can be changed this way.";
+        : "This event has no choice or number to change.";
     case "text":
     case "add":
       // Any event's notes, except a split's or an archive's (T163). Adding to them too (T172).

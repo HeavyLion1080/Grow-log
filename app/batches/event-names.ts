@@ -27,4 +27,8 @@ export const EVENT_NAMES: Record<EventType, string> = {
   problem: "Problem",
   training: "Training",
   follow_up: "Follow-up",
+  // And these: see dryTitle in dry.ts.
+  sample_weight: "Sample weight",
+  trimmed: "Trimmed weight",
+  cured: "Weight after the cure",
 };

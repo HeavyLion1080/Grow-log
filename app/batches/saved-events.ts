@@ -20,6 +20,9 @@ export async function readActiveEvents(tx: Transaction, ...batchIds: string[]) {
       lossCount: events.lossCount,
       weightGrams: events.weightGrams,
       weighedAs: events.weighedAs,
+      trimGrams: events.trimGrams,
+      larfGrams: events.larfGrams,
+      meterReading: events.meterReading,
       heightCm: events.heightCm,
       scheduleTaskId: events.scheduleTaskId,
       taskName: events.taskName,
@@ -184,7 +187,7 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
       .flatMap((r) => r.slice(i, i + 1))
       .map((e) => ({ ...e, newId: crypto.randomUUID() }));
     await tx.insert(events).values(
-      next.map(({ id, newId, type, occurredAt, isEstimated, batchId, zoneId, lossCount, weightGrams, weighedAs, heightCm, scheduleTaskId, taskName, taskSkipped, aspect, detail, score, followsEventId, notes, ...e }) => ({
+      next.map(({ id, newId, type, occurredAt, isEstimated, batchId, zoneId, lossCount, weightGrams, weighedAs, trimGrams, larfGrams, meterReading, heightCm, scheduleTaskId, taskName, taskSkipped, aspect, detail, score, followsEventId, notes, ...e }) => ({
           id: newId,
           replacesEventId: id,
           type,
@@ -198,6 +201,10 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
           // A harvest or dry done keeps its weight, unless fixWeight gave it a new one.
           weightGrams,
           weighedAs,
+          // Trimmed weights and dry dones only (T81, T89).
+          trimGrams,
+          larfGrams,
+          meterReading,
           // Heights only (T25).
           heightCm,
           // Tasks only (T18), or it would be due again.
