@@ -309,6 +309,13 @@
       "when": 1798371526604,
       "tag": "0043_programs",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798432900870,
+      "tag": "0044_hunts",
+      "breakpoints": true
     }
   ]
 }
