@@ -1112,6 +1112,31 @@ export const roomTargets = pgTable(
 );
 
 /**
+ * What's tapped in the app (T329), to find the paths worth shortening. Which page and which button,
+ * never what's typed. Only the app's own use, so it can be emptied at any time.
+ */
+export const taps = pgTable(
+  "taps",
+  {
+    // Made on the device, so sending the same taps again counts them once.
+    id: uuid("id").primaryKey(),
+    // A random ID the browser made up, to keep two phones' paths apart.
+    deviceId: uuid("device_id").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    // The path with every ID taken out, e.g. /batches/[id].
+    page: text("page").notNull(),
+    kind: text("kind").notNull(),
+    // The button's or link's own words. Null for a page that opened.
+    label: text("label"),
+  },
+  (t) => [
+    index("taps_at_index").on(t.at),
+    check("taps_kind", sql`${t.kind} IN ('open', 'tap', 'save')`),
+    check("taps_length", sql`char_length(${t.page}) <= 100 AND char_length(${t.label}) <= 60`),
+  ],
+);
+
+/**
  * Photos of a batch (T31). The files are in the Neon branch's object storage, named by this row's ID
  * (app/photos/storage.ts). Rows are only added, and hidden when a photo is removed.
  */

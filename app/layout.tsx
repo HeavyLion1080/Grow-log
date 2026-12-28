@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { databaseBadge } from "./database-badge";
 import { DatabaseStrip } from "./database-strip";
+import { CountTaps } from "./taps/count-taps";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -40,6 +41,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         <Suspense fallback={null}>
           <DatabaseStrip />
+        </Suspense>
+        <Suspense fallback={null}>
+          <CountTaps />
         </Suspense>
         {children}
       </body>

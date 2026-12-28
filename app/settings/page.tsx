@@ -44,6 +44,17 @@ export default function SettingsPage() {
           </Link>
         </p>
       </section>
+      <section className="flex flex-col gap-1">
+        <h2 className="font-medium">How you use the app</h2>
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          What you do most and how many taps it takes, to find what should be quicker to reach.
+        </p>
+        <p>
+          <Link href="/taps" className={tapLinkClass}>
+            See your most used paths
+          </Link>
+        </p>
+      </section>
     </main>
   );
 }
