@@ -14,27 +14,31 @@ type Props = {
   batchId: string;
   strainId: string;
   strainName: string;
+  phenoNumber: number;
+  /** Its seed pop is known, so all of it can change. */
+  hasPop: boolean;
   /** Every strain, also one with no phenos yet. */
   strains: StrainOption[];
 };
 
-/** Changes a whole seed pop to the strain it really is (T62), with its clones and split batches. */
+/** Changes a pheno (T268) or its whole seed pop (T62) to the strain it really is, with the clones and split batches. */
 export function MovePop(props: Props) {
   const [isOpen, setIsOpen] = useState(false);
   if (!isOpen) {
     return (
       <button type="button" onClick={() => setIsOpen(true)} className="mt-2 rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700">
-        Whole pop is the wrong strain
+        Wrong strain
       </button>
     );
   }
   return <MovePopForm {...props} onClose={() => setIsOpen(false)} />;
 }
 
-function MovePopForm({ batchId, strainId, strainName, strains, onClose }: Props & { onClose: () => void }) {
+function MovePopForm({ batchId, strainId, strainName, phenoNumber, hasPop, strains, onClose }: Props & { onClose: () => void }) {
   // As it was when the form opened. The page can load a newer batch while it's open.
   const [opened] = useState({ strainId, strainName });
   const [toId, setToId] = useState("");
+  const [isWholePop, setIsWholePop] = useState(false);
   // An error or warning is only about the form as it was then.
   const [isResultOld, setIsResultOld] = useState(false);
   const [latest, save, pending] = useSaveAction(
@@ -69,6 +73,7 @@ function MovePopForm({ batchId, strainId, strainName, strains, onClose }: Props 
         formData.set("batchId", batchId);
         formData.set("fromStrainId", opened.strainId);
         formData.set("toStrainId", toId);
+        if (!isWholePop) formData.set("only", "pheno");
         // Sends back the warning that was on screen, so a different one still gets shown.
         formData.set("acceptedWarning", state.warning ?? "");
         setIsResultOld(false);
@@ -81,9 +86,21 @@ function MovePopForm({ batchId, strainId, strainName, strains, onClose }: Props 
     >
       <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4">
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          For seeds that were popped under the wrong strain. Every plant from this pop of {opened.strainName}{" "}
-          changes, with its clones. Dates, notes and day counts stay as they are.
+          For a plant that&apos;s really another strain. Every batch of it changes, clones and split batches too. Dates, notes and day counts stay as they are.
         </p>
+        {hasPop && (
+          <fieldset className="flex flex-col">
+            <legend className="text-sm font-medium">Which plants?</legend>
+            <label className="flex min-h-11 items-center gap-2">
+              <input type="radio" name="which" checked={!isWholePop} onChange={() => setIsWholePop(false)} />
+              Only #{phenoNumber}, with its clones
+            </label>
+            <label className="flex min-h-11 items-center gap-2">
+              <input type="radio" name="which" checked={isWholePop} onChange={() => setIsWholePop(true)} />
+              The whole pop of {opened.strainName}
+            </label>
+          </fieldset>
+        )}
         <FormPick
           label="The right strain"
           placeholder="Pick a strain"
@@ -105,7 +122,7 @@ function MovePopForm({ batchId, strainId, strainName, strains, onClose }: Props 
       <TestDatabaseNote />
       <div className="flex gap-2">
         <button type="submit" disabled={pending} className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900">
-          {pending ? "Saving…" : state.warning ? "Yes, change the pop" : "Change the pop"}
+          {pending ? "Saving…" : state.warning ? "Yes, change it" : "Change the strain"}
         </button>
         <button type="button" onClick={onClose} disabled={pending} className="px-4 py-2">
           Cancel

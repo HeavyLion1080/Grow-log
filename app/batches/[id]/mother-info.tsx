@@ -1,8 +1,11 @@
 "use client";
 
+import { useState } from "react";
+import { Buttons, useSave } from "@/app/save-form";
 import type { EventType } from "@/db/event-types";
 import { BatchLink } from "../batch-links";
 import { isUnknownStart } from "../day-counter";
+import { linkClones } from "../edit-actions";
 import { EstimatedTag } from "../estimated-tag";
 import { formatDay } from "../format-day";
 import { MotherStart } from "../log-event-form";
@@ -29,6 +32,7 @@ export function MotherInfo({
   canLog,
   history,
   clones,
+  unlinked,
 }: {
   batchId: string;
   isMother: boolean;
@@ -36,6 +40,8 @@ export function MotherInfo({
   canLog: boolean;
   history: Event[];
   clones: Clones[];
+  /** Clones of the same plant that don't say yet what they were cut from (T272). */
+  unlinked: Clones[];
 }) {
   // Empty on the server, which doesn't know the device's day or time zone.
   const today = useToday();
@@ -93,9 +99,52 @@ export function MotherInfo({
               ))}
             </ul>
           )}
+          {unlinked.length > 0 && <LinkClones motherId={batchId} motherStart={history.at(0)} unlinked={unlinked} />}
         </>
       )}
     </section>
+  );
+}
+
+/** Says of several batches at once that they were cut from this one (T272). */
+function LinkClones({ motherId, motherStart, unlinked }: { motherId: string; motherStart?: Event; unlinked: Clones[] }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const { error, pending, submit } = useSave(linkClones, () => setIsOpen(false));
+  if (!isOpen) {
+    return (
+      <button type="button" onClick={() => setIsOpen(true)} className="min-h-12 self-start rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700">
+        Say which clones came from it
+      </button>
+    );
+  }
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const formData = new FormData(e.currentTarget);
+        formData.set("motherId", motherId);
+        submit(formData);
+      }}
+      className="flex flex-col gap-3 text-sm"
+    >
+      <fieldset className="flex flex-col">
+        <legend className="font-medium">Which ones were cut from this plant?</legend>
+        <p className="text-zinc-600 dark:text-zinc-400">These are the same pheno, and don&apos;t say yet where they came from.</p>
+        {unlinked.map((c) => {
+          const isTooEarly = motherStart && !isUnknownStart(motherStart) && !isUnknownStart(c.start) && c.start.occurredAt < motherStart.occurredAt;
+          return (
+            <label key={c.id} className="flex min-h-11 items-start gap-2 py-3">
+              <input type="checkbox" name="batchId" value={c.id} />
+              <span className="wrap-anywhere">
+                {c.label} · {cutText(c.start, [], deviceTimeZone())}
+                {isTooEarly && <span className="block text-amber-700 dark:text-amber-500">That&apos;s before this batch started, so one of the two dates is wrong.</span>}
+              </span>
+            </label>
+          );
+        })}
+      </fieldset>
+      <Buttons error={error} pending={pending} onClose={() => setIsOpen(false)} />
+    </form>
   );
 }
 

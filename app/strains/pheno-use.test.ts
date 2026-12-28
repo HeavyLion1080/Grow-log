@@ -75,6 +75,8 @@ describe("the question before removing a number a batch was edited away from (T2
 });
 
 it("reads a number that went away with its whole seed pop (T62)", () => {
+  const alone = editText({ pheno: { from: "Gelato #4", to: "Runtz #6" } }, { isWholePheno: true });
+  expect(editsAwayFrom(4, [alone])).toEqual([{ from: "Gelato #4", to: "Runtz #6" }]);
   const text = editText({ pheno: { from: "Gelato #4", to: "Runtz #6" } }, { isWholePop: true, reason: "Mixed up." });
   expect(editsAwayFrom(4, [text])).toEqual([{ from: "Gelato #4", to: "Runtz #6" }]);
 });

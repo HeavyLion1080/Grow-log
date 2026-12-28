@@ -398,6 +398,69 @@ export async function updateBatch(formData: FormData): Promise<UpdateBatchState>
   return result;
 }
 
+export type LinkClonesState = { error?: string; ok?: boolean };
+
+/**
+ * Says of several batches of clones that they were cut from this batch (T272), all or nothing. Only ones
+ * that don't say yet what they were cut from: changing one is done with Edit.
+ */
+export async function linkClones(formData: FormData): Promise<LinkClonesState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const motherId = String(formData.get("motherId") ?? "").toLowerCase();
+  const cloneIds = [...new Set(formData.getAll("batchId").map((id) => String(id).toLowerCase()))];
+  if (![motherId, ...cloneIds].every((id) => UUID.test(id))) return { error: "Reload the page and try again." };
+  if (cloneIds.length === 0) return { error: "Tick at least one batch." };
+
+  let result: LinkClonesState & { isStale?: boolean };
+  try {
+    result = await db.transaction(async (tx): Promise<typeof result> => {
+      const stale = { error: "One of them was changed since this page opened. Nothing was saved. Check them and save again.", isStale: true };
+      const [found] = await tx.select({ phenoId: batches.phenoId }).from(batches).where(eq(batches.id, motherId));
+      if (!found) return { error: "That batch doesn't exist." };
+      await lockStrainsOf(tx, [found.phenoId]);
+      // Every batch split from them gets the event too, like with Edit. Locked together, in ID order.
+      const read = async () => Promise.all(cloneIds.map(async (id) => (await readFamily(tx, id)) ?? []));
+      const lockedIds = [...new Set([motherId, ...(await read()).flat().map((b) => b.id)])];
+      await tx.select({ id: batches.id }).from(batches).where(inArray(batches.id, lockedIds)).orderBy(asc(batches.id)).for("update");
+      const families = await read();
+      const all = families.flat();
+      const mother = await readMother(tx, motherId);
+      if (
+        !mother ||
+        !all.every((b) => lockedIds.includes(b.id)) ||
+        families.some(([first], i) => first?.id !== cloneIds[i] || first.phenoId !== mother.phenoId || first.motherBatchId || !first.own.some((e) => e.type === "cloned"))
+      ) {
+        return stale;
+      }
+      for (const family of families) {
+        const bad = await motherError(tx, { motherId, phenoId: mother.phenoId, ownIds: family.map((b) => b.id) });
+        if (bad) return { error: `${family[0].label}: ${bad} Nothing was saved.` };
+      }
+      await tx.update(batches).set({ motherBatchId: motherId }).where(inArray(batches.id, cloneIds));
+      await tx.insert(events).values(
+        families.flatMap((family) => family.map((b) => [b, family[0]] as const)).map(([b, first]) => ({
+          id: crypto.randomUUID(),
+          type: "edited" as const,
+          occurredAt: new Date(),
+          batchId: b.id,
+          userId: DEFAULT_USER_ID,
+          notes: editText({ cutFrom: { to: mother.label } }, b === first ? {} : { along: first.label }),
+          // The real clock, not now(), which is from before any wait for the locks above.
+          createdAt: sql`clock_timestamp()`,
+        })),
+      );
+      return { ok: true };
+    });
+  } catch (err) {
+    console.error("linkClones failed", err);
+    return { error: "Couldn't save it. Nothing was changed. Please try again." };
+  }
+  if (result.ok || result.isStale) refresh();
+  return result;
+}
+
 export type MovePopState = {
   error?: string;
   /** What was changed, to read after saving. */
@@ -412,7 +475,8 @@ export type MovePopState = {
  * Changes a whole seed pop to another strain (T62), all or nothing: the phenos the pop made go to the
  * new strain, so their batches, clones, split batches, sexes and keeper marks follow with every
  * event as it was. Only flips change, if the new strain is the other kind. Always asks first.
- * `batchId` is any batch on one of those phenos, also a clone.
+ * `batchId` is any batch on one of those phenos, also a clone. With `only` it's that batch's pheno
+ * alone, with every batch on it (T268), which works for a cut or an old pop too.
  */
 export async function movePop(formData: FormData): Promise<MovePopState> {
   const locked = await accessError();
@@ -422,6 +486,7 @@ export async function movePop(formData: FormData): Promise<MovePopState> {
   const reason = String(formData.get("notes") ?? "").trim() || null;
   if (!UUID.test(batchId) || !UUID.test(fromId)) return { error: "Unknown batch." };
   if (!UUID.test(toId)) return { error: "Pick the right strain." };
+  const isOnlyPheno = formData.get("only") === "pheno";
   if (fromId === toId) return { error: "That's the strain it has already." };
   if (reason && reason.length > MAX_NOTES_LENGTH) {
     return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
@@ -446,17 +511,17 @@ export async function movePop(formData: FormData): Promise<MovePopState> {
       if (picked.strainId !== fromId) {
         return { error: "This batch's strain was changed after you opened this form. Nothing was saved. Cancel, then try again.", isStale: true };
       }
-      const [popBatch] = await tx
+      const [popBatch] = isOnlyPheno ? [] : await tx
         .select({ popId: batches.seedPopId })
         .from(batches)
         .innerJoin(phenos, eq(batches.phenoId, phenos.id))
         .where(and(eq(batches.phenoId, picked.phenoId), isPopsPheno));
-      if (!popBatch?.popId) return { error: "This plant isn't linked to a seed pop. Change its strain with Edit." };
-      const popRows = await tx
+      if (!isOnlyPheno && !popBatch?.popId) return { error: "This plant isn't linked to a seed pop. Change its strain with Edit." };
+      const popRows = isOnlyPheno ? [{ batchId, phenoId: picked.phenoId, isOwn: true }] : await tx
         .select({ batchId: batches.id, phenoId: phenos.id, isOwn: sql<boolean>`${isPopsPheno} AND ${phenos.strainId} = ${fromId}` })
         .from(batches)
         .innerJoin(phenos, eq(batches.phenoId, phenos.id))
-        .where(eq(batches.seedPopId, popBatch.popId));
+        .where(eq(batches.seedPopId, popBatch!.popId!));
       const phenoIds = [...new Set(popRows.filter((r) => r.isOwn).map((r) => r.phenoId))];
       // Not FOR UPDATE: a split holds its batch while it points a new one to its pheno.
       const moving = await tx.select().from(phenos).where(inArray(phenos.id, phenoIds)).orderBy(asc(phenos.id)).for("no key update");
@@ -530,13 +595,14 @@ export async function movePop(formData: FormData): Promise<MovePopState> {
             occurredAt: new Date(),
             batchId: b.id,
             userId: DEFAULT_USER_ID,
-            notes: editText({ pheno }, { isWholePop: true, reason: b.id === batchId ? reason : null }),
+            notes: editText({ pheno }, { isWholePop: !isOnlyPheno, isWholePheno: isOnlyPheno, reason: b.id === batchId ? reason : null }),
             // The real clock, not now(), which is from before any wait for the locks above.
             createdAt: sql`clock_timestamp()`,
           };
         }),
       );
       const isSame = numbers.every((n) => n.from === n.to);
+      if (isOnlyPheno) return isSame ? { done: `It's ${to.name} #${numbers[0].to} now.` } : { done: `It's ${to.name} now. New number for its tags:`, tags: numbers.map(numberChange) };
       return isSame
         ? { done: `The pop is ${to.name} now, with the same numbers: ${numberList(numbers.map((n) => n.to))}.` }
         : { done: `The pop is ${to.name} now. New numbers for the tags:`, tags: numbers.map(numberChange) };
@@ -544,7 +610,7 @@ export async function movePop(formData: FormData): Promise<MovePopState> {
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("movePop failed", err);
-    return { error: "Couldn't change the pop. Nothing was changed. Please try again." };
+    return { error: "Couldn't change the strain. Nothing was changed. Please try again." };
   }
 
   if (result.done || result.isStale) refresh();

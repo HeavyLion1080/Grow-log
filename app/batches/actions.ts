@@ -4250,6 +4250,8 @@ export type UpdatePhenoSexState = {
   /** Not saved: batches would leave the lists or come back. Send `key` back as acceptedKey to save. */
   question?: string;
   key?: string;
+  /** With a question about more than one batch coming back (T269): untick the ones that stay archived. */
+  comingBack?: { id: string; name: string }[];
   /** Not saved: the batches the archive doesn't fit on, and why. */
   blocked?: { id: string; name: string; reason: string }[];
 };
@@ -4257,7 +4259,8 @@ export type UpdatePhenoSexState = {
 /**
  * Marks phenos as male or female, or as not known again (T124), all or nothing. Marking one male
  * archives its current batches on the picked day, unless that's off in Settings. If it isn't male
- * after all, the batches that archived come back, whatever the setting is now. Both ask first. A
+ * after all, the batches that archived come back, whatever the setting is now, but for the ones the
+ * grower says to leave (T269). Both ask first. A
  * batch the grower archived is left alone.
  */
 export async function updatePhenoSex(formData: FormData): Promise<UpdatePhenoSexState> {
@@ -4271,6 +4274,7 @@ export async function updatePhenoSex(formData: FormData): Promise<UpdatePhenoSex
   const day = String(formData.get("date") ?? "");
   const timeZone = String(formData.get("timeZone") ?? "");
   const acceptedKey = String(formData.get("acceptedKey") ?? "");
+  const staying = new Set(formData.getAll("stay").map(String));
   if (strainIds.length === 0 || !strainIds.every(isId)) return { error: "Unknown strain." };
   if (picked !== "unknown" && !isPhenoSex(picked)) return { error: "Pick male, female or not known." };
   if (typeof shown === "string") return { error: shown };
@@ -4414,6 +4418,7 @@ export async function updatePhenoSex(formData: FormData): Promise<UpdatePhenoSex
           return {
             question: isArchiving ? archiveQuestion(sorted, movedStarts.length) : bringBackQuestion(sorted),
             key,
+            comingBack: isArchiving || sorted.length === 1 ? undefined : sorted.map(({ id, name }) => ({ id, name })),
           };
         }
       }
@@ -4428,7 +4433,8 @@ export async function updatePhenoSex(formData: FormData): Promise<UpdatePhenoSex
           ),
         );
       await replaceInBatches(tx, movedStarts);
-      if (voids.length > 0) await insertVoids(tx, voids);
+      const back = voids.filter((v) => !staying.has(v.batchId));
+      if (back.length > 0) await insertVoids(tx, back);
       if (archives.length > 0) {
         await tx.insert(events).values(
           archives.map((e) => ({
@@ -4446,8 +4452,9 @@ export async function updatePhenoSex(formData: FormData): Promise<UpdatePhenoSex
         ([strain, its]) => `${strainIds.length > 1 ? `${strain} ` : ""}${numberList(its.map((p) => p.number))}`,
       );
       const marked = `${list.join("; ")} marked as ${sex ?? "not known"}.`;
-      const count = `${affected.length} ${affected.length === 1 ? "batch" : "batches"}`;
-      if (affected.length === 0) return { done: marked };
+      const saved = affected.filter((b) => isArchiving || !staying.has(b.id)).length;
+      const count = `${saved} ${saved === 1 ? "batch" : "batches"}`;
+      if (saved === 0) return { done: marked };
       return { done: `${marked} ${isArchiving ? `Archived ${count}` : `Brought back ${count}`}.` };
     });
   } catch (err) {

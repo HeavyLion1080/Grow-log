@@ -82,6 +82,8 @@ function EditPhenoSexForm({
     initialState,
   );
   const question = isQuestionOld ? undefined : state.question;
+  /** Batches that stay archived, unticked in the question (T269). */
+  const [staying, setStaying] = useState<ReadonlySet<string>>(new Set());
   const isRoom = phenos.some((p) => p.place);
   const listed = isRoom ? phenos : bySexThenNumber(phenos);
   const unknown = listed.filter((p) => !p.sex);
@@ -113,7 +115,10 @@ function EditPhenoSexForm({
         for (const p of picked) formData.append("pheno", ticked.get(p.id)!);
         if (asksForDay) formData.set("date", pickedDate ?? today);
         formData.set("timeZone", deviceTimeZone());
-        if (question) formData.set("acceptedKey", state.key ?? "");
+        if (question) {
+          formData.set("acceptedKey", state.key ?? "");
+          for (const { id } of state.comingBack ?? []) if (staying.has(id)) formData.append("stay", id);
+        }
         setIsQuestionOld(false);
         startTransition(() => save(formData));
       }}
@@ -201,6 +206,27 @@ function EditPhenoSexForm({
         <p role="alert" className="text-amber-700 dark:text-amber-500">
           {question}
         </p>
+      )}
+      {question && !pending && state.comingBack && (
+        <fieldset className="flex flex-col">
+          <legend className="font-medium">Which ones come back? Untick any you threw out.</legend>
+          {state.comingBack.map(({ id, name }) => (
+            <label key={id} className="flex min-h-11 items-center gap-2">
+              <input
+                type="checkbox"
+                checked={!staying.has(id)}
+                onChange={() =>
+                  setStaying((prev) => {
+                    const next = new Set(prev);
+                    if (!next.delete(id)) next.add(id);
+                    return next;
+                  })
+                }
+              />
+              <span className="wrap-anywhere">{name}</span>
+            </label>
+          ))}
+        </fieldset>
       )}
       {state.error && !pending && (
         <div className="flex flex-col gap-1 text-red-600">

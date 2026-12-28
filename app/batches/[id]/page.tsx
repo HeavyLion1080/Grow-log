@@ -128,9 +128,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   // A mother that was split off also has the clones cut before the split.
   const originalIds: string[] = [];
   for (let b = batch; batch.isMother && b.splitFrom; b = batchesById.get(b.splitFrom.id)!) originalIds.push(b.splitFrom.id);
-  const clones = batches
-    .filter((b) => b.id === b.firstBatchId && isSamePlant(b) && b.motherBatchId && [batch.id, ...originalIds].includes(b.motherBatchId))
-    .map((b) => ({
+  const started = (all: typeof batches) => all.map((b) => ({
       id: b.id,
       label: b.label,
       plants: b.startingPlantCount,
@@ -138,6 +136,10 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
       isBeforeSplit: b.motherBatchId !== batch.id,
     }))
     .toSorted((a, b) => b.start.occurredAt.getTime() - a.start.occurredAt.getTime());
+  const firsts = batches.filter((b) => b.id === b.firstBatchId && isSamePlant(b));
+  const clones = started(firsts.filter((b) => b.motherBatchId && [batch.id, ...originalIds].includes(b.motherBatchId)));
+  // Clones of the same plant that don't say yet what they were cut from (T272).
+  const unlinked = batch.isMother ? started(firsts.filter((b) => !b.motherBatchId && b.id !== batch.firstBatchId && b.history.some((e) => e.type === "cloned"))) : [];
 
   const { items, lossesOn } = timelineOf(
     batch,
@@ -360,11 +362,13 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                   )}
                 />
                 {/* Also from a clone or a split batch, since they're the same plant. */}
-                {batches.some((b) => b.phenoId === batch.phenoId && b.isPopsPheno) && (
+                {strains.allStrains.length > 1 && (
                   <MovePop
                     batchId={batch.id}
                     strainId={batch.strainId}
                     strainName={batch.strainName}
+                    phenoNumber={batch.phenoNumber}
+                    hasPop={batches.some((b) => b.phenoId === batch.phenoId && b.isPopsPheno)}
                     strains={strains.allStrains.map(({ id, name, breeder, nicknames, isAutoflower }) => ({ id, name, breeder, nicknames, isAutoflower, phenos: [] }))}
                   />
                 )}
@@ -396,6 +400,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               canLog={isCurrent(batch)}
               history={batch.history.map(asDay)}
               clones={clones}
+              unlinked={unlinked}
             />
 
             <section className="flex flex-col gap-3">

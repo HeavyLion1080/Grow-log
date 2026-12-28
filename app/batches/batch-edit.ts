@@ -65,11 +65,14 @@ type Change<T> = { from: T; to: T };
 
 /** How a pheno change ends if the whole seed pop went to another strain (T62). Read back, so never reword it. */
 export const WITH_WHOLE_POP = ", with its whole seed pop.";
+/** The same if only that pheno went, with every batch on it (T268). Read back too. */
+export const WITH_ALL_BATCHES = ", with every batch on it.";
 
 /**
  * What an "edited" event says: a sentence per change, then the grower's reason on its own line.
  * Empty if nothing changed. `along` is the label of the batch that was edited, if this one only
- * changed along with it. `isWholePop` if its whole seed pop changed strain (T62).
+ * changed along with it. `isWholePop` if its whole seed pop changed strain (T62), `isWholePheno` if
+ * its pheno did, with every batch on it (T268).
  */
 export function editText(
   changes: {
@@ -80,10 +83,10 @@ export function editText(
     /** Labels of the batch it was cut from (T63). */
     cutFrom?: { from?: string; to?: string };
   },
-  { along, reason, isWholePop }: { along?: string; reason?: string | null; isWholePop?: boolean } = {},
+  { along, reason, isWholePop, isWholePheno }: { along?: string; reason?: string | null; isWholePop?: boolean; isWholePheno?: boolean } = {},
 ): string {
   const { pheno, label, count, isMother, cutFrom } = changes;
-  const end = isWholePop ? WITH_WHOLE_POP : along === undefined ? "." : `, along with "${along}".`;
+  const end = isWholePop ? WITH_WHOLE_POP : isWholePheno ? WITH_ALL_BATCHES : along === undefined ? "." : `, along with "${along}".`;
   const sentences: string[] = [];
   if (pheno) sentences.push(`Pheno changed from ${pheno.from} to ${pheno.to}${end}`);
   if (label) sentences.push(`Label changed from "${label.from}" to "${label.to}"${end}`);
