@@ -25,6 +25,7 @@ const PAGE_NAMES: Record<string, string> = {
   "/hunts/[id]/compare": "Compare plants",
   "/weigh": "Weights",
   "/programs": "Feeding and IPM",
+  "/codes": "Codes to scan",
 };
 
 /** "/batches" is "Batches". A page without a name of its own shows its path. */

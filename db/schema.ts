@@ -47,6 +47,8 @@ export const users = pgTable("users", {
   weighedAs: weighedAs("weighed_as").notNull().default("whole_plant"),
   // Marking a pheno male also archives its batches (T124).
   archivesMales: boolean("archives_males").notNull().default(true),
+  // Scanning a plant's code opens its log form at once, instead of its page (T138).
+  scanOpensForm: boolean("scan_opens_form").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -83,6 +85,8 @@ export const tables = pgTable(
     name: text("name").notNull(),
     // Set while it's hidden: in no form, but still named in every batch's history (T65).
     hiddenAt: timestamp("hidden_at", { withTimezone: true }),
+    // Carried to another room (T66), where it's a new table: its printed code opens that one (T138).
+    movedToTableId: uuid("moved_to_table_id").references((): AnyPgColumn => tables.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   // Name is unique within a room, ignoring capitals.

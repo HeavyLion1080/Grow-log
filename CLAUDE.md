@@ -40,6 +40,7 @@ The details are in `.claude/rules/`, one file per topic. Each loads by itself wh
 - `setup-and-settings.md`: settings, setting up and importing a sheet
 - `photos.md`: photos, their sizes and their storage
 - `plants.md`: plant IDs, spots and what's different about one plant
+- `codes.md`: printed codes for tables and plants, and what a scan opens
 - `database.md`: migrations, the sample grow and backups
 - `access.md`: the password lock and the test database strip
 

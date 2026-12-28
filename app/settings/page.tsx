@@ -45,6 +45,17 @@ export default function SettingsPage() {
         </p>
       </section>
       <section className="flex flex-col gap-1">
+        <h2 className="font-medium">Codes to scan</h2>
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          Print a code for a table or a plant. Scanning it with your phone&apos;s camera opens it here.
+        </p>
+        <p>
+          <Link href="/codes" className={tapLinkClass}>
+            Codes to scan
+          </Link>
+        </p>
+      </section>
+      <section className="flex flex-col gap-1">
         <h2 className="font-medium">How you use the app</h2>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           What you do most and how many taps it takes, to find what should be quicker to reach.

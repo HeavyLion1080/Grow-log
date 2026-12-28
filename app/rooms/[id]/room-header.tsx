@@ -39,12 +39,15 @@ export function RoomHeader({
   page,
   batches,
   rooms: all,
+  table,
 }: {
   room: Awaited<ReturnType<typeof findRoom>>;
   page: "environment" | "plants";
   /** The current batches in it. */
   batches: InRoom[];
   rooms: RoomOption[];
+  /** Only this table, e.g. from its scanned code (T138). `batches` are then the ones on it. */
+  table?: { name: string };
 }) {
   const pages = [
     { key: "environment", name: "Environment", href: `/rooms/${room.id}` },
@@ -54,7 +57,8 @@ export function RoomHeader({
     <div className="flex flex-col gap-2">
       <RoomMenu
         roomId={room.id}
-        name={room.name}
+        name={table?.name ?? room.name}
+        isTable={table !== undefined}
         // Not on a hidden room: it's only there to look back at.
         isHidden={room.hiddenAt !== null}
         toHarvest={batches.filter((b) => harvestCheck(b) === "harvest").map((b) => b.id)}
@@ -64,10 +68,11 @@ export function RoomHeader({
         hasDryingRoom={pickable(all).some((r) => r.type === "drying")}
       />
       <p className="text-zinc-500">
-        {room.type} room{room.hiddenAt && ", hidden. Bring it back on the Rooms page to use it again."}
+        {table && `${room.name}, `}{room.type} room{room.hiddenAt && ", hidden. Bring it back on the Rooms page to use it again."}
       </p>
       <nav aria-label="This room" className="flex gap-6">
-        {pages.map((p) =>
+        {table && <Link href={`/rooms/${room.id}/plants`} className={tapLinkClass}>The whole room</Link>}
+        {!table && pages.map((p) =>
           p.key === page ? (
             <span key={p.key} aria-current="page" className="inline-flex min-h-11 items-center font-medium">
               {p.name}

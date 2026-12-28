@@ -28,8 +28,10 @@ import { PlacePlant } from "../plant-list";
 import { plantName } from "../plants";
 import { SpotGrid } from "../spot-grid";
 
-async function PlantDetail({ params }: { params: Promise<{ id: string }> }) {
+async function PlantDetail({ params, searchParams }: PageProps<"/plants/[id]">) {
   const { id } = await params;
+  // From a scanned code (T138).
+  const opensForm = (await searchParams).log !== undefined;
   await connection();
   await requirePageAccess();
   if (!isId(id)) notFound();
@@ -84,22 +86,22 @@ async function PlantDetail({ params }: { params: Promise<{ id: string }> }) {
           <p className="text-sm text-zinc-600 dark:text-zinc-400">{(batch.zoneId && zoneNames.get(batch.zoneId)) ?? "No zone yet"}</p>
         </section>
 
-        <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-medium">Different from the rest</h2>
-          {plant.marks.length > 0 ? <MarkList marks={plant.marks} /> : <p className="text-sm text-zinc-500">Nothing yet.</p>}
-          {!plant.isGone && !batch.splitInto && <MarkPlant plantId={plant.id} batchId={batch.id} />}
-        </section>
-
         {canLog && (
           <section className="flex flex-col gap-3">
             <h2 className="text-lg font-medium">Log on this plant</h2>
-            <LogOnPlant batchId={batch.id} plantId={plant.id} />
+            <LogOnPlant batchId={batch.id} plantId={plant.id} opensForm={opensForm} />
             <p className="text-sm text-zinc-600 dark:text-zinc-400">
               Moves, flips, waterings and harvests are for the whole batch{batch.plantCount > 1 && ` of ${batch.plantCount}`}. Log those on{" "}
               <BatchLink id={batch.id} label={batch.label} />.
             </p>
           </section>
         )}
+
+        <section className="flex flex-col gap-3">
+          <h2 className="text-lg font-medium">Different from the rest</h2>
+          {plant.marks.length > 0 ? <MarkList marks={plant.marks} /> : <p className="text-sm text-zinc-500">Nothing yet.</p>}
+          {!plant.isGone && !batch.splitInto && <MarkPlant plantId={plant.id} batchId={batch.id} />}
+        </section>
 
         {canLog && batch.zoneId && (
           <section className="flex flex-col gap-3">
@@ -119,13 +121,13 @@ async function PlantDetail({ params }: { params: Promise<{ id: string }> }) {
   );
 }
 
-export default function PlantPage({ params }: PageProps<"/plants/[id]">) {
+export default function PlantPage(props: PageProps<"/plants/[id]">) {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
       <HomeLink />
       <ReloadOnReturn />
       <Suspense fallback={<p className="text-zinc-500">Loading plant…</p>}>
-        <PlantDetail params={params} />
+        <PlantDetail {...props} />
       </Suspense>
     </main>
   );

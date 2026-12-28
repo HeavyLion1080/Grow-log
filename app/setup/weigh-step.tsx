@@ -27,6 +27,7 @@ export function WeighStep({ settings, nextHref }: { settings: Settings; nextHref
         const formData = new FormData(e.currentTarget);
         // The action saves every setting, so the ones not asked here go along as they are.
         if (settings.archivesMales) formData.set("archivesMales", "on");
+        if (settings.scanOpensForm) formData.set("scanOpensForm", "on");
         formData.set("opened", settingsValues(settings));
         startTransition(() => save(formData));
       }}

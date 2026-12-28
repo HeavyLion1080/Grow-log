@@ -358,6 +358,8 @@ export async function setHidden({ kind, id, isHidden }: { kind: "room" | "table"
         if (reservoir) return { error: `${isRoom ? "A table in this room" : "This table"} is still on ${reservoir}, which is hidden. Bring that reservoir back first, on this page.` };
       }
       await tx.update(target).set({ hiddenAt: isHidden === true ? new Date() : null }).where(eq(target.id, found.id));
+      // Its code opens this one again, not the one it was moved to (T138).
+      if (!isRoom && !isHidden) await tx.update(tables).set({ movedToTableId: null }).where(eq(tables.id, found.id));
       return { ok: true };
     });
   } catch (err) {

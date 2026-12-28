@@ -1176,22 +1176,22 @@ export async function moveTable(formData: FormData): Promise<MoveTableState> {
       const warning = text.join(" ");
       if (warning !== get("acceptedWarning")) return { warning };
 
+      const newId = sameName?.id ?? crypto.randomUUID();
       const ended = sameName ? [tableId, sameName.id] : [tableId];
       await endFeeding(tx, ended, day);
       await endPrograms(tx, ended);
       if (sameName) {
-        await tx.update(tables).set({ hiddenAt: null, name }).where(eq(tables.id, sameName.id));
+        await tx.update(tables).set({ hiddenAt: null, movedToTableId: null, name }).where(eq(tables.id, sameName.id));
         for (const z of spots) {
           await tx.update(zones).set({ ownLabel: z.ownLabel }).where(eq(zones.id, newZone.get(z.label)!));
         }
       } else {
-        const newId = crypto.randomUUID();
         await tx.insert(tables).values({ id: newId, roomId, name, createdAt: sql`clock_timestamp()` });
         await tx.insert(zones).values(spots.map((z) => ({ id: newZone.get(z.label)!, tableId: newId, label: z.label, ownLabel: z.ownLabel })));
       }
       for (const { event, movedStart } of moves) await replaceEvents(tx, event.batchId, movedStart);
       if (moves.length > 0) await tx.insert(events).values(moves.map((m) => m.event));
-      await tx.update(tables).set({ hiddenAt: new Date() }).where(eq(tables.id, tableId));
+      await tx.update(tables).set({ hiddenAt: new Date(), movedToTableId: newId }).where(eq(tables.id, tableId));
       return { ok: true };
     });
   } catch (err) {

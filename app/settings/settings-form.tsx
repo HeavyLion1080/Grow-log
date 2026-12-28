@@ -51,6 +51,17 @@ export function SettingsForm({ settings }: { settings: Settings }) {
         </p>
       </fieldset>
 
+      <fieldset className="flex flex-col">
+        <legend className="font-medium">Scanning a plant</legend>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" name="scanOpensForm" defaultChecked={settings.scanOpensForm} />
+          Open the log form right away
+        </label>
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          Left off, scanning a plant&apos;s code opens its page, with the log buttons at the top.
+        </p>
+      </fieldset>
+
       {state.error && !pending && <p className="text-sm text-red-600">{state.error}</p>}
       {state.ok && !pending && <p className="text-sm text-green-700">Settings saved.</p>}
       <button

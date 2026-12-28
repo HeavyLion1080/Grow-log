@@ -1,7 +1,7 @@
 "use client";
 
 import { FLOWER_ASPECTS, RATING_ASPECTS } from "@/db/see-and-do";
-import { startTransition, useState, type MouseEvent } from "react";
+import { startTransition, useEffect, useState, type MouseEvent } from "react";
 import { useSaveAction } from "@/app/save-form";
 import { TagPicker } from "../notes/tag-picker";
 import { logEvent, type LogEventState } from "./actions";
@@ -227,8 +227,12 @@ export function AddNote({ batchId, onSaved }: { batchId: string; onSaved?: () =>
 }
 
 /** What was seen on one plant of a batch (T113): saved on the batch, with which plant it was. */
-export function LogOnPlant({ batchId, plantId }: { batchId: string; plantId: string }) {
+export function LogOnPlant({ batchId, plantId, opensForm }: { batchId: string; plantId: string; /** From a scanned code, if the grower set that. */ opensForm: boolean }) {
   const [type, setType] = useState<"note" | "problem" | "herm">();
+  // In an effect, so it also opens when the same plant is scanned again (T208).
+  useEffect(() => {
+    if (opensForm) startTransition(() => setType("note"));
+  }, [opensForm]);
   if (type) return <LogEventForm batchId={batchId} plantId={plantId} type={type} onClose={() => setType(undefined)} />;
   return (
     <div className="flex flex-wrap gap-2">

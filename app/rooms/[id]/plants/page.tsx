@@ -25,8 +25,10 @@ import { feedingNow } from "@/app/reservoirs/reservoirs";
 import { findRoom, RoomHeader, zonesOf } from "../room-header";
 
 /** What's in a room, table by table and zone by zone (T188), like Home by room. */
-async function RoomPlants({ params }: PageProps<"/rooms/[id]/plants">) {
+async function RoomPlants({ params, searchParams }: PageProps<"/rooms/[id]/plants">) {
   const { id } = await params;
+  // Only one table, from its scanned code (T138).
+  const { table: tableId } = await searchParams;
   await connection();
   await requirePageAccess();
   const room = await findRoom(id);
@@ -55,12 +57,14 @@ async function RoomPlants({ params }: PageProps<"/rooms/[id]/plants">) {
       )
     );
   };
-  const zones = zonesOf(room.id, roomOptions);
+  const onlyTable = roomOptions.find((r) => r.id === room.id)?.tables.find((t) => t.id === tableId);
+  const zones = onlyTable ? new Set(onlyTable.zones.map((z) => z.id)) : zonesOf(room.id, roomOptions);
   const here = roomGroups(
     stageGroups(batches).groups.flatMap((g) => g.batches),
     roomOptions,
     batches.filter((b) => !b.isSplitUndone && !b.splitInto && b.stage === "Dried"),
   ).all.find((r) => r.id === room.id);
+  const shown = here?.tables.filter((t) => !onlyTable || t.id === onlyTable.id) ?? [];
 
   return (
     <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
@@ -70,22 +74,23 @@ async function RoomPlants({ params }: PageProps<"/rooms/[id]/plants">) {
           page="plants"
           batches={batches.filter((b) => isCurrent(b) && b.zoneId && zones.has(b.zoneId))}
           rooms={roomOptions}
+          table={onlyTable}
         />
-        {!here ? (
-          <p className="text-zinc-500">Nothing to show. This room has no zones that can be used.</p>
+        {!here || shown.length === 0 ? (
+          <p className="text-zinc-500">{onlyTable ? "This table is hidden. Bring it back on the Rooms page to use it again." : "Nothing to show. This room has no zones that can be used."}</p>
         ) : (
           <section className="flex flex-col gap-3">
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            {!onlyTable && <p className="text-sm text-zinc-600 dark:text-zinc-400">
               {totals(here.batchCount, here.plantCount)} · <FreeZones tables={here.tables} isRoom />
-            </p>
+            </p>}
             <ul className="flex flex-col gap-4">
-              {here.tables.map((t) => (
+              {shown.map((t) => (
                 <li key={t.id}>
                   <TableView t={t} isOpen zoneNames={zoneNames} showWatered
                     fedBy={
                       <>
                         {fedBy(t.id)}
-                        {!room.hiddenAt && t.batches.length > 0 && (
+                        {!room.hiddenAt && !onlyTable && t.batches.length > 0 && (
                           <div className="flex flex-col gap-2 py-1">
                             {t.batches.some(canWater) && (
                               <StartButton batchIds={t.batches.filter(canWater).map((b) => b.id)}>{`Log watering on ${t.name}`}</StartButton>

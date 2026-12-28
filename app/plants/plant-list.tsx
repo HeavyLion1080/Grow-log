@@ -76,6 +76,9 @@ export function PlantList({ batchId, plants, canChange }: { batchId: string; pla
           </ul>
         </details>
       )}
+      {own.length > 0 && (
+        <p className="text-sm"><Link href={`/codes?batch=${batchId}`} className={tapLinkClass}>Codes to scan for {own.length === 1 ? "it" : "them"}</Link></p>
+      )}
       {gone.length > 0 && (
         <details>
           <summary className="cursor-pointer text-sm underline">{some(gone.length)} gone</summary>

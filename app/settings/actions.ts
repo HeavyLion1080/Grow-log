@@ -29,8 +29,8 @@ export async function updateSettings(formData: FormData): Promise<UpdateSettings
           isStale: true,
         };
       }
-      const { weighedAs, archivesMales } = fields;
-      await tx.update(users).set({ weighedAs, archivesMales }).where(eq(users.id, DEFAULT_USER_ID));
+      const { weighedAs, archivesMales, scanOpensForm } = fields;
+      await tx.update(users).set({ weighedAs, archivesMales, scanOpensForm }).where(eq(users.id, DEFAULT_USER_ID));
       return { ok: true };
     });
   } catch (err) {
