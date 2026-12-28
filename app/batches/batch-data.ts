@@ -20,8 +20,8 @@ import { ageStart, currentStageStart, isStageStartEstimated, stageStartedAt } fr
 import { leftBehindError } from "./dry";
 import { popSprouts } from "./growth";
 import { eventTitle, followable, openItems, rootId } from "./follow-ups";
-import { moveSavedWithHarvest } from "./existing-steps";
-import { isSharedStep, type MoveOption, type StageEventOption } from "./same-day";
+import { moveSavedWithHarvest, splitNotes } from "./existing-steps";
+import { isSharedStep, type MoveOption, type NoteOption, type StageEventOption, withSharedLines } from "./same-day";
 import { isMarkedCut } from "./pop-numbers";
 import type { Herm } from "./sex-tags";
 import type { PopStart } from "./seed-pop";
@@ -368,6 +368,7 @@ export async function loadBatches() {
                 zoneId: b.zoneId,
                 splitInto: b.splitInto?.length,
                 isArchived: b.stage === "Archived",
+                stage: b.stage,
                 harvestMoveId: harvestMove?.id,
                 isHarvestMoveZoneFixed:
                   (harvestMove && wasZoneFixed(harvestMove, eventsById)) || undefined,
@@ -378,6 +379,36 @@ export async function loadBatches() {
           : [];
       }),
     );
+
+  // Notes that several batches share a line of, to fix it on all of them at once (T200).
+  const sharedNotes = withSharedLines(
+    all
+      .filter((b) => !b.isSplitUndone)
+      .flatMap((b) =>
+        (activeByBatch.get(b.id) ?? []).flatMap((e): NoteOption[] => {
+          const own = splitNotes(e).own;
+          if (!own || !(isSharedStep(e.type) || e.type === "note")) return [];
+          return [
+            {
+              eventId: e.id,
+              batchId: b.id,
+              type: e.type,
+              occurredAt: e.occurredAt,
+              isEstimated: e.isEstimated,
+              weightGrams: null,
+              notes: own,
+              tagIds: e.tagIds,
+              name: `${b.strainName} #${b.phenoNumber}`,
+              label: b.label,
+              zoneId: b.zoneId,
+              splitInto: b.splitInto?.length,
+              isArchived: b.stage === "Archived",
+              stage: b.stage,
+            },
+          ];
+        }),
+      ),
+  );
 
   // Every move that can get another zone along with another batch's (T41b). A batch's own only:
   // those carried over from before a split are the original's.
@@ -398,6 +429,7 @@ export async function loadBatches() {
                 label: b.label,
                 currentZoneId: b.zoneId ?? undefined,
                 hasLaterMove: own.slice(i + 1).some((later) => later.type === "moved"),
+                isZoneFixed: wasZoneFixed(e, eventsById) || undefined,
                 splitInto: b.splitInto?.length,
                 isArchived: b.stage === "Archived",
               },
@@ -406,7 +438,7 @@ export async function loadBatches() {
       );
     });
 
-  return { batches: all, roomOptions, zoneNames, stageEvents, moveEvents };
+  return { batches: all, roomOptions, zoneNames, stageEvents, moveEvents, sharedNotes };
 }
 
 function hermOf(own: { type: string }[], history: { type: string }[]): Herm | undefined {

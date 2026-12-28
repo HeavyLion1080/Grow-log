@@ -41,8 +41,10 @@ export type StageEventOption = {
   zoneId?: string;
   /** Split originals only: how many batches it was split into. They follow its new date. */
   splitInto?: number;
-  /** Archived batches have no Fix a mistake button, so they're only counted. */
+  /** Archived batches are only counted, except for their notes, which can be fixed there too. */
   isArchived: boolean;
+  /** What the batch is now, e.g. "Drying", since the event can be weeks ago (T200). */
+  stage?: string;
   /** Harvests only: the move saved with it, which can go along (T154). */
   harvestMoveId?: string;
   /** That move is the batch's only one, so it can't be undone with the harvest. */
@@ -120,8 +122,7 @@ export function sameDayEvents(all: StageEventOption[], picked: Picked, timeZone:
 /**
  * The other batches' events of the same type on the same day as the picked one, to add the same
  * follow-up to their notes (T179). The date doesn't change, so a guess or a split original doesn't
- * matter. One per batch, the latest, since only one can change at once. Archived batches are only
- * counted: theirs can be added to on their own page.
+ * matter. One per batch, the latest, since only one can change at once. Archived batches too (T200).
  */
 export function sameDayToAdd(all: StageEventOption[], picked: Picked, timeZone: string) {
   const day = dayIn(timeZone, picked.occurredAt);
@@ -132,8 +133,47 @@ export function sameDayToAdd(all: StageEventOption[], picked: Picked, timeZone: 
     // A batch's own are in the order they happened.
     latest.set(e.batchId, e);
   }
-  const listed = [...latest.values()].filter((e) => !e.isArchived);
-  return { listed, archived: latest.size - listed.length };
+  return { listed: [...latest.values()] };
+}
+
+/** One event with notes on one batch, a stage event or a plain note, for fixing the same text on several (T200). */
+export type NoteOption = Omit<StageEventOption, "type"> & { type: SharedStep | "note"; notes: string; tagIds?: string[] };
+
+/**
+ * The other batches' events of the same type on the same day as the picked one that `matches` finds
+ * the same text or line on (T200). One per batch, the latest.
+ */
+export function sameDayNotes(
+  all: NoteOption[],
+  picked: Pick<NoteOption, "batchId" | "occurredAt"> & { type: string },
+  timeZone: string,
+  matches: (e: NoteOption) => boolean,
+): NoteOption[] {
+  const day = dayIn(timeZone, picked.occurredAt);
+  const latest = new Map<string, NoteOption>();
+  for (const e of all) {
+    if (e.batchId === picked.batchId || e.type !== picked.type || dayIn(timeZone, e.occurredAt) !== day) continue;
+    if (matches(e)) latest.set(e.batchId, e);
+  }
+  return [...latest.values()];
+}
+
+/**
+ * Only the notes with a line that another batch's event of that type has too, within a day, so a page
+ * isn't sent every note.
+ */
+export function withSharedLines(all: NoteOption[]): NoteOption[] {
+  const byLine = new Map<string, NoteOption[]>();
+  const keys = (e: NoteOption) => [...new Set(e.notes.split(/\r?\n/).map((l) => l.trimEnd()))].filter(Boolean).map((l) => `${e.type} ${l}`);
+  for (const e of all) for (const key of keys(e)) {
+    const same = byLine.get(key);
+    if (same) same.push(e);
+    else byLine.set(key, [e]);
+  }
+  const DAY = 24 * 60 * 60 * 1000;
+  return all.filter((e) =>
+    keys(e).some((key) => byLine.get(key)!.some((o) => o.batchId !== e.batchId && Math.abs(o.occurredAt.getTime() - e.occurredAt.getTime()) < DAY)),
+  );
 }
 
 /**
@@ -217,6 +257,8 @@ export type MoveOption = {
   currentZoneId?: string;
   /** It moved again after this, so its current zone won't change. */
   hasLaterMove: boolean;
+  /** Its zone was fixed already. */
+  isZoneFixed?: boolean;
   /** Split originals only: how many batches it was split into. Its plants are in those (T51). */
   splitInto?: number;
   isArchived: boolean;
@@ -230,14 +272,20 @@ type PickedMove = Pick<MoveOption, "eventId" | "batchId" | "occurredAt" | "zoneI
  * several usually have the same time, so those are `together` and start ticked; other moves into
  * that zone that day are listed too, unticked. Archived batches are only counted. Split originals
  * are listed since T51.
- * The picked batch is left out, also another move of its own that day.
+ * The picked batch is left out, also another move of its own that day. With `wrongZones`, moves into
+ * any of those are listed: a whole table that was wrong (T173).
  */
-export function sameDayMoves(all: MoveOption[], picked: PickedMove, timeZone: string) {
+export function sameDayMoves(
+  all: MoveOption[],
+  picked: PickedMove,
+  timeZone: string,
+  wrongZones: ReadonlySet<string> = new Set([picked.zoneId]),
+) {
   const day = dayIn(timeZone, picked.occurredAt);
   const matches = all.filter(
     (e) =>
       e.batchId !== picked.batchId &&
-      e.zoneId === picked.zoneId &&
+      wrongZones.has(e.zoneId) &&
       dayIn(timeZone, e.occurredAt) === day,
   );
   const kept = matches.filter((e) => !e.isArchived);

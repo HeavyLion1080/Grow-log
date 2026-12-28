@@ -2,7 +2,8 @@
 
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { CHANGED_SINCE, missingEventMessage } from "./stale-event";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
@@ -28,7 +29,7 @@ import { isId, readTagIds, sameTags } from "../notes/tag-checks";
 import { beforeStageError, flipCheck } from "../runs/run-checks";
 import { zoneError } from "../rooms/zone-check";
 import { tableValues } from "../rooms/room-values";
-import { zoneName } from "../rooms/zone-names";
+import { tableName, zoneName } from "../rooms/zone-names";
 import {
   MALE_ARCHIVE_NOTE,
   MOVED_BACK,
@@ -88,6 +89,7 @@ import {
   type ExistingEvent,
   type KnownDate,
 } from "./existing-steps";
+import { isSameText, lineChange, withLineChange } from "./line-change";
 import { MAX_NOTES_LENGTH, MAX_PLANT_COUNT } from "./limits";
 import { flowerStep, strainChangedError } from "./flower-event";
 import { formatHeight, heightClash, parseHeight, pistilsBlocker, sproutWarning } from "./growth";
@@ -282,6 +284,8 @@ export type VoidState = {
   blocked?: { id: string; name: string; reason: string }[];
   /** How many batches' notes it was added to, if it was several at once (T179). */
   batchesAdded?: number;
+  /** How many batches' notes were changed, retagged or removed, if it was several at once (T200). */
+  batchesFixed?: number;
   /** How many batches it was undone on, if it was several at once. */
   batchesUndone?: number;
 };
@@ -2280,6 +2284,13 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
     result = await db.transaction(async (tx): Promise<VoidState> => {
       if (alsoEventIds.length > 0) {
         const timeZone = String(formData.get("timeZone") ?? "");
+        const [picked] = isId(eventId) ? await tx.select({ type: events.type }).from(events).where(eq(events.id, eventId)) : [];
+        if (picked?.type === "note") {
+          const same = await lockSameNotes(tx, { batchId, eventId, alsoEventIds, timeZone });
+          if (same.error !== undefined) return same;
+          await insertVoids(tx, same.rows.map(({ event }) => ({ ...event, reason: notes || null })));
+          return { ok: true, batchesFixed: same.rows.length };
+        }
         return voidStepOnBatches(tx, {
           batchId,
           eventId,
@@ -2706,18 +2717,20 @@ function shownMove(harvestMoves: Map<string, string> | undefined, eventId: strin
  */
 async function lockSameStep(
   tx: Transaction,
-  { batchId, eventId, alsoEventIds, timeZone, kind = "step", nearby = false }: {
+  { batchId, eventId, alsoEventIds, timeZone, kind = "step", nearby = false, wrongZones }: {
     batchId: string;
     eventId: string;
     alsoEventIds: string[];
     timeZone: string;
-    /** "notes" is a stage event too, but only its notes change (T179). */
+    /** "notes" is a stage event or a plain note, and only its notes change (T179, T200). */
     kind?: "step" | "move" | "notes";
     /**
      * Only the date fix passes this (T85): a harvest or dry done on a nearby day is let in too. A
      * bulk undo or zone fix never is.
      */
     nearby?: boolean;
+    /** Moves into any of these count, not only the picked one's zone: a whole table (T173). */
+    wrongZones?: ReadonlySet<string>;
   },
 ) {
   // Which batch each ticked event is on. Read without a lock: an event never moves to another batch.
@@ -2742,7 +2755,7 @@ async function lockSameStep(
   }
   const picked = pickedBatch.own.find((e) => e.id === eventId);
   if (!picked) return { error: (await missingEvent(tx, batchId, eventId)).message };
-  if (kind !== "move" && !isSharedStep(picked.type)) {
+  if (kind !== "move" && !isSharedStep(picked.type) && !(kind === "notes" && picked.type === "note")) {
     return { error: "Only stage events can be changed on several batches at once." };
   }
   if (kind === "move" && picked.type !== "moved") {
@@ -2772,19 +2785,15 @@ async function lockSameStep(
       !event ||
       event.type !== picked.type ||
       daysApart(timeZone, event.occurredAt, picked.occurredAt) > window ||
-      (kind === "move" && event.zoneId !== picked.zoneId)
+      (kind === "move" && (wrongZones ? !wrongZones.has(event.zoneId ?? "") : event.zoneId !== picked.zoneId))
     ) {
       block(CHANGED_SINCE);
       continue;
     }
-    // An archived batch's Fix a mistake only has its notes (T158), so it's never listed, and a
-    // form left open from before it was archived is refused, the picked batch too.
-    if (archivedStage(batch) === "Archived") {
-      block(
-        kind === "notes"
-          ? "It was archived. Add to its notes on its own page instead."
-          : "It was archived. Unarchive it first, with the Unarchive button on its page.",
-      );
+    // An archived batch's Fix a mistake only has its notes (T158), so it's only listed for those, and
+    // a form left open from before it was archived is refused, the picked batch too.
+    if (kind !== "notes" && archivedStage(batch) === "Archived") {
+      block("It was archived. Unarchive it first, with the Unarchive button on its page.");
       continue;
     }
     rows.push({ id: pair.batchId, name, batch, event });
@@ -3011,16 +3020,47 @@ async function replaceMoveZone(
 }
 
 /**
+ * Which zones a picked move's whole table has, and which spot on the right one each goes to (T173):
+ * by its place in the grid, since own labels differ. Locks the right table's zones, before any batch.
+ */
+async function sameSpots(tx: Transaction, eventId: string, tableId: string) {
+  const wrong = alias(zones, "wrong");
+  const wrongTable = tx.select({ id: wrong.tableId }).from(events).innerJoin(wrong, eq(wrong.id, events.zoneId)).where(eq(events.id, eventId));
+  const wrongOnes = await tx.select({ id: zones.id, spot: zones.label, tableId: zones.tableId }).from(zones).where(inArray(zones.tableId, wrongTable));
+  if (wrongOnes.length === 0) return { error: "Pick a move." };
+  if (wrongOnes[0].tableId === tableId) return { error: "That's the table it's on already." };
+  const rightOnes = await tx
+    .select({ id: zones.id, spot: zones.label, label: sql<string>`coalesce(${zones.ownLabel}, ${zones.label})`, table: tables.name, room: rooms.name })
+    .from(zones)
+    .innerJoin(tables, eq(zones.tableId, tables.id))
+    .innerJoin(rooms, eq(tables.roomId, rooms.id))
+    // A spot the table lost (T68) isn't there. A hidden table or room is refused below.
+    .where(and(eq(zones.tableId, tableId), isNull(zones.hiddenAt)));
+  if (rightOnes.length === 0) return { error: "That table doesn't exist." };
+  const badZone = await zoneError(tx, rightOnes.map((z) => z.id));
+  if (badZone) return { error: badZone };
+  const spots = new Map(wrongOnes.map((z) => [z.id, z.spot]));
+  return {
+    wrongZones: new Set(spots.keys()),
+    rightZone: (wrongId: string) => {
+      const spot = spots.get(wrongId);
+      const right = rightOnes.find((z) => z.spot === spot);
+      if (!right) return { error: `There's no ${spot} on ${tableName(rightOnes[0].room, rightOnes[0].table)}. Pick its zone by itself.` };
+      return { id: right.id, name: zoneName(right.room, right.table, right.label) };
+    },
+  };
+}
+
+/**
  * Gives the same move on several batches another zone at once (T41b): the picked one, and the
  * ticked moves of other batches, which must still go to the same zone on the same day. Every check
  * is made before the first change, and each batch is then fixed like on its own. If one is
- * refused, none change.
+ * refused, none change. For a whole table (T173), `rightZone` gives each the same spot on another one.
  */
 async function fixZoneOnBatches(
   tx: Transaction,
   {
-    zoneId,
-    zoneName: name,
+    rightZone,
     reason,
     acceptedWarning,
     ...ticked
@@ -3029,8 +3069,8 @@ async function fixZoneOnBatches(
     eventId: string;
     alsoEventIds: string[];
     timeZone: string;
-    zoneId: string;
-    zoneName: string;
+    wrongZones?: ReadonlySet<string>;
+    rightZone: (wrongId: string) => { id: string; name: string; error?: undefined } | { error: string };
     reason: string | null;
     acceptedWarning: string;
   },
@@ -3039,7 +3079,7 @@ async function fixZoneOnBatches(
   if (locked.error !== undefined) return { error: locked.error };
   const { rows, blocked, total } = locked;
 
-  const fixes: { batch: LockedBatch; move: ActiveEvent }[] = [];
+  const fixes: { batch: LockedBatch; move: ActiveEvent; zoneId: string }[] = [];
   const warnings: { name: string; warning: string }[] = [];
   for (const { id, name: batchName, batch, event } of rows) {
     // The picked one too. Split originals are let in (T51), archived batches aren't.
@@ -3049,30 +3089,31 @@ async function fixZoneOnBatches(
       blocked.push({ id, name: batchName, reason: blocker });
       continue;
     }
-    if (event.zoneId === zoneId) {
-      blocked.push({ id, name: batchName, reason: "The move already goes to that zone." });
+    const right = rightZone(event.zoneId ?? "");
+    if (right.error !== undefined || event.zoneId === right.id) {
+      blocked.push({ id, name: batchName, reason: right.error ?? "The move already goes to that zone." });
       continue;
     }
-    const warning = sameZoneWarning(batch.own, event, zoneId, name);
+    const warning = sameZoneWarning(batch.own, event, right.id, right.name);
     if (warning) warnings.push({ name: batchName, warning });
-    fixes.push({ batch, move: event });
+    fixes.push({ batch, move: event, zoneId: right.id });
   }
 
   if (blocked.length > 0) {
     blocked.sort(byName);
     return {
-      error: `Nothing was changed. ${blocked.length} of the ${total} batches can't get the new zone.`,
+      error: `Nothing was changed. ${total === 1 ? "This batch" : `${blocked.length} of the ${total} batches`} can't get the new zone.`,
       blocked,
     };
   }
   const warning = groupedWarning(warnings);
   if (warning && warning !== acceptedWarning) return { warning };
 
-  const types = await roomTypes(tx, [zoneId, ...fixes.flatMap(({ move }) => move.zoneId ?? [])]);
-  const harvests = fixes.map(({ batch, move }) =>
+  const types = await roomTypes(tx, fixes.flatMap(({ move, zoneId }) => [zoneId, ...(move.zoneId ? [move.zoneId] : [])]));
+  const harvests = fixes.map(({ batch, move, zoneId }) =>
     zoneFixHarvest(batch, move, types.get(move.zoneId ?? ""), types.get(zoneId)),
   );
-  for (const { batch, move } of fixes) await replaceMoveZone(tx, batch, move, zoneId, reason);
+  for (const { batch, move, zoneId } of fixes) await replaceMoveZone(tx, batch, move, zoneId, reason);
   const outcomes = fixes.map(({ batch, move }) => zoneFixOutcome(batch.own, move));
   return {
     ok: true,
@@ -3087,7 +3128,8 @@ async function fixZoneOnBatches(
 /**
  * Changes the zone of a move: voids it and logs the same move with the right zone, all or nothing.
  * It keeps its notes, its "estimated" tag and its place among the batch's other events, which
- * stay as they are.
+ * stay as they are. With `tableId`, the whole table was wrong (T173): each ticked move goes to the
+ * same spot on that one.
  */
 export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
   const locked = await accessError();
@@ -3101,7 +3143,9 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
 
   if (!batchId) return { error: "Pick a batch." };
   if (!eventId) return { error: "Pick a move." };
-  if (!zoneId) return { error: "Pick a zone." };
+  const tableId = String(formData.get("tableId") ?? "");
+  if (tableId && !isId(tableId)) return { error: "Pick a table." };
+  if (!zoneId && !tableId) return { error: "Pick a zone." };
   if (notes.length > MAX_NOTES_LENGTH) {
     return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }
@@ -3111,6 +3155,12 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
   let result: FixZoneState;
   try {
     result = await db.transaction(async (tx): Promise<FixZoneState> => {
+      if (tableId) {
+        if (!timeZone) return { error: "Pick a valid date." };
+        const table = await sameSpots(tx, eventId, tableId);
+        if (table.error !== undefined) return { error: table.error };
+        return fixZoneOnBatches(tx, { batchId, eventId, alsoEventIds, timeZone, ...table, reason: notes || null, acceptedWarning });
+      }
       const zone = await zoneNamed(tx, zoneId);
       const badZone = await zoneError(tx, [zoneId]);
       if (!zone || badZone) return { error: badZone ?? "That zone doesn't exist." };
@@ -3121,8 +3171,7 @@ export async function fixMoveZone(formData: FormData): Promise<FixZoneState> {
           eventId,
           alsoEventIds,
           timeZone,
-          zoneId,
-          zoneName: zone,
+          rightZone: () => ({ id: zoneId, name: zone }),
           reason: notes || null,
           acceptedWarning,
         });
@@ -3362,9 +3411,24 @@ export async function fixNoteTags(formData: FormData): Promise<VoidState> {
     return { error: `The reason can't be longer than ${MAX_NOTES_LENGTH} characters.` };
   }
 
+  const alsoEventIds = [...new Set(formData.getAll("alsoEventId").map((id) => String(id)))];
+  const timeZone = String(formData.get("timeZone") ?? "");
+  if (alsoEventIds.length > 0 && pickedTime("2000-01-01", timeZone).error !== undefined) {
+    return { error: "Couldn't read your time zone. Reload the page and try again." };
+  }
+
   let result: VoidState;
   try {
     result = await db.transaction(async (tx): Promise<VoidState> => {
+      if (alsoEventIds.length > 0) {
+        const same = await lockSameNotes(tx, { batchId, eventId, alsoEventIds, timeZone });
+        if (same.error !== undefined) return same;
+        if (sameTags(same.picked.tagIds, tagIds)) return { error: "The notes already have those tags." };
+        const tagError = await checkTags(tx, tagIds, same.picked.tagIds);
+        if (tagError) return { error: tagError };
+        await replaceInBatches(tx, same.rows.map(({ event }) => [{ ...event, tagIds, reason: notes || null, keepsCreatedAt: true }]));
+        return { ok: true, batchesFixed: same.rows.length };
+      }
       const batch = await lockBatch(tx, batchId, { allowSplit: true });
       if (batch.error !== undefined) return { error: batch.error };
       const event = batch.own.find((e) => e.id === eventId);
@@ -3444,6 +3508,64 @@ async function addNotesOnBatches(
 }
 
 /**
+ * Makes the same change to the notes of several batches (T200), e.g. a typo in a follow-up added to
+ * a whole table: the picked one gets the typed text, and the others only the lines that changed in
+ * it. If one can't, none change.
+ */
+async function fixNotesOnBatches(
+  tx: Transaction,
+  { text, reason, ...ticked }: Parameters<typeof addNotesOnBatches>[1],
+): Promise<VoidState> {
+  const locked = await lockSameStep(tx, { ...ticked, kind: "notes" });
+  if (locked.error !== undefined) return { error: locked.error };
+  const { picked, rows, blocked, total } = locked;
+  const change = lineChange(splitNotes(picked).own ?? "", text);
+  if (!change) return { error: "No line was changed, so there's nothing to change on the other batches. To add one, pick Add to notes." };
+
+  const changes: Replacement[][] = [];
+  for (const { id, name, event } of rows) {
+    const right = event.id === picked.id ? text : withLineChange(splitNotes(event).own ?? "", change);
+    const notes = right === undefined ? null : withOwnText(event, right);
+    const reasonNot =
+      right === undefined
+        ? "Its notes don't have that line now, or have it more than once."
+        : event.type === "note" && !right
+          ? "That's all its note says. Use Remove note for that."
+          : (notes?.length ?? 0) > MAX_NOTES_LENGTH
+            ? "There's no room for it in these notes."
+            : undefined;
+    if (reasonNot) blocked.push({ id, name, reason: reasonNot });
+    else changes.push([{ ...event, notes, reason, keepsCreatedAt: true }]);
+  }
+  if (blocked.length > 0) {
+    blocked.sort(byName);
+    return { error: `Nothing was changed. It doesn't work for ${blocked.length} of the ${total} batches.`, blocked };
+  }
+  await replaceInBatches(tx, changes);
+  return { ok: true, batchesFixed: changes.length };
+}
+
+/**
+ * The same note on several batches (T200), e.g. from Note several: the picked one and the ticked ones,
+ * which must still say the same. For other tags, or to remove them all. If one can't, none change.
+ */
+async function lockSameNotes(tx: Transaction, ticked: { batchId: string; eventId: string; alsoEventIds: string[]; timeZone: string }) {
+  const locked = await lockSameStep(tx, { ...ticked, kind: "notes" });
+  if (locked.error !== undefined) return { error: locked.error };
+  const { picked, rows, blocked, total } = locked;
+  // Never a harvest or another stage event, which "notes" lets in.
+  if (picked.type !== "note") return { error: "Only a note can be changed this way." };
+  for (const { id, name, event } of rows) {
+    if (!isSameText(event.notes, picked.notes) || !sameTags(event.tagIds, picked.tagIds)) blocked.push({ id, name, reason: CHANGED_SINCE });
+  }
+  if (blocked.length > 0) {
+    blocked.sort(byName);
+    return { error: `Nothing was changed. ${blocked.length} of the ${total} batches don't have the same note now.`, blocked };
+  }
+  return { picked, rows };
+}
+
+/**
  * Gives a note new text (T58), or any other event new notes (T163): voids it and logs it again
  * with the grower's new text, all or nothing. Its date, "estimated" tag with how the date was
  * guessed, place among the batch's other events, zone, count and weight stay. Also on an archived
@@ -3467,9 +3589,6 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
   // The box starts with today's date, so that alone is nothing typed.
   if (isAdd && (!text || isOnlyDayPrefix(text))) return { error: "Type what to add." };
   const alsoEventIds = [...new Set(formData.getAll("alsoEventId").map((id) => String(id)))];
-  if (alsoEventIds.length > 0 && !isAdd) {
-    return { error: "Only adding to notes works on several batches at once." };
-  }
   const timeZone = String(formData.get("timeZone") ?? "");
   if (alsoEventIds.length > 0 && pickedTime("2000-01-01", timeZone).error !== undefined) {
     return { error: "Couldn't read your time zone. Reload the page and try again." };
@@ -3482,7 +3601,7 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
   try {
     result = await db.transaction(async (tx): Promise<VoidState> => {
       if (alsoEventIds.length > 0) {
-        return addNotesOnBatches(tx, {
+        return (isAdd ? addNotesOnBatches : fixNotesOnBatches)(tx, {
           batchId,
           eventId,
           alsoEventIds,

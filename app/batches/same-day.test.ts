@@ -8,7 +8,10 @@ import {
   sameDayEvents,
   sameDayToAdd,
   sameDayToUndo,
+  sameDayNotes,
+  type NoteOption,
   type StageEventOption,
+  withSharedLines,
 } from "./same-day";
 
 const timeZone = "America/New_York";
@@ -131,15 +134,30 @@ describe("sameDayToAdd (T179)", () => {
       flip("4", "2026-10-31T12:00:00Z"),
       flip("5", "2026-10-30T12:00:00Z", { type: "to_veg" }),
     ];
-    const { listed, archived } = sameDayToAdd(all, picked, timeZone);
+    const { listed } = sameDayToAdd(all, picked, timeZone);
     expect(ids(listed)).toEqual(["2", "3"]);
     expect(listed[0]).toBe(again);
-    expect(archived).toBe(0);
   });
 
-  test("only counts archived batches", () => {
+  test("lists archived batches too (T200)", () => {
     const all = [picked, flip("2", "2026-10-30T12:00:00Z", { isArchived: true })];
-    expect(sameDayToAdd(all, picked, timeZone)).toEqual({ listed: [], archived: 1 });
+    expect(ids(sameDayToAdd(all, picked, timeZone).listed)).toEqual(["2"]);
+  });
+});
+
+describe("the same notes on several batches (T200)", () => {
+  const noted = (batchId: string, at: string, notes: string, more: Partial<NoteOption> = {}): NoteOption => ({ ...flip(batchId, at), type: "note", notes, ...more });
+  const picked = noted("1", "2026-10-30T12:00:00Z", "Gnats");
+
+  test("one per batch, on the same day, of the same type", () => {
+    const latest = noted("2", "2026-10-30T20:00:00Z", "Gnats");
+    const all = [picked, noted("2", "2026-10-30T12:00:00Z", "Gnats"), latest, noted("3", "2026-10-31T12:00:00Z", "Gnats"), noted("4", "2026-10-30T12:00:00Z", "Gnats", { type: "flipped" }), noted("5", "2026-10-30T12:00:00Z", "Else")];
+    expect(sameDayNotes(all, picked, timeZone, (e) => e.notes === "Gnats")).toEqual([latest]);
+  });
+
+  test("a page only gets notes with a line that another batch has too, within a day", () => {
+    const all = [picked, noted("2", "2026-10-30T20:00:00Z", "own\r\nGnats"), noted("3", "2026-11-05T12:00:00Z", "Gnats"), noted("4", "2026-10-30T12:00:00Z", "Else"), noted("4", "2026-10-30T13:00:00Z", "Else")];
+    expect(withSharedLines(all).map((e) => e.batchId)).toEqual(["1", "2"]);
   });
 });
 
@@ -204,6 +222,12 @@ describe("sameDayMoves (T41b)", () => {
   });
   const picked = move("p", "b0");
   const ids = (list: MoveOption[]) => list.map((e) => e.eventId);
+
+  test("a whole table: moves into any of its zones that day (T173)", () => {
+    const all = [picked, move("m1", "b1", { zoneId: "wrong2", occurredAt: at(10, 18) }), move("m2", "b2", { zoneId: "else" }), move("m3", "b3", { zoneId: "wrong2", occurredAt: at(11) })];
+    expect(ids(sameDayMoves(all, picked, timeZone, new Set(["wrong", "wrong2"])).listed)).toEqual(["m1"]);
+    expect(ids(sameDayMoves(all, picked, timeZone).listed)).toEqual([]);
+  });
 
   test("same zone on the same day; the ones saved at the same time are together", () => {
     const all = [
