@@ -125,20 +125,6 @@ export function followedError(kind: "training" | "problem", needsNoResponse = fa
 }
 
 /**
- * Why an event's notes can't be fixed with "Wrong text" or "Wrong notes" (T163), or undefined if
- * they can. A split's can't, since voiding it undoes the split, and an archive's can't, since
- * voiding it unarchives the batch. Everything else keeps its date, zone, count and weight, also a
- * start, a batch's only move, and moves and losses on a split original, so nothing but the notes
- * changes. Voided and edited events are never offered.
- */
-export function textFixBlocker(type: EventType): string | undefined {
-  if (type === "split" || type === "archived") {
-    return "The notes on a split or an archive can't be changed yet.";
-  }
-  return undefined;
-}
-
-/**
  * Why an event on an archived batch can't be fixed this way, or undefined if it can (T158, T162).
  * Its notes can be fixed any way, since cure notes come in after the batch is archived, and a
  * harvest or dry done can get another weight (`fix` "weight"), e.g. a forgotten tare, since a
@@ -161,9 +147,9 @@ export function archivedFixBlocker(
   return "This batch is archived, so only its notes, weights and what was noticed or measured can be fixed. Unarchive it first, with the Unarchive button on its page.";
 }
 
-/** What "Fix a mistake" lists on an archived batch: its observations, harvests and dry dones (T158, T162). */
+/** What "Fix a mistake" lists on an archived batch: its observations, harvests, dry dones and the archive itself, for its notes (T158, T162, T171). */
 export function archivedFixChoices<T extends { type: EventType }>(choices: T[]): T[] {
-  return choices.filter((e) => isObservation(e.type) || e.type === "harvested" || e.type === "dry_done");
+  return choices.filter((e) => isObservation(e.type) || ["harvested", "dry_done", "archived"].includes(e.type));
 }
 
 /** Why an event can't get a new date, or undefined if it can. Same as voiding, except for the start. */

@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { batches, events, phenos, rooms, strains, tables, zones } from "@/db/schema";
 import { readActiveEvents, type Transaction } from "../batches/saved-events";
 import { zoneName } from "./zone-names";
@@ -49,10 +50,18 @@ export async function batchesIn(tx: Transaction, zoneIds: string[]): Promise<{ z
     .where(inArray(batches.id, ids))
     .orderBy(asc(strains.name), asc(phenos.number), asc(batches.label));
   const splitIds = rows.flatMap((b) => b.splitEventId ?? []);
+  // Not one whose notes were fixed (T171): then a newer version of the split counts.
+  const newer = alias(events, "newer");
   const undone = new Set(
     splitIds.length === 0
       ? []
-      : (await tx.select({ id: events.voidsEventId }).from(events).where(and(isNotNull(events.voidsEventId), inArray(events.voidsEventId, splitIds)))).map((e) => e.id),
+      : (
+          await tx
+            .select({ id: events.voidsEventId })
+            .from(events)
+            .leftJoin(newer, eq(newer.replacesEventId, events.voidsEventId))
+            .where(and(inArray(events.voidsEventId, splitIds), isNull(newer.id)))
+        ).map((e) => e.id),
   );
   const active = Map.groupBy(await readActiveEvents(tx, ...ids), (e) => e.batchId);
   return rows.flatMap((b) => {

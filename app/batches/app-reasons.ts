@@ -28,7 +28,8 @@ export const NO_LONGER_MALE = "No longer marked as male.";
 
 /**
  * The notes on an archive that marking a pheno male made (T124). It's how the app knows which
- * batches to bring back if the mark was wrong. Never reword it: add new wording and keep this too.
+ * batches to bring back if the mark was wrong, by the archive's first version, since its notes can be
+ * fixed (T171). Never reword it: add new wording and keep this too.
  */
 export const MALE_ARCHIVE_NOTE = "Marked as male.";
 

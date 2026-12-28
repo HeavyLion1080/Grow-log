@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, isNotNull, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { rootId } from "./follow-ups";
 import { db } from "@/db";
 import { batches, DEFAULT_USER_ID, events, eventTags, phenos, strains } from "@/db/schema";
 import { insertEventTags } from "../notes/save-tags";
@@ -65,6 +66,17 @@ export async function readReplaces(tx: Transaction, batchIds: string[]): Promise
     .from(events)
     .where(and(inArray(events.batchId, batchIds), isNotNull(events.replacesEventId)));
   return new Map(rows.map((r) => [r.id, r.replaces]));
+}
+
+/**
+ * The split that made a batch, among its original's events that count, or undefined if it was undone.
+ * Its notes can be fixed (T171) between reading the batch and its original, so a newer version counts.
+ */
+export async function findSplit(tx: Transaction, active: ActiveEvent[], splitEventId: string) {
+  const split = active.find((e) => e.type === "split");
+  if (!split || split.id === splitEventId) return split;
+  const replaces = await readReplaces(tx, [split.batchId]);
+  return rootId(split.id, replaces) === rootId(splitEventId, replaces) ? split : undefined;
 }
 
 /**
@@ -268,5 +280,9 @@ export async function replaceInBatches(tx: Transaction, replacements: Replacemen
         })),
     );
     await insertEventTags(tx, next.map(({ newId, tagIds }) => ({ id: newId, tagIds })));
+    // The batches a split made go along with it (T171). The caller locks them, with the original.
+    for (const { id, newId, type } of next) {
+      if (type === "split") await tx.update(batches).set({ splitEventId: newId }).where(eq(batches.splitEventId, id));
+    }
   }
 }

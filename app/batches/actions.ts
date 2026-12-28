@@ -52,7 +52,6 @@ import {
   isObservation,
   isStart,
   observationName,
-  textFixBlocker,
   voidBlocker,
   zoneFixBlocker,
 } from "./batch-status";
@@ -119,6 +118,7 @@ import {
   type Transaction,
   lockPhenoBatches,
   lockStrainsOf,
+  findSplit,
 } from "./saved-events";
 import { insertBatches } from "./new-batches";
 import { phenoNumbering, popAdded, popNumbers, popPreview } from "./pop-numbers";
@@ -347,7 +347,7 @@ async function readInherited(tx: Transaction, splitEventId: string | null) {
       .innerJoin(batches, eq(events.batchId, batches.id))
       .where(eq(events.id, splitId));
     const active = await readActiveEvents(tx, original.id);
-    const split = active.find((e) => e.id === splitId);
+    const split = await findSplit(tx, active, splitId);
     if (!split) return undefined;
 
     splitAt ??= split.occurredAt;
@@ -3447,7 +3447,8 @@ async function addNotesOnBatches(
  * Gives a note new text (T58), or any other event new notes (T163): voids it and logs it again
  * with the grower's new text, all or nothing. Its date, "estimated" tag with how the date was
  * guessed, place among the batch's other events, zone, count and weight stay. Also on an archived
- * batch (T158) or a split original, since nothing but the notes changes (`textFixBlocker`).
+ * batch (T158) or a split original, since nothing but the notes changes. A split's and an
+ * archive's too (T171): the new one is there at the same moment, so it never counts as undone.
  */
 export async function fixNoteText(formData: FormData): Promise<VoidState> {
   const locked = await accessError();
@@ -3490,7 +3491,14 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
           reason: notes || null,
         });
       }
-      // Split batches are let in: voidBlocker allows fixing their notes.
+      // The batches a split made get its new version, so they're locked too. In ID order, like undoSplit.
+      await tx
+        .select({ id: batches.id })
+        .from(batches)
+        .where(or(eq(batches.id, batchId), eq(batches.splitEventId, eventId)))
+        .orderBy(asc(batches.id))
+        .for("update");
+      // Split batches are let in: only the notes change.
       const batch = await lockBatch(tx, batchId, { allowSplit: true });
       if (batch.error !== undefined) return { error: batch.error };
 
@@ -3509,9 +3517,6 @@ export async function fixNoteText(formData: FormData): Promise<VoidState> {
       const isNote = event.type === "note";
       // A note is only its text, so it can't be emptied. Other events' notes are optional (T163).
       if (isNote && !text) return { error: "Type the note's right text." };
-      const blocker =
-        archivedFixBlocker(event.type, archivedStage(batch), "text") ?? textFixBlocker(event.type);
-      if (blocker) return { error: blocker };
       if (isAdd) {
         const added = notesWith(event, text);
         if (added.error !== undefined) return { error: added.error };
@@ -3658,11 +3663,18 @@ export async function updatePhenoSex(formData: FormData): Promise<UpdatePhenoSex
       const rows = ids.length > 0
         ? await tx.select({ id: batches.id, phenoId: batches.phenoId, isMother: batches.isMother }).from(batches).where(inArray(batches.id, ids))
         : [];
-      const affected: (SexBatch & { id: string })[] = [];
+      const affected: (SexBatch & { id: string; archiveIds: string[] })[] = [];
       const archives: { batchId: string; occurredAt: Date }[] = [];
       const movedStarts: Replacement[][] = [];
       const voids: { batchId: string; id: string; reason: string }[] = [];
       const blocked: { id: string; name: string; reason: string }[] = [];
+
+      // The app's own archives, by their first version, since their notes can be fixed (T171).
+      const savedArchives = ids.length > 0
+        ? await tx.select({ id: events.id, notes: events.notes, replaces: events.replacesEventId }).from(events).where(and(inArray(events.batchId, ids), eq(events.type, "archived")))
+        : [];
+      const archiveVersions = new Map(savedArchives.map((e) => [e.id, e.replaces]));
+      const maleArchives = new Set(savedArchives.filter((e) => e.notes === MALE_ARCHIVE_NOTE).map((e) => e.id));
 
       const pickedDay = isArchiving && ids.length > 0 ? pickedTime(day, timeZone) : undefined;
       for (const id of ids) {
@@ -3683,8 +3695,9 @@ export async function updatePhenoSex(formData: FormData): Promise<UpdatePhenoSex
 
         if (!isArchiving) {
           const own = batch.own.filter((e) => e.type === "archived");
-          if (status.stage !== "Archived" || own.some((e) => e.notes !== MALE_ARCHIVE_NOTE)) continue;
-          affected.push(about);
+          if (status.stage !== "Archived" || own.some((e) => !maleArchives.has(rootId(e.id, archiveVersions)))) continue;
+          const changedNotes = own.flatMap((e) => (e.notes === MALE_ARCHIVE_NOTE ? [] : [e.notes ?? ""]));
+          affected.push({ ...about, changedNotes, archiveIds: own.map((e) => e.id) });
           voids.push(...own.map((e) => ({ batchId: id, id: e.id, reason: NO_LONGER_MALE })));
           continue;
         }
@@ -3716,7 +3729,7 @@ export async function updatePhenoSex(formData: FormData): Promise<UpdatePhenoSex
           });
           continue;
         }
-        affected.push(about);
+        affected.push({ ...about, archiveIds: [] });
         archives.push({ batchId: id, occurredAt: placed.occurredAt });
         if (placed.movedStart.length > 0) {
           movedStarts.push(placed.movedStart.map((e) => ({ ...e, batchId: id })));
@@ -3730,7 +3743,8 @@ export async function updatePhenoSex(formData: FormData): Promise<UpdatePhenoSex
       if (affected.length > 0) {
         const key = sexQuestionKey(
           isArchiving ? "archive" : "bring back",
-          affected.map((b) => b.id),
+          // With the archives by ID: a notes fix changes those, and a browser would change line breaks in notes.
+          affected.map((b) => [b.id, ...b.archiveIds].join(" ")),
           isArchiving ? day : "",
           movedStarts.length,
         );
@@ -3987,7 +4001,7 @@ export async function undoSplit(batchId: string): Promise<VoidState> {
       const batch = await lockBatch(tx, batchId, { allowSplit: true });
       if (batch.error !== undefined) return { error: batch.error };
       const split = batch.own.find((e) => e.id === found.id);
-      if (!split) return { error: "That batch isn't split." };
+      if (!split) return { error: "This split was changed just now, maybe on another device. Nothing was undone. Please try again." };
 
       for (const { id, label } of locked.filter((b) => b.id !== batchId)) {
         // Every new batch has its first move, and a harvest if it was cut with the split (T153).
