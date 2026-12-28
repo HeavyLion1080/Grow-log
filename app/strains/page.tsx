@@ -208,6 +208,9 @@ export default function StrainsPage() {
       <HomeLink />
       {/* E.g. a strain added on another phone (T201). */}
       <ReloadOnReturn />
+      <Link href="/phenos/keepers" className={`${tapLinkClass} self-start`}>
+        Keepers of all strains
+      </Link>
       <AddMenu title="Strains" add="Add strain" form={<StrainForm />}>
         <Suspense fallback={<p className="text-zinc-500">Loading strains…</p>}>
           <StrainList />

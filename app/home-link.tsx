@@ -17,6 +17,7 @@ const PAGES = [
   ["/weigh", "Weights"],
   ["/notes", "Notes"],
   ["/strains", "Strains"],
+  ["/phenos/keepers", "Keepers"],
   ["/hunts", "Pheno hunts"],
   ["/runs", "Runs"],
   ["/schedules", "Schedules"],

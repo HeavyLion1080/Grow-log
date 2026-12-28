@@ -77,9 +77,9 @@ describe("yield", () => {
     const more = batch([cut(1000), dry(200), on("trimmed", 102, { weightGrams: 50, aspect: "more" })]);
     expect(yieldsOf([more]).trimmed).toBeUndefined();
     const partly = batch([cut(1000), dry(200), on("dry_done", 104)]);
-    expect(yieldsOf([partly])).toEqual({});
+    expect(yieldsOf([partly]).dry).toBeUndefined();
     // The lowers were cut later and still dry.
-    expect(yieldsOf([batch([cut(1000), dry(200), on("harvested", 105, { weightGrams: 300, weighedAs: "whole_plant" })])])).toEqual({});
+    expect(yieldsOf([batch([cut(1000), dry(200), on("harvested", 105, { weightGrams: 300, weighedAs: "whole_plant" })])]).dry).toBeUndefined();
     const lost = batch([on("loss", 80, { lossCount: 1 }), cut(100), dry(20)]);
     expect(yieldsOf([lost])).toEqual({});
   });

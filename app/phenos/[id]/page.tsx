@@ -23,8 +23,11 @@ import { timeOf, timeText } from "../../strains/flower-time";
 import { PhenoTime } from "../time-form";
 import { DecisionList } from "../decision-list";
 import { isLetGo, phenoStatus } from "../pheno-status";
+import { CornerChart } from "../corner-chart";
+import { chartsOf, CORNERS, overall, scoredCount } from "../plant-chart";
 import { batchesOfPheno, toProfile } from "../profile-data";
 import { ProfileList } from "../profile-table";
+import { CornerNumbers } from "../rank-list";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -65,6 +68,9 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
   const mothers = own.filter((b) => isCurrent(b) && b.isMother);
   const ownTime = timeOf(pheno.ownTime, pheno.isAutoflower);
   const strainTime = timeOf(pheno.strainTime, pheno.isAutoflower);
+  // Its yield is against every pheno that was weighed the same way.
+  const grown = [pheno.id, ...new Set(batches.map((b) => b.phenoId).filter((id) => id !== pheno.id))];
+  const [chart] = chartsOf(grown.map((id) => batchesOfPheno(batches, id).map(toProfile)), { isWetFine: false });
   const others = batches.some((b) => b.strainId === pheno.strainId && b.phenoId !== pheno.id && !b.isSplitUndone);
 
   return (
@@ -101,6 +107,18 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
         </p>
         <PhenoTime phenoId={pheno.id} isAutoflower={pheno.isAutoflower} own={ownTime} />
       </section>
+
+      {scoredCount(chart) > 0 && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-lg font-medium">Chart</h2>
+          <p className="text-sm">
+            Overall {overall(chart)}, {scoredCount(chart)} of {CORNERS.length} scored
+          </p>
+          {chart.smells.length > 0 && <p className="text-sm wrap-anywhere">Smells like {chart.smells.join(", ")}</p>}
+          <CornerChart charts={[{ name: `#${pheno.number}`, chart }]} />
+          <CornerNumbers chart={chart} />
+        </section>
+      )}
 
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-medium">On average</h2>

@@ -14,6 +14,7 @@ paths:
 - Locks: the strains, then the hunt with `no key update`, then the batches in ID order.
 - Code from before T305 leaves a split's new batches out of the hunt, so don't split while its deploy builds, or after rolling back past it.
 - Hunts load with `loadHunts`, not in `loadBatches`, which every page uses.
+- **Compare plants** (T308, `/hunts/[id]/compare`): one row for each pheno, only from its batches in the hunt. The rules are with the chart in `strains-and-phenos.md`.
 - **Scoring walk** (T307, `/hunts/[id]/score`, rules in `score-walk.ts`): the hunt's growing plants by room, one card open at a time. Until the grower picks, each plant is asked what fits its stage and flower week (`startingScores`), and never for buds before flower.
 - What's typed lives in the screen, not in the boxes, and in `localStorage` with the day it's for, so a room switch, a reload or no signal loses nothing. So its cards aren't forms, and `ReloadOnReturn` doesn't wait for them.
 - A score the plant already had that day when it was typed goes through `fixDetails`. Anything else is new, through `seeBatches`, so two phones both count. After no answer, or a database failure (`isUnsure`), only the very same send goes again, with the same IDs. A fix sent twice is refused, and `settled` sees from the reloaded scores that it was saved.

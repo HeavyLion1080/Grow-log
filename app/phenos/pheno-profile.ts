@@ -139,10 +139,10 @@ function isDried(history: ProfileEvent[]): boolean {
 type PerPlant = { grams: number; plants: number; batches: number; weighedAs: WeighedAs[] };
 
 /**
- * Dry and trimmed flower, each only from batches where that weight is complete. Two numbers, never one,
- * since a dry weight can still have stems and leaf in it.
+ * Dry and trimmed flower and the wet weight, each only from batches where that weight is complete. Never
+ * one number, since a dry weight can still have stems and leaf in it. Wet is only for a hunt's ranking (T308).
  */
-export function yieldsOf(batches: Pick<ProfileBatch, "history" | "startingPlantCount">[]): { trimmed?: PerPlant; dry?: PerPlant } {
+export function yieldsOf(batches: Pick<ProfileBatch, "history" | "startingPlantCount">[]): { trimmed?: PerPlant; dry?: PerPlant; wet?: PerPlant } {
   const add = (sum: PerPlant | undefined, grams: number, plants: number, weighedAs: WeighedAs[]): PerPlant => ({
     grams: (sum?.grams ?? 0) + grams,
     plants: (sum?.plants ?? 0) + plants,
@@ -153,9 +153,11 @@ export function yieldsOf(batches: Pick<ProfileBatch, "history" | "startingPlantC
   for (const { history, startingPlantCount } of batches) {
     const { wet, dry } = batchWeights(history, startingPlantCount);
     const { trimmed } = finishedWeights(history, startingPlantCount);
+    const weighedAs = wet?.weighedAs ?? [];
+    // Its own plants: one can be lost while it hangs.
+    if (wet && wet.plants > 0 && wet.weighed === wet.events) yields.wet = add(yields.wet, wet.grams, wet.plants, weighedAs);
     const plants = (dry ?? wet)?.plants ?? 0;
     if (plants === 0) continue;
-    const weighedAs = wet?.weighedAs ?? [];
     if (trimmed?.isComplete) yields.trimmed = add(yields.trimmed, trimmed.grams, plants, weighedAs);
     if (dry && dry.weighed === dry.events && isDried(history)) yields.dry = add(yields.dry, dry.grams, plants, weighedAs);
   }
