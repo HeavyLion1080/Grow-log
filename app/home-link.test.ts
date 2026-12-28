@@ -11,7 +11,7 @@ function pageFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return pageFiles(path);
-    return name === "page.tsx" || name === "not-found.tsx" ? [path] : [];
+    return ["page.tsx", "not-found.tsx", "error.tsx"].includes(name) ? [path] : [];
   });
 }
 

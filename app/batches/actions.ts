@@ -57,6 +57,7 @@ import {
   WENT_WITH_START,
 } from "./app-reasons";
 import { batchCount, plantTotal } from "./batch-count";
+import { isUnknownStart } from "./day-counter";
 import {
   archivedFixBlocker,
   batchStatus,
@@ -1705,6 +1706,9 @@ export async function harvestBatches(formData: FormData): Promise<HarvestBatches
  */
 function noteWarning(day: string, movedStart: Replacement[], what: string): string | undefined {
   if (movedStart.length === 0) return undefined;
+  if (movedStart.some(isUnknownStart)) {
+    return `This batch's start date isn't known, and ${formatCalendarDay(day)} is before its first entry. The start would move back to fit the ${what}.`;
+  }
   return `${formatCalendarDay(day)} is before this batch's start date, which is only a guess. The start would move back to fit the ${what}, and day counts from it would change.`;
 }
 
@@ -2024,7 +2028,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("logEvent failed", err);
-    return { error: "Couldn't save the event. Please try again." };
+    return { error: `Couldn't save the ${type === "note" ? "note" : "event"}. Please try again.` };
   }
 
   // Also when the batch was weighed elsewhere, so its row shows as done.
@@ -2788,7 +2792,7 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
   } catch (err) {
     // Returned instead of thrown so the form keeps what was typed.
     console.error("voidEvent failed", err);
-    return { error: "Couldn't void the event. Please try again." };
+    return { error: "Couldn't undo it. Nothing was changed. Please try again." };
   }
 
   // Reopened after "changed since", the form has to show what it is now.
@@ -4623,7 +4627,7 @@ export async function undoSplit(batchId: string): Promise<VoidState> {
         }
         if (own.length > 1) {
           return {
-            error: `"${label}" has had something logged since the split, so it can't be undone.`,
+            error: `"${label}" has had something logged since the split. To undo the split, remove that first, on that batch's page with "Fix a mistake".`,
           };
         }
       }

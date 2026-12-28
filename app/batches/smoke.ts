@@ -72,12 +72,12 @@ function sinceDry({ at, isEstimated, dries }: Smoked, timeZone: string): SinceDr
 /** "6 to 30 days after dry": weed smoked fresh and a month later isn't the same thing (T261). */
 export function curedText(smoked: Smoked[], timeZone: string): string {
   const known = smoked.flatMap((s) => sinceDry(s, timeZone) ?? []);
-  if (known.length === 0) return "dry date not known";
+  if (known.length === 0) return "smoked before dry done was logged";
   const days = known.map((k) => k.days);
   const [from, to] = [Math.min(...days), Math.max(...days)];
   const about = known.some((k) => k.isEstimated) ? "about " : "";
   const unknown = smoked.length - known.length;
-  return `${about}${from === to ? "" : `${from} to `}${to} ${to === 1 ? "day" : "days"} after dry${unknown > 0 ? `, ${unknown} with no dry date` : ""}`;
+  return `${about}${from === to ? "" : `${from} to `}${to} ${to === 1 ? "day" : "days"} after dry${unknown > 0 ? `, ${unknown} from before dry done was logged` : ""}`;
 }
 
 export type ReviewColumn = SmokeFields & {

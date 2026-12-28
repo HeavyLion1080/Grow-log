@@ -43,6 +43,6 @@ it("is used by every form, so a lost connection never takes one off the page", (
   const uncaught = others.filter(
     (f) => /useTransition\(|^import \{(?! type).*actions";/m.test(f.code) && !/catch|orNoAnswer|useSaveAction|useSave\(/.test(f.code),
   );
-  // It only hands its action to RemoveButton, which catches.
-  expect(uncaught.map((f) => f.path)).toEqual(["rooms/reading-list.tsx"]);
+  // One loads a page again and saves nothing, the other only hands its action to RemoveButton, which catches.
+  expect(uncaught.map((f) => f.path).toSorted()).toEqual(["error.tsx", "rooms/reading-list.tsx"]);
 });

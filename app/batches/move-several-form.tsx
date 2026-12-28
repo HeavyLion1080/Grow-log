@@ -129,7 +129,10 @@ export function MoveSeveralForm({
   if (state.saved) {
     const { harvested, isWeighed, moved, plants, skipped, withLaterMove, withMovedStart, startMovedTo } = state.saved;
     const unmoved = new Set(state.needStartFix?.map((b) => b.id));
-    const notHarvested = (state.notHarvested ?? []).filter((b) => !unmoved.has(b.id));
+    const notHarvested = (state.notHarvested ?? []).filter(
+      // Nor one that was harvested on another phone since.
+      ({ id }) => !unmoved.has(id) && (batches.find((b) => b.id === id)?.stage ?? "Flower") === "Flower",
+    );
     return (
       <KeepInView key="saved">
         <div className="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">

@@ -108,7 +108,7 @@ it("averages smoke reviews, apart from the living plant's terps", () => {
   const cured = batch([on("dry_done", 95), review(100, { potency: 8 }), review(120, { potency: 6 })]);
   const from = (...own: ProfileBatch[]) => profileRows(own, clock).find((r) => r.key === "smoke-potency")!.from;
   expect(from(cured)).toBe("2 reviews, 5 to 25 days after dry");
-  expect(from(cured, batch([review(90, { potency: 9 })]))).toBe("3 reviews, 5 to 25 days after dry, 1 with no dry date");
+  expect(from(cured, batch([review(90, { potency: 9 })]))).toBe("3 reviews, 5 to 25 days after dry, 1 from before dry done was logged");
 });
 
 it("counts herms per batch and problems by name", () => {

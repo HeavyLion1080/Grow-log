@@ -81,8 +81,8 @@ it("says how long after the dry it was smoked (T261)", () => {
   expect(cured(8)).toBe("6 days after dry");
   expect(cured(3, 3)).toBe("1 day after dry");
   expect(cured(8, 30)).toBe("6 to 28 days after dry");
-  expect(cured(1, 8)).toBe("6 days after dry, 1 with no dry date");
-  expect(cured(1)).toBe("dry date not known");
+  expect(cured(1, 8)).toBe("6 days after dry, 1 from before dry done was logged");
+  expect(cured(1)).toBe("smoked before dry done was logged");
   const guessed = on("dry_done", 2, { isEstimated: true });
   expect(curedText([smokedOf(on("smoke_review", 8), [guessed])], TZ)).toBe("about 6 days after dry");
   // 11 PM on the 7th in New York is the 8th in UTC.

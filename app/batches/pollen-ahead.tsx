@@ -18,7 +18,7 @@ export function PollenAheadNote({ found }: { found?: PollenAhead }) {
     <div className="flex flex-col gap-1 text-sm text-amber-700 dark:text-amber-500">
       {coming.length > 0 && (
         <p>
-          {hasFlower ? `${roomName} has batches in flower now. ` : "You're also moving batches in flower. "}
+          {hasFlower ? `${roomName} has batches in flower now. ` : `Batches in flower are going to ${roomName} too. `}
           Pollen from {names(coming)} can seed them.
         </p>
       )}
