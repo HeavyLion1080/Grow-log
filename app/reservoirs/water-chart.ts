@@ -56,5 +56,9 @@ export function fillWords(r: WaterReading, fills: SomeFill[], timeZone: string):
   return days === 0 ? "the day it was filled new" : `${days} ${days === 1 ? "day" : "days"} after a new fill`;
 }
 
+/** The readings from a calendar day on, on the device's calendar. */
+export const waterFrom = (readings: WaterReading[], firstDay: string | undefined, timeZone: string) =>
+  firstDay ? readings.filter((r) => dayIn(timeZone, r.takenAt) >= firstDay) : readings;
+
 /** The readings a graph can show. Water temp alone has no dot. */
 export const onGraph = (readings: WaterReading[]) => readings.filter((r) => r.ec !== null || r.ph !== null);

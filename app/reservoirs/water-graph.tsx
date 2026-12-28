@@ -1,25 +1,66 @@
 "use client";
 
+import { useState } from "react";
 import { dayIn } from "../batches/event-time";
 import { formatDayTime } from "../batches/format-day";
 import { deviceTimeZone, useToday } from "../batches/use-today";
-import { ticksFor } from "../rooms/climate-chart";
-import { Plot, TimeGraphs } from "../rooms/time-graph";
+import { firstDayOf, ticksFor, type RangeName } from "../rooms/climate-chart";
+import { noReadings, RangeLinks } from "../rooms/range-links";
+import { midnight, Plot, TimeGraphs } from "../rooms/time-graph";
 import type { Fill } from "./fills";
+import { WaterList } from "./reservoir-forms";
 import { waterText, type WaterReading } from "./reservoirs";
-import { fillWords, onGraph, waterLines, waterValues } from "./water-chart";
+import { fillWords, onGraph, waterFrom, waterLines, waterValues } from "./water-chart";
 
-/** EC and pH over time, with each fill marked (T280). Nothing until there are readings on two days. */
-export function WaterGraph({ readings, fills }: { readings: WaterReading[]; fills: Fill[] }) {
+/** How many readings are listed before the grower asks for all of them. */
+const LISTED = 60;
+
+/** The graph and the list of readings, both over the days picked in the page's link (T291). */
+export function WaterHistory({ path, readings, fills, range }: { path: string; readings: WaterReading[]; fills: Fill[]; range: RangeName }) {
   // Empty on the server, which doesn't know the device's time zone.
   const today = useToday();
+  // For the days it was tapped on, so another range starts short again.
+  const [allOf, setAllOf] = useState<RangeName>();
+  const firstDay = today ? firstDayOf(range, today) : undefined;
+  const shown = today ? waterFrom(readings, firstDay, deviceTimeZone()) : [];
+  const listed = allOf === range ? shown : shown.slice(0, LISTED);
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="text-lg font-medium">Over time</h2>
+      <RangeLinks path={path} range={range} />
+      {!today ? (
+        <p className="text-zinc-500">Loading readings…</p>
+      ) : shown.length === 0 ? (
+        <p className="text-zinc-500">{noReadings(range)}</p>
+      ) : (
+        <>
+          <WaterGraph readings={shown} fills={fills} firstDay={firstDay} today={today} />
+          <WaterList readings={listed} ofFills={fills.flatMap((f) => f.water?.readingId ?? [])} />
+          {shown.length > listed.length && (
+            <button
+              type="button"
+              onClick={() => setAllOf(range)}
+              className="self-start rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700"
+            >
+              Show all {shown.length} readings
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** EC and pH over time, with each fill marked (T280). Nothing until there are readings on two days. */
+function WaterGraph({ readings, fills, firstDay, today }: { readings: WaterReading[]; fills: Fill[]; firstDay?: string; today: string }) {
   const shown = onGraph(readings);
-  if (!today || new Set(shown.map((r) => dayIn(deviceTimeZone(), r.takenAt))).size < 2) return null;
+  if (new Set(shown.map((r) => dayIn(deviceTimeZone(), r.takenAt))).size < 2) return null;
   const times = [...new Set(shown.map((r) => +r.takenAt))].sort((a, b) => a - b);
   return (
     <>
       <TimeGraphs
         times={times}
+        firstDay={firstDay}
         today={today}
         describe={(at) =>
           shown
@@ -55,7 +96,7 @@ export function WaterGraph({ readings, fills }: { readings: WaterReading[]; fill
           });
         }}
       </TimeGraphs>
-      {fills.some((f) => +f.filledAt >= times[0] - 43_200_000) && (
+      {fills.some((f) => +f.filledAt >= (firstDay ? midnight(firstDay) : times[0] - 43_200_000)) && (
         <p className="text-xs text-zinc-500">A dashed line is a new fill, a short one at the bottom is a top-up.</p>
       )}
     </>

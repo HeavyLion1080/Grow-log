@@ -3,6 +3,7 @@ import { HomeAndBack } from "@/app/home-link";
 import { ReloadOnReturn } from "@/app/reload-on-return";
 import { HideButton } from "@/app/rooms/hide-button";
 import { AddReading } from "@/app/rooms/reading-form";
+import { loadedFrom, readRange } from "@/app/rooms/climate-chart";
 import { loadRooms } from "@/app/rooms/room-data";
 import { loadRecipes } from "@/app/recipes/recipe-data";
 import { tapLinkClass } from "@/app/tap-size";
@@ -11,16 +12,16 @@ import { connection } from "next/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FillList, LastFill, LogFill } from "../fill-forms";
-import { loadFeeding, loadFills, loadReservoirs, loadWater } from "../reservoir-data";
-import { LatestWater, ReservoirForm, TablesFed, WaterList } from "../reservoir-forms";
+import { loadFeeding, loadFills, loadLatestWater, loadReservoirs, loadWater } from "../reservoir-data";
+import { LatestWater, ReservoirForm, TablesFed } from "../reservoir-forms";
 import { feedingNow, gallonsText } from "../reservoirs";
-import { WaterGraph } from "../water-graph";
+import { WaterHistory } from "../water-graph";
 
-/** How many readings and fills the page lists. */
+/** How many fills the page lists. */
 const LISTED = 60;
 
-async function ReservoirDetail({ params }: PageProps<"/reservoirs/[id]">) {
-  const { id } = await params;
+async function ReservoirDetail({ params, searchParams }: PageProps<"/reservoirs/[id]">) {
+  const [{ id }, { days }] = await Promise.all([params, searchParams]);
   await connection();
   await requirePageAccess();
 
@@ -28,10 +29,13 @@ async function ReservoirDetail({ params }: PageProps<"/reservoirs/[id]">) {
   // Compared here, so a malformed ID never reaches Postgres.
   const reservoir = all.find((r) => r.id === id.toLowerCase());
   if (!reservoir) notFound();
-  const [rooms, feeding, readings, fills, recipes] = await Promise.all([
+  const range = readRange(days);
+  const [rooms, feeding, readings, latest, fills, recipes] = await Promise.all([
     loadRooms(),
     loadFeeding(),
-    loadWater(reservoir.id, LISTED + 1),
+    loadWater(reservoir.id, loadedFrom(range, new Date())),
+    // Also when it's from before the days shown.
+    loadLatestWater(),
     loadFills(reservoir.id),
     loadRecipes(),
   ]);
@@ -67,7 +71,7 @@ async function ReservoirDetail({ params }: PageProps<"/reservoirs/[id]">) {
       </section>
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-medium">EC, pH and water temp</h2>
-        <LatestWater reading={readings[0]} withEc={readings.find((r) => r.ec !== null)} />
+        <LatestWater reading={latest.newest.get(reservoir.id)} withEc={latest.withEc.get(reservoir.id)} />
         {!reservoir.isHidden && <AddReading reservoirId={reservoir.id} />}
       </section>
       <section className="flex flex-col gap-3">
@@ -87,13 +91,8 @@ async function ReservoirDetail({ params }: PageProps<"/reservoirs/[id]">) {
           {fills.length > LISTED && <p className="text-sm text-zinc-500">Only the newest {LISTED} are shown.</p>}
         </section>
       )}
-      {readings.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-medium">Readings</h2>
-          <WaterGraph readings={readings.slice(0, LISTED)} fills={fills} />
-          <WaterList readings={readings.slice(0, LISTED)} ofFills={fills.flatMap((f) => f.water?.readingId ?? [])} />
-          {readings.length > LISTED && <p className="text-sm text-zinc-500">Only the newest {LISTED} are shown.</p>}
-        </section>
+      {latest.newest.has(reservoir.id) && (
+        <WaterHistory path={`/reservoirs/${reservoir.id}`} readings={readings} fills={fills} range={range} />
       )}
       <HideButton kind="reservoir" id={reservoir.id} name={reservoir.name} isHidden={reservoir.isHidden} />
     </>

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { readings, reservoirFills, reservoirs, tableReservoirs } from "@/db/schema";
 import type { Fill } from "./fills";
@@ -49,14 +49,13 @@ export async function loadLatestWater(): Promise<{ newest: Map<string, WaterRead
   return { newest: all, withEc };
 }
 
-/** A reservoir's newest readings, newest first, up to a number of them. */
-export async function loadWater(reservoirId: string, limit: number): Promise<WaterReading[]> {
+/** A reservoir's readings, newest first, from a moment on or all of them. */
+export async function loadWater(reservoirId: string, from?: Date): Promise<WaterReading[]> {
   return db
     .select(columns)
     .from(readings)
-    .where(and(eq(readings.reservoirId, reservoirId), isNull(readings.removedAt)))
-    .orderBy(desc(readings.takenAt), desc(readings.createdAt))
-    .limit(limit);
+    .where(and(eq(readings.reservoirId, reservoirId), isNull(readings.removedAt), from && gte(readings.takenAt, from)))
+    .orderBy(desc(readings.takenAt), desc(readings.createdAt));
 }
 
 /** Every reservoir's fills, or one's, newest first. */

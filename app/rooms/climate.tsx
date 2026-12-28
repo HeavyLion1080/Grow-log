@@ -1,10 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { deviceTimeZone, useToday } from "../batches/use-today";
-import { tapLinkClass } from "../tap-size";
-import { firstDayOf, inRange, RANGES, type RangeName } from "./climate-chart";
+import { firstDayOf, inRange, type RangeName } from "./climate-chart";
 import { ClimateGraph } from "./climate-graph";
+import { noReadings, RangeLinks } from "./range-links";
 import { latestWhen, ReadingList } from "./reading-list";
 import type { RoomReading } from "./readings";
 import { limitsOf, limitsText, MEASURE_NAMES, MEASURES, partsOf, targetOn, type Target } from "./targets";
@@ -43,8 +42,6 @@ export function NowTiles({ readings, targets }: { readings: RoomReading[]; targe
   );
 }
 
-const rangeName = (r: RangeName) => (r === "all" ? "All" : `${r} days`);
-
 /** The graph and the list of readings, both over the days picked in the page's link. */
 export function ClimateHistory({
   roomId,
@@ -66,24 +63,11 @@ export function ClimateHistory({
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-lg font-medium">Over time</h2>
-      <nav aria-label="Days shown" className="flex flex-wrap gap-x-5">
-        {RANGES.map((r) => (
-          <Link
-            key={r}
-            href={`/rooms/${roomId}?days=${r}`}
-            replace
-            scroll={false}
-            aria-current={r === range ? "true" : undefined}
-            className={`${tapLinkClass} ${r === range ? "font-semibold no-underline" : ""}`}
-          >
-            {rangeName(r)}
-          </Link>
-        ))}
-      </nav>
+      <RangeLinks path={`/rooms/${roomId}`} range={range} />
       {!today ? (
         <p className="text-zinc-500">Loading readings…</p>
       ) : shown.length === 0 ? (
-        <p className="text-zinc-500">{range === "all" ? "No readings yet." : `No readings in the last ${range} days.`}</p>
+        <p className="text-zinc-500">{noReadings(range)}</p>
       ) : (
         <>
           <ClimateGraph readings={shown} targets={targets} isDrying={isDrying} firstDay={firstDay} today={today} />

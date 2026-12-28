@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fillWords, onGraph, waterLines, waterValues } from "./water-chart";
+import { fillWords, onGraph, waterFrom, waterLines, waterValues } from "./water-chart";
 
 const at = (day: number, hour = 12) => new Date(Date.UTC(2026, 11, day, hour));
 const reading = (id: string, takenAt: Date, ec: number | null, ph: number | null = 5.8) => ({ id, reservoirId: "r", takenAt, ec, ph, waterTempC: null });
@@ -27,6 +27,16 @@ describe("waterLines", () => {
     const readings = [reading("a", at(1), 2), reading("b", at(2), null), reading("c", at(3), 2.2)];
     expect(values(waterLines(readings, [], "ec"))).toEqual([[2, 2.2]]);
     expect(onGraph([reading("t", at(1), null, null), ...readings])).toHaveLength(3);
+  });
+});
+
+describe("waterFrom", () => {
+  it("cuts on the device's calendar, so a late evening counts for its own day", () => {
+    // 11 PM on Dec 4 in New York is already Dec 5 in UTC.
+    const readings = [reading("on", at(5, 12), 2), reading("eve", at(5, 4), 2)];
+    expect(waterFrom(readings, "2026-12-05", "America/New_York").map((r) => r.id)).toEqual(["on"]);
+    expect(waterFrom(readings, "2026-12-05", "UTC")).toHaveLength(2);
+    expect(waterFrom(readings, undefined, "UTC")).toHaveLength(2);
   });
 });
 
