@@ -155,7 +155,7 @@ async function savePlants(tx: Transaction, list: SeedBatch[]) {
   const [plant] = await tx.select().from(plants).where(eq(plants.batchId, batch.id)).orderBy(asc(plants.code)).limit(1);
   const [{ zoneId }] = await tx.select({ zoneId: events.zoneId }).from(events).where(sql`${events.batchId} = ${batch.id} AND ${events.zoneId} IS NOT NULL`).orderBy(desc(events.occurredAt), desc(events.createdAt)).limit(1);
   await tx.insert(plantPlaces).values({ plantId: plant.id, batchId: batch.id, spot: 1, zoneId, userId: DEFAULT_USER_ID });
-  await tx.insert(plantMarks).values({ id: crypto.randomUUID(), plantId: plant.id, batchId: batch.id, what: "height", isMore: false, heightCm: 61, notes: "Farthest from the light.", seenAt: batch.events.at(-1)!.occurredAt, userId: DEFAULT_USER_ID });
+  await tx.insert(plantMarks).values({ id: crypto.randomUUID(), plantId: plant.id, batchId: batch.id, what: "height", isMore: false, heightCm: 60.96, notes: "Farthest from the light.", seenAt: batch.events.at(-1)!.occurredAt, userId: DEFAULT_USER_ID });
   await tx.insert(eventPlants).values({ eventId: batch.events.findLast((e) => e.type === "note")!.id, plantId: plant.id });
 }
 

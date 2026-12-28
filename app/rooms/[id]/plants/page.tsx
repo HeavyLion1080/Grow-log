@@ -58,7 +58,8 @@ async function RoomPlants({ params, searchParams }: PageProps<"/rooms/[id]/plant
     );
   };
   const onlyTable = roomOptions.find((r) => r.id === room.id)?.tables.find((t) => t.id === tableId);
-  const zones = onlyTable ? new Set(onlyTable.zones.map((z) => z.id)) : zonesOf(room.id, roomOptions);
+  const zones = zonesOf(room.id, roomOptions);
+  const inRoom = batches.filter((b) => isCurrent(b) && b.zoneId && zones.has(b.zoneId));
   const here = roomGroups(
     stageGroups(batches).groups.flatMap((g) => g.batches),
     roomOptions,
@@ -72,12 +73,12 @@ async function RoomPlants({ params, searchParams }: PageProps<"/rooms/[id]/plant
         <RoomHeader
           room={room}
           page="plants"
-          batches={batches.filter((b) => isCurrent(b) && b.zoneId && zones.has(b.zoneId))}
+          batches={inRoom}
           rooms={roomOptions}
-          table={onlyTable}
+          table={onlyTable && { name: onlyTable.name, batches: inRoom.filter((b) => onlyTable.zones.some((z) => z.id === b.zoneId)) }}
         />
         {!here || shown.length === 0 ? (
-          <p className="text-zinc-500">{onlyTable ? "This table is hidden. Bring it back on the Rooms page to use it again." : "Nothing to show. This room has no zones that can be used."}</p>
+          <p className="text-zinc-500">{onlyTable && !room.hiddenAt ? "This table is hidden. Bring it back on the Rooms page to use it again." : "Nothing to show. This room has no zones that can be used."}</p>
         ) : (
           <section className="flex flex-col gap-3">
             {!onlyTable && <p className="text-sm text-zinc-600 dark:text-zinc-400">

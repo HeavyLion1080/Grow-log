@@ -46,9 +46,11 @@ export function RoomHeader({
   /** The current batches in it. */
   batches: InRoom[];
   rooms: RoomOption[];
-  /** Only this table, e.g. from its scanned code (T138). `batches` are then the ones on it. */
-  table?: { name: string };
+  /** Only this table, e.g. from its scanned code (T138), with the batches on it. */
+  table?: { name: string; batches: InRoom[] };
 }) {
+  /** What the buttons are for. Pollen always goes by the whole room. */
+  const here = table?.batches ?? batches;
   const pages = [
     { key: "environment", name: "Environment", href: `/rooms/${room.id}` },
     { key: "plants", name: "Plants", href: `/rooms/${room.id}/plants` },
@@ -61,10 +63,10 @@ export function RoomHeader({
         isTable={table !== undefined}
         // Not on a hidden room: it's only there to look back at.
         isHidden={room.hiddenAt !== null}
-        toHarvest={batches.filter((b) => harvestCheck(b) === "harvest").map((b) => b.id)}
-        toWater={batches.filter(canWater).map((b) => b.id)}
+        toHarvest={here.filter((b) => harvestCheck(b) === "harvest").map((b) => b.id)}
+        toWater={here.filter(canWater).map((b) => b.id)}
         // Not dried ones: the list folds them away, so they would be ticked unseen.
-        toLog={batches.filter((b) => b.stage !== "Dried").map((b) => b.id)}
+        toLog={here.filter((b) => b.stage !== "Dried").map((b) => b.id)}
         hasDryingRoom={pickable(all).some((r) => r.type === "drying")}
       />
       <p className="text-zinc-500">

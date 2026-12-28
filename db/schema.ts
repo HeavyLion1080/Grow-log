@@ -1205,7 +1205,7 @@ export const plantMarks = pgTable(
     what: text("what").notNull(),
     // More or less of it than the rest, e.g. taller, frostier or riper.
     isMore: boolean("is_more"),
-    heightCm: numeric("height_cm", { precision: 5, scale: 1, mode: "number" }),
+    heightCm: numeric("height_cm", { precision: 5, scale: 2, mode: "number" }),
     notes: text("notes"),
     seenAt: timestamp("seen_at", { withTimezone: true }).notNull(),
     userId: uuid("user_id")

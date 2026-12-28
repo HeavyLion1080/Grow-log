@@ -55,10 +55,10 @@ export function SettingsForm({ settings }: { settings: Settings }) {
         <legend className="font-medium">Scanning a plant</legend>
         <label className="flex items-center gap-2">
           <input type="checkbox" name="scanOpensForm" defaultChecked={settings.scanOpensForm} />
-          Open the log form right away
+          Open the note form right away
         </label>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          Left off, scanning a plant&apos;s code opens its page, with the log buttons at the top.
+          Left off, scanning a plant&apos;s code opens its page, with buttons for a note, a problem and a herm at the top.
         </p>
       </fieldset>
 

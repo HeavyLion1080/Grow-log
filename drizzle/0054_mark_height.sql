@@ -1,0 +1,1 @@
+ALTER TABLE "plant_marks" ALTER COLUMN "height_cm" SET DATA TYPE numeric(5, 2);

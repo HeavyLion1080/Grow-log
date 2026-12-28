@@ -229,9 +229,12 @@ export function AddNote({ batchId, onSaved }: { batchId: string; onSaved?: () =>
 /** What was seen on one plant of a batch (T113): saved on the batch, with which plant it was. */
 export function LogOnPlant({ batchId, plantId, opensForm }: { batchId: string; plantId: string; /** From a scanned code, if the grower set that. */ opensForm: boolean }) {
   const [type, setType] = useState<"note" | "problem" | "herm">();
-  // In an effect, so it also opens when the same plant is scanned again (T208).
+  // In an effect, so it also opens when the same plant is scanned again (T208), but never over a form with typing in it.
   useEffect(() => {
-    if (opensForm) startTransition(() => setType("note"));
+    if (!opensForm) return;
+    startTransition(() => setType((open) => open ?? "note"));
+    // Off the link, so a reload doesn't open it again.
+    window.history.replaceState(null, "", window.location.pathname);
   }, [opensForm]);
   if (type) return <LogEventForm batchId={batchId} plantId={plantId} type={type} onClose={() => setType(undefined)} />;
   return (

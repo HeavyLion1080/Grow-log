@@ -201,7 +201,7 @@ export function HarvestSeveralForm({
               {listed.length === 0
                 ? "The search or filters hide every batch in flower here."
                 : isFromBatch
-                  ? "Only the batch you came from is ticked. Tick the others you're cutting."
+                  ? `Only ${start && start.batchIds.length > 1 ? "the batches on the table you came from are" : "the batch you came from is"} ticked. Tick the others you're cutting.`
                   : "The batches listed when you picked the room are ticked. Untick the ones you're not cutting."}
               {listed.length > 0 &&
                 isFiltered &&
