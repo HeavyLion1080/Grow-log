@@ -14,6 +14,7 @@ describe("pollenRisks (T292)", () => {
   it("finds a male or a herm in a room with other batches in flower", () => {
     expect(found(male, batch("girl", { sex: "female" }))).toEqual([["flower", "male"]]);
     expect(found(batch("hermed", { sex: "female", herm: "own" }), batch("girl"))).toEqual([["flower", "hermed"]]);
+    expect(found(batch("cleaned", { herm: "dealt with" }), batch("girl"))).toEqual([]);
     // Two herms can seed each other, and a male that hermed is named once.
     expect(found(batch("a", { herm: "own" }), batch("b", { herm: "before split" }))).toEqual([["flower", "a", "b"]]);
     expect(found({ ...male, herm: "own" }, batch("girl"))).toEqual([["flower", "male"]]);

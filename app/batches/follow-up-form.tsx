@@ -27,7 +27,7 @@ type Item = OpenItem & { batchId: string; zoneId?: string; plantCount?: number; 
  */
 export function FollowUp({ items, rooms = [] }: { items: Item[]; rooms?: RoomOption[] }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [{ kind, name, aspect, occurredAt, isEstimated }] = items;
+  const [{ kind, name, aspect, isHerm, occurredAt, isEstimated }] = items;
   return (
     <>
       <p className="flex flex-wrap items-center gap-x-2">
@@ -44,11 +44,11 @@ export function FollowUp({ items, rooms = [] }: { items: Item[]; rooms?: RoomOpt
       ) : (
         <button
           type="button"
-          aria-label={`${kind === "training" ? "Log the response to" : "Cleared up:"} ${name}`}
+          aria-label={`${kind === "training" ? "Log the response to" : isHerm ? "Dealt with:" : "Cleared up:"} ${name}`}
           onClick={() => setIsOpen(true)}
           className="min-h-12 self-start rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700"
         >
-          {kind === "training" ? "Log the response" : "Cleared up"}
+          {kind === "training" ? "Log the response" : isHerm ? "Dealt with" : "Cleared up"}
         </button>
       )}
     </>
@@ -83,7 +83,9 @@ function FollowUpForm({ items, rooms, onClose }: { items: Item[]; rooms: RoomOpt
         <ResponseInput />
       ) : (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          Only once it&apos;s gone. Log a spray or other treatment along the way with Add note.
+          {items[0].isHerm
+            ? "Once the flowers are picked off, or the plant is out. It leaves Home and the pollen warnings, and stays in the history. Keep checking it: if it makes new ones, log a herm again."
+            : "Only once it's gone. Log a spray or other treatment along the way with Add note."}
         </p>
       )}
       <label className="flex flex-col gap-1">
@@ -96,7 +98,7 @@ function FollowUpForm({ items, rooms, onClose }: { items: Item[]; rooms: RoomOpt
           name="notes"
           rows={2}
           maxLength={MAX_NOTES_LENGTH}
-          placeholder={kind === "problem" ? "What cleared it up" : undefined}
+          placeholder={items[0].isHerm ? "What you did about it" : kind === "problem" ? "What cleared it up" : undefined}
           className={inputClass}
         />
       </label>

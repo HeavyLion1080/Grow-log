@@ -10,16 +10,20 @@ import type { MovingBatch, ZoneUse } from "./zone-use";
 
 type Marked = { sex?: PhenoSex | null; herm?: Herm; stage?: Stage; plantCount: number };
 export type PollenMarks = {
-  /** It can give off pollen: a male, or a herm. */
-  pollen?: "male" | Herm;
+  /** It can give off pollen: a male, or a herm that wasn't dealt with. */
+  pollen?: "male" | Exclude<Herm, "dealt with">;
   /** It's in flower and can be seeded. A male in flower isn't something to protect. */
   canBeSeeded?: true;
 };
 
+/** What its pollen comes from, or undefined if it has none. */
+export const pollenOf = (b: Pick<Marked, "sex" | "herm">): PollenMarks["pollen"] =>
+  b.sex === "male" ? "male" : b.herm === "dealt with" ? undefined : b.herm;
+
 /** What a batch is here, while it's growing. */
 export function pollenMarks(b: Marked): PollenMarks {
   if (!canWater(b)) return {};
-  const pollen = b.sex === "male" ? "male" : b.herm;
+  const pollen = pollenOf(b);
   return { ...(pollen && { pollen }), ...(b.stage === "Flower" && b.sex !== "male" && { canBeSeeded: true as const }) };
 }
 

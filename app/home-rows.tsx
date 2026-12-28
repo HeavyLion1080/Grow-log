@@ -203,7 +203,7 @@ export function BatchRow({
         {b.isRooted && <RootedTag rooted={b.rooted} isMother={b.isMother} />}
         {b.isMother && <span className={tagClass}>Mother</span>}
         {b.isKeeper && <span className={tagClass}>Keeper</span>}
-        <SexTags sex={b.sex} herm={b.herm} />
+        <SexTags sex={b.sex} herm={b.herm === "dealt with" ? undefined : b.herm} />
         <ProblemTags items={b.openItems} stage={b.stage} />
       </div>
       {b.sown && <AutoflowerAge sownAt={b.sown.occurredAt} isEstimated={b.sown.isEstimated} />}

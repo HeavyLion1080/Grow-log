@@ -13,7 +13,7 @@ export type ScoreAspect = Exclude<RatingAspect, "amber">;
 /** What a 1, a 5 and a 10 is, so a score means the same on the first plant and the fortieth (T306). */
 export const SCORE_WORDS: Record<ScoreAspect, { how?: string; 1: string; 5: string; 10: string }> = {
   vigor: { how: "Next to others of its age", 1: "barely grows, thin stem", 5: "steady, keeps up with the rest", 10: "grows the fastest, thick stem, healthy leaves" },
-  nodes: { how: "The gap between nodes on the main stem", 1: "4 inches or more, stretchy", 5: "about 2 inches", 10: "1 inch or less, stacked tight" },
+  nodes: { how: "The gap between nodes on the main stem. Tighter isn't always better", 1: "4 inches or more, stretchy", 5: "about 2 inches", 10: "1 inch or less, stacked tight" },
   branching: { how: "Without topping, if you can", 1: "one main stem, hardly any side branches", 5: "side branches that stay below the top", 10: "strong side branches that catch up with the top by themselves" },
   leafiness: { how: "In flower, on the buds", 1: "hardly any sugar leaf", 5: "a normal trim", 10: "more leaf than bud" },
   frost: { 1: "hardly any", 5: "frosty on the buds", 10: "white all over, also the sugar leaves" },

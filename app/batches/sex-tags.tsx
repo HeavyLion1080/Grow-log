@@ -1,8 +1,8 @@
 import { SEX_NAMES, type PhenoSex } from "@/db/pheno-sex";
 import { tagClass } from "./tag-class";
 
-/** Where a batch's herm was logged: on it, or on the batch it was split from. */
-export type Herm = "own" | "before split";
+/** Where a batch's herm was logged: on it, or on the batch it was split from. Or it was dealt with since (T295). */
+export type Herm = "own" | "before split" | "dealt with";
 
 /** Said before a batch is saved on a male (T227). Never a block: a breeder may keep males. */
 export function MaleNote({ sex }: { sex?: PhenoSex | null }) {
@@ -20,7 +20,7 @@ export function SexTags({ sex, herm }: { sex: PhenoSex | null; herm?: Herm }) {
     <>
       {sex && <span className={tagClass}>{SEX_NAMES[sex]}</span>}
       {/* After a split every new batch has it, though maybe only one plant of them hermed. */}
-      {herm && <span className={tagClass}>{herm === "own" ? "Herm" : "Herm before the split"}</span>}
+      {herm && <span className={tagClass}>{{ own: "Herm", "before split": "Herm before the split", "dealt with": "Herm, dealt with" }[herm]}</span>}
     </>
   );
 }

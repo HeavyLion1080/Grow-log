@@ -20,7 +20,7 @@ import {
 import { ageStart, currentStageStart, isStageStartEstimated, stageStartedAt } from "./day-counter";
 import { leftBehindError } from "./dry";
 import { popSprouts } from "./growth";
-import { eventTitle, followable, openItems, rootId } from "./follow-ups";
+import { eventTitle, followable, type OpenItem, openItems, rootId } from "./follow-ups";
 import { moveSavedWithHarvest, splitNotes } from "./existing-steps";
 import { timeOf } from "../strains/flower-time";
 import { isSharedStep, type MoveOption, type NoteOption, type StageEventOption, withSharedLines } from "./same-day";
@@ -326,7 +326,7 @@ export async function loadBatches() {
         history.some((e) => e.type === "sown") && !history.some((e) => e.type === "sprouted"),
       canShowPistils: !b.isAutoflower && history.some((e) => e.type === "flipped"),
       /** A herm that counts, on this batch or carried over from the one it was split from (T124). */
-      herm: hermOf(own, history),
+      herm: hermOf(own, history, openItems(history, replaces)),
       /** In flower at some point, so it can be rated on its buds (FLOWER_ASPECTS). */
       hasFlowered: history.some((e) => e.type === "flipped" || e.type === "flowering"),
       /** Trainings waiting for a response and problems not dealt with, whatever the stage (T27, T116). */
@@ -484,9 +484,11 @@ export async function loadBatches() {
   return { batches: all, roomOptions, zoneNames, stageEvents, moveEvents, sharedNotes };
 }
 
-function hermOf(own: { type: string }[], history: { type: string }[]): Herm | undefined {
-  if (own.some((e) => e.type === "herm")) return "own";
-  return history.some((e) => e.type === "herm") ? "before split" : undefined;
+function hermOf(own: { id: string }[], history: { type: string }[], open: OpenItem[]): Herm | undefined {
+  if (!history.some((e) => e.type === "herm")) return undefined;
+  const herms = open.filter((i) => i.isHerm);
+  if (herms.length === 0) return "dealt with";
+  return herms.some((i) => own.some((e) => e.id === i.eventId)) ? "own" : "before split";
 }
 
 /** Each batch's events, in the order given. */

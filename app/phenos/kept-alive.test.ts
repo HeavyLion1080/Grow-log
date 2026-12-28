@@ -9,7 +9,7 @@ it.each<[string, Partial<AliveBatch>[]]>([
   ["Clone growing", [{ isRooted: true }]],
   ["Clone growing", [{ stage: "Veg" }]],
   ["Only clones that aren't rooted yet", [{}, { stage: "Flower" }]],
-  ["In veg, with no clone of it yet", [{ stage: "Veg", isClone: false }]],
+  ["Growing in veg", [{ stage: "Veg", isClone: false }, {}]],
   ["Its mother is in flower, and there's no other backup", [{ stage: "Flower", isMother: true }]],
   ["Growing, but no mother or clone to keep it", [{ stage: "Flower" }]],
   ["Nothing of it is growing", [{ stage: "Drying" }]],

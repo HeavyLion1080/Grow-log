@@ -40,7 +40,7 @@ export function fixBlocker(fix: Fix, e: FixChoice): string | undefined {
       if (e.follows === "problem") return "This only says it cleared up. If it wasn't, pick Didn't happen.";
       // How dry done was judged, the weights after the harvest, smoke reviews and jars too (T89, T88, T81, T29, T314).
       // What a watering was, too (T283).
-      return e.type === "watered" || e.type === "rating" || e.follows || followable(e) || e.type === "dry_done" || isAfterHarvest(e.type)
+      return e.type === "watered" || e.type === "rating" || e.follows || (followable(e) && e.type !== "herm") || e.type === "dry_done" || isAfterHarvest(e.type)
         ? undefined
         : "This event has no choice or number to change.";
     case "text":

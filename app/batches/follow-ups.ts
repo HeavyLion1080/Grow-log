@@ -40,9 +40,9 @@ export type SeenEvent = {
   watering?: WateringInfo;
 };
 
-/** A training, also a ticked task that is one, or a problem. Undefined for anything else. */
+/** A training, also a ticked task that is one, or a problem, also a herm (T295). Undefined for anything else. */
 export function followable(e: Pick<SeenEvent, "type" | "detail">): "training" | "problem" | undefined {
-  if (e.type === "problem") return "problem";
+  if (e.type === "problem" || e.type === "herm") return "problem";
   return e.type === "training" || (e.type === "task" && e.detail) ? "training" : undefined;
 }
 
@@ -62,8 +62,8 @@ export function rootId(id: string, replaces: ReadonlyMap<string, string | null>)
 }
 
 /** What a training or problem is called: "Topping", or "Thrips". */
-const targetName = (target: Pick<SeenEvent, "detail"> | undefined, otherwise: string) =>
-  target?.detail ?? otherwise;
+const targetName = (target: Pick<SeenEvent, "type" | "detail"> | undefined, otherwise: string) =>
+  target?.detail ?? (target?.type === "herm" ? "Herm" : otherwise);
 
 /**
  * What the event says, e.g. "Vigor 7 of 10", "Pest: Thrips" or "Topping responded 7 of 10". Undefined
@@ -85,6 +85,7 @@ export function eventTitle(
     case "training":
       return `Training: ${e.detail}`;
     case "follow_up":
+      if (target?.type === "herm") return "Herm dealt with";
       if (target?.type === "problem") return `${targetName(target, "Problem")} cleared up`;
       return e.score
         ? `${targetName(target, "Training")} responded ${e.score} of 10`
@@ -99,9 +100,10 @@ export function eventTitle(
 export type OpenItem = {
   eventId: string;
   kind: "training" | "problem";
-  /** "Topping", or "Thrips". */
+  /** "Topping", "Thrips" or "Herm". */
   name: string;
   aspect?: Aspect;
+  isHerm: boolean;
   occurredAt: Date;
   isEstimated: boolean;
 };
@@ -122,7 +124,8 @@ export function openItems(
       {
         eventId: e.id,
         kind,
-        name: e.detail!,
+        name: targetName(e, "Problem"),
+        isHerm: e.type === "herm",
         aspect: e.aspect ?? undefined,
         occurredAt: e.occurredAt,
         isEstimated: e.isEstimated,
@@ -259,7 +262,7 @@ export function readFixedDetails(
     const score = readResponse(get);
     return score.error !== undefined ? { error: score.error } : { value: { ...same, score: score.value } };
   }
-  if (!followable(e)) return { error: "This event has no choice or number to change." };
+  if (!followable(e) || e.type === "herm") return { error: "This event has no choice or number to change." };
   const detail =
     e.type === "problem"
       ? readDetail(get, PROBLEM_CHOICES[e.aspect as keyof typeof PROBLEM_CHOICES], "Pick which one it is.")

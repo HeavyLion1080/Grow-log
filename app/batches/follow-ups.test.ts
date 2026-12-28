@@ -24,10 +24,18 @@ describe("openItems", () => {
     expect(rootId("t2", replaces)).toBe("t1");
   });
 
+  test("a herm waits until it's dealt with, also after a fix, and a new one waits again (T295)", () => {
+    const herm = { ...at, id: "h", type: "herm" } as const;
+    const done = { ...at, id: "d", type: "follow_up", followsEventId: "old" } as const;
+    expect(openItems([herm], new Map())).toMatchObject([{ kind: "problem", isHerm: true, name: "Herm" }]);
+    expect(openItems([herm, done], new Map([["h", "old"]]))).toEqual([]);
+    expect(openItems([herm, done, { ...herm, id: "h2" }], new Map([["h", "old"]]))).toMatchObject([{ eventId: "h2" }]);
+    expect(eventTitle(done, herm)).toBe("Herm dealt with");
+  });
   test("a ticked task only waits if it was a training, and other events never do", () => {
     const task = { ...at, id: "a", type: "task" } as const;
-    const herm = { ...at, id: "b", type: "herm" } as const;
-    expect(openItems([task, herm], new Map())).toEqual([]);
+    const note = { ...at, id: "b", type: "note" } as const;
+    expect(openItems([task, note], new Map())).toEqual([]);
     expect(openItems([{ ...task, detail: "Defoliation" }], new Map())).toHaveLength(1);
   });
 });

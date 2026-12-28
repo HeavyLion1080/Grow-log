@@ -32,7 +32,7 @@ async function Notes() {
         const choice = choices.get(e.id);
         if (!choice) return [];
         const own = splitNotes(e).own;
-        const kind = followable(e) ?? (e.type === "watered" ? "watering" : e.type === "note" ? "note" : "other");
+        const kind = (e.type === "herm" ? "other" : followable(e)) ?? (e.type === "watered" ? "watering" : e.type === "note" ? "note" : "other");
         if (kind === "other" && !isOtherNote(e, own)) return [];
         const title = {
           note: undefined,
