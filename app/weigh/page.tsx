@@ -64,6 +64,7 @@ async function Weigh() {
             dryDones: own.filter((e) => e.type === "dry_done"),
             trims: own.filter((e) => e.type === "trimmed"),
             heights: own.filter((e) => e.type === "height"),
+            canShowPistils: b.stage === "Flower" && b.canShowPistils && !b.history.slice(b.history.findLastIndex((e) => e.type === "flipped")).some((e) => e.type === "first_pistils"),
           };
         })}
         places={places}

@@ -8,7 +8,9 @@ export function phenoMarks(p: {
   status: Decision;
   isOutsideCut: boolean;
   sex: PhenoSex | null;
+  /** Its pack or hunt (T161). */
+  tag?: string | null;
 }): string {
-  const marks = [p.status !== "undecided" && p.status, p.isOutsideCut && "outside cut", p.sex].filter(Boolean);
+  const marks = [p.status !== "undecided" && p.status, p.isOutsideCut && "outside cut", p.sex, p.tag].filter(Boolean);
   return marks.length > 0 ? ` (${marks.join(", ")})` : "";
 }

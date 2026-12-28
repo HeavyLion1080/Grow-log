@@ -1,5 +1,6 @@
 "use server";
 
+import { readTag } from "../phenos/pheno-details";
 import { copyPastRuns } from "../runs/past-runs";
 import { readExtract, isExtract, EXTRACTS } from "./extracts";
 import { isHarvestRoom } from "../../db/room-types";
@@ -738,6 +739,8 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
   if (zoneIds.length === 0) return { error: "Pick a zone." };
   if (zoneIds.length > 1 && zoneIds.length !== count) return { error: "Pick as many zones as there are plants." };
   if (new Set(zoneIds).size !== zoneIds.length) return { error: "Each plant needs a zone of its own." };
+  const tag = readTag(String(formData.get("tag") ?? ""));
+  if (tag.error !== undefined) return { error: tag.error };
   const huntPick = readHuntPick(formData);
   if (huntPick.error !== undefined) return { error: huntPick.error };
 
@@ -787,7 +790,7 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
       }));
       await tx
         .insert(phenos)
-        .values(seeds.map((s) => ({ id: s.phenoId, strainId, number: s.number, sex })));
+        .values(seeds.map((s) => ({ id: s.phenoId, strainId, number: s.number, sex, tag: tag.tag })));
       // Links the batches, so their sown date can be fixed in one go.
       const seedPopId = crypto.randomUUID();
       await insertBatchList(
@@ -4625,6 +4628,10 @@ export async function updatePhenoSex(formData: FormData): Promise<UpdatePhenoSex
   if (picked !== "unknown" && !isPhenoSex(picked)) return { error: "Pick male, female or not known." };
   if (typeof shown === "string") return { error: shown };
   const sex: PhenoSex | null = isPhenoSex(picked) ? picked : null;
+  // When it showed (T226). Left empty is fine: nobody knows any more.
+  const seenOn = sex ? String(formData.get("seenOn") ?? "") : "";
+  const seen = seenOn ? pickedTime(seenOn, timeZone) : undefined;
+  if (seen?.error !== undefined) return { error: seen.error };
 
   let result: UpdatePhenoSexState & { isStale?: boolean };
   try {
@@ -4771,7 +4778,7 @@ export async function updatePhenoSex(formData: FormData): Promise<UpdatePhenoSex
 
       await tx
         .update(phenos)
-        .set({ sex })
+        .set({ sex, sexSeenOn: seenOn || null })
         .where(
           inArray(
             phenos.id,

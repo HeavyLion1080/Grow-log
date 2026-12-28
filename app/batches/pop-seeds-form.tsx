@@ -1,5 +1,6 @@
 "use client";
 
+import { MAX_TAG } from "../phenos/pheno-details";
 import { startTransition, useEffect, useRef, useState } from "react";
 import { useSaveAction } from "@/app/save-form";
 import { MAX_PHENOS_PER_ADD } from "../strains/pheno-range";
@@ -155,6 +156,12 @@ export function PopSeedsForm({
         <span>
           Feminized seeds: mark them all female. You can change one later if it turns out male.
         </span>
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Pack or hunt (optional)</span>
+        <input name="tag" maxLength={MAX_TAG} autoComplete="off" placeholder="Pack 2" className={inputClass} />
+        <span className="text-xs text-zinc-500">Shows next to each new pheno&apos;s number.</span>
       </label>
 
       <label className="flex flex-col gap-1">

@@ -70,6 +70,7 @@ function EditPhenoSexForm({
     () => new Map(isOne ? [[phenos[0].id, phenoAsShown(phenos[0])]] : []),
   );
   const [pickedDate, setPickedDate] = useState<string>();
+  const [seenOn, setSeenOn] = useState<string>();
   const today = useToday();
   // The question is about what was sent: any change drops it.
   const [isQuestionOld, setIsQuestionOld] = useState(false);
@@ -114,6 +115,7 @@ function EditPhenoSexForm({
         formData.set("sex", sex ?? "");
         for (const p of picked) formData.append("pheno", ticked.get(p.id)!);
         if (asksForDay) formData.set("date", pickedDate ?? today);
+        formData.set("seenOn", seenOn ?? today);
         formData.set("timeZone", deviceTimeZone());
         if (question) {
           formData.set("acceptedKey", state.key ?? "");
@@ -180,6 +182,18 @@ function EditPhenoSexForm({
         </fieldset>
       )}
 
+      {sex && sex !== "unknown" && (
+        <label className="flex flex-col gap-1">
+          <span className="font-medium">Day you saw it (empty if you don&apos;t know)</span>
+          <input
+            type="date"
+            max={today || undefined}
+            value={seenOn ?? today}
+            onChange={(e) => setSeenOn(e.target.value)}
+            className="self-start rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900"
+          />
+        </label>
+      )}
       {asksForDay && (
         <label className="flex flex-col gap-1">
           <span className="font-medium">Archive the plants on</span>

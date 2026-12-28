@@ -1,5 +1,6 @@
 "use server";
 
+import { readDetails, detailsKey } from "./pheno-details";
 import { refresh } from "next/cache";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { accessError } from "@/app/access/require-access";
@@ -149,6 +150,34 @@ export async function savePhenoTime(formData: FormData): Promise<PhenoTimeState>
     return { error: "Couldn't save it. Nothing was changed. Please try again." };
   }
   // Also after an error, so a page left open shows what it is now.
+  refresh();
+  return result;
+}
+
+/** Saves where a pheno came from and when its sex showed (T161, T223, T226). Refused if it changed since the form opened. */
+export async function savePhenoDetails(formData: FormData): Promise<PhenoTimeState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const get = (name: string) => String(formData.get(name) ?? "");
+  const phenoId = get("phenoId");
+  if (!UUID.test(phenoId)) return { error: "Unknown pheno." };
+  // Today where the day starts first. The form already stops at the grower's own today.
+  const read = readDetails(get, new Date(Date.now() + 14 * 3_600_000).toISOString().slice(0, 10));
+  if (read.error !== undefined) return { error: read.error };
+  let result: PhenoTimeState;
+  try {
+    result = await db.transaction(async (tx): Promise<PhenoTimeState> => {
+      const [pheno] = await tx.select().from(phenos).where(eq(phenos.id, phenoId)).for("no key update");
+      if (!pheno) return { error: "That pheno doesn't exist any more." };
+      if (detailsKey(pheno) !== get("opened")) return { error: "This was changed after you opened this form. Nothing was saved. Press Cancel, then open it again." };
+      await tx.update(phenos).set({ ...read, sexSeenOn: pheno.sex ? read.sexSeenOn : null }).where(eq(phenos.id, phenoId));
+      return { ok: true };
+    });
+  } catch (err) {
+    console.error("savePhenoDetails failed", err);
+    return { error: "Couldn't save it. Nothing was changed. Please try again." };
+  }
   refresh();
   return result;
 }

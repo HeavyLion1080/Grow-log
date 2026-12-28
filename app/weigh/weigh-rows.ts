@@ -39,6 +39,8 @@ export type WeighBatch = {
   dryDones: WeighedEvent[];
   trims?: WeighedEvent[];
   heights?: WeighedEvent[];
+  /** In flower from a flip, with no first pistils since it (T334). */
+  canShowPistils?: boolean;
   plantCount?: number;
 };
 

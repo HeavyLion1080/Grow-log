@@ -22,6 +22,8 @@ import { TestDatabaseProvider } from "../../batches/test-database";
 import { DecidePheno } from "../decide-form";
 import { timeOf, timeText } from "../../strains/flower-time";
 import { PhenoTime } from "../time-form";
+import { isUnknownStart } from "../../batches/day-counter";
+import { PhenoDetailsBlock } from "../details-form";
 import { DecisionList } from "../decision-list";
 import { isLetGo, phenoStatus } from "../pheno-status";
 import { CornerChart } from "../corner-chart";
@@ -46,6 +48,7 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
         isKeeper: phenos.isKeeper,
         isCut: phenos.isCut,
         sex: phenos.sex,
+        details: { tag: phenos.tag, source: phenos.source, sourceOn: phenos.sourceOn, sexSeenOn: phenos.sexSeenOn },
         strainId: strains.id,
         strainName: strains.name,
         breeder: strains.breeder,
@@ -73,6 +76,7 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
   const status = phenoStatus(pheno.isKeeper, latest);
   const isGone = isLetGo(status, latest && { latest, wasKeeper: decisions.some((d) => d.wasKeeper || d.decision === "keeper") });
   const own = batchesOfPheno(batches, pheno.id);
+  const popped = own.find((b) => b.seedPopId && b.isPopsPheno)?.history.find((e) => e.type === "sown");
   // A plant in flower is left to finish, but a mother in flower is one to decide about.
   const growing = own.filter(
     (b) => isCurrent(b) && b.plantCount > 0 && (b.stage === "Clone" || b.stage === "Veg" || (b.isMother && (b.stage === "Flower" || b.stage === "Seedling"))),
@@ -98,6 +102,14 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
           {pheno.sex && <span className={tagClass}>{pheno.sex === "male" ? "Male" : "Female"}</span>}
           {isMarkedCut(pheno, sownPhenos.has(pheno.id)) && <span className={tagClass}>Outside cut</span>}
         </p>
+        <PhenoDetailsBlock
+          phenoId={pheno.id}
+          sex={pheno.sex}
+          details={pheno.details}
+          // Only the pop that made it: another batch can be on it since a fix.
+          poppedAt={popped && !isUnknownStart(popped) ? popped.occurredAt : undefined}
+          histories={own.map((b) => b.history.filter((e) => e.type === "sown" || e.type === "flipped").map(({ type, occurredAt, isEstimated, notes }) => ({ type, occurredAt, isEstimated, notes })))}
+        />
         {isGone && growing.length > 0 && (
           <div className="text-sm">
             <p className="text-amber-700 dark:text-amber-500">You no longer keep this pheno, but this is still growing:</p>

@@ -342,9 +342,24 @@ function RowItem({
   const [hasTrim, setHasTrim] = useState(false);
   // A trimmed weight or a height can be there more than once, so a second try is told apart by its ID (T328).
   const saveId = useRef<string>(undefined);
+  const pistilsId = useRef<string>(undefined);
+  const [isShowing, setHasPistils] = useState(false);
+  const hasPistils = isShowing && batch.canShowPistils === true;
 
   /** Sends this row: a new weight, a weight for an event saved without one, or an undo. */
   async function send(formData: FormData): Promise<Saved> {
+    // Its own event, first, so a height that's refused can be fixed and sent again without it.
+    if (formData.get("pistils") === "on") {
+      const pistils = new FormData();
+      for (const [name, value] of Object.entries({ batchId: batch.id, type: "first_pistils", date: day, timeZone: deviceTimeZone(), saveId: (pistilsId.current ??= crypto.randomUUID()), acceptedWarning: state.warning ?? "" })) pistils.set(name, value);
+      setPending(true);
+      const result: LogEventState = await orNoAnswer(() => logEvent(pistils), true);
+      setPending(false);
+      if (!result.ok || !formData.get(names.box)) {
+        setState(result);
+        return result.ok ? "saved" : "not saved";
+      }
+    }
     formData.set("batchId", batch.id);
     if ("event" in row) formData.set("eventId", row.event.id);
     formData.set("type", step);
@@ -386,9 +401,9 @@ function RowItem({
   // weight is still in the box, so it counts again.
   useEffect(() => {
     const box = formRef.current?.querySelector<HTMLInputElement>("input[data-weigh]");
-    onTyped(batch.id, Boolean(box?.value.trim()));
+    onTyped(batch.id, Boolean(box?.value.trim()) || hasPistils);
     return () => onTyped(batch.id, false);
-  }, [batch.id, onTyped]);
+  }, [batch.id, onTyped, hasPistils]);
 
   const heading = (
     <div className="flex flex-col">
@@ -482,10 +497,10 @@ function RowItem({
             inputMode="decimal"
             enterKeyHint="next"
             autoComplete="off"
-            required
+            required={!hasPistils}
             data-weigh={batch.id}
             onChange={(e) => {
-              onTyped(batch.id, e.target.value.trim() !== "");
+              onTyped(batch.id, e.target.value.trim() !== "" || hasPistils);
               setTyped(e.target.value);
             }}
             onKeyDown={(e) => {
@@ -509,6 +524,12 @@ function RowItem({
       </div>
       {/* Under the row, so the boxes and buttons beside it stay in line. */}
       {step !== "height" && <OuncesHint typed={typed} />}
+      {step === "height" && batch.canShowPistils && (
+        <label className="flex min-h-11 items-center gap-2 self-start text-sm">
+          <input type="checkbox" name="pistils" checked={hasPistils} onChange={(e) => setHasPistils(e.target.checked)} />
+          Most plants show their first pistils
+        </label>
+      )}
       {step === "dry_done" && row.status === "to weigh" && (judgedBy === "water_activity" || judgedBy === "moisture_meter") && (
         <SmallBox name="meterReading" label={judgedBy === "water_activity" ? "Water activity, 0 to 1 (optional)" : "Moisture, % (optional)"} />
       )}

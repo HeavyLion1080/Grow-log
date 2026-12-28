@@ -193,6 +193,13 @@ export const phenos = pgTable(
     isCut: boolean("is_cut").notNull().default(false),
     // Null until the grower knows (T124). Its clones have the same genetics, so it's not per batch.
     sex: phenoSex("sex"),
+    // The day its sex showed, on the grower's device (T226). Only with a sex.
+    sexSeenOn: date("sex_seen_on", { mode: "string" }),
+    // Which pack or hunt it came from, in the grower's words, e.g. "Pack 2" (T161).
+    tag: text("tag"),
+    // An outside cut: who it came from, and when it arrived (T223).
+    source: text("source"),
+    sourceOn: date("source_on", { mode: "string" }),
     // Its own time, which wins over the strain's (T47): the flower day, or the day since sown for an autoflower, as a range. All
     // three or none. See app/strains/flower-time.ts.
     flowerDaysMin: integer("flower_days_min"),
@@ -203,6 +210,9 @@ export const phenos = pgTable(
   (t) => [
     unique("phenos_strain_id_number_unique").on(t.strainId, t.number),
     check("phenos_flower_days", sql`num_nonnulls(${t.flowerDaysMin}, ${t.flowerDaysMax}, ${t.flowerDaysFromSeed}) IN (0, 3) AND (${t.flowerDaysMin} IS NULL OR (${t.flowerDaysMin} >= 20 AND ${t.flowerDaysMin} <= ${t.flowerDaysMax} AND ${t.flowerDaysMax} <= 300))`),
+    // The same limits as app/phenos/pheno-details.ts.
+    check("phenos_tag_length", sql`char_length(btrim(${t.tag})) BETWEEN 1 AND 30`),
+    check("phenos_source_length", sql`char_length(btrim(${t.source})) BETWEEN 1 AND 100`),
     check("phenos_number_positive", sql`${t.number} >= 1`),
     // The same limit as MAX_PHENO_NUMBER in app/strains/pheno-range.ts (T160).
     check("phenos_number_max", sql`${t.number} <= 9999`),
