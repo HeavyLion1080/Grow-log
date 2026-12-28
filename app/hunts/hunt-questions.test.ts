@@ -1,17 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { type QuestionPlant, questionsLeft, weekScoresToAsk } from "./hunt-questions";
+import { lostBackups, type QuestionPlant, questionsLeft, weekScoresToAsk } from "./hunt-questions";
 
 const at = (day: string) => new Date(`${day}T12:00:00Z`);
 const clock = { day: "2026-12-28", timeZone: "UTC" };
 /** On this day of its stage today. */
 const plant = (stage: QuestionPlant["stage"], day: number, more: Partial<QuestionPlant> = {}): QuestionPlant => ({
   id: "a", name: "A #1", label: "A", stage, stageStartedAt: new Date(at(clock.day).getTime() - (day - 1) * 86_400_000),
-  hasSprouted: true, isAsked: true, skipped: [], isRooted: true, isAutoflower: false, isSexKnown: true, isMother: false, hasBackup: true,
+  hasSprouted: true, isAsked: true, skipped: [], isRooted: true, isAutoflower: false, isSexKnown: true, isMother: false, hasBackup: true, isBackupLost: false,
   ratings: [], events: [], ...more,
 });
 const event = (type: QuestionPlant["events"][number]["type"], day: string, more = {}) => ({ type, occurredAt: at(day), hasWeight: true, isUnfinished: false, isTrimmedWet: false, ...more });
 const rated = (day: string, ...aspects: QuestionPlant["ratings"][number]["aspect"][]) => aspects.map((aspect) => ({ aspect, occurredAt: at(day) }));
 const ask = (p: QuestionPlant, c = clock) => questionsLeft(p, c);
+
+describe("lostBackups (T322)", () => {
+  const lost = { isBackupLost: true, hasBackup: false };
+  it("names a pheno once, and says when it's late for a cut", () => {
+    expect(lostBackups([plant("Flower", 30, lost), plant("Flower", 30, { ...lost, id: "b" })], clock)).toEqual([{ name: "A #1", isLate: true }]);
+    expect(lostBackups([plant("Flower", 30, lost), plant("Veg", 9, { ...lost, id: "b" })], clock)).toEqual([{ name: "A #1", isLate: false }]);
+    expect(lostBackups([plant("Flower", 21, lost)], clock)).toEqual([{ name: "A #1", isLate: false }]);
+  });
+  it("says nothing where a backup isn't asked for", () => {
+    for (const more of [{ isBackupLost: false }, { isAsked: false }, { isAutoflower: true }, { skipped: ["backup"] }]) {
+      expect(lostBackups([plant("Veg", 9, { ...lost, ...more })], clock)).toEqual([]);
+    }
+    expect(lostBackups([plant("Dried", 3, lost)], clock)).toEqual([]);
+  });
+});
 
 describe("by stage", () => {
   it("asks a cut only whether it rooted, once it could have", () => {

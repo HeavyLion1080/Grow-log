@@ -58,3 +58,17 @@ export function backupsOf<T extends BackupBatch>(
     return b.stage === "Seedling" && b.isMother;
   });
 }
+
+/**
+ * True if a pheno has no backup now, but had one that died or was archived (T322). `lastStage` is the stage
+ * without the archiving, so a plant that was archived after its harvest was never one.
+ */
+export function lostBackup(
+  batch: { id: string; phenoId: string },
+  batches: (BackupBatch & { lastStage?: Stage })[],
+  inHunt: ReadonlySet<string>,
+): boolean {
+  if (backupsOf(batch, batches, inHunt).length > 0) return false;
+  const gone = batches.filter((b) => b.stage === "Archived" || b.plantCount === 0);
+  return backupsOf(batch, gone.map((b) => ({ ...b, stage: b.lastStage, plantCount: 1 })), inHunt).length > 0;
+}

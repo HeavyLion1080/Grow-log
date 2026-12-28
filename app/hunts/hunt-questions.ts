@@ -47,6 +47,8 @@ export type QuestionPlant = WeekPlant & {
   isSexKnown: boolean;
   isMother: boolean;
   hasBackup: boolean;
+  /** It has none now, but had one that died or was archived (T322). */
+  isBackupLost: boolean;
   /** Only the types in ASKED_EVENTS, oldest first. */
   events: { type: EventType; occurredAt: Date; hasWeight: boolean; isUnfinished: boolean; isTrimmedWet: boolean }[];
 };
@@ -84,6 +86,21 @@ export function weekScoresToAsk(plant: WeekPlant, clock: Clock): RatingAspect[] 
   return weeklyScores(plant, clock).filter((a) => !isAnswered(a));
 }
 
+/** The last flower day a cut still roots well from the lowers. */
+const LAST_CUT_DAY = 21;
+
+/** The phenos that lost their last backup while they still grow (T322), each once, and whether it's late for a cut. */
+export function lostBackups(plants: QuestionPlant[], clock: Clock): { name: string; isLate: boolean }[] {
+  const lost = plants.filter(
+    (p) =>
+      p.isBackupLost && p.isAsked && !p.isAutoflower && !p.isMother && !p.skipped.includes("backup") && (p.stage === "Veg" || p.stage === "Flower"),
+  );
+  return [...Map.groupBy(lost, (p) => p.name)].map(([name, own]) => ({
+    name,
+    isLate: own.every((p) => p.stage === "Flower" && (stageDay(p, clock) ?? 0) > LAST_CUT_DAY),
+  }));
+}
+
 /** What's still to answer about a plant today. */
 export function questionsLeft(plant: QuestionPlant, clock: Clock): Question[] {
   if (!plant.isAsked) return [];
@@ -103,7 +120,7 @@ export function questionsLeft(plant: QuestionPlant, clock: Clock): Question[] {
     if (isFlower && from(7) && latest("flipped") && !latest("first_pistils")) left.push("first_pistils");
     if (!plant.isSexKnown && (isFlower || from(22))) left.push("sex");
     // Before the flip, or from its lowers right after. Its clones are as old as an autoflower is.
-    if (!plant.hasBackup && !plant.isAutoflower && !plant.isMother && (isFlower ? from(1, 21) : from(15))) left.push("backup");
+    if (!plant.hasBackup && !plant.isAutoflower && !plant.isMother && (isFlower ? from(1, LAST_CUT_DAY) : from(15))) left.push("backup");
   }
   if (plant.stage === "Dried") {
     const dry = latest("dry_done");

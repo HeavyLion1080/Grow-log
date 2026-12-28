@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backupsOf, type BackupBatch, huntNameError, MAX_HUNT_NAME, mixedStrainsQuestion } from "./hunt-checks";
+import { backupsOf, type BackupBatch, huntNameError, lostBackup, MAX_HUNT_NAME, mixedStrainsQuestion } from "./hunt-checks";
 
 const batch = (change: Partial<BackupBatch>): BackupBatch => ({
   id: "other",
@@ -42,6 +42,23 @@ describe("backupsOf", () => {
     expect(isBackup({ plantCount: 0 })).toBe(false);
     expect(isBackup({ splitInto: [] })).toBe(false);
     expect(isBackup({ isSplitUndone: true })).toBe(false);
+  });
+});
+
+describe("lostBackup (T322)", () => {
+  const isLost = (...others: Parameters<typeof lostBackup>[1]) => lostBackup({ id: "asked", phenoId: "p1" }, others, new Set(["asked"]));
+  it("counts cuts that died and a mother that was archived", () => {
+    expect(isLost({ ...batch({ plantCount: 0 }), lastStage: "Clone" })).toBe(true);
+    expect(isLost({ ...batch({ stage: "Archived", isMother: true }), lastStage: "Veg" })).toBe(true);
+  });
+  it("counts nothing that was no backup, like last run's plant", () => {
+    expect(isLost()).toBe(false);
+    expect(isLost({ ...batch({ stage: "Archived" }), lastStage: "Dried" })).toBe(false);
+    expect(isLost({ ...batch({ stage: "Flower", plantCount: 0 }), lastStage: "Flower" })).toBe(false);
+    expect(isLost({ ...batch({ plantCount: 0, splitInto: [] }), lastStage: "Clone" })).toBe(false);
+  });
+  it("says nothing while another one grows", () => {
+    expect(isLost({ ...batch({ plantCount: 0 }), lastStage: "Clone" }, { ...batch({ id: "b" }), lastStage: "Clone" })).toBe(false);
   });
 });
 

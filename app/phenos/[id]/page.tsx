@@ -12,6 +12,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { loadBatches } from "../../batches/batch-data";
+import { plantCountLabel } from "../../batches/batch-count";
 import { isCurrent } from "../../batches/batch-status";
 import { isMarkedCut } from "../../batches/pop-numbers";
 import { loadSownPhenos } from "../../batches/sown-phenos";
@@ -65,7 +66,10 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
   const status = phenoStatus(pheno.isKeeper, latest);
   const isGone = isLetGo(status, latest && { latest, wasKeeper: decisions.some((d) => d.wasKeeper || d.decision === "keeper") });
   const own = batchesOfPheno(batches, pheno.id);
-  const mothers = own.filter((b) => isCurrent(b) && b.isMother);
+  // A plant in flower is left to finish, but a mother in flower is one to decide about.
+  const growing = own.filter(
+    (b) => isCurrent(b) && b.plantCount > 0 && (b.stage === "Clone" || b.stage === "Veg" || (b.isMother && (b.stage === "Flower" || b.stage === "Seedling"))),
+  );
   const ownTime = timeOf(pheno.ownTime, pheno.isAutoflower);
   const strainTime = timeOf(pheno.strainTime, pheno.isAutoflower);
   // Its yield is against every pheno that was weighed the same way.
@@ -87,11 +91,22 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
           {pheno.sex && <span className={tagClass}>{pheno.sex === "male" ? "Male" : "Female"}</span>}
           {isMarkedCut(pheno, sownPhenos.has(pheno.id)) && <span className={tagClass}>Outside cut</span>}
         </p>
-        {isGone && mothers.length > 0 && (
-          <p className="text-sm text-amber-700 dark:text-amber-500">
-            You no longer keep this pheno, but {mothers.length === 1 ? "a mother" : `${mothers.length} mothers`} of it{" "}
-            {mothers.length === 1 ? "is" : "are"} still growing.
-          </p>
+        {isGone && growing.length > 0 && (
+          <div className="text-sm">
+            <p className="text-amber-700 dark:text-amber-500">You no longer keep this pheno, but this is still growing:</p>
+            <ul>
+              {growing.map((b) => (
+                <li key={b.id} className="flex flex-wrap items-center gap-x-2">
+                  <Link href={`/batches/${b.id}`} className={tapLinkClass}>
+                    {b.label}
+                  </Link>
+                  <span>
+                    {[b.isMother && "Mother", b.stage, plantCountLabel(b.plantCount)].filter(Boolean).join(", ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
         <DecidePheno phenoId={pheno.id} status={status} />
       </section>
