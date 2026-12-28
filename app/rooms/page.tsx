@@ -43,7 +43,10 @@ async function RoomList() {
           {room.tables.filter((t) => !t.isHidden).map((table) => (
             <div key={table.id} className="text-sm text-zinc-600 dark:text-zinc-400">
               {table.name}: {zonesLine(table.zones)}{" "}
-              <EditTable table={table} />
+              <EditTable
+                table={table}
+                rooms={rooms.filter((r) => r.id !== room.id).map(({ id, name, type }) => ({ id, name, type }))}
+              />
             </div>
           ))}
           <AddTable

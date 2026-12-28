@@ -27,6 +27,7 @@ import { checkTags, insertEventTags } from "../notes/save-tags";
 import { isId, readTagIds, sameTags } from "../notes/tag-checks";
 import { beforeStageError, flipCheck } from "../runs/run-checks";
 import { zoneError } from "../rooms/zone-check";
+import { tableValues } from "../rooms/room-values";
 import { zoneName } from "../rooms/zone-names";
 import {
   MALE_ARCHIVE_NOTE,
@@ -769,7 +770,11 @@ function readMoveFields(formData: FormData) {
 type MoveFields = Exclude<ReturnType<typeof readMoveFields>, { error: string }>;
 
 /** Locks a batch and works out its "moved" event, without saving it. */
-async function prepareMove(tx: Transaction, batchId: string, fields: MoveFields) {
+async function prepareMove(
+  tx: Transaction,
+  batchId: string,
+  fields: Pick<MoveFields, "zoneId" | "day" | "timeZone" | "pickedAt" | "notes">,
+) {
   const { zoneId, day, timeZone, pickedAt, notes } = fields;
   const placed = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what: "move" });
   if (placed.error !== undefined) return { error: placed.error };
@@ -931,6 +936,201 @@ export async function moveBatch(formData: FormData): Promise<MoveBatchState> {
   }
 
   if (result.ok) refresh();
+  return result;
+}
+
+export type MoveTableState = { error?: string; ok?: boolean; /** Not saved: send it back as acceptedWarning to save. */ warning?: string };
+
+/** "A", "A and B", or "A, B, C and 2 more". */
+function namesOf(names: string[]): string {
+  const shown = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
+  return [shown.slice(0, -1).join(", "), ...shown.slice(-1)].filter(Boolean).join(" and ");
+}
+
+/**
+ * Puts a table in another room (T66), all or nothing. If it was carried there on a day, the new room
+ * gets a table like it, every batch on it a normal move to the same zone there, and the old one is
+ * hidden (T65), so older entries and readings keep the old room. If it was always there, only its
+ * room changes, on past entries too. Always says first which batches it's about.
+ *
+ * Locks both rooms, the tables and their zones, then the batches, each in ID order. The zones only
+ * as much as keeps new plants out (zoneError), so a fix that copies an old move never waits on it.
+ */
+export async function moveTable(formData: FormData): Promise<MoveTableState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const get = (name: string) => String(formData.get(name) ?? "");
+  const [tableId, roomId, how, day, timeZone] = ["tableId", "roomId", "how", "date", "timeZone"].map(get);
+  const name = get("tableName").trim();
+  if (!isId(tableId)) return { error: "Pick a table." };
+  if (!isId(roomId)) return { error: "Pick a room." };
+  if (how !== "moved" && how !== "wrong") return { error: "Say what happened to the table." };
+  if (!name) return { error: "Table name is required." };
+  const picked = how === "moved" ? pickedTime(day, timeZone) : undefined;
+  if (picked?.error !== undefined) return { error: picked.error };
+
+  let result: MoveTableState & { isStale?: boolean };
+  try {
+    result = await db.transaction(async (tx): Promise<typeof result> => {
+      const [unlocked] = await tx.select({ roomId: tables.roomId }).from(tables).where(eq(tables.id, tableId));
+      if (!unlocked) return { error: "That table doesn't exist." };
+      const bothRooms = await tx
+        .select()
+        .from(rooms)
+        .where(inArray(rooms.id, [unlocked.roomId, roomId]))
+        .orderBy(asc(rooms.id))
+        .for("update");
+      const room = bothRooms.find((r) => r.id === roomId);
+      if (!room) return { error: "That room doesn't exist." };
+      if (room.hiddenAt) return { error: `${room.name} is hidden. Bring it back on the Rooms page first.` };
+      const inBoth = await tx
+        .select()
+        .from(tables)
+        .where(inArray(tables.roomId, [unlocked.roomId, roomId]))
+        .orderBy(asc(tables.id))
+        .for("no key update");
+      const table = inBoth.find((t) => t.id === tableId);
+      const stale = { error: "This table was changed after you opened this form. Nothing was saved. Close its Edit form, then open it again.", isStale: true };
+      if (!table || table.hiddenAt) return stale;
+      if (table.roomId === roomId) return { error: `${table.name} is already in ${room.name}.` };
+      const sameName = inBoth.find((t) => t.roomId === roomId && t.name.toLowerCase() === name.toLowerCase());
+      if (sameName && !sameName.hiddenAt) {
+        return { error: `${room.name} already has a table named "${sameName.name}". Give this one another name there.` };
+      }
+      const zoneRows = await tx
+        .select()
+        .from(zones)
+        .where(inArray(zones.tableId, [tableId, ...(sameName ? [sameName.id] : [])]))
+        .orderBy(asc(zones.id))
+        .for("no key update");
+      const own = zoneRows.filter((z) => z.tableId === tableId);
+      const shape = { name: table.name, zones: own.map((z) => ({ spot: z.label, label: z.ownLabel ?? z.label, isHidden: z.hiddenAt !== null })) };
+      if (tableValues(shape) !== get("opened")) return stale;
+      const spotOf = new Map(own.map((z) => [z.id, z]));
+
+      // Every batch that was ever on it. Undone splits don't count, and lockBatch refuses those.
+      const everOn = await tx
+        .selectDistinct({ id: events.batchId })
+        .from(events)
+        .where(inArray(events.zoneId, own.map((z) => z.id)));
+      const onIt: { id: string; zoneId: string; since: Date; stage?: ReturnType<typeof batchStatus>["stage"] }[] = [];
+      const left: string[] = [];
+      let pastCount = 0;
+      for (const { id } of everOn.sort((a, b) => (a.id < b.id ? -1 : 1))) {
+        const batch = await lockBatch(tx, id, { allowSplit: true });
+        if (batch.error !== undefined) continue;
+        const { own: ownEvents } = batch;
+        const last = ownEvents.findLast((e) => e.type === "moved" && spotOf.has(e.zoneId ?? ""));
+        if (!last) continue;
+        pastCount++;
+        const end = ownEvents.slice(ownEvents.indexOf(last) + 1).find((e) => e.type === "moved" || e.type === "archived" || e.type === "split");
+        if (!end) onIt.push({ id, zoneId: last.zoneId!, since: last.occurredAt, stage: batchStatus(batch.startingPlantCount, batch.logged).stage });
+        else if (how === "moved" && dayIn(timeZone, end.occurredAt) > day) left.push(await batchName(tx, id));
+      }
+
+      const inHidden = onIt.filter((b) => spotOf.get(b.zoneId)!.hiddenAt);
+      if (how === "moved" && inHidden.length > 0) {
+        return { error: `${namesOf(await Promise.all(inHidden.map((b) => batchName(tx, b.id))))} ${inHidden.length === 1 ? "is" : "are"} in a zone this table no longer has. Move ${inHidden.length === 1 ? "it" : "them"} to another zone first.` };
+      }
+      const names: string[] = [];
+      for (const b of onIt) names.push(await batchName(tx, b.id));
+      names.sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+
+      // Nothing was ever on it, or it was always there: only its room changes.
+      if (how === "wrong" || (everOn.length === 0 && !sameName)) {
+        if (sameName) return { error: `${room.name} has a hidden table named "${sameName.name}". Give this one another name there.` };
+        const inFlower = room.type === "drying" ? onIt.filter((b) => b.stage === "Flower").length : 0;
+        const warning =
+          pastCount > 0
+            ? `${batchCount(pastCount)} ${pastCount === 1 ? "has" : "have"} been on ${table.name}, archived ones too. All their past entries on it will say ${room.name}, and their room conditions will use that room's readings.${inFlower > 0 ? ` ${batchCount(inFlower)} on it ${inFlower === 1 ? "is" : "are"} still in flower, and no harvest is logged.` : ""}`
+            : undefined;
+        if (warning && warning !== get("acceptedWarning")) return { warning };
+        await tx.update(tables).set({ roomId, name }).where(eq(tables.id, tableId));
+        return { ok: true };
+      }
+
+      // Zones the table lost earlier (T68) stay behind with the old one.
+      const spots = own.filter((z) => !z.hiddenAt);
+      const newSpots = zoneRows.filter((z) => z.tableId === sameName?.id && !z.hiddenAt);
+      const isSameShape = newSpots.length === spots.length && spots.every((z) => newSpots.some((n) => n.label === z.label));
+      if (sameName && !isSameShape) {
+        return { error: `${room.name} has a hidden table named "${sameName.name}" with other zones. Give this one another name there.` };
+      }
+      const labels = new Set(spots.map((z) => (z.ownLabel ?? z.label).toLowerCase()));
+      const isLabelTaken = zoneRows.some((z) => z.tableId === sameName?.id && z.hiddenAt && labels.has((z.ownLabel ?? z.label).toLowerCase()));
+      if (sameName && isLabelTaken) {
+        return { error: `${room.name} has a hidden table named "${sameName.name}", and a hidden zone on it has the same label as one here. Give this table another name there.` };
+      }
+      const newZone = new Map(spots.map((z) => [z.label, newSpots.find((n) => n.label === z.label)?.id ?? crypto.randomUUID()]));
+
+      const moves: PreparedMove[] = [];
+      const movedLater: string[] = [];
+      const startsMoved: string[] = [];
+      const toHarvest: string[] = [];
+      let latest = day;
+      for (const b of onIt) {
+        const zoneId = newZone.get(spotOf.get(b.zoneId)!.label)!;
+        const move = await prepareMove(tx, b.id, { zoneId, day, timeZone, pickedAt: picked!.occurredAt, notes: null });
+        const label = await batchName(tx, b.id);
+        if (move.error !== undefined) return { error: `Nothing was moved. ${label}: ${move.error}` };
+        if (move.hasLaterMove) {
+          movedLater.push(label);
+          const since = dayIn(timeZone, b.since);
+          if (since > latest) latest = since;
+        } else moves.push(move);
+        if (move.movedStart.length > 0) startsMoved.push(label);
+        if (move.asksForHarvest) toHarvest.push(label);
+      }
+      if (movedLater.length > 0) {
+        return {
+          error: `Nothing was moved. ${namesOf(movedLater)} ${movedLater.length === 1 ? "was" : "were"} moved onto this table or between its zones after ${formatCalendarDay(day)}. Pick ${formatCalendarDay(latest)} or later.`,
+        };
+      }
+      if (room.type === "drying" && toHarvest.length > 0) {
+        return { error: `Nothing was moved. ${namesOf(toHarvest)} ${toHarvest.length === 1 ? "is" : "are"} still in flower. Log the harvest first, with Harvest several on the Batches page, then move the table.` };
+      }
+
+      const text = [
+        moves.length > 0
+          ? `${batchCount(moves.length)} on it ${moves.length === 1 ? "gets" : "get"} a move to ${room.name} on ${formatCalendarDay(day)}: ${names.join(", ")}.`
+          : `No batch is on it now, so only the table moves to ${room.name}.`,
+        `${table.name} is then hidden in the old room, so older entries keep that room.`,
+      ];
+      if (left.length > 0) {
+        text.push(`${left.join(", ")} ${left.length === 1 ? "was" : "were"} on it after that day but left since, so ${left.length === 1 ? "that one keeps" : "those keep"} the old room.`);
+      }
+      if (startsMoved.length > 0) {
+        text.push(`${startsMoved.join(", ")} ${startsMoved.length === 1 ? "has a guessed start date" : "have guessed start dates"} after that day, so ${startsMoved.length === 1 ? "it moves" : "they move"} back and the day counts change.`);
+      }
+      if (sameName) {
+        text.push(`${room.name} has a hidden "${sameName.name}" with the same zones, and that one is brought back as this table. If it's not the same table, type another name.`);
+      }
+      const warning = text.join(" ");
+      if (warning !== get("acceptedWarning")) return { warning };
+
+      if (sameName) {
+        await tx.update(tables).set({ hiddenAt: null, name }).where(eq(tables.id, sameName.id));
+        for (const z of spots) {
+          await tx.update(zones).set({ ownLabel: z.ownLabel }).where(eq(zones.id, newZone.get(z.label)!));
+        }
+      } else {
+        const newId = crypto.randomUUID();
+        await tx.insert(tables).values({ id: newId, roomId, name, createdAt: sql`clock_timestamp()` });
+        await tx.insert(zones).values(spots.map((z) => ({ id: newZone.get(z.label)!, tableId: newId, label: z.label, ownLabel: z.ownLabel })));
+      }
+      for (const { event, movedStart } of moves) await replaceEvents(tx, event.batchId, movedStart);
+      if (moves.length > 0) await tx.insert(events).values(moves.map((m) => m.event));
+      await tx.update(tables).set({ hiddenAt: new Date() }).where(eq(tables.id, tableId));
+      return { ok: true };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("moveTable failed", err);
+    return { error: "Couldn't move the table. Nothing was changed. Please try again." };
+  }
+
+  if (result.ok || result.isStale) refresh();
   return result;
 }
 
@@ -3656,6 +3856,8 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
   let result: SplitState;
   try {
     result = await db.transaction(async (tx): Promise<SplitState> => {
+      const badZone = await zoneError(tx, parts.map((p) => p.zoneId));
+      if (badZone) return { error: badZone };
       const placed = await placeEvent(tx, { batchId, day, timeZone, pickedAt, what: "split" });
       if (placed.error !== undefined) return { error: placed.error };
       const { phenoId, startingPlantCount, runId, joinedRunAt, occurredAt, movedStart, logged, after } = placed;
@@ -3692,8 +3894,6 @@ export async function splitBatch(input: SplitInput): Promise<SplitState> {
       // A new batch going into a drying room while in flower was probably cut the same day (T153). The
       // form asks for each one, so an answer that doesn't fit means it was open while the stage or
       // the room's type changed.
-      const badZone = await zoneError(tx, parts.map((p) => p.zoneId));
-      if (badZone) return { error: badZone };
       const types = await roomTypes(tx, parts.map((p) => p.zoneId));
       for (const p of parts) {
         const asks = splitAsksForHarvest(stage, types.get(p.zoneId));

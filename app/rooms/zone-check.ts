@@ -7,12 +7,13 @@ import { zoneName } from "./zone-names";
 
 /**
  * Why plants can't be put in these zones, or undefined if they can. Locks the zones, which hiding
- * one waits for, so check it in the same transaction as the save.
+ * one waits for, so check it in the same transaction as the save, before any batch is locked: moving
+ * a table locks its zones first too (T66).
  */
 export async function zoneError(tx: Transaction, zoneIds: string[]): Promise<string | undefined> {
   const ids = [...new Set(zoneIds)];
   // In ID order, like every other lock on several zones.
-  const found = await tx.select({ id: zones.id }).from(zones).where(inArray(zones.id, ids)).orderBy(asc(zones.id)).for("key share");
+  const found = await tx.select({ id: zones.id }).from(zones).where(inArray(zones.id, ids)).orderBy(asc(zones.id)).for("share");
   if (found.length < ids.length) return "That zone doesn't exist.";
   // Read after the lock, so a hide that was being saved counts.
   const all = await tx
