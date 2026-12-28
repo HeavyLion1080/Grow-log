@@ -6,6 +6,7 @@ import { useSaveAction } from "@/app/save-form";
 import { checkTurnOnBatches, tickTask, undoChecks, undoTicks } from "../batches/actions";
 import { EstimatedTag } from "../batches/estimated-tag";
 import { formatCalendarDay, formatDay } from "../batches/format-day";
+import { dayIn } from "../batches/event-time";
 import { deviceTimeZone, useToday } from "../batches/use-today";
 import { countedDays, taskWhen } from "../schedules/task-checks";
 import { tapLinkClass } from "../tap-size";
@@ -212,7 +213,12 @@ function EntryRow({
       formData.set("day", entry.date);
       formData.set("timeZone", deviceTimeZone());
       if (change === "skipped") formData.set("skipped", "on");
-      else if (row.onBatches) return { error: (await checkTurnOnBatches(onBatchesForm(formData, entry.batches))).error };
+      else {
+        // Not on one that's archived, left the run, or came from a split after that day.
+        const timeZone = deviceTimeZone();
+        const noted = row.onBatches ? entry.batches.filter((b) => b.canNote && !b.leftRunAt && (!b.splitAt || dayIn(timeZone, b.splitAt) <= entry.date)) : [];
+        if (noted.length > 0) return { error: (await checkTurnOnBatches(onBatchesForm(formData, noted, entry.date))).error };
+      }
       // Ticked meanwhile on another phone: the page shows that one now.
       return { error: (await checkTurn(formData)).error };
     },

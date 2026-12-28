@@ -17,7 +17,7 @@ import { archivedFixChoices, isArchivedBatch, isCurrent, isStart } from "../batc
 import { stillMatters } from "../follow-ups";
 import { EditBatch } from "../edit-batch-form";
 import { countedFrom } from "../guess-preview";
-import { AddNote, LogEvent, LogWeight } from "../log-event-form";
+import { AddNote, LogEvent, CollectPollen, LogWeight } from "../log-event-form";
 import { MoveBatch } from "../move-form";
 import { SplitBatch } from "../split-form";
 import { AutoflowerAge, RootedTag, StageDay } from "../stage-day";
@@ -327,6 +327,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                     {photos && <AddPhotos batchId={batch.id} events={dayEvents} about={about} />}
                     {/* The trim and the cure often end after it's archived (T81). */}
                     {batch.isHarvested && <LogWeight batchId={batch.id} />}
+                    {batch.sex === "male" && <CollectPollen batchId={batch.id} />}
                     {/* Its notes and weights only, e.g. a cure note or a forgotten tare, without unarchiving (T158, T162). */}
                     {archivedFixChoices(batch.voidChoices).length > 0 && (
                       <VoidEvent

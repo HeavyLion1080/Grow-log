@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrivedOn, doneDay, dueOn, mixFor, newestRecipe, nextTurn, readProgram, sameMix, type Step } from "./programs";
+import { arrivedOn, doneDay, dueOn, mixFor, newestRecipe, nextTurn, withNext, readProgram, sameMix, type Step } from "./programs";
 
 const step = (position: number, days: number): Step => ({ id: `s${position}`, position, days, recipeId: null, name: `Step ${position}` });
 const last = (turn: number, position: number, days: number, day: string) => ({ turn, stepId: `s${position}`, position, days, day });
@@ -86,6 +86,21 @@ describe("dueOn", () => {
     expect(dueOn({ next, batches: [] }, "UTC")).toBeUndefined();
     expect(dueOn({ next, batches: [batch("2026-12-24"), batch("2026-12-20")] }, "UTC")).toBe("2026-12-20");
     expect(dueOn({ next, batches: [batch("2026-12-24"), batch("2026-11-20")] }, "UTC")).toBe("2026-12-01");
+  });
+});
+
+describe("withNext, by day of flower", () => {
+  const program = (steps: Step[], flippedOn: string, more = {}) => withNext({
+    id: "p", steps, startsOn: "2026-12-01", last: undefined, batches: [{ id: "b", plantCount: 1, stage: "Flower", stageStartedAt: new Date(`${flippedOn}T12:00:00Z`), arrivedAt: new Date("2026-11-01T12:00:00Z") }], ...more,
+  } as never, { today: "2026-12-28", timeZone: "UTC" }).next.due;
+  const weeks = [{ ...step(0, 3), fromDay: 1, toDay: 21 }, { ...step(1, 3), fromDay: 29, toDay: 49 }];
+  it("starts a bloom chart that was put on in veg on the flip day", () => expect(program(weeks, "2026-12-28")).toBe("2026-12-28"));
+  it("starts again on the first day after a gap in the chart", () => {
+    // Flower day 29 today, last done on day 20.
+    expect(program(weeks, "2026-11-30", { last: last(3, 0, 3, "2026-12-19") })).toBe("2026-12-28");
+  });
+  it("still says so when a feed is really late", () => {
+    expect(program(weeks, "2026-12-10", { last: last(3, 0, 3, "2026-12-15") })).toBe("2026-12-18");
   });
 });
 

@@ -27,8 +27,9 @@ type Item = OpenItem & { batchId: string; zoneId?: string; plantCount?: number; 
  */
 export function FollowUp({ items, rooms = [] }: { items: Item[]; rooms?: RoomOption[] }) {
   const [isOpen, setIsOpen] = useState(false);
-  // Only if it's as bad on each of them.
-  const how = new Set(items.map((i) => i.how)).size === 1 ? items[0].how : undefined;
+  // How bad it is, if it's the same on each of them. If not, each batch says its own in the list.
+  const isSame = new Set(items.map((i) => i.how)).size === 1;
+  const how = isSame ? items[0].how : "differs by batch";
   const [{ kind, name, aspect, isHerm, occurredAt, isEstimated }] = items;
   return (
     <>
@@ -120,6 +121,7 @@ function FollowUpForm({ items, rooms, onClose }: { items: Item[]; rooms: RoomOpt
               content: (
                 <>
                   {i.strainName} #{i.phenoNumber} <span className="text-zinc-500">{i.label}</span>
+                  {i.how && ` · ${i.how}`}
                 </>
               ),
             }))}

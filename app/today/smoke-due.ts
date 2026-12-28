@@ -3,6 +3,7 @@ import { CURE_DAYS } from "../batches/smoke";
 import { isCurrent } from "../batches/batch-status";
 import type { CornerCounts } from "../../db/corners";
 import { countsInRun } from "../runs/run-summary";
+import { toProfile } from "../phenos/profile-data";
 import { chartsOf, overall, rankScore } from "../phenos/plant-chart";
 
 // Dried batches nobody smoked yet (T260), and how their pheno was rated, so the best is tried first.
@@ -32,7 +33,7 @@ export function smokeDue(batches: Batch[], counts: CornerCounts = {}): SmokeDue[
   });
   const phenos = [...new Set(waiting.map(({ b }) => b.phenoId))];
   const own = phenos.map((id) => counting.filter((b) => b.phenoId === id));
-  const charts = chartsOf(own, { isWetFine: false, counts });
+  const charts = chartsOf(own.map((o) => o.map(toProfile)), { isWetFine: false, counts });
   return waiting.map(({ b, dry }) => {
     const i = phenos.indexOf(b.phenoId);
     const isRanked = rankScore({ name: "", isMale: false, chart: charts[i] }, "overall") !== undefined;

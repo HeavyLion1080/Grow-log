@@ -37,6 +37,10 @@ export type PastBatch = {
   joinedRunAt: Date;
   /** Taken out of the run then (T258). What came after isn't the run's. */
   leftRunAt?: Date;
+  /** Something can still be logged on it. */
+  canNote?: boolean;
+  /** Split off another batch then. */
+  splitAt?: Date;
   flowerTime?: FlowerTime;
   /** Every event that counts, with those from before a split. Oldest first. */
   history: PastEvent[];

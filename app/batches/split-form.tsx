@@ -9,6 +9,7 @@ import { plantCountLabel } from "./batch-count";
 import type { RoomOption } from "./batch-form";
 import { pickable, zonePlaces } from "./zone-search";
 import type { Stage } from "./batch-status";
+import { SprayWarning } from "../programs/spray-views";
 import { splitAsksForHarvest } from "./harvest";
 import { MAX_NOTES_LENGTH } from "./limits";
 import { splitPollenAhead } from "./pollen";
@@ -230,6 +231,7 @@ function SplitForm({
                   {answer ? "Yes, harvest it" : "No, still in flower"}
                 </label>
               ))}
+              {row.harvest && <SprayWarning batchIds={[batchId]} />}
               {row.harvest && (
                 <div className="flex flex-col gap-1">
                   <div className="flex flex-wrap items-end gap-3">

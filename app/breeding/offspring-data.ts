@@ -18,6 +18,6 @@ export function offspringOf(breeding: Breeding, batches: Awaited<ReturnType<type
   const charts = chartsOf(grown.map((g) => g.own.map(toProfile)), { isWetFine: false, counts });
   return {
     crosses: breeding.crosses.map((c) => ({ id: c.id, mother: c.motherPhenoId, father: c.fatherPhenoId })),
-    offspring: grown.map((g, i) => ({ id: g.id, crossId: g.crossId, status: g.own[0].phenoStatus, chart: charts[i] })),
+    offspring: grown.map((g, i) => ({ id: g.id, crossId: g.crossId, status: g.own[0].phenoStatus, isGrown: g.own[0].phenoStatus !== "undecided" || g.own.some((b) => b.isHarvested), chart: charts[i] })),
   };
 }

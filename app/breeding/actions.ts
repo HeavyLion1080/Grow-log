@@ -1,6 +1,6 @@
 "use server";
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { accessError } from "@/app/access/require-access";
 import { isId } from "@/app/notes/tag-checks";
@@ -12,12 +12,13 @@ import type { SaveState } from "../save-form";
 import { insertStrain } from "../strains/new-strain";
 import { checkStrainFields } from "../strains/strain-checks";
 import { crossKey, lotKey, pollenKey, readCross, readLot, readPollen, readTraits } from "./crosses";
-import { crossError } from "./save-breeding";
+import { countingEvent, crossError } from "./save-breeding";
 
 // Changing a cross, pollen, seeds and a pheno's traits (T118 to T121). Pollinating and collecting pollen are
 // events, so logEvent saves those.
 
 const CHANGED = "This was changed after you opened this form. Nothing was saved. Press Cancel, then open it again.";
+const UNDONE = "This cross was undone on the mother's page, maybe on another phone. Nothing was saved.";
 const getter = (formData: FormData) => (name: string) => String(formData.get(name) ?? "");
 
 /** Runs one save, and says so if it failed, so the form keeps what was typed. */
@@ -51,8 +52,10 @@ export async function updateCross(formData: FormData): Promise<SaveState> {
     const [cross] = await tx.select().from(crosses).where(eq(crosses.id, id)).for("update");
     if (!cross) return { error: "That cross isn't in the app any more." };
     if (crossKey(cross) !== get("opened")) return { error: CHANGED };
-    const [event] = await tx.select({ occurredAt: events.occurredAt, phenoId: batches.phenoId }).from(events).innerJoin(batches, eq(batches.id, events.batchId)).where(eq(events.id, cross.eventId));
-    const blocker = await crossError(tx, read.value, { motherPhenoId: event.phenoId, day: dayIn(timeZone, event.occurredAt), timeZone, crossId: id });
+    const [event] = await tx.select({ phenoId: batches.phenoId }).from(events).innerJoin(batches, eq(batches.id, events.batchId)).where(eq(events.id, cross.eventId));
+    const now = await countingEvent(tx, cross.eventId);
+    if (!now) return { error: UNDONE };
+    const blocker = await crossError(tx, read.value, { motherPhenoId: event.phenoId, day: dayIn(timeZone, now.occurredAt), timeZone, crossId: id });
     if (blocker) return { error: blocker };
     await tx.update(crosses).set(read.value).where(eq(crosses.id, id));
     return { ok: true };
@@ -75,6 +78,10 @@ export async function updatePollen(formData: FormData): Promise<SaveState> {
     const [kept] = await tx.select().from(pollen).where(eq(pollen.id, id)).for("update");
     if (!kept) return { error: "That pollen isn't in the app any more." };
     if (pollenKey(kept) !== get("opened")) return { error: CHANGED };
+    if (read.value.unit !== kept.unit) {
+      const used = await tx.select({ eventId: crosses.eventId }).from(crosses).where(and(eq(crosses.pollenId, id), isNotNull(crosses.pollenUsed)));
+      for (const c of used) if (await countingEvent(tx, c.eventId)) return { error: `A cross used some of it already, counted in ${kept.unit}. Keep that.` };
+    }
     await tx.update(pollen).set({ ...read.value, goneOn: goneOn || null }).where(eq(pollen.id, id));
     return { ok: true };
   });
@@ -109,6 +116,7 @@ export async function saveSeedLot(formData: FormData): Promise<SaveState> {
     if (crossId) {
       const [cross] = await tx.select({ eventId: crosses.eventId }).from(crosses).where(eq(crosses.id, crossId)).for("share");
       if (!cross) return { error: "That cross isn't in the app any more." };
+      if (!(await countingEvent(tx, cross.eventId))) return { error: UNDONE };
     }
     let useId = strainId.toLowerCase();
     if (strain) {

@@ -84,7 +84,11 @@ export function relation(mother: string, father: string | undefined, all: { phen
   if (ancestors(mother, all.parents).has(father) || ancestors(father, all.parents).has(mother)) return "Backcross: one parent comes from the other";
   const [m, f] = [all.parents(mother), all.parents(father)];
   const shared = [m?.mother, m?.father].filter((id) => id && [f?.mother, f?.father].includes(id)).length;
-  if (shared > 0) return new Set([m?.mother, m?.father, f?.mother, f?.father].filter(Boolean)).size <= 2 && m?.father && f?.father ? "Sibling cross: both have the same parents" : "Half siblings: they share a parent";
+  const pair = (p?: Parents) => (p?.mother && p.father ? [p.mother, p.father].sort().join() : undefined);
+  if (shared > 0) return pair(m) && pair(m) === pair(f) ? "Sibling cross: both have the same parents" : "Half siblings: they share a parent";
+  // E.g. an aunt and her nephew, or cousins.
+  const before = ancestors(father, all.parents);
+  if ([...ancestors(mother, all.parents)].some((id) => before.has(id))) return "Related: they come from the same plant further back";
   const [mp, fp] = [all.phenoById(mother), all.phenoById(father)];
   // Two plants out of the same seeds, e.g. of one breeder's pack.
   if (mp && mp.strainId === fp?.strainId && mp.isFromSeed) return "Sibling cross, probably: the same strain from seed";

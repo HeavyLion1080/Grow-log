@@ -158,6 +158,7 @@ export function UndoTableMove({ tableId, from }: { tableId: string; from: string
   const ask = () => {
     const formData = new FormData();
     formData.set("tableId", tableId);
+    formData.set("timeZone", deviceTimeZone());
     formData.set("acceptedWarning", warning ?? "");
     submit(formData);
   };

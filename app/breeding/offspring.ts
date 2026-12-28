@@ -4,7 +4,7 @@ import { type Chart, type Corner, CORNER_NAMES, CORNERS } from "../phenos/plant-
 // What a cross and a parent gave (T123, T125). Plain functions. Worked out, never stored.
 
 /** One plant grown from a cross's seeds. */
-export type Offspring = { id: string; crossId: string; status: Decision; chart: Chart };
+export type Offspring = { id: string; crossId: string; status: Decision; /** Cut, or decided on, so it had its chance to be kept. Not one that was only just popped. */ isGrown: boolean; chart: Chart };
 export type CrossParents = { id: string; mother: string; father?: string };
 
 /** With fewer, one lucky keeper would put a parent on top. */
@@ -24,7 +24,7 @@ export function rankParents(crosses: CrossParents[], offspring: Offspring[]): Pa
   return [...ids]
     .map((id) => {
       const own = crosses.filter((c) => c.mother === id || c.father === id);
-      const grown = own.flatMap((c) => byCross.get(c.id) ?? []);
+      const grown = own.flatMap((c) => (byCross.get(c.id) ?? []).filter((o) => o.isGrown));
       const keepers = grown.filter((o) => o.status === "keeper").length;
       return { id, crosses: own.length, offspring: grown.length, keepers, share: grown.length >= MIN_OFFSPRING ? Math.round((1000 * keepers) / grown.length) / 10 : undefined };
     })
@@ -48,10 +48,13 @@ export type PassedOn = { corner: Corner; isHigher: boolean; same: number; compar
 /**
  * What a parent's offspring have more or less of than those of other crosses (T125). Each of its crosses is
  * compared with crosses that share its other parent, or else with every other cross. It has to go the same
- * way in most of them, so one cross on its own says nothing.
+ * way in most of them, so one cross on its own says nothing. The same two parents again, e.g. on three clones
+ * of the mother, is the same cross: it says nothing new about either of them.
  */
-export function passesOn(parentId: string, crosses: CrossParents[], offspring: Offspring[]): PassedOn[] {
-  const byCross = Map.groupBy(offspring, (o) => o.crossId);
+export function passesOn(parentId: string, all: CrossParents[], offspring: Offspring[]): PassedOn[] {
+  const pairOf = new Map(all.map((c) => [c.id, c.father ? [c.mother, c.father].sort().join() : c.id]));
+  const crosses = [...new Map(all.map((c) => [pairOf.get(c.id)!, { ...c, id: pairOf.get(c.id)! }])).values()];
+  const byCross = Map.groupBy(offspring, (o) => pairOf.get(o.crossId));
   const isIts = (c: CrossParents) => c.mother === parentId || c.father === parentId;
   return CORNERS.flatMap((corner) => {
     const averages = crosses.flatMap((c) => {

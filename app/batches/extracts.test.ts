@@ -84,6 +84,14 @@ describe("grams per square foot (T128)", () => {
     expect([...space]).toEqual([["1", 32]]);
     expect(perSquareFoot([{ ...b, space: 32 }])).toEqual([{ key: "dry", name: "Flower, untrimmed", text: "50 g (1.76 oz) a square foot" }]);
   });
+  it("only counts hash when the whole batch was washed", () => {
+    const b = grown("1", "a1", 4, 20, 1600);
+    const wash = (weightGrams: number, outGrams: number) => perSquareFoot([{ ...b, history: [...b.history, on("washed", 40, { aspect: "dried", weightGrams, outGrams })], space: 32 }]).find((x) => x.key === "washed")?.text;
+    expect(wash(1580, 160)).toBe("5 g (0.18 oz) a square foot");
+    expect(wash(100, 15)).toContain("no number");
+    // Three batches washed together, logged on this one.
+    expect(wash(5000, 500)).toContain("no number");
+  });
   it("shares the table by plants, also with one cut days before or still growing", () => {
     const space = batchSpaces([grown("1", "a1", 4, 20), grown("2", "a2", 12, 17), grown("3", "a2", 0)], tables);
     expect(space.get("1")).toBe(8);

@@ -11,9 +11,9 @@ const cross = (id: string, motherPhenoId: string, fatherPhenoId?: string): Cross
 
 describe("how the parents are related", () => {
   // Gran and Gramps made kids 1 and 2, and Gran with another father made a half.
-  const phenos = [pheno("gran"), pheno("gramps", { sex: "male" }), pheno("stranger"), pheno("kid1", { seedLotId: "l1" }), pheno("kid2", { seedLotId: "l1" }), pheno("half", { seedLotId: "l2" }), pheno("grandkid", { seedLotId: "l3" }), pheno("sis", { strainId: "gran" })];
-  const crosses = [cross("c1", "gran", "gramps"), cross("c2", "gran", "stranger"), cross("c3", "kid1", "stranger")];
-  const lots = ["1", "2", "3"].map((n) => ({ id: `l${n}`, crossId: `c${n}` }) as SeedLot);
+  const phenos = [pheno("gran"), pheno("gramps", { sex: "male" }), pheno("stranger"), pheno("kid1", { seedLotId: "l1" }), pheno("kid2", { seedLotId: "l1" }), pheno("half", { seedLotId: "l2" }), pheno("grandkid", { seedLotId: "l3" }), pheno("selfed", { seedLotId: "l4" }), pheno("sis", { strainId: "gran" })];
+  const crosses = [cross("c1", "gran", "gramps"), cross("c2", "gran", "stranger"), cross("c3", "kid1", "stranger"), cross("c4", "gran", "gran")];
+  const lots = ["1", "2", "3", "4"].map((n) => ({ id: `l${n}`, crossId: `c${n}` }) as SeedLot);
   const phenoById = (id: string) => phenos.find((p) => p.id === id);
   const parents = (id: string) => parentsOf(id, { phenoById, lotById: (l) => lots.find((x) => x.id === l), crossById: (c) => crosses.find((x) => x.id === c) });
   it.each([
@@ -23,6 +23,8 @@ describe("how the parents are related", () => {
     ["kid1", "kid2", "Sibling cross: "],
     ["kid1", "half", "Half siblings"],
     ["gran", "sis", "Sibling cross, probably"],
+    ["kid2", "grandkid", "Related"],
+    ["kid2", "selfed", "Half siblings"],
     ["gran", "stranger", "Outcross"],
   ])("%s and %s: %s", (mother, father, said) => {
     expect(relation(mother, father, { phenoById, parents })).toMatch(new RegExp(`^${said}`));

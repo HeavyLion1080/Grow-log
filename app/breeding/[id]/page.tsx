@@ -37,7 +37,8 @@ async function CrossDetail({ params }: { params: Promise<{ id: string }> }) {
   const related = relation(mother.id, father?.id, breeding);
   const lots = breeding.lots.filter((l) => l.crossId === cross.id);
   const grown = offspringOf(breeding, batches, counts).offspring.filter((o) => o.crossId === cross.id);
-  const keepers = grown.filter((o) => o.status === "keeper").length;
+  const judged = grown.filter((o) => o.isGrown);
+  const keepers = judged.filter((o) => o.status === "keeper").length;
   const strainOf = (strainId: string) => allStrains.find((s) => s.id === strainId);
   const [motherStrain, fatherStrain] = [strainOf(mother.strainId), father && strainOf(father.strainId)];
   const fatherText = father ? undefined : (cross.fatherName ?? (cross.fatherKind === "several" ? "One of several males" : "Not known"));
@@ -93,7 +94,7 @@ async function CrossDetail({ params }: { params: Promise<{ id: string }> }) {
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium">Offspring</h2>
           <p className="text-sm">
-            {keepers} {keepers === 1 ? "keeper" : "keepers"} out of {grown.length} grown.
+            {keepers} {keepers === 1 ? "keeper" : "keepers"} out of {judged.length} grown to harvest or decided on{grown.length > judged.length && `, ${grown.length - judged.length} still growing`}.
           </p>
           {spread(grown).length > 0 && (
             <div className="text-sm">

@@ -1,5 +1,6 @@
 "use client";
 
+import { SprayWarning } from "@/app/programs/spray-views";
 import Link from "next/link";
 import { TaggedQuestion } from "../plants/tagged-question";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -130,7 +131,7 @@ export function WeighScreen({
     timeZone: deviceTimeZone(),
     withHarvested,
   });
-  const hasHarvested = batches.some((b) => b.stage === "Drying" && b.harvests.length > 0);
+  const hasHarvested = batches.some((b) => (b.stage === "Drying" || b.stage === "Frozen") && b.harvests.length > 0);
   const room = rooms.find((r) => r.id === pickedRoomId) ?? (rooms.length === 1 ? rooms[0] : undefined);
   const left = (rows: WeighRow[]) => rows.filter((r) => r.status !== "done" && !("earlier" in r && r.earlier)).length;
   const toSave = (room?.rows ?? []).filter((r) => r.status !== "done" && typed.has(r.batch.id));
@@ -355,6 +356,11 @@ function RowItem({
       setPending(true);
       const result: LogEventState = await orNoAnswer(() => logEvent(pistils), true);
       setPending(false);
+      // Next keeps a page that was left: without this, saving again would count as this save.
+      if (result.ok) {
+        pistilsId.current = undefined;
+        setHasPistils(false);
+      }
       if (!result.ok || !formData.get(names.box)) {
         setState(result);
         return result.ok ? "saved" : "not saved";
@@ -476,6 +482,7 @@ function RowItem({
       className="flex flex-col gap-2"
     >
       {heading}
+      {step === "harvested" && <SprayWarning batchIds={[batch.id]} day={day} />}
       {step === "harvested" && <TaggedQuestion batchIds={[batch.id]} day={day} openOnly />}
       {row.status === "to weigh" && row.earlier && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">

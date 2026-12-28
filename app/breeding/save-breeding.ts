@@ -32,7 +32,7 @@ async function versionsOf(tx: Transaction, batchId: string) {
 }
 
 /** Whether a cross's or pollen's event still counts, and when it was. Undefined if it was undone. */
-async function countingEvent(tx: Transaction, firstEventId: string) {
+export async function countingEvent(tx: Transaction, firstEventId: string) {
   const [first] = await tx.select({ batchId: events.batchId }).from(events).where(eq(events.id, firstEventId));
   if (!first) return undefined;
   const { rows, replaces } = await versionsOf(tx, first.batchId);
@@ -75,6 +75,9 @@ export async function breedingVoidError(tx: Transaction, event: { id: string; ty
   if (event.type !== "pollinated" && event.type !== "pollen_collected") return undefined;
   const { replaces } = await versionsOf(tx, event.batchId);
   const root = rootId(event.id, replaces);
+  // Locked, so nothing can be made from it on another phone meanwhile.
+  await tx.select({ id: crosses.id }).from(crosses).where(eq(crosses.eventId, root)).for("update");
+  await tx.select({ id: pollen.id }).from(pollen).where(eq(pollen.eventId, root)).for("update");
   if (event.type === "pollinated") {
     const [seeds] = await tx.select({ id: seedLots.id }).from(seedLots).innerJoin(crosses, eq(crosses.id, seedLots.crossId)).where(eq(crosses.eventId, root)).limit(1);
     return seeds && "Seeds of this cross are in the app. Remove those on the Breeding page first.";
@@ -86,12 +89,15 @@ export async function breedingVoidError(tx: Transaction, event: { id: string; ty
 
 /** Which of these phenos are the father of a cross, so they can't be removed. */
 export async function fathersAmong(tx: Transaction, phenoIds: string[]): Promise<number[]> {
-  const rows = await tx
-    .selectDistinct({ number: phenos.number })
+  const found = await tx
+    .select({ number: phenos.number, eventId: crosses.eventId })
     .from(phenos)
     .innerJoin(crosses, eq(crosses.fatherPhenoId, phenos.id))
     .where(inArray(phenos.id, phenoIds));
-  return rows.map((r) => r.number).sort((a, b) => a - b);
+  const numbers = new Set<number>();
+  // One that was undone is on no page, so it couldn't be changed there either.
+  for (const f of found) if (await countingEvent(tx, f.eventId)) numbers.add(f.number);
+  return [...numbers].sort((a, b) => a - b);
 }
 
 /** Why seeds can't be popped from a lot, or undefined. Locks it, so two pops can't take the same last seeds. */

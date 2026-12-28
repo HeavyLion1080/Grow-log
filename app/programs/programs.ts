@@ -87,7 +87,10 @@ export function withNext(p: LoadedProgram, { today, timeZone }: { today: string;
   const flowering = p.batches.filter((b) => b.stage === "Flower");
   const since = flowering.map((b) => (b.stageStartedAt ? dayIn(timeZone, b.stageStartedAt) : today)).toSorted()[0];
   const flowerDayOn = (day: string) => (since ? Math.max(1, daysBetween(since, day > today ? day : today) + 1) : 0);
-  const { turn, step, due, fits } = nextTurn(p.steps, p.startsOn, last, flowerDayOn)!;
+  // As it was on that day, also before today.
+  const flowerDayThen = (day: string) => (since ? Math.max(0, daysBetween(since, day) + 1) : 0);
+  const { turn, step, due: planned, fits } = nextTurn(p.steps, p.startsOn, last, flowerDayOn)!;
+  const due = fits ? firstFit(p.steps, planned, today, flowerDayThen) : planned;
   // A tank is filled by the gallon, never by the plant.
   const stepAmount = amountOfStep(step);
   return { ...p, last, amount: stepAmount && !(p.isReservoir && stepAmount.measuredAs === "per_plant") ? stepAmount : p.ownAmount, next: { turn, due, stepId: step.id, name: step.label, recipe: step.recipe }, isWaiting: !fits, flowerDay: flowerDayOn(due) };
@@ -105,6 +108,21 @@ export function dueOn({ next, batches, isWaiting }: Pick<TableProgram, "batches"
 
 export const MAX_STEPS = 20;
 
+const fitsDay = (s: Step, day: number) => s.fromDay == null || s.toDay == null || (day >= s.fromDay && day <= s.toDay);
+const lastDayOf = (steps: Step[]) => Math.max(0, ...steps.map((s) => s.toDay ?? 0));
+
+/**
+ * The day a turn could first be done: the day it was planned, or if no step was for that day of flower, the
+ * first one after it that has a step. So a bloom chart put on in veg isn't weeks late on the day of the flip.
+ */
+function firstFit(steps: Step[], planned: string, today: string, flowerDayThen: (day: string) => number): string {
+  const lastDay = lastDayOf(steps);
+  const fits = (day: string) => steps.some((s) => fitsDay(s, lastDay > 0 ? Math.min(flowerDayThen(day), lastDay) : flowerDayThen(day)));
+  let day = planned;
+  while (day < today && !fits(day)) day = addDays(day, 1);
+  return day;
+}
+
 /**
  * The next turn and the day it's due. It counts from the day the last one was done, so a late one
  * moves the rest: two sprays never land closer together than the program says. After the last step
@@ -117,10 +135,10 @@ export const MAX_STEPS = 20;
 export function nextTurn<S extends Step>(steps: S[], startsOn: string, last?: Turn, flowerDayOn: (day: string) => number = () => 0): { turn: number; step: S; due: string; fits: boolean } | undefined {
   const next = inOrder(steps, startsOn, last);
   if (!next) return undefined;
-  const lastDay = Math.max(0, ...steps.map((s) => s.toDay ?? 0));
+  const lastDay = lastDayOf(steps);
   const day = lastDay > 0 ? Math.min(flowerDayOn(next.due), lastDay) : flowerDayOn(next.due);
   const from = steps.indexOf(next.step);
-  const step = [...steps.slice(from), ...steps.slice(0, from)].find((s) => s.fromDay == null || s.toDay == null || (day >= s.fromDay && day <= s.toDay));
+  const step = [...steps.slice(from), ...steps.slice(0, from)].find((s) => fitsDay(s, day));
   return { ...next, step: step ?? next.step, fits: step !== undefined };
 }
 

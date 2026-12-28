@@ -1311,7 +1311,9 @@ export async function undoTableMove(formData: FormData): Promise<MoveTableState>
   if (locked) return { error: locked };
   // TODO: check the logged-in user once logins exist.
   const tableId = String(formData.get("tableId") ?? "");
+  const timeZone = String(formData.get("timeZone") ?? "");
   if (!isId(tableId)) return { error: "Pick a table." };
+  if (pickedTime("2026-01-01", timeZone).error !== undefined) return { error: "Reload the page and try again." };
 
   let result: MoveTableResult;
   try {
@@ -1371,7 +1373,7 @@ export async function undoTableMove(formData: FormData): Promise<MoveTableState>
       if (warning !== String(formData.get("acceptedWarning") ?? "")) return { warning };
 
       // From the first day it stood here, or today for a table nothing came along with.
-      const firstDay = undone.map((m) => m.occurredAt.toISOString().slice(0, 10)).sort()[0] ?? new Date().toISOString().slice(0, 10);
+      const firstDay = undone.map((m) => dayIn(timeZone, m.occurredAt)).sort()[0] ?? dayIn(timeZone, new Date());
       await endFeeding(tx, [now.id], firstDay);
       await endPrograms(tx, [now.id]);
       if (undone.length > 0) await insertVoids(tx, undone.map((move) => ({ ...move, reason: "The table's move was taken back." })));
@@ -2689,7 +2691,7 @@ export async function checkTurnOnBatches(formData: FormData): Promise<CheckState
   // TODO: check the logged-in user once logins exist.
   const [id, runId, taskId] = ["id", "runId", "taskId"].map((n) => String(formData.get(n) ?? ""));
   const day = String(formData.get("day") ?? "");
-  if (![id, runId, taskId].every(isId) || formData.get("date") !== day) return { error: "Reload the page and try again." };
+  if (![id, runId, taskId].every(isId) || String(formData.get("date") ?? "") < day) return { error: "Reload the page and try again." };
   const [task] = await db.select().from(scheduleTasks).where(eq(scheduleTasks.id, taskId));
   const [own] = await db.select({ id: taskChecks.id }).from(taskChecks).where(eq(taskChecks.id, id));
   // The same one sent twice, e.g. after a lost connection, is saved.
@@ -3236,7 +3238,8 @@ async function fixPopStart(
   for (const { id, startingPlantCount } of pop) {
     const own = active.filter((e) => e.batchId === id);
     const start = own.find((e) => isStart(e.type));
-    if (!start || (start !== pickedStart && !goesAlong(pickedStart, start, timeZone))) continue;
+    // One that was fixed to a clone (T222) wasn't sown with them.
+    if (!start || start.type !== "sown" || (start !== pickedStart && !goesAlong(pickedStart, start, timeZone))) continue;
     const placed = placeStart(own, start, known, timeZone, reason);
     if (placed.error === undefined) {
       fixed.push(placed.fixed);
@@ -3807,7 +3810,8 @@ function harvestKindBlocker(batch: LockedBatch, event: ActiveEvent): string | un
   const others = batch.logged.filter((e) => e.id !== event.id);
   if (others.some((e) => e.type === "harvested")) return undefined;
   if (others.some((e) => e.type === "dry_done")) return "It has a dry done, which a frozen harvest doesn't. Undo that first.";
-  return leftBehindError(batch.logged, event);
+  // Hash from fresh frozen is what a harvest marked as dry by mistake would have, so it doesn't stop the fix.
+  return leftBehindError(batch.logged.filter((e) => e.aspect !== "fresh_frozen" && !(e.type === "pressed" && e.aspect === "hash")), event);
 }
 
 /**

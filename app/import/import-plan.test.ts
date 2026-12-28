@@ -557,6 +557,16 @@ describe("more columns (T231, T273, T275)", () => {
     expect(made!.batches[1].events.at(-1)).toMatchObject({ type: "mother_start", occurredAt: new Date("2026-11-27T12:00:00Z") });
   });
 
+  it("moves a start nobody knows to before she became a mother", () => {
+    for (const how of ["Unknown", "Guess"]) {
+      const { plan: made, problems } = plan(GMO, [{ Mother: "Yes", "Mother since (optional)": "2026-09-01", "Start is": how, ...(how === "Unknown" && { "Start date (sown/cloned)": null }) }]);
+      expect(problems).toEqual([]);
+      const events = made!.batches[0].events.toSorted((a, b) => +a.occurredAt - +b.occurredAt);
+      expect(events[0].type).toBe("cloned");
+      expect(events[0].isEstimated).toBe(true);
+    }
+  });
+
   it("refuses a mother that isn't on the sheet, goes round in a circle, or wasn't alive yet", () => {
     expect(plan(GMO, [{ "Cut from (optional)": "Mom" }]).problems[0]).toContain('has the label "Mom"');
     expect(plan(GMO, [{ "Cut from (optional)": "Row 1" }, { "Cut from (optional)": "Row 0" }]).problems[0]).toContain("can't be cut from its own clones");

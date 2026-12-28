@@ -196,6 +196,17 @@ export function LogWeight({ batchId }: { batchId: string }) {
   ));
 }
 
+/** Pollen of a male that was archived already (T119), since marking one male archives it. */
+export function CollectPollen({ batchId }: { batchId: string }) {
+  const [isOpen, setIsOpen] = useState(false);
+  if (isOpen) return <LogEventForm batchId={batchId} type="pollen_collected" onClose={() => setIsOpen(false)} />;
+  return (
+    <button type="button" onClick={() => setIsOpen(true)} className={`mt-2 ${actionButtonClass}`}>
+      {LABELS.pollen_collected}
+    </button>
+  );
+}
+
 /** A button that opens the form for the day it became a mother (T63), for a batch's own page. */
 export function MotherStart({ batchId }: { batchId: string }) {
   const [isOpen, setIsOpen] = useState(false);

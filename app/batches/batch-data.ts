@@ -362,6 +362,8 @@ export async function loadBatches() {
       /** Harvested or dried, so it can't be split: a weight belongs to one batch (splitBlocker). */
       isHarvested: !canBeSplit(history),
       splitFrom: original && { id: original.id, label: original.label },
+      /** When it was split off. */
+      splitAt: original && activeByBatch.get(original.id)?.find((e) => e.type === "split")?.occurredAt,
       splitInto: split && counted.filter((other) => other.splitEventId === split.id),
       // Includes batches from undone splits, since their labels stay taken.
       takenLabels: rows.filter((other) => other.phenoId === b.phenoId).map((other) => other.label),

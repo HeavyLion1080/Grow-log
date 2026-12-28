@@ -217,7 +217,7 @@ function TaskCard({
       const id = crypto.randomUUID();
       formData.set("id", id);
       formData.set("day", item.date);
-      const { error, wasTicked } = await (item.onBatches && word === "done" ? checkTurnOnBatches(onBatchesForm(formData, item.batches)) : checkTurn(formData));
+      const { error, wasTicked } = await (item.onBatches && word === "done" ? checkTurnOnBatches(onBatchesForm(formData, item.batches, today)) : checkTurn(formData));
       if (!error) {
         onSaved(
           wasTicked

@@ -1,3 +1,5 @@
+import { loadSprays } from "@/app/programs/spray-data";
+import { SprayProvider } from "@/app/programs/spray-views";
 import { requirePageAccess } from "@/app/access/require-access";
 import { HomeLink } from "@/app/home-link";
 import { ReloadOnReturn } from "@/app/reload-on-return";
@@ -33,7 +35,11 @@ async function Weigh() {
     ),
   );
 
+  const growing = batches.filter((b) => isCurrent(b) && !b.isHarvested);
+  const sprayed = await loadSprays(growing, batches);
+
   return (
+    <SprayProvider sprayed={sprayed}>
     <WeighedAsProvider value={settings.weighedAs}>
       <TaggedProvider batches={taggedBatches(batches.filter(isCurrent))}>
       <WeighScreen
@@ -74,6 +80,7 @@ async function Weigh() {
       />
       </TaggedProvider>
     </WeighedAsProvider>
+    </SprayProvider>
   );
 }
 

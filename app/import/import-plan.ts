@@ -14,6 +14,7 @@ import {
   type StepDate,
   type StepDates,
   type StepField,
+  startMovedBack,
 } from "../batches/existing-steps";
 import { firstEvents } from "../batches/first-events";
 import { MAX_PLANT_COUNT } from "../batches/limits";
@@ -563,8 +564,8 @@ export function planImport(
     if (popName && strain && origin !== "clone") {
       seedPop = `name:${nameKey(popName)}`;
       const pop = pops.get(seedPop);
-      const startIs = nameKey(text(r.get("start is")));
-      const sown = startIs === "unknown" ? undefined : cellDay(r.get("start date"), wb.date1904);
+      const start = dates.start;
+      const sown = start?.kind === "date" ? start.day : start?.kind === "ago" ? addDays(today, -start.days) : undefined;
       if (!pop) {
         pops.set(seedPop, { key: seedPop, name: popName, strain: strain.name, rows: [r.row] });
       } else if (nameKey(pop.strain) !== nameKey(strain.name)) {
@@ -621,9 +622,15 @@ export function planImport(
     if (typeof since === "object" && since.kind === "date") {
       const start = first.events[0];
       const at = pickedTime(since.day, timeZone);
-      if (at.error !== undefined || (!isUnknownStart(start) && since.day < dayIn(timeZone, start.occurredAt))) {
+      const isBefore = since.day < dayIn(timeZone, start.occurredAt);
+      if (at.error !== undefined || (isBefore && !start.isEstimated)) {
         problem("it was a mother before it started. Check the Mother since date.");
         continue;
+      }
+      // A guessed or unknown start goes to just before it, like in the forms.
+      if (isBefore) {
+        const moved = startMovedBack(start, first.events[1], at.occurredAt, timeZone);
+        first.events.splice(0, moved.length, ...moved);
       }
       motherEvents.push({ type: "mother_start", occurredAt: at.occurredAt, isEstimated: false, notes: null });
     }

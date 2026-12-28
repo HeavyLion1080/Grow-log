@@ -2,7 +2,7 @@ import { asc, and, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { batchPastRuns, runPastSchedules, runs, schedules, scheduleTasks, scheduleTaskVersions, taskChecks } from "@/db/schema";
 import type { loadBatches } from "../batches/batch-data";
-import { isObservation } from "../batches/batch-status";
+import { isCurrent, isObservation } from "../batches/batch-status";
 import { countsInRun } from "../runs/run-summary";
 import { type PastBatch, type PastRun, type PastTask, taskWindows } from "./past-tasks";
 
@@ -18,6 +18,8 @@ export function pastBatch(b: Batch, joinedRunAt: Date, leftRunAt?: Date): PastBa
     startingPlantCount: b.startingPlantCount,
     joinedRunAt,
     leftRunAt,
+    canNote: isCurrent(b) && !b.splitInto,
+    splitAt: b.splitAt,
     flowerTime: b.flowerTime,
     // Only what the days, the plants left and the ticks come from.
     history: b.history
