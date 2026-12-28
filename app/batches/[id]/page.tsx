@@ -229,6 +229,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                     {batch.plantCount >= 2 && !batch.isHarvested && (
                       <SplitBatch
                         batchId={batch.id}
+                        batch={{ strainName: batch.strainName, phenoNumber: batch.phenoNumber, label: batch.label, ...pollenMarks(batch) }}
                         label={batch.label}
                         plantCount={batch.plantCount}
                         stage={batch.stage}

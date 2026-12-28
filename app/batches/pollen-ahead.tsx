@@ -6,11 +6,11 @@ import type { ZoneBatch } from "./zone-use";
 const NAMED = 3;
 
 function names(list: ZoneBatch[]) {
-  const named = list.slice(0, NAMED).map((b) => `${b.strainName} #${b.phenoNumber} ${b.label} (${pollenWord(b.pollen!)})`);
+  const named = list.slice(0, NAMED).map((b) => `${b.strainName} #${b.phenoNumber}${b.label && ` ${b.label}`} (${pollenWord(b.pollen!)})`);
   return `${named.join(", ")}${list.length > NAMED ? ` and ${list.length - NAMED} more` : ""}`;
 }
 
-/** Said in Move and Move several before saving (T294). Never a block: a breeder may want it. */
+/** Said before saving in Move, Move several, Split (T294) and the forms that add a batch, which has no label yet (T296). Never a block: a breeder may want it. */
 export function PollenAheadNote({ found }: { found?: PollenAhead }) {
   if (!found) return null;
   const { roomName, coming, hasFlower, there } = found;
@@ -24,7 +24,7 @@ export function PollenAheadNote({ found }: { found?: PollenAhead }) {
       )}
       {there.length > 0 && (
         <p>
-          {names(there)} {there.length === 1 ? "is" : "are"} in {roomName} now. Pollen can seed the batches in flower you move there.
+          {names(there)} {there.length === 1 ? "is" : "are"} in {roomName} now. Pollen can seed the batches in flower you put there.
         </p>
       )}
     </div>

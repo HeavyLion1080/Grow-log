@@ -10,10 +10,14 @@ import { pickable, zonePlaces } from "./zone-search";
 import type { Stage } from "./batch-status";
 import { splitAsksForHarvest } from "./harvest";
 import { MAX_NOTES_LENGTH } from "./limits";
+import { pollenAhead } from "./pollen";
+import { PollenAheadNote } from "./pollen-ahead";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { OuncesHint, WeighedAsSelect } from "./weight-input";
 import { ZonePick } from "./zone-pick";
+import type { ZoneBatch } from "./zone-use";
+import { useZoneUse } from "./zone-use-provider";
 
 const initialState: SplitState = {};
 const inputClass =
@@ -21,6 +25,8 @@ const inputClass =
 
 type Props = {
   batchId: string;
+  /** Its name and `pollenMarks`, to say what a male would be put next to (T296). */
+  batch: Omit<ZoneBatch, "id">;
   label: string;
   /** Plants the batch has left, which the new batches must add up to. */
   plantCount: number;
@@ -76,6 +82,7 @@ export function SplitBatch(props: Props) {
 
 function SplitForm({
   batchId,
+  batch,
   label,
   plantCount,
   stage,
@@ -85,6 +92,7 @@ function SplitForm({
   onClose,
 }: Props & { onClose: () => void }) {
   const usual = useDefaultWeighedAs();
+  const use = useZoneUse() ?? {};
   // Not from a hidden zone (T65): the picker can't show it, so the grower picks one.
   const zoneId = zonePlaces(pickable(rooms)).some((z) => z.id === zoneNow) ? zoneNow : "";
   const addRow = (rows: Row[]): Row[] => [
@@ -191,6 +199,10 @@ function SplitForm({
               change(row.key, { zoneId: picked, harvest: undefined, weight: "" })
             }
           />
+
+          <div role="status" className="empty:-mt-3">
+            <PollenAheadNote found={pollenAhead(use, rooms, row.zoneId, [{ ...batch, id: batchId }])} />
+          </div>
 
           {asksForHarvest(row) && (
             <fieldset className="flex flex-col gap-2 text-sm">
