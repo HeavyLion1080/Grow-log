@@ -6,7 +6,7 @@ import { isCurrent } from "@/app/batches/batch-status";
 import { ForgetListView } from "@/app/batches/list-link";
 import { roomGroups } from "@/app/batches/room-groups";
 import { stageGroups } from "@/app/batches/stage-groups";
-import { WaterButton } from "@/app/batches/water-buttons";
+import { StartButton } from "@/app/batches/water-buttons";
 import { canWater } from "@/app/batches/watering";
 import { TestDatabaseProvider } from "@/app/batches/test-database";
 import { databaseBadge } from "@/app/database-badge";
@@ -85,8 +85,13 @@ async function RoomPlants({ params }: PageProps<"/rooms/[id]/plants">) {
                     fedBy={
                       <>
                         {fedBy(t.id)}
-                        {!room.hiddenAt && t.batches.some(canWater) && (
-                          <WaterButton batchIds={t.batches.filter(canWater).map((b) => b.id)}>{`Log watering on ${t.name}`}</WaterButton>
+                        {!room.hiddenAt && t.batches.length > 0 && (
+                          <div className="flex flex-col gap-2 py-1">
+                            {t.batches.some(canWater) && (
+                              <StartButton batchIds={t.batches.filter(canWater).map((b) => b.id)}>{`Log watering on ${t.name}`}</StartButton>
+                            )}
+                            <StartButton kind="see" batchIds={t.batches.map((b) => b.id)}>{`Log training, problem or rating on ${t.name}`}</StartButton>
+                          </div>
                         )}
                         {!room.hiddenAt && (
                           <TablePrograms

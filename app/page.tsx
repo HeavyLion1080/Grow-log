@@ -7,6 +7,8 @@ import { ForgetListView } from "./batches/list-link";
 import { JumpLinks } from "./jump-links";
 import { ReloadOnReturn } from "./reload-on-return";
 import { viewQuery } from "./batches/batch-view";
+import { PollenLines } from "./batches/pollen-note";
+import { pollenRisks } from "./batches/pollen";
 import { roomGroups } from "./batches/room-groups";
 import { freeText } from "./batches/zone-use";
 import {
@@ -95,6 +97,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
       />
       <WaitingLine items={waitingOf(batches)} />
       <LetGoMothers count={batches.filter((b) => isCurrent(b) && b.isMother && b.isLetGo).length} />
+      <PollenLines rooms={pollenRisks(batches.filter(isCurrent), roomOptions)} />
       {groups.length > 0 && <ViewSwitch view={view} />}
       {batches.length === 0 ? (
         // First launch (T13d): nothing about it is stored, it's only that there's no batch yet.

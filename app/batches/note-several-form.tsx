@@ -104,8 +104,11 @@ const SEEN = {
 };
 
 /** Logs the same training, problem or rating on every ticked batch (T251), e.g. a table that was topped. */
-export function SeeSeveralForm({ batches, others, ...props }: Props & { onClose: () => void }) {
-  const [type, setType] = useState<keyof typeof SEEN>("training");
+export function SeeSeveralForm({ batches, others, ...props }: Props & { startIds?: string[]; onClose: () => void }) {
+  // On training, unless nothing it's for could be trained, e.g. a table that's drying.
+  const [type, setType] = useState<keyof typeof SEEN>(() =>
+    batches.some((b) => canWater(b) && (!props.startIds || props.startIds.includes(b.id))) ? "training" : "problem",
+  );
   // Only growing plants are trained. Mold can show up in the dry too.
   const isListed = (b: Props["batches"][number]) => type !== "training" || canWater(b);
   return (

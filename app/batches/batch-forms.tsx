@@ -283,7 +283,7 @@ export function BatchForms({
       case "note":
         return <NoteSeveralForm {...several} onClose={onClose} />;
       case "see":
-        return <SeeSeveralForm {...several} onClose={onClose} />;
+        return <SeeSeveralForm {...several} startIds={start?.kind === "see" ? start.batchIds : undefined} onClose={onClose} />;
       case "water":
         return (
           <WaterSeveralForm

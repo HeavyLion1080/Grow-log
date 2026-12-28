@@ -18,7 +18,7 @@ import { SproutedToo, type Seed } from "./sprouted-too";
 import { stepsFor, type Step } from "./stage-order";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
-import { WaterButton } from "./water-buttons";
+import { StartButton } from "./water-buttons";
 import { canWater } from "./watering";
 import { WeightInput } from "./weight-input";
 import { isWeightType } from "./weights";
@@ -151,9 +151,9 @@ export function LogEvent({
       ))}
       {/* The same form as for a whole table (T117), so there's one to learn. */}
       {canWater({ stage, plantCount }) && (
-        <WaterButton batchIds={[batchId]} className={actionButtonClass}>
+        <StartButton batchIds={[batchId]} className={actionButtonClass}>
           Water or feed
-        </WaterButton>
+        </StartButton>
       )}
       <button type="button" onClick={close} className="px-3 py-1 text-sm">
         Cancel

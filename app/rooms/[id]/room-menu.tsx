@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { WaterButton } from "@/app/batches/water-buttons";
+import { StartButton } from "@/app/batches/water-buttons";
 import { useSeveralStart } from "@/app/batches/several-start";
 
 const buttonClass =
@@ -17,6 +17,7 @@ export function RoomMenu({
   isHidden,
   toHarvest,
   toWater,
+  toLog,
   hasDryingRoom,
 }: {
   roomId: string;
@@ -26,6 +27,8 @@ export function RoomMenu({
   toHarvest: string[];
   /** The batches here that are growing (T117). */
   toWater: string[];
+  /** Every batch here that's growing or drying (T293). */
+  toLog: string[];
   hasDryingRoom: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -40,7 +43,7 @@ export function RoomMenu({
         {!isHidden && (
           <button
             type="button"
-            aria-label="Water or harvest this room"
+            aria-label="Water, log on or harvest this room"
             aria-expanded={isOpen}
             onClick={() => setIsOpen(!isOpen)}
             className="size-12 rounded border border-zinc-300 text-xl dark:border-zinc-700"
@@ -52,9 +55,14 @@ export function RoomMenu({
       {isOpen && (
         <div className="flex flex-col gap-2">
           {toWater.length > 0 && (
-            <WaterButton batchIds={toWater} className={buttonClass}>
+            <StartButton batchIds={toWater} className={buttonClass}>
               Log watering in this room
-            </WaterButton>
+            </StartButton>
+          )}
+          {toLog.length > 0 && (
+            <StartButton kind="see" batchIds={toLog} className={buttonClass}>
+              Log training, problem or rating in this room
+            </StartButton>
           )}
           {toHarvest.length === 0 ? (
             <p className="text-sm text-zinc-500">Nothing in flower here to harvest.</p>
