@@ -388,6 +388,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                     strainId={batch.strainId}
                     strainName={batch.strainName}
                     phenoNumber={batch.phenoNumber}
+                    hasSeeds={!!breeding.phenoById(batch.phenoId)?.seedLotId}
                     hasPop={batches.some((b) => b.phenoId === batch.phenoId && b.isPopsPheno)}
                     strains={strains.allStrains.map(({ id, name, breeder, nicknames, isAutoflower }) => ({ id, name, breeder, nicknames, isAutoflower, phenos: [] }))}
                   />

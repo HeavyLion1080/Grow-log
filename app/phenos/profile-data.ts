@@ -16,7 +16,9 @@ const AFTER_SEEDS: readonly string[] = ["smoke_review", "sample_weight", "trimme
 /** Only what the averages need, not the whole batch. */
 export function toProfile({ id, yieldPlants, isAutoflower, isMother, space, history: all, pollinated }: Batch): ProfileBatch {
   // Seeds add weight and change the buds (T118), so a seeded batch keeps only what's from before them.
-  const history = pollinated?.isLeftOut ? all.filter((e) => !AFTER_SEEDS.includes(e.type)).map((e) => ({ ...e, weightGrams: null })) : all;
+  // Reversed all over, it made pollen sacs instead of buds (T337).
+  const isReversed = all.some((e) => e.type === "reversed" && !e.detail);
+  const history = pollinated?.isLeftOut || isReversed ? all.filter((e) => !AFTER_SEEDS.includes(e.type)).map((e) => ({ ...e, weightGrams: null })) : all;
   return {
     id,
     startingPlantCount: yieldPlants,

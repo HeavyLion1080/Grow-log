@@ -1,5 +1,5 @@
 import { eq, inArray } from "drizzle-orm";
-import { crosses, DEFAULT_USER_ID, events, phenos, pollen, seedLots } from "@/db/schema";
+import { batches, crosses, DEFAULT_USER_ID, events, phenos, pollen, seedLots } from "@/db/schema";
 import { dayIn } from "../batches/event-time";
 import { formatCalendarDay } from "../batches/format-day";
 import { rootId } from "../batches/follow-ups";
@@ -10,7 +10,7 @@ import { type CrossFields, pollenAmount, pollenLeft, type PollenFields, readCros
 
 export const BREEDING_EVENTS = ["pollinated", "reversed", "pollen_collected"] as const;
 
-export type BreedingFields = { cross?: CrossFields; pollen?: PollenFields };
+export type BreedingFields = { cross?: CrossFields; pollen?: PollenFields; /** Only some branches were reversed (T337). */ detail?: "branches" };
 
 /** Reads the form's extra fields, or nothing for any other event. */
 export function readBreeding(type: unknown, get: (name: string) => string): { value: BreedingFields; error?: undefined } | { error: string } {
@@ -22,7 +22,42 @@ export function readBreeding(type: unknown, get: (name: string) => string): { va
     const read = readPollen(get);
     return read.error !== undefined ? read : { value: { pollen: read.value } };
   }
-  return { value: {} };
+  return { value: type === "reversed" && get("covers") === "part" ? { detail: "branches" } : {} };
+}
+
+/** Why a pollination or pollen can't get another day (T338): pollen can't be older than what it was used on. */
+export async function breedingDateError(tx: Transaction, event: { id: string; type: string; batchId: string }, day: string, timeZone: string): Promise<string | undefined> {
+  if (event.type !== "pollinated" && event.type !== "pollen_collected") return undefined;
+  const { replaces } = await versionsOf(tx, event.batchId);
+  const root = rootId(event.id, replaces);
+  if (event.type === "pollinated") {
+    const [used] = await tx.select({ eventId: pollen.eventId }).from(crosses).innerJoin(pollen, eq(pollen.id, crosses.pollenId)).where(eq(crosses.eventId, root));
+    const collected = used && (await countingEvent(tx, used.eventId));
+    const from = collected && dayIn(timeZone, collected.occurredAt);
+    return from && day < from ? `Its pollen was collected on ${formatCalendarDay(from)}. Pick that day or later, or fix the pollen's day first.` : undefined;
+  }
+  const using = await tx.select({ eventId: crosses.eventId }).from(crosses).innerJoin(pollen, eq(pollen.id, crosses.pollenId)).where(eq(pollen.eventId, root));
+  for (const c of using) {
+    const cross = await countingEvent(tx, c.eventId);
+    const on = cross && dayIn(timeZone, cross.occurredAt);
+    if (on && day > on) return `This pollen was used on ${formatCalendarDay(on)}. Pick that day or earlier.`;
+  }
+  return undefined;
+}
+
+/** Whether these seeds came from this pheno itself, so it can't have come from them (T338). */
+export async function isParentOfLot(tx: Transaction, lotId: string, phenoId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ father: crosses.fatherPhenoId, mother: batches.phenoId, pollenFrom: pollen.eventId })
+    .from(seedLots)
+    .innerJoin(crosses, eq(crosses.id, seedLots.crossId))
+    .innerJoin(events, eq(events.id, crosses.eventId))
+    .innerJoin(batches, eq(batches.id, events.batchId))
+    .leftJoin(pollen, eq(pollen.id, crosses.pollenId))
+    .where(eq(seedLots.id, lotId));
+  if (!row) return false;
+  const [donor] = row.pollenFrom ? await tx.select({ phenoId: batches.phenoId }).from(events).innerJoin(batches, eq(batches.id, events.batchId)).where(eq(events.id, row.pollenFrom)) : [];
+  return [row.mother, row.father, donor?.phenoId].includes(phenoId.toLowerCase());
 }
 
 /** The event this one was logged again for, back to its first version, and each version after it. */

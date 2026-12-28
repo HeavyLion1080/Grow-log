@@ -1,6 +1,6 @@
 "use server";
 
-import { BREEDING_EVENTS, breedingVoidError, crossError, insertBreeding, readBreeding, seedLotError } from "../breeding/save-breeding";
+import { BREEDING_EVENTS, breedingDateError, breedingVoidError, crossError, insertBreeding, readBreeding, seedLotError } from "../breeding/save-breeding";
 import { readTag } from "../phenos/pheno-details";
 import { copyPastRuns } from "../runs/past-runs";
 import { readExtract, isExtract, EXTRACTS } from "./extracts";
@@ -2243,6 +2243,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
           heightCm: height?.cm,
           ...dry.value,
           ...smoke?.value,
+          ...(breeding.value.detail && { detail: breeding.value.detail }),
           // Only once, on the first of several ratings or jars.
           notes: i === 0 ? notes || null : null,
           // The real clock, not now(), which is from before any wait for the lock above.
@@ -3310,6 +3311,8 @@ async function planDateFix(
   pickedMove?: ActiveEvent,
 ): Promise<DateFixPlan> {
   const { type } = event;
+  const bred = await breedingDateError(tx, event, day, timeZone);
+  if (bred) return { error: bred };
   const split = batch.own.find((e) => e.type === "split");
   if (!isStep(type) && type !== "moved" && type !== "loss" && !isObservation(type)) {
     return {

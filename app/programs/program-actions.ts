@@ -8,7 +8,7 @@ import { isUniqueViolation } from "@/db/errors";
 import { DEFAULT_USER_ID, programs, programSteps, recipes, reservoirs, rooms, sprayLabels, tablePrograms, tables } from "@/db/schema";
 import { readAmountFields } from "../batches/watering";
 import { readProgram, stepValues } from "./programs";
-import { readLabels } from "./sprays";
+import { labelValues, readLabels } from "./sprays";
 
 export type ProgramState = { error?: string; ok?: boolean };
 
@@ -238,10 +238,18 @@ export async function saveSprayLabels(formData: FormData): Promise<ProgramState>
   if (read.error !== undefined) return { error: read.error };
   if (read.labels.length === 0) return { error: "Reload the page and try again." };
   try {
-    await db
-      .insert(sprayLabels)
-      .values(read.labels)
-      .onConflictDoUpdate({ target: sprayLabels.name, set: { reentryHours: sql`excluded.reentry_hours`, harvestDays: sql`excluded.harvest_days` } });
+    const isStale = await db.transaction(async (tx) => {
+      const opened = new Map(all("product").map((name, i) => [name, all("opened")[i]]));
+      const now = await tx.select().from(sprayLabels).for("update");
+      // An old form would put back what another phone changed.
+      if (now.some((l) => opened.has(l.name) && opened.get(l.name) !== labelValues(l))) return true;
+      await tx
+        .insert(sprayLabels)
+        .values(read.labels)
+        .onConflictDoUpdate({ target: sprayLabels.name, set: { reentryHours: sql`excluded.reentry_hours`, harvestDays: sql`excluded.harvest_days` } });
+      return false;
+    });
+    if (isStale) return { error: "The labels were changed after you opened this form. Nothing was saved. Press Cancel, then open it again." };
   } catch (err) {
     console.error("saveSprayLabels failed", err);
     return { error: "Couldn't save the labels. Nothing was changed. Please try again." };

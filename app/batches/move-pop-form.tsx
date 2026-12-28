@@ -17,6 +17,8 @@ type Props = {
   phenoNumber: number;
   /** Its seed pop is known, so all of it can change. */
   hasPop: boolean;
+  /** Popped from seeds that are in the app (T120). */
+  hasSeeds: boolean;
   /** Every strain, also one with no phenos yet. */
   strains: StrainOption[];
 };
@@ -34,7 +36,7 @@ export function MovePop(props: Props) {
   return <MovePopForm {...props} onClose={() => setIsOpen(false)} />;
 }
 
-function MovePopForm({ batchId, strainId, strainName, phenoNumber, hasPop, strains, onClose }: Props & { onClose: () => void }) {
+function MovePopForm({ batchId, strainId, strainName, phenoNumber, hasPop, hasSeeds, strains, onClose }: Props & { onClose: () => void }) {
   // As it was when the form opened. The page can load a newer batch while it's open.
   const [opened] = useState({ strainId, strainName });
   const [toId, setToId] = useState("");
@@ -86,7 +88,7 @@ function MovePopForm({ batchId, strainId, strainName, phenoNumber, hasPop, strai
     >
       <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4">
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          For a plant that&apos;s really another strain. Every batch of it changes, clones and split batches too. Dates, notes and day counts stay as they are.
+          For a plant that&apos;s really another strain. Every batch of it changes, clones and split batches too. Dates, notes and day counts stay as they are.{hasSeeds && " The seeds it was popped from are of the old strain, so it isn't linked to them or their parents any more."}
         </p>
         {hasPop && (
           <fieldset className="flex flex-col">

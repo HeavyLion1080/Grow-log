@@ -726,7 +726,7 @@ export const events = pgTable(
     ),
     check(
       "events_detail_fits_type",
-      sql`CASE WHEN ${t.type}::text IN ('problem', 'training') THEN ${t.detail} IS NOT NULL WHEN ${t.type}::text = 'rating' THEN ${t.detail} IS NULL OR ${t.aspect} IS NOT DISTINCT FROM 'terps' WHEN ${t.type}::text = 'task' THEN ${t.detail} IS NULL OR ${t.taskSkipped} IS FALSE WHEN ${t.type}::text IN ('sample_weight', 'smoke_review', 'jar') THEN TRUE ELSE ${t.detail} IS NULL END`,
+      sql`CASE WHEN ${t.type}::text IN ('problem', 'training') THEN ${t.detail} IS NOT NULL WHEN ${t.type}::text = 'rating' THEN ${t.detail} IS NULL OR ${t.aspect} IS NOT DISTINCT FROM 'terps' WHEN ${t.type}::text = 'task' THEN ${t.detail} IS NULL OR ${t.taskSkipped} IS FALSE WHEN ${t.type}::text IN ('sample_weight', 'smoke_review', 'jar') THEN TRUE WHEN ${t.type}::text = 'reversed' THEN ${t.detail} IS NULL OR ${t.detail} = 'branches' ELSE ${t.detail} IS NULL END`,
     ),
     check(
       "events_plant_part_fits_type",

@@ -59,3 +59,6 @@ export function readLabels(rows: { names: string[]; hours: string[]; days: strin
   }
   return { labels };
 }
+
+/** A label as one text, to tell if it was changed since a form opened. */
+export const labelValues = (l: Pick<SprayLabel, "reentryHours" | "harvestDays">) => `${l.reentryHours ?? ""}|${l.harvestDays ?? ""}`;

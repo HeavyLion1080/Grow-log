@@ -1,3 +1,4 @@
+import { EVENT_NAMES } from "./event-names";
 import { extractTitle } from "./extracts";
 import { isPutAway } from "./batch-status";
 import { plantName } from "../plants/plants";
@@ -107,6 +108,8 @@ export function eventTitle(
     case "pollinated":
     case "pollen_collected":
       return e.breeding?.text;
+    case "reversed":
+      return e.detail ? `${EVENT_NAMES.reversed}, only some branches` : undefined;
     default:
       return smokeTitle(e) ?? jarTitle(e) ?? extractTitle(e) ?? dryTitle(e);
   }

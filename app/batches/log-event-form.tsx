@@ -449,9 +449,21 @@ function LogEventForm({
       {type === "pollinated" && breeding && <CrossInputs choices={breeding} />}
       {type === "pollen_collected" && <PollenInputs />}
       {type === "reversed" && (
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          The day you started making a female grow pollen on purpose, e.g. with STS. She stays female, and this isn&apos;t a herm. Say what you used in the notes.
-        </p>
+        <>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            The day you started making a female grow pollen on purpose, e.g. with STS. She stays female, and this isn&apos;t a herm. Say what you used in the notes.
+          </p>
+          <fieldset className="flex flex-col text-sm">
+            <legend className="font-medium">How much of the plant?</legend>
+            {(["whole", "part"] as const).map((c) => (
+              <label key={c} className="flex min-h-11 items-center gap-2">
+                <input type="radio" name="covers" value={c} defaultChecked={c === "whole"} />
+                {c === "whole" ? "The whole plant" : "Only some branches"}
+              </label>
+            ))}
+            <p className="text-zinc-600 dark:text-zinc-400">A whole plant that makes pollen has no normal buds, so its weights and smoke reviews stay out of the pheno&apos;s averages.</p>
+          </fieldset>
+        </>
       )}
 
       {type === "mother_start" && (

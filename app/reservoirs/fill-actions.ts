@@ -8,7 +8,7 @@ import { readNumber, readTakenAt } from "@/app/rooms/readings";
 import { db } from "@/db";
 import { MAX_GALLONS } from "@/db/readings";
 import { FILL_KINDS, PH_ADJUSTERS } from "@/db/recipe-units";
-import { DEFAULT_USER_ID, readings, recipes, reservoirFills, reservoirs } from "@/db/schema";
+import { DEFAULT_USER_ID, programChecks, readings, recipes, reservoirFills, reservoirs } from "@/db/schema";
 import { readWater } from "./reservoirs";
 
 export type FillState = { error?: string; ok?: boolean };
@@ -141,15 +141,19 @@ export async function removeFill(formData: FormData): Promise<FillState> {
   if (!UUID.test(id)) return { error: "Reload the page and try again." };
   const removed = { removedAt: new Date(), removedBy: DEFAULT_USER_ID };
   try {
-    await db.transaction(async (tx) => {
+    const isTurn = await db.transaction(async (tx) => {
+      // From a program: undone there, or its next turn would count from a fill that never was (T338).
+      const [turn] = await tx.select({ id: programChecks.id }).from(programChecks).where(and(eq(programChecks.fillId, id), isNull(programChecks.removedAt))).for("update");
+      if (turn) return true;
       const [fill] = await tx
         .update(reservoirFills)
         .set(removed)
         .where(and(eq(reservoirFills.id, id), isNull(reservoirFills.removedAt)))
         .returning({ readingId: reservoirFills.readingId });
-      if (!fill?.readingId) return;
-      await tx.update(readings).set(removed).where(and(eq(readings.id, fill.readingId), isNull(readings.removedAt)));
+      if (fill?.readingId) await tx.update(readings).set(removed).where(and(eq(readings.id, fill.readingId), isNull(readings.removedAt)));
+      return false;
     });
+    if (isTurn) return { error: "This fill is a turn of the feeding program. Undo it next to the program instead, on this reservoir's page." };
   } catch (err) {
     console.error("removeFill failed", err);
     return { error: "Couldn't remove the fill. Nothing was changed. Please try again." };

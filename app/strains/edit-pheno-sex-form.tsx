@@ -92,6 +92,8 @@ function EditPhenoSexForm({
   // Changed since they were ticked. The save is refused until the grower has seen what they are now.
   const outdated = picked.filter((p) => ticked.get(p.id) !== phenoAsShown(p));
   // Only asked if it's saved: it's the day of the archive.
+  // Nobody knows the day any more for a plant that's long gone, so it isn't guessed.
+  const seenDay = seenOn ?? (picked.some((p) => p.hasCurrentBatch) ? today : "");
   const asksForDay =
     sex === "male" && archivesMales && picked.some((p) => p.sex !== "male" && p.hasCurrentBatch);
 
@@ -115,7 +117,7 @@ function EditPhenoSexForm({
         formData.set("sex", sex ?? "");
         for (const p of picked) formData.append("pheno", ticked.get(p.id)!);
         if (asksForDay) formData.set("date", pickedDate ?? today);
-        formData.set("seenOn", seenOn ?? today);
+        formData.set("seenOn", seenDay);
         formData.set("timeZone", deviceTimeZone());
         if (question) {
           formData.set("acceptedKey", state.key ?? "");
@@ -188,7 +190,7 @@ function EditPhenoSexForm({
           <input
             type="date"
             max={today || undefined}
-            value={seenOn ?? today}
+            value={seenDay}
             onChange={(e) => setSeenOn(e.target.value)}
             className="self-start rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900"
           />

@@ -9,7 +9,7 @@ import { Buttons, useSave } from "../save-form";
 import { tapLinkClass } from "../tap-size";
 import { saveSprayLabels } from "./program-actions";
 import { daysText } from "./programs";
-import { harvestFrom, tooSoon, type Spray, type SprayLabel } from "./sprays";
+import { labelValues, harvestFrom, tooSoon, type Spray, type SprayLabel } from "./sprays";
 
 type Sprayed = ReadonlyMap<string, { label: string; sprays: Spray[] }>;
 const SprayedBatches = createContext<Sprayed>(new Map());
@@ -84,7 +84,7 @@ export function SprayLabels({ labels }: { labels: SprayLabel[] }) {
     <section id="labels" className="flex flex-col gap-3">
       <h2 className="text-lg font-medium">What the labels say</h2>
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        For the products in your IPM programs. A batch&apos;s page then says when you can harvest, and the harvest forms warn if it&apos;s too soon.
+        For the products in your IPM programs. A batch&apos;s page then says when you can harvest, and the harvest forms warn if it&apos;s too soon. A spray you only typed as a note isn&apos;t counted.
       </p>
       {isOpen ? (
         <form
@@ -98,8 +98,9 @@ export function SprayLabels({ labels }: { labels: SprayLabel[] }) {
             <fieldset key={l.name} className="flex flex-wrap gap-3">
               <legend className="mb-1 font-medium wrap-anywhere">{l.name}</legend>
               <input type="hidden" name="product" value={l.name} />
-              <NumberField name="reentryHours" label="Stay out for" unit="hours" defaultValue={l.reentryHours ?? undefined} />
-              <NumberField name="harvestDays" label="Before a harvest" unit="days" defaultValue={l.harvestDays ?? undefined} />
+              <input type="hidden" name="opened" value={labelValues(l)} />
+              <NumberField name="reentryHours" label="Stay out for (REI)" unit="hours" defaultValue={l.reentryHours ?? undefined} />
+              <NumberField name="harvestDays" label="Before a harvest (PHI)" unit="days" defaultValue={l.harvestDays ?? undefined} />
             </fieldset>
           ))}
           <Buttons error={error} pending={pending} onClose={() => setIsOpen(false)} />
