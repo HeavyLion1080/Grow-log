@@ -1112,6 +1112,41 @@ export const roomTargets = pgTable(
 );
 
 /**
+ * Photos of a batch (T31). The files are in the Neon branch's object storage, named by this row's ID
+ * (app/photos/storage.ts). Rows are only added, and hidden when a photo is removed.
+ */
+export const photos = pgTable(
+  "photos",
+  {
+    // Made on the device, so sending the same photo again saves it once.
+    id: uuid("id").primaryKey(),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => batches.id),
+    // When it was taken, picked like an event's date.
+    takenAt: timestamp("taken_at", { withTimezone: true }).notNull(),
+    caption: text("caption"),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    // Both files together, the photo and its small copy, to stay inside the free storage.
+    bytes: integer("bytes").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    removedBy: uuid("removed_by").references(() => users.id),
+  },
+  (t) => [
+    index("photos_batch_id_index").on(t.batchId),
+    check("photos_size", sql`${t.width} > 0 AND ${t.height} > 0 AND ${t.bytes} > 0`),
+    check("photos_caption_has_text", sql`${t.caption} IS NULL OR char_length(btrim(${t.caption})) > 0`),
+    check("photos_removed_by_whom", sql`(${t.removedAt} IS NULL) = (${t.removedBy} IS NULL)`),
+  ],
+);
+export type Photo = typeof photos.$inferSelect;
+
+/**
  * A room's light schedule from a day on (T16), e.g. 12 hours on from the flip. Like room_targets,
  * rows are only added and hidden (`removed_at`), so what the lights were stays known.
  */

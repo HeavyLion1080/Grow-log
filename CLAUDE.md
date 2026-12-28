@@ -38,6 +38,7 @@ The details are in `.claude/rules/`, one file per topic. Each loads by itself wh
 - `runs-and-tasks.md`: runs, flipping a run, schedules and tasks
 - `hunts.md`: pheno hunts, controls and backups
 - `setup-and-settings.md`: settings, setting up and importing a sheet
+- `photos.md`: photos, their sizes and their storage
 - `database.md`: migrations, the sample grow and backups
 - `access.md`: the password lock and the test database strip
 

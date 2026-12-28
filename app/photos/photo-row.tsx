@@ -1,0 +1,89 @@
+"use client";
+
+import Image from "next/image";
+import { useRef, useState, useTransition } from "react";
+import { tapLinkClass } from "@/app/tap-size";
+import { orNoAnswer } from "@/app/save-form";
+import { removePhoto } from "./actions";
+import type { ShownPhoto } from "./photo-rules";
+
+/** Small copies of some photos (T31). A tap opens one in full, where it can be removed too. */
+export function PhotoRow({ photos, label }: { photos: ShownPhoto[]; label: string }) {
+  return (
+    <ul className="mt-1 grid grid-cols-3 gap-2 sm:grid-cols-4">
+      {photos.map((p, i) => (
+        <li key={p.id}>
+          <OnePhoto photo={p} label={photos.length > 1 ? `${label}, ${i + 1} of ${photos.length}` : label} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function OnePhoto({ photo, label }: { photo: ShownPhoto; label: string }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  // The full photo is only loaded once it's opened, since downloads are limited.
+  const [isOpen, setIsOpen] = useState(false);
+  const [isAsking, setIsAsking] = useState(false);
+  const [error, setError] = useState<string>();
+  const [pending, startTransition] = useTransition();
+  const remove = () =>
+    startTransition(async () => {
+      const result = await orNoAnswer(() => removePhoto(photo.id), true);
+      setError(result.error);
+    });
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-label={`Open ${label}`}
+        onClick={() => {
+          setIsOpen(true);
+          ref.current?.showModal();
+        }}
+        className="block w-full"
+      >
+        <Image src={`/photos/${photo.id}?small`} alt={label} width={160} height={160} unoptimized className="aspect-square w-full rounded bg-zinc-100 object-cover dark:bg-zinc-800" />
+      </button>
+      <dialog
+        ref={ref}
+        aria-label={label}
+        onClose={() => {
+          setIsOpen(false);
+          setIsAsking(false);
+        }}
+        className="m-auto max-h-dvh w-full max-w-4xl overflow-y-auto bg-background text-foreground backdrop:bg-black/80"
+      >
+        {isOpen && (
+          <div className="flex flex-col gap-3 p-3">
+            <Image src={`/photos/${photo.id}`} alt={label} width={photo.width} height={photo.height} unoptimized className="h-auto max-h-[75dvh] w-full object-contain" />
+            <p className="text-sm">{label}</p>
+            {error && !pending && <p role="alert" className="text-sm text-red-600">{error}</p>}
+            {isAsking ? (
+              <div className="flex flex-col gap-2">
+                <p className="text-sm">
+                  Remove this photo? It can&apos;t be brought back in the app.
+                  {photo.loggedOn && ` It also goes from ${photo.loggedOn} and every batch split from it.`}
+                </p>
+                <div className="flex gap-3">
+                  <button type="button" disabled={pending} onClick={remove} className="rounded bg-red-700 px-4 py-2 text-white disabled:opacity-50">
+                    {pending ? "Removing…" : "Remove photo"}
+                  </button>
+                  <button type="button" disabled={pending} onClick={() => setIsAsking(false)} className="px-4 py-2">Keep it</button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex justify-between gap-3">
+                <button type="button" onClick={() => setIsAsking(true)} className="text-sm underline">Remove</button>
+                <a href={`/photos/${photo.id}`} target="_blank" className={tapLinkClass}>Full size</a>
+                <button type="button" onClick={() => ref.current?.close()} className="rounded border border-zinc-300 px-4 py-2 dark:border-zinc-700">Close</button>
+              </div>
+            )}
+          </div>
+        )}
+      </dialog>
+    </>
+  );
+}

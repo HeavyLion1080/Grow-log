@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { tapLinkClass } from "../../tap-size";
 import { BatchLink, SplitParts } from "../batch-links";
 import { EstimatedTag } from "../estimated-tag";
@@ -10,19 +10,30 @@ import { fixLabel } from "../fix-label";
 import { formatDay, formatDayTime } from "../format-day";
 import { formatHeight } from "../growth";
 import { fixCount, type TimelineItem } from "../timeline";
-import { useToday } from "../use-today";
+import { deviceTimeZone, useToday } from "../use-today";
+import { photoGroups, type PhotoGroup, type ShownPhoto } from "../../photos/photo-rules";
+import { PhotoRow } from "../../photos/photo-row";
+import { formatCalendarDay } from "../format-day";
+import { daysBetween, hasDayCount, isUnknownStart, stageDayLabel, stageDayRangeLabel, stagePeriods, type NotedEvent } from "../day-counter";
+import { dayIn } from "../event-time";
 import { formatGrams } from "../weights";
 import { tagClass } from "../tag-class";
 import { WEIGHED_AS_NAMES } from "@/db/weighed-as";
 
 /** Every event on a batch, newest first. Voided ones are hidden until they're asked for. */
-export function TimelineList({ items }: { items: TimelineItem[] }) {
+export function TimelineList({ items, photos = [], history = [] }: { items: TimelineItem[]; photos?: ShownPhoto[]; /** For the stage and day of each photo. */ history?: NotedEvent[] }) {
   const [showVoided, setShowVoided] = useState(false);
   // Empty on the server, which doesn't know the device's time zone, so dates are filled in later.
   const today = useToday();
   const hasVoided = items.some((i) => i.voided);
   // The grower's own fixes only (T54): what the app changed along with them shows, uncounted.
   const ownFixes = fixCount(items);
+  // Photos go by day on this device, so they show once that's known.
+  const groups = today ? photoGroups(photos, deviceTimeZone()) : [];
+  const shown = items.filter((item) => showVoided || !item.voided);
+  // Each group of photos goes before the first entry that's older.
+  const before = (item: TimelineItem | undefined, newer: TimelineItem | undefined) =>
+    groups.filter((g) => (!item || g.takenAt >= item.occurredAt) && (!newer || g.takenAt < newer.occurredAt));
 
   return (
     <div className="flex flex-col gap-3">
@@ -36,11 +47,12 @@ export function TimelineList({ items }: { items: TimelineItem[] }) {
         </button>
       )}
       <ol className="flex flex-col gap-3">
-        {items
-          .filter((item) => showVoided || !item.voided)
-          .map((item) => (
+        {shown.map((item, i) => (
+          <Fragment key={item.id}>
+            {before(item, shown[i - 1]).map((g) => (
+              <PhotoItem key={g.key} group={g} history={history} />
+            ))}
             <li
-              key={item.id}
               className="border-l-2 border-zinc-300 pl-3 text-sm dark:border-zinc-700"
             >
               <div className={item.voided && "text-zinc-500 line-through"}>
@@ -87,9 +99,32 @@ export function TimelineList({ items }: { items: TimelineItem[] }) {
                 <p className="text-zinc-500">Before the split, on {item.loggedOn.label}</p>
               )}
             </li>
-          ))}
+          </Fragment>
+        ))}
+        {before(undefined, shown.at(-1)).map((g) => (
+          <PhotoItem key={g.key} group={g} history={history} />
+        ))}
       </ol>
     </div>
+  );
+}
+
+/** The photos of one day (T31), e.g. "Photos: top bud · Dec 3, 2026 · Flower day 45". */
+function PhotoItem({ group, history }: { group: PhotoGroup; history: NotedEvent[] }) {
+  const { day, caption, photos } = group;
+  const timeZone = deviceTimeZone();
+  const period = stagePeriods(history.filter((e) => dayIn(timeZone, e.occurredAt) <= day)).at(-1);
+  const isUnknown = period && isUnknownStart(period.start);
+  const title = `${photos.length === 1 ? "Photo" : "Photos"}${caption ? `: ${caption}` : ""}`;
+  return (
+    <li className="border-l-2 border-zinc-300 pl-3 text-sm dark:border-zinc-700">
+      <span className="font-medium">{title}</span> · {formatCalendarDay(day)}
+      {period &&
+        ` · ${isUnknown ? stageDayRangeLabel(period.stage, []) : stageDayLabel(period.stage, daysBetween(dayIn(timeZone, period.startedAt), day) + 1)}`}
+      {period && !isUnknown && hasDayCount(period.stage) && period.isEstimated && <EstimatedTag />}
+      <PhotoRow photos={photos} label={`${title}, ${formatCalendarDay(day)}`} />
+      {photos[0].loggedOn && <p className="text-zinc-500">Before the split, on {photos[0].loggedOn}</p>}
+    </li>
   );
 }
 

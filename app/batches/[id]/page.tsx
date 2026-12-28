@@ -57,6 +57,9 @@ import { HarvestExpected } from "../harvest-expected";
 import { toHarvestBatch } from "../harvest-time";
 import { timeText } from "../../strains/flower-time";
 import { loadPastRun, pastBatch } from "../../today/load-past";
+import { AddPhotos } from "../../photos/add-photos";
+import { loadBatchPhotos } from "../../photos/photo-data";
+import { hasPhotos } from "../../photos/storage";
 import { PastTasks } from "../../today/past-list";
 
 async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -145,7 +148,21 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
     .map(({ id, type, occurredAt, isEstimated, notes, detail, review, reviewer }) => ({
       id, type, occurredAt, isEstimated, notes, detail, review, reviewer,
     }));
-  const conditions = await batchConditions(conditionHistory, roomOptions);
+  const [conditions, photos] = await Promise.all([
+    batchConditions(conditionHistory, roomOptions),
+    hasPhotos()
+      ? loadBatchPhotos(
+          batch,
+          (otherId) => batchesById.get(otherId),
+          (partId) => {
+            const part = batchesById.get(partId);
+            const original = part?.splitFrom && batchesById.get(part.splitFrom.id);
+            return original?.logged.find((e) => e.id === part?.splitEventId)?.occurredAt;
+          },
+        )
+      : undefined,
+  ]);
+  const dayEvents = batch.history.map(asDay);
   // A split original isn't in the run's lists any more, only the batches it was split into.
   const isInRun = batch.runId && !batch.splitInto;
   const past = isInRun
@@ -250,6 +267,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                     />
                     {/* A shortcut to Log event's note, since notes are logged most. */}
                     <AddNote batchId={batch.id} />
+                    {photos && <AddPhotos batchId={batch.id} events={dayEvents} />}
                     {batch.plantCount >= 2 && !batch.isHarvested && (
                       <SplitBatch
                         batchId={batch.id}
@@ -269,6 +287,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                     <Unarchive batchId={batch.id} />
                     {/* E.g. how the cure went, without unarchiving (T155). */}
                     <AddNote batchId={batch.id} />
+                    {photos && <AddPhotos batchId={batch.id} events={dayEvents} />}
                     {/* The trim and the cure often end after it's archived (T81). */}
                     {batch.isHarvested && <LogWeight batchId={batch.id} />}
                     {/* Its notes and weights only, e.g. a cure note or a forgotten tare, without unarchiving (T158, T162). */}
@@ -420,7 +439,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
 
             <section className="flex flex-col gap-3">
               <h2 className="text-lg font-medium">Timeline</h2>
-              <TimelineList items={items} />
+              <TimelineList items={items} photos={photos} history={dayEvents} />
               {lossesOn.length > 0 && (
                 <p className="text-sm text-zinc-500">
                   Losses before the split are on{" "}

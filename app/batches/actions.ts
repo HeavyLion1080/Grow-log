@@ -17,6 +17,7 @@ import {
   events,
   noteTags,
   phenos,
+  photos,
   programChecks,
   programSteps,
   recipeProducts,
@@ -4632,8 +4633,16 @@ export async function undoSplit(batchId: string): Promise<VoidState> {
         }
       }
 
-      // Clones cut from a part would point at a batch that no longer counts (T63).
       const partIds = locked.map((b) => b.id).filter((id) => id !== batchId);
+      // A photo of a part would be on a batch that no longer counts (T31). savePhoto locks the batch too.
+      const [photo] = await tx.select({ batchId: photos.batchId }).from(photos).where(and(inArray(photos.batchId, partIds), isNull(photos.removedAt))).limit(1);
+      if (photo) {
+        return {
+          error: `"${locked.find((b) => b.id === photo.batchId)?.label}" has photos from since the split. To undo the split, remove those first, on that batch's page.`,
+        };
+      }
+
+      // Clones cut from a part would point at a batch that no longer counts (T63).
       const clones = await clonesOf(tx, partIds, batch.phenoId);
       if (clones.length > 0) {
         return {
