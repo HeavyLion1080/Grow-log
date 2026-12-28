@@ -108,7 +108,11 @@ type Period = {
 const STAGE_OF = { veg: "Veg", flower: "Flower" } as const;
 
 /** When the batch was in the stage a task counts from: twice for a reveg. Never from a day nobody knows. */
-export function periodsOf(from: CountsFrom, batch: PastBatch, timeZone: string): Period[] {
+export function periodsOf(
+  from: CountsFrom,
+  batch: Pick<PastBatch, "isMother" | "isAutoflower" | "startingPlantCount"> & { history: Pick<PastEvent, "type" | "occurredAt" | "isEstimated" | "notes" | "lossCount">[] },
+  timeZone: string,
+): Period[] {
   const { history } = batch;
   let left = batch.startingPlantCount;
   const gone = history.find((e) => (left -= e.lossCount ?? 0) <= 0)?.occurredAt;

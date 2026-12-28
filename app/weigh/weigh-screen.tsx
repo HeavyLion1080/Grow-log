@@ -155,6 +155,7 @@ export function WeighScreen({
             aria-pressed={step === s.step}
             onClick={() => {
               setStep(s.step);
+              setSavedAll(undefined);
               setIsTapped(true);
               setPickedRoomId(undefined);
             }}

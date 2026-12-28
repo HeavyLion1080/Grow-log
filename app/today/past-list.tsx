@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition } from "react";
+import { startTransition, useState } from "react";
 import { useSaveAction } from "@/app/save-form";
+import { tickTask, undoTicks } from "../batches/actions";
 import { EstimatedTag } from "../batches/estimated-tag";
 import { formatCalendarDay } from "../batches/format-day";
 import { deviceTimeZone, useToday } from "../batches/use-today";
@@ -84,6 +85,7 @@ function TaskRow({ row, runId, isOnBatch }: { row: PastRow; runId: string; isOnB
         {row.planned && <span className="block text-sm text-zinc-500">{taskWhen(row.planned)}</span>}
       </summary>
       <div className="flex flex-col gap-2 pb-3 pl-4">
+        {kind === "batches" && groupsOf(entries).map((g) => <GroupFix key={`${g[0].status} ${g[0].date}`} entries={g} row={row} runId={runId} />)}
         {list(isLong ? entries.filter((e) => e.status !== "done") : entries)}
         {isLong && (
           <details>
@@ -93,6 +95,73 @@ function TaskRow({ row, runId, isOnBatch }: { row: PastRow; runId: string; isOnB
         )}
       </div>
     </details>
+  );
+}
+
+/** Ticks of one day, to undo together (T242), and misses of one day, to mark done late (T257). */
+function groupsOf(entries: PastEntry[]): PastEntry[][] {
+  const groups = new Map<string, PastEntry[]>();
+  for (const e of entries) {
+    if (e.status === "late") continue;
+    const key = `${e.status} ${e.date}`;
+    groups.set(key, [...(groups.get(key) ?? []), e]);
+  }
+  return [...groups.values()];
+}
+
+function GroupFix({ entries, row, runId }: { entries: PastEntry[]; row: PastRow; runId: string }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const { status, date } = entries[0];
+  const [day, setDay] = useState(date);
+  const [{ error }, save, pending] = useSaveAction(async (_prev: { error?: string }, change: "done" | "skipped" | "undo") => {
+    if (change === "undo") return { error: (await undoTicks(entries.map((e) => e.key))).error };
+    const formData = new FormData();
+    formData.set("runId", runId);
+    formData.set("taskId", row.taskId);
+    for (const e of entries) formData.append("batchId", e.batches[0].id);
+    formData.set("date", day);
+    formData.set("timeZone", deviceTimeZone());
+    formData.set("late", "on");
+    if (change === "skipped") formData.set("skipped", "on");
+    return { error: (await tickTask(formData)).error };
+  }, {});
+  const run = (change: "done" | "skipped" | "undo") => startTransition(() => save(change));
+  if (status === "missed" && !row.isOpen) return null;
+  const count = entries.length === 1 ? "" : ` on ${entries.length} batches`;
+  const what = status === "missed" ? `Mark as done later${count}, missed by ${formatCalendarDay(date)}` : `Undo ${STATUS[status].toLowerCase()}${count}, ${formatCalendarDay(date)}`;
+  if (!isOpen) {
+    return (
+      <button type="button" onClick={() => setIsOpen(true)} className="self-start text-left text-sm underline">
+        {what}
+      </button>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2 rounded border border-zinc-300 p-3 text-sm dark:border-zinc-700">
+      <p className="font-medium">{what}</p>
+      {status === "missed" && (
+        <label className="flex flex-col gap-1">
+          <span>Day it was done</span>
+          <input type="date" required value={day} onChange={(e) => setDay(e.target.value)} className="self-start rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900" />
+        </label>
+      )}
+      {error && !pending && (
+        <p role="alert" className="text-red-600">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-3">
+        {status === "missed" ? (
+          <>
+            <button type="button" disabled={pending || !day} onClick={() => run("done")} className={buttonClass}>Done</button>
+            <button type="button" disabled={pending || !day} onClick={() => run("skipped")} className={buttonClass}>Skipped</button>
+          </>
+        ) : (
+          <button type="button" disabled={pending} onClick={() => run("undo")} className={buttonClass}>Yes, undo</button>
+        )}
+        <button type="button" disabled={pending} onClick={() => setIsOpen(false)} className="px-3">Cancel</button>
+      </div>
+    </div>
   );
 }
 

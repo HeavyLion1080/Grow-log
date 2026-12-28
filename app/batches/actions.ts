@@ -181,6 +181,7 @@ import {
 } from "../strains/pheno-sex";
 import { EVENT_NAMES } from "./event-names";
 import { byName } from "./short-list";
+import { periodsOf } from "../today/past-tasks";
 import { isLaterStep, isStep, orderWarning, stepBlocker, stepsFor } from "./stage-order";
 import { formatGrams, isWeightType, parseWeight, readWeighedAs } from "./weights";
 import { sameZoneWarning, zoneFixOutcome, zoneFixPlace } from "./zone-fix";
@@ -1457,6 +1458,8 @@ export async function tickTask(formData: FormData): Promise<TickTaskState> {
     ...new Set(formData.getAll("batchId").map((id) => String(id).toLowerCase())),
   ].sort();
   const isSkipped = formData.get("skipped") === "on";
+  // From Past tasks, where a batch can be in a later stage by now.
+  const isLate = formData.get("late") === "on";
   const day = String(formData.get("date") ?? "");
   const timeZone = String(formData.get("timeZone") ?? "");
   const notes = String(formData.get("notes") ?? "").trim();
@@ -1504,12 +1507,26 @@ export async function tickTask(formData: FormData): Promise<TickTaskState> {
           .where(eq(batches.id, batchId));
         const status = batchStatus(batch.startingPlantCount, batch.logged);
         const start = countStart(task.countsFrom, { ...status, ...kind, history: batch.logged });
-        if (!start) return refuse(batchId, "this task isn't for it any more, e.g. it's in another stage now.");
-        if (tickOf(taskId, batch.logged, start.ticksFrom)) {
+        // Missed, and ticked after that stage (T257): the picked day has to be in it.
+        const past = isLate && !start
+          ? periodsOf(task.countsFrom, { ...kind, startingPlantCount: batch.startingPlantCount, history: batch.logged }, timeZone)
+          : undefined;
+        const period = past?.find((p) => day >= p.dayOne && (!p.endDay || day < p.endDay));
+        if (!start && !period) {
+          const last = past?.at(-1);
+          return refuse(
+            batchId,
+            last?.endDay
+              ? `this task is for ${formatCalendarDay(last.dayOne)} until ${formatCalendarDay(last.endDay)}. Pick a day in between.`
+              : "this task isn't for it any more, e.g. it's in another stage now.",
+          );
+        }
+        const ticksUntil = period?.ticksUntil;
+        if (tickOf(taskId, ticksUntil ? batch.logged.filter((e) => e.occurredAt < ticksUntil) : batch.logged, start ? start.ticksFrom : period?.ticksFrom)) {
           alreadyTicked++;
           continue;
         }
-        const startDay = dayIn(timeZone, start.startedAt);
+        const startDay = start ? dayIn(timeZone, start.startedAt) : day;
         if (day < startDay) {
           return refuse(batchId, `its day 1 is ${formatCalendarDay(startDay)}. Pick a later date.`);
         }
