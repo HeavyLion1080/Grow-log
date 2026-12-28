@@ -26,6 +26,8 @@ export type PopStrainOption = {
   isAutoflower: boolean;
   /** Where its pops go on, and the numbers they skip (T206). */
   numbering: PhenoNumbering;
+  /** Seeds of it that are left (T120). */
+  lots?: { id: string; name: string; isFeminized: boolean }[];
 };
 
 const SEED_STAGES = ["Seedling", "Veg", "Flower"] as const;
@@ -58,6 +60,8 @@ export function PopSeedsForm({
   const [zoneId, setZoneId] = useState("");
   const [count, setCount] = useState("");
   const [isSpread, setIsSpread] = useState(false);
+  const [pickedLot, setPickedLot] = useState("");
+  const [isFeminized, setIsFeminized] = useState(false);
   const [isExisting, setIsExisting] = useState(startsGrowing);
   const [stage, setStage] = useState("");
   const use = useZoneUse() ?? {};
@@ -79,6 +83,8 @@ export function PopSeedsForm({
         setZoneId("");
         setCount("");
         setIsSpread(false);
+        setPickedLot("");
+        setIsFeminized(false);
         setIsExisting(startsGrowing);
         setStage("");
         setPickedDate(undefined);
@@ -100,6 +106,12 @@ export function PopSeedsForm({
   }, [asked]);
 
   const strain = strains.find((s) => s.id === strainId);
+  // One of another strain goes away with it.
+  const lotId = strain?.lots?.some((l) => l.id === pickedLot) ? pickedLot : "";
+  const pickLot = (id: string) => {
+    setPickedLot(id);
+    if (id) setIsFeminized(strain?.lots?.find((l) => l.id === id)?.isFeminized ?? false);
+  };
   const strainQuestion = sentStrain === strainId ? state.strainQuestion : undefined;
   // One plant in each zone, from the picked one on (T234).
   const spread = isSpread && zoneId && Number(count) > 1 ? spreadZones(rooms, use, zoneId, Number(count)) : undefined;
@@ -151,8 +163,23 @@ export function PopSeedsForm({
         />
       </label>
 
+      {strain?.lots && strain.lots.length > 0 && (
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">From which seeds?</span>
+          <select key={strainId} name="seedLotId" value={lotId} onChange={(e) => pickLot(e.target.value)} className={inputClass}>
+            <option value="">Not one of these</option>
+            {strain.lots.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-zinc-500">Picks up who its parents are, and counts what&apos;s left.</span>
+        </label>
+      )}
+
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="isFeminized" />
+        <input type="checkbox" name="isFeminized" checked={isFeminized} onChange={(e) => setIsFeminized(e.target.checked)} />
         <span>
           Feminized seeds: mark them all female. You can change one later if it turns out male.
         </span>

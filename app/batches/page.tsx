@@ -1,3 +1,5 @@
+import { loadBreeding } from "../breeding/breeding-data";
+import { lotName, lotStats, pollenFromOf } from "../breeding/crosses";
 import { requirePageAccess } from "@/app/access/require-access";
 import { databaseBadge } from "@/app/database-badge";
 import { HomeLink } from "@/app/home-link";
@@ -102,6 +104,7 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
   const sprayed = await loadSprays(current, batches);
   const archived = batches.filter(isArchivedBatch);
 
+  const { lots, seedlings, crossById, phenoById } = await loadBreeding(batches);
   const popStrains = allStrains.map(({ id, name, breeder, nicknames, isAutoflower, origin }) => ({
     id,
     name,
@@ -113,6 +116,12 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
       allPhenos.filter((p) => p.strainId === id),
       sownPhenos,
     ),
+    lots: lots.flatMap((l) => {
+      const { left } = lotStats(l, seedlings(l.id));
+      if (l.strainId !== id || left === 0) return [];
+      const cross = l.crossId ? crossById(l.crossId) : undefined;
+      return [{ id: l.id, name: lotName(l, left), isFeminized: cross ? pollenFromOf(cross, phenoById) === "female" : l.isFeminized === true }];
+    }),
   }));
   const canPop = allStrains.length > 0 && addRooms.length > 0;
   const needs = (allPhenos.length === 0 || addRooms.length === 0) && (

@@ -1,5 +1,7 @@
 "use server";
 
+import { isId } from "@/app/notes/tag-checks";
+import { seedLotError } from "../breeding/save-breeding";
 import { readDetails, detailsKey } from "./pheno-details";
 import { refresh, revalidatePath } from "next/cache";
 import { and, desc, eq, isNull } from "drizzle-orm";
@@ -172,6 +174,8 @@ export async function savePhenoDetails(formData: FormData): Promise<PhenoTimeSta
       const [pheno] = await tx.select().from(phenos).where(eq(phenos.id, phenoId)).for("no key update");
       if (!pheno) return { error: "That pheno doesn't exist any more." };
       if (detailsKey(pheno) !== get("opened")) return { error: "This was changed after you opened this form. Nothing was saved. Press Cancel, then open it again." };
+      const seedError = read.seedLotId && read.seedLotId !== pheno.seedLotId && (isId(read.seedLotId) ? await seedLotError(tx, read.seedLotId, { strainId: pheno.strainId, count: 1 }) : "Unknown seeds.");
+      if (seedError) return { error: seedError };
       await tx.update(phenos).set({ ...read, sexSeenOn: pheno.sex ? read.sexSeenOn : null }).where(eq(phenos.id, phenoId));
       return { ok: true };
     });

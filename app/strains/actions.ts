@@ -1,5 +1,6 @@
 "use server";
 
+import { fathersAmong } from "../breeding/save-breeding";
 import { accessError } from "@/app/access/require-access";
 import { refresh } from "next/cache";
 import { db } from "@/db";
@@ -368,6 +369,8 @@ export async function removePhenos(formData: FormData): Promise<RemovePhenosStat
         return blocker ? [{ number: p.number, blocker }] : [];
       });
       if (blocked.length > 0) return { error: blockedError(blocked) };
+      const fathers = await fathersAmong(tx, ids);
+      if (fathers.length > 0) return { error: `${fathers.map((n) => `#${n}`).join(", ")} is the father of a cross. Change that on the Breeding page first. Nothing was removed.` };
       const question = editQuestion(
         strain.name,
         found.map((p) => p.number),

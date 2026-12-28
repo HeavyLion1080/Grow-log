@@ -15,6 +15,8 @@ type Props = {
   sex: "male" | "female" | null;
   details: PhenoDetails;
   histories: NotedEvent[][];
+  /** Its strain's seeds that are in the app (T120). */
+  lots: { id: string; name: string }[];
   /** The day of the seed pop that made it. */
   poppedAt?: Date;
 };
@@ -51,7 +53,7 @@ export function PhenoDetailsBlock(props: Props) {
   );
 }
 
-function DetailsForm({ phenoId, sex, details, today, onClose }: Props & { today: string; onClose: () => void }) {
+function DetailsForm({ phenoId, sex, details, lots, today, onClose }: Props & { today: string; onClose: () => void }) {
   // As it was when the form opened, so a change on another device since isn't overwritten.
   const [opened] = useState(details);
   const { error, pending, submit } = useSave(savePhenoDetails, onClose);
@@ -76,6 +78,19 @@ function DetailsForm({ phenoId, sex, details, today, onClose }: Props & { today:
         <span className="font-medium">Pack or hunt (optional)</span>
         <input name="tag" maxLength={MAX_TAG} autoComplete="off" placeholder="Pack 2" defaultValue={opened.tag ?? ""} className={inputClass} />
       </label>
+      {lots.length > 0 && (
+        <label className="flex flex-col gap-1">
+          <span className="font-medium">Which seeds is it from? (optional)</span>
+          <select name="seedLotId" defaultValue={opened.seedLotId ?? ""} className={inputClass}>
+            <option value="">Not one of these</option>
+            {lots.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="flex flex-col gap-1">
         <span className="font-medium">If it&apos;s a cut, who or where is it from? (optional)</span>
         <input name="source" maxLength={MAX_SOURCE} autoComplete="off" defaultValue={opened.source ?? ""} className={inputClass} />

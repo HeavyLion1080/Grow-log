@@ -6,10 +6,10 @@ import { dayIn } from "../batches/event-time";
 export const MAX_TAG = 30;
 export const MAX_SOURCE = 100;
 
-export type PhenoDetails = { tag: string | null; source: string | null; sourceOn: string | null; sexSeenOn: string | null };
+export type PhenoDetails = { tag: string | null; source: string | null; sourceOn: string | null; sexSeenOn: string | null; /** The seeds it was popped from (T120). */ seedLotId: string | null };
 
 /** The details as one text, so a form left open can't save over a change. */
-export const detailsKey = (d: PhenoDetails) => JSON.stringify([d.tag, d.source, d.sourceOn, d.sexSeenOn]);
+export const detailsKey = (d: PhenoDetails) => JSON.stringify([d.tag, d.source, d.sourceOn, d.sexSeenOn, d.seedLotId]);
 
 const isDay = (text: string) => /^20\d\d-\d\d-\d\d$/.test(text) && !Number.isNaN(Date.parse(text));
 
@@ -27,7 +27,7 @@ export function readDetails(get: (name: string) => string, today: string): (Phen
   for (const name of ["sourceOn", "sexSeenOn"]) {
     if (get(name) && (!isDay(get(name)) || get(name) > today)) return { error: "Pick a valid day that isn't in the future." };
   }
-  return { tag: read.tag, source: source || null, sourceOn: get("sourceOn") || null, sexSeenOn: get("sexSeenOn") || null };
+  return { tag: read.tag, source: source || null, sourceOn: get("sourceOn") || null, sexSeenOn: get("sexSeenOn") || null, seedLotId: get("seedLotId").toLowerCase() || null };
 }
 
 /** How long after it was sown, or after its flip, its sex showed: "38 days after it was sown, flower day 9". From its own batches, never from a guessed date. */

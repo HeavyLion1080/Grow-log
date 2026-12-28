@@ -71,6 +71,9 @@ const OBSERVATIONS: Partial<Record<EventType, string>> = {
   jar: "jar entry",
   washed: "wash",
   pressed: "press",
+  pollinated: "pollination",
+  reversed: "reversal",
+  pollen_collected: "pollen",
 };
 
 /**

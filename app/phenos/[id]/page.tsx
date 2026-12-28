@@ -13,6 +13,11 @@ import { connection } from "next/server";
 import { loadCornerCounts } from "@/app/settings/load-settings";
 import { Suspense } from "react";
 import { loadBatches } from "../../batches/batch-data";
+import { loadBreeding } from "../../breeding/breeding-data";
+import { EditTraits } from "../../breeding/breeding-forms";
+import { lotName, lotStats, traitRows } from "../../breeding/crosses";
+import { Family } from "../../breeding/family";
+import { offspringOf } from "../../breeding/offspring-data";
 import { plantCountLabel } from "../../batches/batch-count";
 import { isCurrent } from "../../batches/batch-status";
 import { isMarkedCut } from "../../batches/pop-numbers";
@@ -51,7 +56,9 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
         isKeeper: phenos.isKeeper,
         isCut: phenos.isCut,
         sex: phenos.sex,
-        details: { tag: phenos.tag, source: phenos.source, sourceOn: phenos.sourceOn, sexSeenOn: phenos.sexSeenOn },
+        traits: phenos.traits,
+        typedCross: strains.cross,
+        details: { tag: phenos.tag, source: phenos.source, sourceOn: phenos.sourceOn, sexSeenOn: phenos.sexSeenOn, seedLotId: phenos.seedLotId },
         strainId: strains.id,
         strainName: strains.name,
         breeder: strains.breeder,
@@ -92,7 +99,10 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
   const strainTime = timeOf(pheno.strainTime, pheno.isAutoflower);
   // Its yield is against every pheno that was weighed the same way.
   const grown = [pheno.id, ...new Set(batches.map((b) => b.phenoId).filter((id) => id !== pheno.id))];
-  const [chart] = chartsOf(grown.map((id) => batchesOfPheno(batches, id).map(toProfile)), { isWetFine: false, counts });
+  const charts = chartsOf(grown.map((id) => batchesOfPheno(batches, id).map(toProfile)), { isWetFine: false, counts });
+  const [chart] = charts;
+  const breeding = await loadBreeding(batches);
+  const lots = breeding.lots.filter((l) => l.strainId === pheno.strainId);
   const others = batches.some((b) => b.strainId === pheno.strainId && b.phenoId !== pheno.id && !b.isSplitUndone);
 
   return (
@@ -113,6 +123,7 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
           phenoId={pheno.id}
           sex={pheno.sex}
           details={pheno.details}
+          lots={lots.map((l) => ({ id: l.id, name: lotName(l, lotStats(l, breeding.seedlings(l.id)).left) }))}
           // Only the pop that made it: another batch can be on it since a fix.
           poppedAt={popped && !isUnknownStart(popped) ? popped.occurredAt : undefined}
           histories={own.map((b) => b.history.filter((e) => e.type === "sown" || e.type === "flipped").map(({ type, occurredAt, isEstimated, notes }) => ({ type, occurredAt, isEstimated, notes })))}
@@ -165,6 +176,28 @@ async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
           <CornerNumbers chart={chart} />
         </section>
       )}
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-lg font-medium">Traits</h2>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm empty:hidden">
+          {traitRows(pheno.traits).flatMap(({ name, value }) => [
+            <dt key={name}>{name}</dt>,
+            <dd key={`${name} value`} className="font-medium wrap-anywhere">
+              {value}
+            </dd>,
+          ])}
+        </dl>
+        <EditTraits key={JSON.stringify(pheno.traits)} phenoId={pheno.id} traits={pheno.traits} />
+      </section>
+
+      <Family
+        phenoId={pheno.id}
+        breeding={breeding}
+        batches={batches}
+        typedCross={pheno.typedCross}
+        chartOf={(id) => charts[grown.indexOf(id)]}
+        bred={offspringOf(breeding, batches, counts)}
+      />
 
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-medium">On average</h2>

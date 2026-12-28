@@ -20,6 +20,7 @@ const PAGES = [
   ["/strains", "Strains"],
   ["/phenos/keepers", "Keepers"],
   ["/hunts", "Pheno hunts"],
+  ["/breeding", "Breeding"],
   ["/runs", "Runs"],
   ["/schedules", "Schedules"],
   ["/programs", "Feeding and IPM"],

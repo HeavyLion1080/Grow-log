@@ -27,6 +27,9 @@ import { TestDatabaseProvider } from "../test-database";
 import { Unarchive } from "../unarchive-button";
 import { UndoSplit } from "../undo-split-button";
 import { undoSplitRuns } from "../../runs/run-checks";
+import { loadBreeding } from "../../breeding/breeding-data";
+import { BreedingProvider } from "../../breeding/breeding-provider";
+import { Since } from "../../breeding/since";
 import { VoidEvent } from "../void-event-form";
 import { DayCounts } from "./day-counts";
 import { Heights } from "./heights";
@@ -89,7 +92,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   const batchesById = new Map(batches.map((b) => [b.id, b]));
   const batch = batchesById.get(id.toLowerCase());
   if (!batch) notFound();
-  const sprayed = await loadSprays([batch], batches);
+  const [sprayed, breeding] = await Promise.all([loadSprays([batch], batches), loadBreeding(batches)]);
   const inHunts = hunts.filter((h) => h.batchIds.has(batch.id));
 
   const title = (
@@ -193,6 +196,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
         <ScoreWordsProvider own={settings.scoreWords}>
           <ZoneUseProvider value={zoneUse(batches)}>
           <SprayProvider sprayed={sprayed}>
+          <BreedingProvider value={{ phenoId: batch.phenoId, sex: batch.sex, phenos: breeding.phenos.map(({ id, name, sex }) => ({ id, name, sex })), pollen: breeding.pollen }}>
           <TaggedProvider batches={taggedBatches([batch])}>
             <section className="flex flex-col gap-1">
               {title}
@@ -228,6 +232,18 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                     {batch.plantCount} {batch.plantCount === 1 ? "plant" : "plants"} ·{" "}
                     {(batch.zoneId && zoneNames.get(batch.zoneId)) ?? "No zone yet"}
                   </p>
+                  {batch.pollinated && (
+                    <p className="text-sm">
+                      <span className={tagClass}>Seeded</span>{" "}
+                      {batch.pollinated.crossId ? (
+                        <Link href={`/breeding/${batch.pollinated.crossId}`} className={tapLinkClass}>
+                          <Since what="Pollinated" at={batch.pollinated.at} isEstimated={batch.pollinated.isEstimated} />
+                        </Link>
+                      ) : (
+                        <Since what="Pollinated" at={batch.pollinated.at} isEstimated={batch.pollinated.isEstimated} />
+                      )}
+                    </p>
+                  )}
                   {canWater(batch) && <LastWatered watered={batch.lastWatered} isFull />}
                 </>
               )}
@@ -491,6 +507,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
               )}
             </section>
           </TaggedProvider>
+          </BreedingProvider>
           </SprayProvider>
           </ZoneUseProvider>
         </ScoreWordsProvider>

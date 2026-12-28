@@ -42,4 +42,8 @@ export const EVENT_NAMES: Record<EventType, string> = {
   // And these: see extractTitle in extracts.ts.
   washed: "Washed for hash",
   pressed: "Pressed into rosin",
+  // See loadBreedingTexts in app/breeding/breeding-data.ts.
+  pollinated: "Pollinated",
+  reversed: "Reversed to make pollen",
+  pollen_collected: "Pollen collected",
 };

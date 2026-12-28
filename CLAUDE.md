@@ -37,6 +37,7 @@ The details are in `.claude/rules/`, one file per topic. Each loads by itself wh
 - `rooms-and-climate.md`: rooms, tables, zones, readings and targets
 - `runs-and-tasks.md`: runs, flipping a run, schedules and tasks
 - `hunts.md`: pheno hunts, controls and backups
+- `breeding.md`: crosses, pollen, seeds, traits and the family tree
 - `setup-and-settings.md`: settings, setting up and importing a sheet
 - `photos.md`: photos, their sizes and their storage
 - `plants.md`: plant IDs, spots and what's different about one plant

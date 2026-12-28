@@ -69,5 +69,12 @@ export const EVENT_TYPES = [
   // aspect, and what came out in out_grams, which can be added later. Washed makes hash, pressed rosin.
   "washed",
   "pressed",
+  // The three below are like a note too (T118, T119, app/breeding).
+  // Pollen went on this batch. The father is in its row in crosses.
+  "pollinated",
+  // A female made to grow pollen on purpose, e.g. with STS. She stays female, and it's never a herm.
+  "reversed",
+  // Pollen taken from this batch. How much and where it's kept is in its row in pollen.
+  "pollen_collected",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

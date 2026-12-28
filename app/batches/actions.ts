@@ -1,5 +1,6 @@
 "use server";
 
+import { BREEDING_EVENTS, breedingVoidError, crossError, insertBreeding, readBreeding, seedLotError } from "../breeding/save-breeding";
 import { readTag } from "../phenos/pheno-details";
 import { copyPastRuns } from "../runs/past-runs";
 import { readExtract, isExtract, EXTRACTS } from "./extracts";
@@ -743,6 +744,9 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
   if (tag.error !== undefined) return { error: tag.error };
   const huntPick = readHuntPick(formData);
   if (huntPick.error !== undefined) return { error: huntPick.error };
+  // The seeds in the app they come from, if any (T120).
+  const seedLotId = String(formData.get("seedLotId") ?? "") || null;
+  if (seedLotId && !isId(seedLotId)) return { error: "Unknown seeds." };
 
   let result: PopSeedsState;
   try {
@@ -779,6 +783,9 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
         };
       }
 
+      const seedError = seedLotId && (await seedLotError(tx, seedLotId, { strainId, count }));
+      if (seedError) return { error: seedError };
+
       const hunt = await openHunt(tx, huntPick.pick, strainId, String(formData.get("acceptedStrains") ?? ""));
       if (hunt.error !== undefined) return { error: hunt.error };
       if (hunt.question !== undefined) return { strainQuestion: hunt.question };
@@ -790,7 +797,7 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
       }));
       await tx
         .insert(phenos)
-        .values(seeds.map((s) => ({ id: s.phenoId, strainId, number: s.number, sex, tag: tag.tag })));
+        .values(seeds.map((s) => ({ id: s.phenoId, strainId, number: s.number, sex, tag: tag.tag, seedLotId })));
       // Links the batches, so their sown date can be fixed in one go.
       const seedPopId = crypto.randomUUID();
       await insertBatchList(
@@ -1916,7 +1923,7 @@ function noteWarning(day: string, movedStart: Replacement[], what: string): stri
 const harvestTypeOf = (formData: FormData) => (formData.get("harvestFor") === "frozen" ? ("frozen" as const) : ("harvested" as const));
 
 /** What logEvent takes, next to the stage events. */
-const LOGGED_HERE = ["loss", "note", "herm", "height", "first_pistils", "sprouted", "rating", "problem", "training", "smoke_review", "jar", "mother_start", ...DRY_WEIGHTS, ...EXTRACTS] as const;
+const LOGGED_HERE = ["loss", "note", "herm", "height", "first_pistils", "sprouted", "rating", "problem", "training", "smoke_review", "jar", "mother_start", ...BREEDING_EVENTS, ...DRY_WEIGHTS, ...EXTRACTS] as const;
 const isLoggedHere = (type: unknown): type is (typeof LOGGED_HERE)[number] =>
   LOGGED_HERE.some((t) => t === type);
 
@@ -2025,6 +2032,8 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   // A weight after the harvest, or how a dry done was judged (T88, T81, T89).
   const dry = isExtract(type) ? readExtract(type, (name) => String(formData.get(name) ?? "")) : readDry(type, (name) => String(formData.get(name) ?? ""));
   const smoke = type === "smoke_review" ? readSmoke(formData) : undefined;
+  // Who the father is, or how much pollen (T118, T119).
+  const breeding = readBreeding(type, (name) => String(formData.get(name) ?? ""));
   // Several at once: every jar opened, and the humidity of each (T314).
   const jars = type === "jar" ? readJars(formData) : undefined;
   // Training only: it never waits for a response (T27).
@@ -2045,6 +2054,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
   if (dry.error !== undefined) return { error: dry.error };
   if (smoke?.error !== undefined) return { error: smoke.error };
   if (jars?.error !== undefined) return { error: jars.error };
+  if (breeding.error !== undefined) return { error: breeding.error };
   if (lossCount !== null && (!Number.isInteger(lossCount) || lossCount < 1)) {
     return { error: "Plants lost must be a whole number of 1 or more." };
   }
@@ -2149,6 +2159,11 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
         }
       }
 
+      if (breeding.value.cross) {
+        const blocker = await crossError(tx, breeding.value.cross, { motherPhenoId: phenoId, day, timeZone });
+        if (blocker) return { error: blocker };
+      }
+
       if (type === "first_pistils") {
         if (await readIsAutoflower(tx, phenoId)) {
           return { error: "Autoflowers log their first pistils as Started flowering." };
@@ -2235,6 +2250,7 @@ export async function logEvent(formData: FormData): Promise<LogEventState> {
       await insertEventTags(tx, rows.map(({ id }) => ({ id, tagIds })));
       // About one plant of the batch (T113).
       if (plantId) await tx.insert(eventPlants).values(rows.map(({ id }) => ({ eventId: id, plantId })));
+      await insertBreeding(tx, rows[0].id, breeding.value);
       if (needsNoResponse) {
         await tx.insert(events).values({
           id: crypto.randomUUID(),
@@ -3097,6 +3113,8 @@ export async function voidEvent(formData: FormData): Promise<VoidState> {
         const stranded = strandedJarError(batch.own.filter((e) => e.id !== eventId), String(formData.get("timeZone") ?? "") || "UTC");
         if (stranded) return { error: stranded };
       }
+      const bred = await breedingVoidError(tx, event);
+      if (bred) return { error: bred };
       const along = harvestMoveToUndo(batch, event, harvestMoves);
       if (along.error) return { error: along.error };
       const pair = pairedHarvest(batch, event, formData);

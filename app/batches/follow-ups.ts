@@ -48,6 +48,8 @@ export type SeenEvent = {
   reviewer?: string | null;
   /** Waterings only (T117). */
   watering?: WateringInfo;
+  /** Pollinations and pollen only (T118, T119): what it says. */
+  breeding?: { text: string };
 };
 
 /** A training, also a ticked task that is one, or a problem, also a herm (T295). Undefined for anything else. */
@@ -102,6 +104,9 @@ export function eventTitle(
         : `${targetName(target, "Training")}: no response needed`;
     case "watered":
       return wateringTitle(e.watering);
+    case "pollinated":
+    case "pollen_collected":
+      return e.breeding?.text;
     default:
       return smokeTitle(e) ?? jarTitle(e) ?? extractTitle(e) ?? dryTitle(e);
   }

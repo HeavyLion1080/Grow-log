@@ -3,7 +3,7 @@
 import { unstable_isUnrecognizedActionError, unstable_rethrow } from "next/navigation";
 import { useActionState, useRef, useState, useTransition } from "react";
 
-type SaveState = { error?: string; ok?: boolean };
+export type SaveState = { error?: string; ok?: boolean };
 
 /**
  * What a save says, or why there was no answer (T304). Without a connection the call throws, and a throw

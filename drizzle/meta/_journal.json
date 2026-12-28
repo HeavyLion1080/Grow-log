@@ -505,6 +505,13 @@
       "when": 1798472072949,
       "tag": "0071_corner_counts",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798472551436,
+      "tag": "0072_breeding",
+      "breakpoints": true
     }
   ]
 }

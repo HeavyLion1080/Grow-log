@@ -42,6 +42,7 @@ type LoggedEvent = {
   reviewer?: string | null;
   /** Waterings only (T117). */
   watering?: WateringInfo;
+  breeding?: { text: string };
   /** Notes only (T61). */
   tagIds?: string[];
   voidsEventId: string | null;

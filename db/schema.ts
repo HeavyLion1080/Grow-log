@@ -29,6 +29,7 @@ import { FILL_KINDS, PH_ADJUSTERS, RECIPE_UNITS } from "./recipe-units";
 import { ROOM_TYPES } from "./room-types";
 import { CHECK_INS, COUNTS_FROM } from "./schedule-types";
 import type { SmokeScores } from "./smoke-review";
+import type { FatherKind, PollenFrom, PollenUnit, Traits } from "./breeding";
 import type { CornerCounts } from "./corners";
 import type { Aspect, OwnScoreWords, PlantPart } from "./see-and-do";
 import { PROGRAM_KINDS } from "./program-kinds";
@@ -203,6 +204,10 @@ export const phenos = pgTable(
     // An outside cut: who it came from, and when it arrived (T223).
     source: text("source"),
     sourceOn: date("source_on", { mode: "string" }),
+    // The seeds it was popped from, if they're in the app (T120). Clones share their pheno, so its family too.
+    seedLotId: uuid("seed_lot_id").references((): AnyPgColumn => seedLots.id),
+    // What a breeder wants to know that isn't logged anywhere else (T121), from TRAITS in db/breeding.ts.
+    traits: jsonb("traits").$type<Traits>().notNull().default({}),
     // Its own time, which wins over the strain's (T47): the flower day, or the day since sown for an autoflower, as a range. All
     // three or none. See app/strains/flower-time.ts.
     flowerDaysMin: integer("flower_days_min"),
@@ -212,6 +217,7 @@ export const phenos = pgTable(
   },
   (t) => [
     unique("phenos_strain_id_number_unique").on(t.strainId, t.number),
+    index("phenos_seed_lot_id_index").on(t.seedLotId),
     check("phenos_flower_days", sql`num_nonnulls(${t.flowerDaysMin}, ${t.flowerDaysMax}, ${t.flowerDaysFromSeed}) IN (0, 3) AND (${t.flowerDaysMin} IS NULL OR (${t.flowerDaysMin} >= 20 AND ${t.flowerDaysMin} <= ${t.flowerDaysMax} AND ${t.flowerDaysMax} <= 300))`),
     // The same limits as app/phenos/pheno-details.ts.
     check("phenos_tag_length", sql`char_length(btrim(${t.tag})) BETWEEN 1 AND 30`),
@@ -1538,4 +1544,111 @@ export const batchPastRuns = pgTable(
     leftAt: timestamp("left_at", { withTimezone: true }).notNull(),
   },
   (t) => [index("batch_past_runs_run_id_index").on(t.runId), index("batch_past_runs_batch_id_index").on(t.batchId)],
+);
+
+/**
+ * Pollen that was kept (T119). When and from which batch is its event, by the first version of it, so a
+ * fixed date keeps it. What's left is worked out from the crosses that used some.
+ */
+export const pollen = pgTable(
+  "pollen",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id),
+    amount: numeric("amount", { precision: 8, scale: 3, mode: "number" }).notNull(),
+    unit: text("unit").$type<PollenUnit>().notNull(),
+    keptWhere: text("kept_where"),
+    // The day the rest of it was thrown out or lost.
+    goneOn: date("gone_on", { mode: "string" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("pollen_event_id_unique").on(t.eventId),
+    check("pollen_amount_fits", sql`${t.amount} > 0 AND ${t.amount} <= 10000`),
+    check("pollen_unit", sql`${t.unit} IN ('vials', 'grams')`),
+    check("pollen_kept_where_length", sql`char_length(btrim(${t.keptWhere})) BETWEEN 1 AND 100`),
+  ],
+);
+
+/**
+ * The father's side of a cross (T118). The mother and the day are its "pollinated" event, by the first
+ * version of it. The kind of seeds and how the parents are related are worked out, not saved.
+ */
+export const crosses = pgTable(
+  "crosses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id),
+    fatherKind: text("father_kind").$type<FatherKind>().notNull(),
+    fatherPhenoId: uuid("father_pheno_id").references(() => phenos.id),
+    pollenId: uuid("pollen_id").references(() => pollen.id),
+    // How much of it was used, in the pollen's own unit.
+    pollenUsed: numeric("pollen_used", { precision: 8, scale: 3, mode: "number" }),
+    // A plant that isn't in the app, or which males it could be.
+    fatherName: text("father_name"),
+    // Only typed when the app can't know it.
+    pollenFrom: text("pollen_from").$type<PollenFrom>(),
+    // The whole plant, or only some branches.
+    isWhole: boolean("is_whole").notNull().default(true),
+    // Seeds add weight and change the buds, so a seeded batch stays out of its pheno's averages unless this is on.
+    countsInAverages: boolean("counts_in_averages").notNull().default(false),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("crosses_event_id_unique").on(t.eventId),
+    index("crosses_father_pheno_id_index").on(t.fatherPhenoId),
+    index("crosses_pollen_id_index").on(t.pollenId),
+    check("crosses_father_kind", sql`${t.fatherKind} IN ('pheno', 'pollen', 'several', 'typed', 'unknown')`),
+    check("crosses_father_pheno_fits", sql`(${t.fatherKind} = 'pheno') = (${t.fatherPhenoId} IS NOT NULL)`),
+    check("crosses_pollen_fits", sql`(${t.fatherKind} = 'pollen') = (${t.pollenId} IS NOT NULL)`),
+    check("crosses_pollen_used_fits", sql`${t.pollenUsed} IS NULL OR (${t.fatherKind} = 'pollen' AND ${t.pollenUsed} > 0 AND ${t.pollenUsed} <= 10000)`),
+    check(
+      "crosses_father_name_fits",
+      sql`CASE WHEN ${t.fatherName} IS NULL THEN ${t.fatherKind} <> 'typed' ELSE ${t.fatherKind} IN ('typed', 'several') AND char_length(btrim(${t.fatherName})) BETWEEN 1 AND 100 END`,
+    ),
+    check("crosses_pollen_from_fits", sql`${t.pollenFrom} IS NULL OR (${t.fatherKind} IN ('typed', 'unknown') AND ${t.pollenFrom} IN ('male', 'female'))`),
+  ],
+);
+
+/** Seeds that are kept (T120): from a cross here, or bought. How many are left is worked out from the phenos popped from it. */
+export const seedLots = pgTable(
+  "seed_lots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // What the seeds are called: popping them makes phenos of this strain.
+    strainId: uuid("strain_id")
+      .notNull()
+      .references(() => strains.id),
+    // Empty for bought seeds.
+    crossId: uuid("cross_id").references(() => crosses.id),
+    seedCount: integer("seed_count").notNull(),
+    // The day they were taken off the plant, or bought.
+    gotOn: date("got_on", { mode: "string" }),
+    keptWhere: text("kept_where"),
+    // Bought seeds only: a cross here says it by its pollen.
+    isFeminized: boolean("is_feminized"),
+    notes: text("notes"),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("seed_lots_strain_id_index").on(t.strainId),
+    index("seed_lots_cross_id_index").on(t.crossId),
+    check("seed_lots_count_fits", sql`${t.seedCount} BETWEEN 1 AND 100000`),
+    check("seed_lots_feminized_fits", sql`${t.crossId} IS NULL OR ${t.isFeminized} IS NULL`),
+    check("seed_lots_kept_where_length", sql`char_length(btrim(${t.keptWhere})) BETWEEN 1 AND 100`),
+    check("seed_lots_notes_length", sql`char_length(${t.notes}) BETWEEN 1 AND 2000`),
+  ],
 );

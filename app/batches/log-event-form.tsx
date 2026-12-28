@@ -1,5 +1,7 @@
 "use client";
 
+import { CrossInputs, PollenInputs } from "../breeding/breeding-inputs";
+import { useBreeding } from "../breeding/breeding-provider";
 import { ExtractInput } from "./extract-inputs";
 import { isExtract, EXTRACTS, type Extract } from "./extracts";
 import { TaggedQuestion } from "../plants/tagged-question";
@@ -41,7 +43,7 @@ const actionButtonClass =
 const submitClass =
   "rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900";
 
-type Choice = Exclude<Step, "frozen"> | "sample_weight" | "trimmed" | "cured" | "smoke_review" | "jar" | Extract | "rating" | "problem" | "training" | "sprouted" | "first_pistils" | "height" | "loss" | "herm" | "mother_start" | "note";
+type Choice = Exclude<Step, "frozen"> | "sample_weight" | "trimmed" | "cured" | "smoke_review" | "jar" | Extract | "rating" | "problem" | "training" | "sprouted" | "first_pistils" | "height" | "loss" | "herm" | "mother_start" | "note" | "pollinated" | "reversed" | "pollen_collected";
 const LABELS: Record<Choice, string> = {
   rooted: "Rooted",
   to_veg: "To veg",
@@ -67,6 +69,9 @@ const LABELS: Record<Choice, string> = {
   jar: "Jars",
   washed: "Washed for hash",
   pressed: "Pressed into rosin",
+  pollinated: "Pollinated",
+  reversed: "Reversed for pollen",
+  pollen_collected: "Pollen collected",
 };
 
 type BatchProps = {
@@ -105,6 +110,7 @@ export function LogEvent({
 }: BatchProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [choice, setChoice] = useState<Choice>();
+  const breeding = useBreeding();
 
   function close() {
     setIsOpen(false);
@@ -151,6 +157,10 @@ export function LogEvent({
     "height",
     "loss",
     "herm",
+    // Only on a batch's own page (T118, T119), since growers who don't breed never need them.
+    ...(breeding && hasFlowered && breeding.sex !== "male" ? (["pollinated"] as const) : []),
+    ...(breeding && breeding.sex !== "male" && (stage === "Veg" || stage === "Flower") ? (["reversed"] as const) : []),
+    ...(breeding && hasFlowered ? (["pollen_collected"] as const) : []),
     ...(isMother ? (["mother_start"] as const) : []),
     "note",
     ...(canSprout && stage !== "Seedling" ? (["sprouted"] as const) : []),
@@ -307,6 +317,7 @@ function LogEventForm({
   const [pickedDate, setPickedDate] = useState<string>();
   const today = useToday();
   const startSeveral = useSeveralStart();
+  const breeding = useBreeding();
   // A batch's own page asks by itself which plant is gone.
   const path = usePathname();
   const asksWhich = type === "loss" && !path.startsWith("/batches/");
@@ -421,6 +432,14 @@ function LogEventForm({
           Male flowers or bananas on a female. The batch stays on the list.{" "}
           {!plantId && "If it's only one plant, log it on that plant's page, or say which in the notes. "}
           If you cull it, log a loss too.
+        </p>
+      )}
+
+      {type === "pollinated" && breeding && <CrossInputs choices={breeding} />}
+      {type === "pollen_collected" && <PollenInputs />}
+      {type === "reversed" && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          The day you started making a female grow pollen on purpose, e.g. with STS. She stays female, and this isn&apos;t a herm. Say what you used in the notes.
         </p>
       )}
 

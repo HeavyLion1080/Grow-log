@@ -1,4 +1,5 @@
 import { batchSpaces } from "./yield-space";
+import { type BreedingText, loadBreedingTexts } from "../breeding/breeding-texts";
 import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { batches, eventPlants, events, eventTags, phenos, plants, recipes, runs, strains, waterings } from "@/db/schema";
@@ -179,6 +180,7 @@ export async function loadBatches() {
     db.select({ watering: waterings, recipe: recipes.name }).from(waterings).leftJoin(recipes, eq(recipes.id, waterings.recipeId)),
     loadTagged(),
     db.select({ eventId: eventPlants.eventId, code: plants.code }).from(eventPlants).innerJoin(plants, eq(plants.id, eventPlants.plantId)),
+    loadBreedingTexts(),
   ]);
   let loaded = await read();
   // The queries aren't one snapshot: a split saved in between can have batches before its event.
@@ -187,7 +189,7 @@ export async function loadBatches() {
     return found.some((b) => b.splitEventId && !ids.has(b.splitEventId));
   };
   if (isSplitMissing(loaded)) loaded = await read();
-  const [savedRows, savedEvents, roomOptions, savedTags, decided, savedWaterings, taggedByBatch, onPlants] = loaded;
+  const [savedRows, savedEvents, roomOptions, savedTags, decided, savedWaterings, taggedByBatch, onPlants, breeding] = loaded;
   const tagsByEvent = Map.groupBy(savedTags, (t) => t.eventId);
   const wateringsById = new Map(savedWaterings.map((w) => [w.watering.id, w]));
   // On how many batches each still counts.
@@ -208,6 +210,8 @@ export async function loadBatches() {
     /** The plant it was logged on, e.g. 42 (T332). */
     plantCode: plantCodes.size > 0 ? plantCodes.get(rootId(e.id, saved)) : undefined,
     watering: wateringOf(e.wateringId),
+    /** Pollinations and pollen only (T118, T119). */
+    breeding: breeding.size > 0 ? breeding.get(rootId(e.id, saved)) : undefined,
     tagIds: tagsByEvent.get(e.id)?.map((t) => t.tagId),
   }));
 
@@ -345,6 +349,8 @@ export async function loadBatches() {
       /** A herm that counts, on this batch or carried over from the one it was split from (T124). */
       herm: hermOf(own, history, openItems(history, replaces)),
       /** In flower at some point, so it can be rated on its buds (FLOWER_ASPECTS). */
+      /** Pollinated while it grew (T118): the last time, and whether its weights still count for its pheno. */
+      pollinated: seededOf(history),
       hasFlowered: history.some((e) => e.type === "flipped" || e.type === "flowering"),
       /** Trainings waiting for a response and problems not dealt with, whatever the stage (T27, T116). */
       openItems: openItems(history, replaces),
@@ -505,6 +511,12 @@ export async function loadBatches() {
   const withSpace = all.map((b) => ({ ...b, /** Its share of the table it was cut from, in square feet (T128). */ space: spaces.get(b.id) }));
 
   return { batches: withSpace, roomOptions, zoneNames, stageEvents, moveEvents, sharedNotes };
+}
+
+function seededOf(history: { type: string; occurredAt: Date; isEstimated: boolean; breeding?: BreedingText }[]) {
+  const all = history.filter((e) => e.type === "pollinated");
+  const last = all.at(-1);
+  return last && { at: last.occurredAt, isEstimated: last.isEstimated, crossId: last.breeding?.crossId, isLeftOut: all.some((e) => !e.breeding?.countsInAverages) };
 }
 
 function hermOf(own: { id: string }[], history: { type: string }[], open: OpenItem[]): Herm | undefined {

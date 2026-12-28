@@ -579,7 +579,7 @@ export async function movePop(formData: FormData): Promise<MovePopState> {
 
       // In one statement. Every new number is free on the new strain, so none can clash halfway.
       const values = sql.join(moving.map((p) => sql`(${p.id}::uuid, ${newNumber.get(p.number)!}::integer)`), sql`, `);
-      await tx.execute(sql`UPDATE phenos SET strain_id = ${toId}, number = moved.number FROM (VALUES ${values}) AS moved (id, number) WHERE phenos.id = moved.id`);
+      await tx.execute(sql`UPDATE phenos SET strain_id = ${toId}, number = moved.number, seed_lot_id = NULL FROM (VALUES ${values}) AS moved (id, number) WHERE phenos.id = moved.id`);
       await replaceInBatches(tx, flowerChanges.map((c) => c.events));
       const oldNumber = new Map(moving.map((p) => [p.id, p.number]));
       await tx.insert(events).values(
