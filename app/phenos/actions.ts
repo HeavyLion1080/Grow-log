@@ -1,0 +1,68 @@
+"use server";
+
+import { refresh } from "next/cache";
+import { eq } from "drizzle-orm";
+import { accessError } from "@/app/access/require-access";
+import { db } from "@/db";
+import { DECISION_NAMES } from "@/db/pheno-decisions";
+import { phenos, strains } from "@/db/schema";
+import { MAX_NOTES_LENGTH } from "../batches/limits";
+import { loadDecisions, saveDecisions } from "./decision-data";
+import { isDecision, phenoStatus, readReason } from "./pheno-status";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type DecidePhenoState = { error?: string; ok?: boolean };
+
+/**
+ * Makes a pheno a keeper, candidate, dropped or undecided, with an optional reason and note (T71, T72).
+ * The same one again is fine, e.g. a keeper that proved itself on its second run.
+ */
+export async function decidePheno(formData: FormData): Promise<DecidePhenoState> {
+  const locked = await accessError();
+  if (locked) return { error: locked };
+  // TODO: check the logged-in user once logins exist.
+  const text = (name: string) => String(formData.get(name) ?? "");
+  const phenoId = text("phenoId");
+  const decision = formData.get("decision");
+  const notes = text("notes").trim();
+  if (!UUID.test(phenoId)) return { error: "Unknown pheno." };
+  if (!isDecision(decision)) return { error: "Pick what it is." };
+  const read = readReason(decision, text("detail"), text("detailText"));
+  if (read.error !== undefined) return { error: read.error };
+  // Undecided has no list to pick a reason from.
+  const reason = decision === "undecided" ? null : read.reason;
+  if (notes.length > MAX_NOTES_LENGTH) return { error: `The note can't be longer than ${MAX_NOTES_LENGTH} characters.` };
+
+  let result: DecidePhenoState;
+  try {
+    result = await db.transaction(async (tx): Promise<DecidePhenoState> => {
+      // The strain before its phenos, like updatePhenoMarks.
+      const [found] = await tx.select({ strainId: phenos.strainId }).from(phenos).where(eq(phenos.id, phenoId));
+      if (!found) return { error: "That pheno doesn't exist any more." };
+      await tx.select({ id: strains.id }).from(strains).where(eq(strains.id, found.strainId)).for("update");
+      const [pheno] = await tx
+        .select({ isKeeper: phenos.isKeeper })
+        .from(phenos)
+        .where(eq(phenos.id, phenoId))
+        .for("no key update");
+      if (!pheno) return { error: "That pheno doesn't exist any more." };
+      const now = phenoStatus(pheno.isKeeper, (await loadDecisions(tx, [phenoId])).get(phenoId)?.latest);
+      if (now !== text("was")) {
+        return { error: `It's ${DECISION_NAMES[now].toLowerCase()} now, maybe changed on another device. Press Cancel, then open the form again.` };
+      }
+      if (now === decision && !reason && !notes) {
+        return { error: `It's ${DECISION_NAMES[now].toLowerCase()} already. Add a reason or note, or pick something else.` };
+      }
+      await saveDecisions(tx, [{ phenoId, decision, reason, notes: notes || null }]);
+      return { ok: true };
+    });
+  } catch (err) {
+    // Returned instead of thrown so the form keeps what was typed.
+    console.error("decidePheno failed", err);
+    return { error: "Couldn't save it. Nothing was changed. Please try again." };
+  }
+  // Also after an error, so a page left open shows what it is now.
+  refresh();
+  return result;
+}

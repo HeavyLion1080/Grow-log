@@ -1,5 +1,6 @@
 // How the Batches page is filtered, grouped and sorted (T90). Used in the browser and on the
 // server. No server-only imports.
+import type { Decision } from "@/db/pheno-decisions";
 import type { EventType } from "@/db/event-types";
 import { tableName, zoneName } from "../rooms/zone-names";
 import type { RoomOption } from "./batch-form";
@@ -57,14 +58,22 @@ export type BatchView = {
   zone?: string;
   /** Mothers only, or every batch but mothers (T98). Current batches only. */
   mothers?: MotherFilter;
-  /** Only the batches of phenos marked as keepers (T98). */
-  keepers?: boolean;
+  /** Only the batches of phenos marked as keepers (T98), or by what was decided on them (T72, T73). */
+  keepers?: KeeperFilter;
   group?: GroupBy;
   sort: SortBy;
 };
 
 export const MOTHER_FILTERS = { only: "Only mothers", none: "No mothers" } as const;
 export type MotherFilter = keyof typeof MOTHER_FILTERS;
+
+// The keys are in saved links, so they stay.
+export const KEEPER_FILTERS = {
+  "1": "Only keepers",
+  candidates: "Keepers and candidates",
+  dropped: "No longer kept",
+} as const;
+export type KeeperFilter = keyof typeof KEEPER_FILTERS;
 
 /** What the archived and split lists are searched and filtered by too. */
 export type PhenoRef = {
@@ -78,6 +87,9 @@ export type PhenoRef = {
   phenoNumber: number;
   /** The pheno is marked as a keeper. */
   isKeeper?: boolean;
+  phenoStatus?: Decision;
+  /** Dropped, or kept once and undecided now (T73). */
+  isLetGo?: boolean;
 };
 
 /** When a batch was sown or cloned, and what its days count up to. */
@@ -140,6 +152,7 @@ export function readView(
   const group = params.get("group") ?? "";
   const sort = params.get("sort") ?? "";
   const mothers = params.get("mothers") ?? "";
+  const keepers = params.get("keepers") ?? "";
   return {
     search: params.get("search")?.trim().slice(0, MAX_SEARCH) || undefined,
     strain,
@@ -149,7 +162,7 @@ export function readView(
     table: table?.id,
     zone: zone?.id,
     mothers: Object.hasOwn(MOTHER_FILTERS, mothers) ? (mothers as MotherFilter) : undefined,
-    keepers: params.get("keepers") === "1" || undefined,
+    keepers: Object.hasOwn(KEEPER_FILTERS, keepers) ? (keepers as KeeperFilter) : undefined,
     group: Object.hasOwn(GROUPS, group) ? (group as GroupBy) : undefined,
     sort: Object.hasOwn(SORTS, sort) ? (sort as SortBy) : "newest",
   };
@@ -158,11 +171,10 @@ export function readView(
 /** The view as the page's link has it, e.g. "?stage=Flower&sort=days". Empty for the plain list. */
 export function viewQuery(view: BatchView): string {
   const params = new URLSearchParams();
-  for (const key of ["search", "strain", "pheno", "stage", "room", "table", "zone", "mothers", "group"] as const) {
+  for (const key of ["search", "strain", "pheno", "stage", "room", "table", "zone", "mothers", "keepers", "group"] as const) {
     const value = view[key];
     if (value) params.set(key, value);
   }
-  if (view.keepers) params.set("keepers", "1");
   if (view.sort !== "newest") params.set("sort", view.sort);
   return params.size > 0 ? `?${params}` : "";
 }
@@ -255,7 +267,8 @@ export function matchesPheno(b: PhenoRef, { search, strain, pheno, keepers }: Ba
     matchesSearch(b, search) &&
     (!strain || b.strainId === strain) &&
     (!pheno || b.phenoId === pheno) &&
-    (!keepers || b.isKeeper === true)
+    (!keepers ||
+      (keepers === "dropped" ? b.isLetGo : b.isKeeper || (keepers === "candidates" && b.phenoStatus === "candidate")) === true)
   );
 }
 
@@ -597,6 +610,6 @@ export function filterNames(view: BatchView, choices: FilterChoices): string[] {
     label(choices.tables, view.table),
     label(choices.zones, view.zone),
     view.mothers && MOTHER_FILTERS[view.mothers],
-    view.keepers && "Keepers",
+    view.keepers && KEEPER_FILTERS[view.keepers],
   ].filter((name): name is string => Boolean(name));
 }

@@ -7,6 +7,7 @@
 // table, add a sample of it here.
 import type { Aspect } from "../db/see-and-do.ts";
 import { followable } from "../app/batches/follow-ups.ts";
+import type { Decision } from "../db/pheno-decisions.ts";
 import type { EventType } from "../db/event-types.ts";
 import type { RoomType } from "../db/room-types.ts";
 import { READY_TAGS } from "../db/note-tags.ts";
@@ -164,6 +165,15 @@ export const STRAINS: SampleStrain[] = [
   { name: "Purple Punch", breeder: "Sample Seeds", cross: null, origin: "seed", isAutoflower: false, phenos: [] },
 ];
 
+/** What was decided on the hunt's phenos (T71, T72). #1 was dropped, but its mother still grows (T73). */
+export const DECIDED: { strain: string; pheno: number; ago: number; decision: Decision; reason?: string; notes?: string }[] = [
+  { strain: HUNT, pheno: 3, ago: 125, decision: "dropped", reason: "Hermed" },
+  { strain: HUNT, pheno: 1, ago: 75, decision: "candidate", reason: "Yield" },
+  { strain: HUNT, pheno: 4, ago: 74, decision: "keeper", reason: "Terps", notes: "Loudest of the four." },
+  { strain: HUNT, pheno: 1, ago: 60, decision: "dropped", reason: "Weak terps", notes: "Yielded well, but #4 smells better." },
+  { strain: PAST, pheno: 1, ago: 118, decision: "candidate", reason: "Smoke" },
+];
+
 const cloneTray = (label: string) => `Clone room · Tray 1 · ${label}`;
 const seedTray = (label: string) => `Clone room · Tray 2 · ${label}`;
 const veg1 = (label: string) => `Veg room · Table 1 · ${label}`;
@@ -226,6 +236,16 @@ export const BATCHES: SampleBatch[] = [
       { type: "note", ago: 4, notes: "Topped, and took 12 cuts." },
     ],
     expect: { kind: "current", stage: "Veg", day: 196, plants: 1, zone: veg2("B4") },
+  },
+
+  {
+    label: "Hunt 1 mother", strain: HUNT, pheno: 1, plants: 1, isMother: true, origin: "clone", zone: cloneTray("A1"), start: { new: 165 },
+    then: [
+      { type: "rooted", ago: 154 },
+      { type: "to_veg", ago: 150 },
+      { type: "moved", ago: 150, zone: veg1("A1") },
+    ],
+    expect: { kind: "current", stage: "Veg", day: 151, plants: 1, zone: veg1("A1") },
   },
 
   // The second pop, seedlings now. The first four came up, the last two have no sprout date (T50).

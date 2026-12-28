@@ -57,15 +57,17 @@ export function editQuestion(strain: string, numbers: number[], edits: string[])
   return `${named.join(" ")} Was ${whole}${strain} ${numberList(numbers)} ever on a real plant or tag?`;
 }
 
-export type PhenoBlocker = "batch" | "keeper";
+export type PhenoBlocker = "batch" | "keeper" | "candidate";
 
 /** Why a pheno can't be removed, or undefined if it can. */
 export function phenoBlocker(pheno: {
   isKeeper: boolean;
+  isCandidate: boolean;
   hasBatch: boolean;
 }): PhenoBlocker | undefined {
   if (pheno.hasBatch) return "batch";
   if (pheno.isKeeper) return "keeper";
+  if (pheno.isCandidate) return "candidate";
   return undefined;
 }
 
@@ -73,7 +75,7 @@ export function phenoBlocker(pheno: {
 export function blockedError(blocked: { number: number; blocker: PhenoBlocker }[]): string {
   const of = (blocker: PhenoBlocker) =>
     blocked.filter((b) => b.blocker === blocker).map((b) => b.number);
-  const [batch, keeper] = [of("batch"), of("keeper")];
+  const [batch, keeper, candidate] = [of("batch"), of("keeper"), of("candidate")];
   const one = (numbers: number[], single: string, many: string) =>
     numbers.length === 1 ? single : many;
   return [
@@ -81,6 +83,8 @@ export function blockedError(blocked: { number: number; blocker: PhenoBlocker }[
       `${numberList(batch)} ${one(batch, "has", "have")} a batch, maybe an archived one, and a number is never used for another plant.`,
     keeper.length > 0 &&
       `${numberList(keeper)} ${one(keeper, "is a keeper", "are keepers")}. Untick ${one(keeper, "it as a keeper", "them as keepers")} first.`,
+    candidate.length > 0 &&
+      `${numberList(candidate)} ${one(candidate, "is a candidate", "are candidates")}. Untick ${one(candidate, "it", "them")} first.`,
     "Nothing was removed.",
   ]
     .filter(Boolean)

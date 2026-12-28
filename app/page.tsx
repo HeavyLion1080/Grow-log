@@ -30,6 +30,7 @@ import { SexTags } from "./batches/sex-tags";
 import { tagClass } from "./batches/tag-class";
 import { freeText } from "./batches/zone-use";
 import { DueLine } from "./today/due-line";
+import { isCurrent } from "./batches/batch-status";
 import { waitingOf } from "./today/waiting";
 import { WaitingLine } from "./today/waiting-line";
 import { loadDueRuns } from "./today/load-due";
@@ -37,6 +38,18 @@ import { tapLinkClass } from "./tap-size";
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const sectionId = (name: GroupName) => name.toLowerCase().replaceAll(" ", "-");
+
+/** Mothers of phenos the grower dropped or unmarked, so they aren't kept by mistake (T73). */
+function LetGoMothers({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <p>
+      <Link href="/batches?mothers=only&keepers=dropped" className={`${tapLinkClass} text-amber-700 dark:text-amber-500`}>
+        {count} {count === 1 ? "mother" : "mothers"} of a pheno you no longer keep
+      </Link>
+    </p>
+  );
+}
 
 type HomeParams = { by?: string | string[]; then?: string | string[] };
 
@@ -75,6 +88,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<HomeParams> }
         }))}
       />
       <WaitingLine items={waitingOf(batches)} />
+      <LetGoMothers count={batches.filter((b) => isCurrent(b) && b.isMother && b.isLetGo).length} />
       {groups.length > 0 && <ViewSwitch view={view} />}
       {batches.length === 0 ? (
         // First launch (T13d): nothing about it is stored, it's only that there's no batch yet.

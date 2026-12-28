@@ -1,0 +1,152 @@
+import { requirePageAccess } from "@/app/access/require-access";
+import { databaseBadge } from "@/app/database-badge";
+import { HomeAndBack } from "@/app/home-link";
+import { ReloadOnReturn } from "@/app/reload-on-return";
+import { tapLinkClass } from "@/app/tap-size";
+import { db } from "@/db";
+import { DECISION_NAMES } from "@/db/pheno-decisions";
+import { phenoDecisions, phenos, strains } from "@/db/schema";
+import { desc, eq } from "drizzle-orm";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { loadBatches } from "../../batches/batch-data";
+import { isCurrent } from "../../batches/batch-status";
+import { isMarkedCut } from "../../batches/pop-numbers";
+import { loadSownPhenos } from "../../batches/sown-phenos";
+import { StageDay } from "../../batches/stage-day";
+import { tagClass } from "../../batches/tag-class";
+import { TestDatabaseProvider } from "../../batches/test-database";
+import { DecidePheno } from "../decide-form";
+import { DecisionList } from "../decision-list";
+import { isLetGo, phenoStatus } from "../pheno-status";
+import { batchesOfPheno, toProfile } from "../profile-data";
+import { ProfileList } from "../profile-table";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Everything on one pheno, over all its batches (T30): what it does, and if it's kept (T71, T72). */
+async function PhenoDetail({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  await connection();
+  await requirePageAccess();
+  if (!UUID.test(id)) notFound();
+  const [[pheno], decisions, { batches }, sownPhenos] = await Promise.all([
+    db
+      .select({
+        id: phenos.id,
+        number: phenos.number,
+        isKeeper: phenos.isKeeper,
+        isCut: phenos.isCut,
+        sex: phenos.sex,
+        strainId: strains.id,
+        strainName: strains.name,
+        breeder: strains.breeder,
+      })
+      .from(phenos)
+      .innerJoin(strains, eq(phenos.strainId, strains.id))
+      .where(eq(phenos.id, id)),
+    db.select().from(phenoDecisions).where(eq(phenoDecisions.phenoId, id)).orderBy(desc(phenoDecisions.createdAt)),
+    loadBatches(),
+    loadSownPhenos(),
+  ]);
+  if (!pheno) notFound();
+
+  const latest = decisions.at(0)?.decision;
+  const status = phenoStatus(pheno.isKeeper, latest);
+  const isGone = isLetGo(status, latest && { latest, wasKeeper: decisions.some((d) => d.wasKeeper || d.decision === "keeper") });
+  const own = batchesOfPheno(batches, pheno.id);
+  const mothers = own.filter((b) => isCurrent(b) && b.isMother);
+  const others = batches.some((b) => b.strainId === pheno.strainId && b.phenoId !== pheno.id && !b.isSplitUndone);
+
+  return (
+    <TestDatabaseProvider isOn={databaseBadge(process.env) === "dev"}>
+      <section className="flex flex-col gap-2">
+        <div>
+          <h1 className="text-2xl font-semibold">
+            {pheno.strainName} #{pheno.number}
+          </h1>
+          <p className="text-zinc-500">{pheno.breeder}</p>
+        </div>
+        <p className="flex flex-wrap gap-2">
+          <span className={tagClass}>{DECISION_NAMES[status]}</span>
+          {pheno.sex && <span className={tagClass}>{pheno.sex === "male" ? "Male" : "Female"}</span>}
+          {isMarkedCut(pheno, sownPhenos.has(pheno.id)) && <span className={tagClass}>Outside cut</span>}
+        </p>
+        {isGone && mothers.length > 0 && (
+          <p className="text-sm text-amber-700 dark:text-amber-500">
+            You no longer keep this pheno, but {mothers.length === 1 ? "a mother" : `${mothers.length} mothers`} of it{" "}
+            {mothers.length === 1 ? "is" : "are"} still growing.
+          </p>
+        )}
+        <DecidePheno phenoId={pheno.id} status={status} />
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-lg font-medium">On average</h2>
+        <ProfileList batches={own.map(toProfile)} />
+        {own.length > 0 && others && (
+          <p>
+            <Link href={`/phenos/compare?strain=${pheno.strainId}&p=${pheno.id}`} className={tapLinkClass}>
+              Compare with other phenos
+            </Link>
+          </p>
+        )}
+      </section>
+
+      {(decisions.length > 0 || pheno.isKeeper) && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-lg font-medium">Kept or dropped</h2>
+          {pheno.isKeeper && latest !== "keeper" && (
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">Marked as a keeper without a date or reason.</p>
+          )}
+          <DecisionList
+            decisions={decisions.map(({ id, decision, wasKeeper, reason, notes, createdAt }, i) => ({
+              id,
+              decision,
+              // It was a keeper, but no decision here says since when.
+              isKeptBefore: wasKeeper && decisions[i + 1]?.decision !== "keeper",
+              reason,
+              notes,
+              createdAt,
+            }))}
+          />
+        </section>
+      )}
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-lg font-medium">Batches</h2>
+        {own.length === 0 ? (
+          <p className="text-zinc-500">No batches yet.</p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {own.map((b) => (
+              <li key={b.id} className="flex flex-wrap items-center gap-x-2">
+                <Link href={`/batches/${b.id}`} className={tapLinkClass}>
+                  {b.label}
+                </Link>
+                <span className="text-sm">
+                  <StageDay stage={b.stage} startedAt={b.stageStartedAt} isEstimated={b.isStageStartEstimated} />
+                </span>
+                {b.isMother && <span className={tagClass}>Mother</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </TestDatabaseProvider>
+  );
+}
+
+export default function PhenoPage({ params }: PageProps<"/phenos/[id]">) {
+  return (
+    <main className="mx-auto flex w-full max-w-xl flex-col gap-8 p-6">
+      <HomeAndBack href="/strains">Strains</HomeAndBack>
+      <ReloadOnReturn />
+      <Suspense fallback={<p className="text-zinc-500">Loading pheno…</p>}>
+        <PhenoDetail params={params} />
+      </Suspense>
+    </main>
+  );
+}

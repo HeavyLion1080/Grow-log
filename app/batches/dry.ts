@@ -109,6 +109,8 @@ export function finishedWeights(history: (DryEvent & Parameters<typeof batchWeig
   const trimmed = last && {
     grams,
     isDone,
+    /** Finished, and nothing was cut or dried since. */
+    isComplete: isDoneSince,
     sessions: trims.length,
     trim: sum(trims.map((e) => e.trimGrams)) || undefined,
     larf: sum(trims.map((e) => e.larfGrams)) || undefined,

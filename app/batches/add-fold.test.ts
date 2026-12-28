@@ -25,7 +25,7 @@ test("agrees with the list on what counts as a filter", () => {
     { sort: "newest", stage: "Veg" },
     { sort: "newest", room: "r" },
     { sort: "newest", mothers: "only" },
-    { sort: "newest", keepers: true },
+    { sort: "newest", keepers: "1" },
   ];
   for (const view of views) expect(startsFolded(viewQuery(view))).toBe(hasFilter(view));
 });

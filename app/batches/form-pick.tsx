@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import type { Decision } from "@/db/pheno-decisions";
 import type { PhenoSex } from "@/db/pheno-sex";
 import type { Choice } from "./batch-view";
 import { phenoMarks } from "./form-pick-labels";
@@ -91,7 +92,7 @@ export function strainChoices(
 
 /** The phenos to pick from, lowest number first, so typing "4" lists #4 before #40. */
 export function phenoChoices(
-  phenos: { id: string; number: number; isKeeper: boolean; isOutsideCut: boolean; sex: PhenoSex | null }[],
+  phenos: { id: string; number: number; status: Decision; isOutsideCut: boolean; sex: PhenoSex | null }[],
 ): Choice[] {
   return phenos.map((p) => ({ value: p.id, label: `#${p.number}${phenoMarks(p)}` }));
 }
