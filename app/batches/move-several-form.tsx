@@ -21,6 +21,9 @@ import {
 import { HiddenTicks, useListFilter } from "./list-filter";
 import { MoveFields, roomTypeOf } from "./move-form";
 import { formatDay } from "./format-day";
+import { pollenAhead, pollenMarks } from "./pollen";
+import { PollenAheadNote } from "./pollen-ahead";
+import { useZoneUse } from "./zone-use-provider";
 import type { SeveralStart } from "./several-start";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
@@ -103,6 +106,12 @@ export function MoveSeveralForm({
     deviceTimeZone(),
   );
   const question = serverQuestion ?? pageQuestion;
+  const pollen = pollenAhead(
+    useZoneUse() ?? {},
+    rooms,
+    zoneId,
+    ticked.map((b) => ({ id: b.id, strainName: b.strainName, phenoNumber: b.phenoNumber, label: b.label, ...pollenMarks(b) })),
+  );
   const isDryingZone = roomTypeOf(rooms, zoneId) === "drying";
   const nameOf = (id: string) => {
     const b = batches.find((other) => other.id === id);
@@ -231,6 +240,7 @@ export function MoveSeveralForm({
           onTick={tick}
         />
 
+        <PollenAheadNote found={pollen} />
         {/* Which ones the bar's line is about. Too long for the bar itself. */}
         {guessedLater.length > 0 && (
           <p className="text-sm text-amber-700 dark:text-amber-500">
@@ -277,6 +287,11 @@ export function MoveSeveralForm({
             <p role="status" className="text-sm font-medium text-amber-700 dark:text-amber-500">
               No harvest for {batchAndPlantCount(guessedLater.length, plantTotal(guessedLater))}: the
               flower date is a guess. See under the list.
+            </p>
+          )}
+          {pollen && (
+            <p role="status" className="text-sm text-amber-700 dark:text-amber-500">
+              A male or herm would be with batches in flower. See under the list.
             </p>
           )}
           {question && (

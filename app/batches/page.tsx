@@ -35,6 +35,7 @@ import { loadTags } from "../notes/tag-data";
 import { TagsProvider } from "../notes/tags-provider";
 import { tapLinkClass } from "../tap-size";
 import { harvestableNow } from "./harvest";
+import { pollenMarks } from "./pollen";
 import { HarvestExpected } from "./harvest-expected";
 import { toHarvestBatch } from "./harvest-time";
 
@@ -166,6 +167,7 @@ async function Batches({ searchParams }: { searchParams: Promise<PageParams> }) 
       <div className="flex flex-wrap items-start gap-x-2">
         <MoveBatch
           batchId={b.id}
+          batch={{ strainName: b.strainName, phenoNumber: b.phenoNumber, label: b.label, ...pollenMarks(b) }}
           rooms={roomOptions}
           harvestable={harvestableNow(b)}
           offersSeveral={current.length >= 2}

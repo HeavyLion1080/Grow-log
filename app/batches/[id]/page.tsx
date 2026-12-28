@@ -34,6 +34,7 @@ import { WeighedAsProvider } from "../weighed-as-default";
 import { loadSettings } from "../../settings/load-settings";
 import { MovePop } from "../move-pop-form";
 import { EditPhenoSex } from "../../strains/edit-pheno-sex-form";
+import { pollenMarks } from "../pollen";
 import { SexTags } from "../sex-tags";
 import { LastWatered } from "../water-buttons";
 import { canWater } from "../watering";
@@ -205,6 +206,7 @@ async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
                   <>
                     <MoveBatch
                       batchId={batch.id}
+                      batch={{ strainName: batch.strainName, phenoNumber: batch.phenoNumber, label: batch.label, ...pollenMarks(batch) }}
                       rooms={roomOptions}
                       harvestable={harvestableNow(batch)}
                       offersSeveral={batches.some((b) => b.id !== batch.id && isCurrent(b))}
