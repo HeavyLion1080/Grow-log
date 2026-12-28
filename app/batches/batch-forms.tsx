@@ -254,7 +254,6 @@ export function BatchForms({
           />
         );
       case "add":
-      case "existing":
         return (
           <BatchForm
             strains={strains}
@@ -262,7 +261,6 @@ export function BatchForms({
             cuts={cuts}
             mothers={mothers}
             hunts={hunts}
-            isExisting={kind === "existing"}
             asked={asked?.phenoId ? { ...asked, phenoId: asked.phenoId } : undefined}
             onClose={onAdded}
           />

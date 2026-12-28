@@ -145,7 +145,7 @@ import {
 import { isOk, isSavedAlready, once } from "./save-once";
 import { clonesOf, motherError } from "./mother-check";
 import { copyHunts, openHunt, readHuntPick } from "../hunts/save-hunt";
-import { insertBatches } from "./new-batches";
+import { insertBatches, insertBatchList } from "./new-batches";
 import { phenoNumbering, popAdded, popNumbers, popPreview } from "./pop-numbers";
 import { loadSownPhenos } from "./sown-phenos";
 import {
@@ -700,14 +700,16 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
   const strainId = String(formData.get("strainId") ?? "");
   const count = Number(formData.get("count"));
   const label = String(formData.get("label") ?? "").trim();
-  const zoneId = String(formData.get("zoneId") ?? "");
+  // One for the whole pop, or one for each plant (T234).
+  const zoneIds = formData.getAll("zoneId").map(String).filter(Boolean);
   // The numbers the form said it would use, so a pop never lands on others without asking.
   const shown = String(formData.get("numbers") ?? "");
   const sex: PhenoSex | null = formData.get("isFeminized") === "on" ? "female" : null;
 
   if (!strainId) return { error: "Pick a strain." };
   if (!label) return { error: "Label is required." };
-  if (!zoneId) return { error: "Pick a zone." };
+  if (zoneIds.length === 0) return { error: "Pick a zone." };
+  if (zoneIds.length > 1 && zoneIds.length !== count) return { error: "Pick as many zones as there are plants." };
   const huntPick = readHuntPick(formData);
   if (huntPick.error !== undefined) return { error: huntPick.error };
 
@@ -723,7 +725,7 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
       if (!strain) return { error: "That strain doesn't exist." };
       const firstSteps = readFirstEvents(formData, "seed", strain.isAutoflower);
       if (firstSteps.error !== undefined) return firstSteps;
-      const badZone = await zoneError(tx, [zoneId]);
+      const badZone = await zoneError(tx, zoneIds);
       if (badZone) return { error: badZone };
 
       // After the last number from seed, skipping cuts' numbers (T206): a number never goes to
@@ -760,17 +762,13 @@ export async function popSeeds(formData: FormData): Promise<PopSeedsState> {
         .values(seeds.map((s) => ({ id: s.phenoId, strainId, number: s.number, sex })));
       // Links the batches, so their sown date can be fixed in one go.
       const seedPopId = crypto.randomUUID();
-      await insertBatches(
+      await insertBatchList(
         tx,
-        seeds.map((s) => ({
-          id: s.batchId,
-          phenoId: s.phenoId,
-          label,
-          startingPlantCount: 1,
-          seedPopId,
+        seeds.map((s, i) => ({
+          batch: { id: s.batchId, phenoId: s.phenoId, label, startingPlantCount: 1, seedPopId },
+          zoneId: zoneIds[i] ?? zoneIds[0],
+          first: firstSteps.events,
         })),
-        zoneId,
-        firstSteps.events,
       );
       await hunt.join(seeds.map((s) => s.batchId));
 

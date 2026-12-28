@@ -60,7 +60,7 @@ export function PlantsStep({
       </div>
       <div hidden={from !== "clone"} className="flex flex-col gap-3">
         {strains.length > 0 ? (
-          <BatchForm strains={strains} rooms={rooms} cuts={cuts} mothers={mothers} isExisting={isGrowing} />
+          <BatchForm strains={strains} rooms={rooms} cuts={cuts} mothers={mothers} startsGrowing={isGrowing} />
         ) : (
           <p>None of your strains has a pheno number yet. Add the plant&apos;s number first:</p>
         )}

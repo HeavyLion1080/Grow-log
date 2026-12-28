@@ -6,7 +6,6 @@ import { harvestCheck } from "./harvest";
 export const FORM_NAMES = {
   pop: "Pop seeds",
   add: "Add batch",
-  existing: "Add existing batch",
   move: "Move several",
   harvest: "Harvest several",
   note: "Note several",
@@ -38,7 +37,6 @@ export function menuItems({
     // Popping seeds makes its own phenos, so any strain will do.
     pop: hasStrain && hasRoom,
     add: hasPheno && hasRoom,
-    existing: hasPheno && hasRoom,
     move: currentCount >= 2,
     harvest: harvestableCount >= 2,
     note: currentCount >= 2,

@@ -6,11 +6,11 @@ const all = { hasStrain: true, hasPheno: true, hasRoom: true, currentCount: 2, h
 
 describe("menuItems (T185)", () => {
   it("lists every form that can be used, in order", () => {
-    expect(menuItems(all)).toEqual(["pop", "add", "existing", "move", "harvest", "note", "see", "water"]);
+    expect(menuItems(all)).toEqual(["pop", "add", "move", "harvest", "note", "see", "water"]);
   });
 
   it("needs two batches to move or note, and two in flower to harvest", () => {
-    expect(menuItems({ ...all, currentCount: 1, harvestableCount: 1 })).toEqual(["pop", "add", "existing", "water"]);
+    expect(menuItems({ ...all, currentCount: 1, harvestableCount: 1 })).toEqual(["pop", "add", "water"]);
     expect(menuItems({ ...all, waterableCount: 0 })).not.toContain("water");
   });
 

@@ -52,13 +52,13 @@ const inputClass =
   "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
 /**
- * Adds a new batch, or one that's already growing if `isExisting`. Without `onClose`, the form stays
+ * Adds a new batch, or one that's already growing (T278), where `startsGrowing` starts it. Without `onClose`, the form stays
  * open for the next one (T13d), and the zone picker on its table.
  */
 export function BatchForm({
   strains,
   rooms,
-  isExisting = false,
+  startsGrowing = false,
   onClose,
   asked,
   cuts = [],
@@ -67,7 +67,7 @@ export function BatchForm({
 }: {
   strains: StrainOption[];
   rooms: RoomOption[];
-  isExisting?: boolean;
+  startsGrowing?: boolean;
   onClose?: (added: boolean) => void;
   /** What a `?cut=` link asks for (T215). A new `n` for each link read. */
   asked?: { n: number; strainId: string; phenoId: string };
@@ -86,6 +86,9 @@ export function BatchForm({
   const [zoneId, setZoneId] = useState("");
   // What the clones were cut from, once the grower picked something for this pheno (T63).
   const [pickedMother, setPickedMother] = useState<{ phenoId: string; id: string }>();
+  const [isExisting, setIsExisting] = useState(startsGrowing);
+  // "Save and add another" was pressed (T232). A question asked in between keeps it.
+  const isAnother = useRef(false);
   // Only for an existing batch.
   const [stage, setStage] = useState<CurrentStage>();
   // Goes up after each save, so its stage and dates start over too: they keep their own picks.
@@ -102,7 +105,17 @@ export function BatchForm({
       const result = await createBatch(formData);
       // The next batch is asked about again.
       if (result.ok) accepted.current = { sentFor: "", warning: "" };
-      if (result.ok && onClose) {
+      if (result.ok && isAnother.current) {
+        // The next one is the same but for its label, count, zone and maybe its pheno.
+        isAnother.current = false;
+        for (const name of ["label", "plantCount"]) {
+          const box = formRef.current?.elements.namedItem(name);
+          if (box instanceof HTMLInputElement) box.value = "";
+        }
+        setZoneId("");
+        const label = formRef.current?.elements.namedItem("label");
+        if (label instanceof HTMLInputElement) label.focus();
+      } else if (result.ok && onClose) {
         onClose(true);
       } else if (result.ok) {
         formRef.current?.reset();
@@ -113,6 +126,7 @@ export function BatchForm({
         setZoneId("");
         setPickedMother(undefined);
         setStage(undefined);
+        setIsExisting(startsGrowing);
         setSavedCount((n) => n + 1);
       }
       return result;
@@ -135,6 +149,8 @@ export function BatchForm({
       setStrainId(asked.strainId);
       setPhenoId(asked.phenoId);
       setOrigin("clone");
+      setIsExisting(false);
+      setStage(undefined);
       setIsFromLink(true);
     });
   }, [asked]);
@@ -169,6 +185,10 @@ export function BatchForm({
       onSubmit={(e) => {
         e.preventDefault();
         const formData = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
+        const pressed = formData.get("another");
+        formData.delete("another");
+        // Not from the buttons that answer a question.
+        if (pressed) isAnother.current = pressed === "yes";
         formData.set("timeZone", deviceTimeZone());
         const yes = formData.get("acceptedWarning");
         if (yes) accepted.current = { sentFor: sendsFor, warning: String(yes) };
@@ -179,7 +199,21 @@ export function BatchForm({
       }}
       className="flex scroll-mt-4 flex-col gap-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
     >
-      <h2 tabIndex={-1} className="font-medium">{isExisting ? "Add existing batch" : "Add batch"}</h2>
+      <h2 tabIndex={-1} className="font-medium">Add batch</h2>
+
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={isExisting}
+          onChange={(e) => {
+            setIsExisting(e.target.checked);
+            // These start over with their fields.
+            setStage(undefined);
+            setOrigin(undefined);
+          }}
+        />
+        Already growing
+      </label>
 
       <FormPick
         label="Strain"
@@ -325,13 +359,18 @@ export function BatchForm({
       )}
 
       <TestDatabaseNote />
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
           type="submit"
+          name="another"
+          value="no"
           disabled={pending}
           className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
         >
           {pending ? "Adding…" : "Add batch"}
+        </button>
+        <button type="submit" name="another" value="yes" disabled={pending} className="rounded border border-zinc-300 px-3 py-2 text-sm dark:border-zinc-700">
+          Add, then another like it
         </button>
         {/* After Add batch, so Enter in a field asks again instead of saying yes. Sent with the
             question, so the server only saves what was asked about. */}

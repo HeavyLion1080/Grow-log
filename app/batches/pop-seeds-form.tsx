@@ -11,6 +11,7 @@ import { popNumbers, popPreview, type PhenoNumbering } from "./pop-numbers";
 import { FormPick, strainChoices } from "./form-pick";
 import { pollenAhead } from "./pollen";
 import { PollenAheadNote } from "./pollen-ahead";
+import { spreadZones } from "./spread-zones";
 import { TestDatabaseNote } from "./test-database";
 import { deviceTimeZone, useToday } from "./use-today";
 import { ZonePick } from "./zone-pick";
@@ -55,6 +56,7 @@ export function PopSeedsForm({
   const [strainId, setStrainId] = useState("");
   const [zoneId, setZoneId] = useState("");
   const [count, setCount] = useState("");
+  const [isSpread, setIsSpread] = useState(false);
   const [isExisting, setIsExisting] = useState(startsGrowing);
   const [stage, setStage] = useState("");
   const use = useZoneUse() ?? {};
@@ -75,6 +77,7 @@ export function PopSeedsForm({
         setStrainId("");
         setZoneId("");
         setCount("");
+        setIsSpread(false);
         setIsExisting(startsGrowing);
         setStage("");
         setPickedDate(undefined);
@@ -97,6 +100,9 @@ export function PopSeedsForm({
 
   const strain = strains.find((s) => s.id === strainId);
   const strainQuestion = sentStrain === strainId ? state.strainQuestion : undefined;
+  // One plant in each zone, from the picked one on (T234).
+  const spread = isSpread && zoneId && Number(count) > 1 ? spreadZones(rooms, use, zoneId, Number(count)) : undefined;
+  const isTooFew = spread !== undefined && spread.length < Number(count);
   const numbers = strain && count ? popNumbers(strain.numbering, Number(count)) : undefined;
 
   return (
@@ -107,6 +113,10 @@ export function PopSeedsForm({
         e.preventDefault();
         const formData = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
         formData.set("timeZone", deviceTimeZone());
+        if (spread) {
+          formData.delete("zoneId");
+          for (const z of spread) formData.append("zoneId", z.id);
+        }
         if (Array.isArray(numbers)) formData.set("numbers", numbers.join(","));
         setSentStrain(strainId);
         startTransition(() => save(formData));
@@ -152,7 +162,22 @@ export function PopSeedsForm({
         <input name="label" required placeholder="Dec seeds" className={inputClass} />
       </label>
 
-      <ZonePick label="Zone" name="zoneId" rooms={rooms} value={zoneId} onPick={setZoneId} />
+      <ZonePick label={isSpread ? "First zone" : "Zone"} name="zoneId" rooms={rooms} value={zoneId} onPick={setZoneId} />
+      {Number(count) > 1 && (
+        <div className="flex flex-col gap-1">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={isSpread} onChange={(e) => setIsSpread(e.target.checked)} />
+            Spread them out, one in each zone
+          </label>
+          {spread && (
+            <p role="status" className={`text-sm ${isTooFew ? "text-red-600" : "text-zinc-600 dark:text-zinc-400"}`}>
+              {isTooFew
+                ? `Only ${spread.length} free from there on this table. Pick an earlier zone, or fewer.`
+                : `In order: ${spread.map((z) => z.label).join(", ")}. Zones in use are skipped.`}
+            </p>
+          )}
+        </div>
+      )}
       <div role="status" className="empty:-mt-4">
         {/* Not sexed yet, so only what's in flower counts, as something that can be seeded (T298). */}
         <PollenAheadNote
@@ -219,7 +244,7 @@ export function PopSeedsForm({
       <div className="flex gap-2">
         <button
           type="submit"
-          disabled={pending}
+          disabled={pending || isTooFew}
           className="rounded bg-zinc-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
         >
           {pending ? "Saving…" : startsGrowing ? "Add plants" : "Pop seeds"}
